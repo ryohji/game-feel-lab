@@ -1,0 +1,100 @@
+// 入力: キーボード（WASD/矢印 + Space/J）とタッチ（左半分=仮想スティック、右半分タップ=攻撃）。
+import { INPUT } from '../tuning';
+
+export interface InputState {
+  /** 移動ベクトル（-1..1, 長さ最大 1）。y は画面上方向が +1 */
+  moveX: number;
+  moveY: number;
+  /** このフレームで攻撃が押されたか（consumeAttack で消費） */
+  attackPressed: boolean;
+}
+
+const KEY_DIRS: Record<string, [number, number]> = {
+  KeyW: [0, 1], ArrowUp: [0, 1],
+  KeyS: [0, -1], ArrowDown: [0, -1],
+  KeyA: [-1, 0], ArrowLeft: [-1, 0],
+  KeyD: [1, 0], ArrowRight: [1, 0],
+};
+
+export class Input {
+  private keys = new Set<string>();
+  private attackQueued = false;
+  private stickId: number | null = null;
+  private stickOrigin = { x: 0, y: 0 };
+  private stick = { x: 0, y: 0 };
+
+  constructor(private target: HTMLElement) {
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+    target.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerUp);
+  }
+
+  dispose(): void {
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+    this.target.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerUp);
+  }
+
+  /** 現在の入力を取得し、攻撃トリガーを消費する */
+  poll(): InputState {
+    let x = 0;
+    let y = 0;
+    for (const k of this.keys) {
+      const d = KEY_DIRS[k];
+      if (d) { x += d[0]; y += d[1]; }
+    }
+    if (this.stickId !== null) { x += this.stick.x; y += this.stick.y; }
+    const len = Math.hypot(x, y);
+    if (len > 1) { x /= len; y /= len; }
+    const attackPressed = this.attackQueued;
+    this.attackQueued = false;
+    return { moveX: x, moveY: y, attackPressed };
+  }
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    if (INPUT.attackKeys.includes(e.code) && !e.repeat) this.attackQueued = true;
+    if (KEY_DIRS[e.code] || INPUT.attackKeys.includes(e.code)) e.preventDefault();
+    this.keys.add(e.code);
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
+
+  private onBlur = () => { this.keys.clear(); this.stickId = null; };
+
+  private onPointerDown = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') return; // マウスはキーボード操作を想定
+    const isLeft = e.clientX < window.innerWidth / 2;
+    if (isLeft && this.stickId === null) {
+      this.stickId = e.pointerId;
+      this.stickOrigin = { x: e.clientX, y: e.clientY };
+      this.stick = { x: 0, y: 0 };
+    } else if (!isLeft) {
+      this.attackQueued = true;
+    }
+  };
+
+  private onPointerMove = (e: PointerEvent) => {
+    if (e.pointerId !== this.stickId) return;
+    const r = INPUT.stickRadius;
+    let dx = (e.clientX - this.stickOrigin.x) / r;
+    let dy = -(e.clientY - this.stickOrigin.y) / r;
+    const len = Math.hypot(dx, dy);
+    if (len > 1) { dx /= len; dy /= len; }
+    if (len < INPUT.stickDeadZone) { dx = 0; dy = 0; }
+    this.stick = { x: dx, y: dy };
+  };
+
+  private onPointerUp = (e: PointerEvent) => {
+    if (e.pointerId !== this.stickId) return;
+    this.stickId = null;
+    this.stick = { x: 0, y: 0 };
+  };
+}

@@ -1,0 +1,35 @@
+// 型付きの小さなイベントバス。
+
+export type Vec3Like = { x: number; y: number; z: number };
+
+export interface GameEvents {
+  swing: { attackerId: string };
+  hit: { attackerId: string; targetId: string; point: Vec3Like; damage: number };
+  land: { entityId: string; speed: number };
+}
+
+type Handler<T> = (payload: T) => void;
+
+export class EventBus<E extends object> {
+  private handlers: { [K in keyof E]?: Set<Handler<E[K]>> } = {};
+
+  on<K extends keyof E>(type: K, fn: Handler<E[K]>): () => void {
+    const set = (this.handlers[type] ??= new Set());
+    set.add(fn);
+    return () => set.delete(fn);
+  }
+
+  emit<K extends keyof E>(type: K, payload: E[K]): void {
+    this.handlers[type]?.forEach((fn) => fn(payload));
+  }
+
+  clear(): void {
+    this.handlers = {};
+  }
+}
+
+export const events = new EventBus<GameEvents>();
+
+export const onSwing = (fn: Handler<GameEvents['swing']>) => events.on('swing', fn);
+export const onHit = (fn: Handler<GameEvents['hit']>) => events.on('hit', fn);
+export const onLand = (fn: Handler<GameEvents['land']>) => events.on('land', fn);

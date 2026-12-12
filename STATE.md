@@ -1,5 +1,5 @@
 status: in_progress
 sprint: 001
 last_run: 2026-12-12
-next: T1 Dev-Engine — PBI-01 基盤
+next: T2 Dev-Engine — PBI-02 ベースライン
 blocked: なし
