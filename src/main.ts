@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { CAMERA, FLOOR, LIGHT, RENDER } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input } from './engine/input';
+import { Player } from './game/player';
+import { spawnEnemies } from './game/enemies';
+import { Combat } from './game/combat';
+import { createHud } from './game/hud';
 
 const app = document.getElementById('app')!;
 
@@ -44,9 +48,25 @@ resize();
 
 const input = new Input(renderer.domElement);
 
+// --- 層0: ベースライン（フィールなし） ---
+const player = new Player();
+scene.add(player.root);
+const enemies = spawnEnemies(scene, player.position);
+const combat = new Combat(player, enemies);
+const updateHud = createHud(app);
+
+const debug = { hits: 0, swings: 0 };
+(window as unknown as { __gfl: typeof debug }).__gfl = debug;
+
 startLoop({
-  update: () => {
-    input.poll(); // PBI-02 以降でプレイヤー移動・攻撃に接続する
+  update: (dt) => {
+    const state = input.poll();
+    player.update(dt, state);
+    if (state.attackPressed) combat.tryStart();
+    combat.update(dt);
+    debug.hits = combat.hits;
+    debug.swings = combat.swings;
+    updateHud(combat.hits);
   },
   render: () => renderer.render(scene, camera),
 });

@@ -1,4 +1,4 @@
-// スモークテスト: dist/index.html を file:// で開き、2 秒後にエラー 0 ならスクショ保存。
+// スモークテスト: dist/index.html を file:// で開き、Space で斬撃 → swings/hits を確認、斬撃中にスクショ保存。
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -27,10 +27,18 @@ try {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(pathToFileURL(html).href);
-  await page.waitForTimeout(2000);
-  if (errors.length === 0) {
-    mkdirSync(resolve(root, 'screenshots'), { recursive: true });
-    await page.screenshot({ path: resolve(root, 'screenshots/smoke.png') });
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(120); // 斬撃の途中
+  mkdirSync(resolve(root, 'screenshots'), { recursive: true });
+  await page.screenshot({ path: resolve(root, 'screenshots/smoke.png') });
+  await page.waitForTimeout(800); // 斬撃完了を待つ
+  const gfl = await page.evaluate(() => window.__gfl);
+  if (!gfl) errors.push('window.__gfl がない');
+  else {
+    if (!(gfl.swings >= 1)) errors.push(`swings=${gfl.swings} (>=1 を期待)`);
+    if (!(gfl.hits >= 1)) errors.push(`hits=${gfl.hits} (>=1 を期待)`);
+    console.log(`smoke: swings=${gfl.swings} hits=${gfl.hits}`);
   }
 } finally {
   await browser.close();
