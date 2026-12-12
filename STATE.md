@@ -1,5 +1,5 @@
-status: done
-sprint: 000
-last_run: 2026-12-13 (セットアップ)
-next: Sprint 001 — BACKLOG 先頭の PBI-01（基盤）と PBI-02（無反応ベースライン）
+status: in_progress
+sprint: 001
+last_run: 2026-12-12
+next: T1 Dev-Engine — PBI-01 基盤
 blocked: なし
