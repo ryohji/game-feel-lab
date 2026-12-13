@@ -1,5 +1,5 @@
-status: done
-sprint: 001
-last_run: 2026-12-12
-next: Sprint 002 — キャパシティ 108k: PBI-03a(45) + PBI-04a(40)、余力があれば PBI-04b(40)
+status: in_progress
+sprint: 002
+last_run: 2026-12-13
+next: T1 Dev-Engine PBI-03a から
 blocked: なし
