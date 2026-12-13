@@ -1,5 +1,5 @@
-status: done
-sprint: 010
+status: in_progress
+sprint: 011
 last_run: 2026-12-13
-next: Sprint 011 — キャパシティ 340k: PBI-15d 溜めの強さを体感層へ(105) + PBI-33b 既定に戻すを今の武器へ(90) + PBI-14d 槍の残件(110) = 305k。余力があれば PBI-15e(95)。QA は末に 1 回
-blocked: なし（オーナーへ Q-2: スマホで調整値を URL で返してほしい。ハンマーの押し続け溜め・衝撃波も試せる）
+next: T1 Dev-Feel PBI-15d（sprints/011.md のタスク順）
+blocked: なし（オーナーへ Q-2: スマホで調整値を URL で返してほしい）
