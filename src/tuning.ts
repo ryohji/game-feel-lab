@@ -109,6 +109,7 @@ export const LAYERS = [
   { id: 'hitReaction', label: '層2 被弾リアクション', defaultOn: false },
   { id: 'cameraShake', label: '層3a カメラシェイク', defaultOn: false },
   { id: 'uiFeedback', label: '層3b UI フィードバック', defaultOn: false },
+  { id: 'uiCombo', label: '層3b コンボ表示', defaultOn: false },
 ] as const;
 
 export type LayerId = (typeof LAYERS)[number]['id'];
@@ -351,6 +352,42 @@ export const DAMAGE_NUMBERS = {
   outline: '0 0 3px #000, 0 2px 0 #000, 0 -1px 0 #000, 2px 0 0 #000, -2px 0 0 #000',
 };
 
+/** 層3b コンボ表示（左上に連続ヒット数と途切れまでの残り猶予バー。スマホでも層ボタン列・ボトムシートと重ならない位置） */
+export const COMBO = {
+  /** 最後のヒットからこの秒数ヒットがなければコンボが途切れる（スイングをまたいで続く） */
+  graceSec: 1.5,
+  /** この連続ヒット数以上で表示する（1 = 単発でも出す） */
+  minShow: 2,
+  /** 途切れた後に消えるまでの時間（秒） */
+  fadeSec: 0.35,
+  /** ヒットごとのポップ: 拡大率と等倍に戻るまでの時間（秒） */
+  popScale: 1.4,
+  popTime: 0.1,
+  /** 画面左上からの位置（HUD・層パネル・ボトムシートと重ならない） */
+  top: '8px',
+  left: '8px',
+  /** 数字の文字サイズ（px）と、ヒット数に応じた拡大（1 ヒットごとの増加率・上限倍率） */
+  fontPx: 34,
+  sizeStep: 0.04,
+  sizeMax: 1.5,
+  /** 「HITS」ラベルの文字サイズ（px） */
+  labelPx: 13,
+  label: 'HITS',
+  /** ヒット数ごとの色の境目（この数以上で次の色）と色 */
+  colorSteps: [2, 5, 10],
+  colors: ['#ffffff', '#ffe066', '#ff8a3d', '#ff4d6d'],
+  /** 猶予バー（残り時間で縮む） */
+  barWidthPx: 96,
+  barHeightPx: 4,
+  /** 数字とバーの間隔（px） */
+  barGapPx: 2,
+  barColor: '#facc15',
+  barBg: 'rgba(0,0,0,0.45)',
+  fontFamily: 'system-ui, sans-serif',
+  fontWeight: '800',
+  outline: '0 0 3px #000, 0 2px 0 #000, 0 -1px 0 #000, 2px 0 0 #000, -2px 0 0 #000',
+};
+
 /** 敵の簡易 AI（層0 の基礎挙動。既定 OFF = S005 までの静止した敵） */
 export const ENEMY_AI = {
   /** 既定の ON/OFF */
@@ -417,6 +454,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'dmgFontPx', label: 'ダメージ数字 サイズ(px)', target: DAMAGE_NUMBERS, key: 'fontPx', min: 10, max: 60, step: 1 },
   { id: 'dmgRise', label: 'ダメージ数字 上昇量', target: DAMAGE_NUMBERS, key: 'rise', min: 0, max: 3, step: 0.05 },
   { id: 'dmgLife', label: 'ダメージ数字 寿命(s)', target: DAMAGE_NUMBERS, key: 'life', min: 0.2, max: 3, step: 0.05 },
+  { id: 'comboGrace', label: 'コンボ 猶予(s)', target: COMBO, key: 'graceSec', min: 0.2, max: 5, step: 0.05 },
+  { id: 'comboMinShow', label: 'コンボ 表示する最小ヒット数', target: COMBO, key: 'minShow', min: 1, max: 10, step: 1 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

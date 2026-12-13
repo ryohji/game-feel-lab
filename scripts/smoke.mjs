@@ -39,7 +39,7 @@ try {
   else {
     if (!(gfl.swings >= 1)) errors.push(`swings=${gfl.swings} (>=1 を期待)`);
     // 配置は剣の半径の内外が混在: 1 振りで一部だけ当たる（全員同時ヒットしない）
-    if (gfl.stoppedSteps !== 0 || gfl.sparks !== 0 || gfl.trail !== 0 || gfl.flashing !== 0 || gfl.displaced !== 0 || gfl.deformed !== 0 || gfl.damageNumbers !== 0) errors.push(`層OFF なのにフィードバックが動いた ${JSON.stringify(gfl)}`);
+    if (gfl.stoppedSteps !== 0 || gfl.sparks !== 0 || gfl.trail !== 0 || gfl.flashing !== 0 || gfl.displaced !== 0 || gfl.deformed !== 0 || gfl.damageNumbers !== 0 || gfl.combo !== 0) errors.push(`層OFF なのにフィードバックが動いた ${JSON.stringify(gfl)}`);
     if (!(gfl.hits >= 1 && gfl.hits < TOTAL_ENEMIES)) errors.push(`hits=${gfl.hits} (1..${TOTAL_ENEMIES - 1} を期待)`);
     console.log(`smoke: swings=${gfl.swings} hits=${gfl.hits}`);
   }
@@ -135,6 +135,28 @@ try {
     if (dnOff !== 0) errors.push(`層3b OFF でダメージ数字が消えない n=${dnOff}`);
     await page.waitForTimeout(500);
     console.log(`smoke: damageNumbers popped=${popped} texts=${JSON.stringify(dnText)} faded=${faded} off=${dnOff}`);
+    // 層3b コンボ表示: ON → ヒットで連続数が出る（撮影）→ 猶予切れで消える → 表示中に OFF で即消える
+    await page.click('button[data-layer="uiCombo"]');
+    if (!(await L()).uiCombo) errors.push('トグルクリックで uiCombo が ON にならない');
+    await page.evaluate(() => { window.__gfl.freezeFx = true; });
+    await page.keyboard.press('Space');
+    const comboShown = await page.waitForFunction(() => window.__gfl.combo >= 2, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+    if (!comboShown) errors.push('層3b コンボ ON でヒットしてもコンボ数が出ない');
+    else await page.screenshot({ path: resolve(root, 'screenshots/smoke-combo.png') });
+    const comboText = await page.evaluate(() => document.querySelector('[data-ui="combo"]').textContent);
+    await page.evaluate(() => { window.__gfl.freezeFx = false; });
+    const comboBroke = await page.waitForFunction(() => window.__gfl.combo === 0, null, { timeout: 4000, polling: 'raf' }).then(() => true, () => false);
+    if (!comboBroke) errors.push('コンボが猶予切れで消えない');
+    await page.keyboard.press('Space');
+    const comboShown2 = await page.waitForFunction(() => window.__gfl.combo > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+    await page.evaluate(() => window.__layers.set('uiCombo', false));
+    const comboOff = await page.evaluate(() => ({ n: window.__gfl.combo, disp: document.querySelector('[data-ui="combo"]').style.display }));
+    if (!comboShown2) errors.push('OFF 確認用のヒットでコンボが出ない');
+    if (comboOff.n !== 0 || comboOff.disp !== 'none') errors.push(`層3b コンボ OFF で消えない ${JSON.stringify(comboOff)}`);
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(400);
+    if ((await page.evaluate(() => document.querySelector('[data-ui="combo"]').style.display)) !== 'none') errors.push('コンボ OFF 中のヒットで表示が出た');
+    console.log(`smoke: combo shown=${comboShown} text=${JSON.stringify(comboText)} broke=${comboBroke} off=${JSON.stringify(comboOff)}`);
     // 調整値スライダー: 既定は閉じる → 開いて動かすと tuning 値が変わる → 初期値リセットで戻る
     const tv = () => page.evaluate(() => window.__tuning && window.__tuning.get('knockbackSpeed'));
     const tv0 = await tv();
@@ -241,7 +263,7 @@ try {
   const dp = await ctx.newPage();
   dp.on('pageerror', (e) => errors.push(`pageerror(dmg-mobile): ${e.message}`));
   dp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(dmg-mobile): ${m.text()}`); });
-  await dp.goto(`${pathToFileURL(html).href}?uiFeedback=1`);
+  await dp.goto(`${pathToFileURL(html).href}?uiFeedback=1&uiCombo=1&comboMinShow=1`);
   await dp.waitForTimeout(800);
   if (!(await dp.evaluate(() => window.__layers.isOn('uiFeedback')))) errors.push('URL から uiFeedback が復元されない');
   await dp.evaluate(() => { window.__gfl.freezeFx = true; });
@@ -269,6 +291,20 @@ try {
   if (!(await dp.evaluate((s) => window.__gfl.swings > s, sw0))) errors.push('ボトムシート表示中に右下タップで攻撃が出ない');
   if (mPopped2) await dp.screenshot({ path: resolve(root, 'screenshots/smoke-mobile-sheet.png') });
   else errors.push('ボトムシート表示中のヒットでダメージ数字が出ない');
+  // コンボ表示（スマホ幅）: ボトムシート・層ボタン列と重ならない（左上）
+  const overlap = (a, b) => a && b && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const mCombo = await dp.waitForFunction(() => window.__gfl.combo > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+  const comboBox = await dp.locator('[data-ui="combo"]').boundingBox();
+  if (!mCombo) errors.push('スマホ幅でコンボが出ない');
+  else if (overlap(comboBox, sheet)) errors.push(`コンボがボトムシートに重なる ${JSON.stringify(comboBox)}`);
+  await dp.tap('button[data-option="tuningToggle"]');
+  await dp.tap('button[data-option="layersToggle"]');
+  for (const id of ['hitFeedback', 'uiCombo', 'layersToggle']) {
+    const sel = id === 'layersToggle' ? 'button[data-option="layersToggle"]' : `button[data-layer="${id}"]`;
+    if (overlap(comboBox, await dp.locator(sel).boundingBox())) errors.push(`コンボが層ボタン ${id} に重なる ${JSON.stringify(comboBox)}`);
+  }
+  if (mCombo) await dp.screenshot({ path: resolve(root, 'screenshots/smoke-combo-mobile.png') });
+  console.log(`smoke: mobile combo ${JSON.stringify(comboBox)}`);
   console.log(`smoke: mobile sheet ${JSON.stringify(sheet)}`);
   await dp.close();
   await ctx.close();
@@ -281,4 +317,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png');
