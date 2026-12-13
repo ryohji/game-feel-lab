@@ -1,5 +1,5 @@
-status: done
-sprint: 013
+status: in_progress
+sprint: 014
 last_run: 2026-12-13
-next: Sprint 014 — キャパシティ 340k: PBI-36 攻撃の向き固定(100) + PBI-37 短押し/長押し・槍 突き/払い(110) + PBI-16c 二刀の仕上げ・twinCombo 既定 ON(100) = 310k。余力があれば PBI-38a 大剣の振り始め(100)。オーナー FB（S013 後）を鞭より優先。QA は末に 1 回。PO 宿題: Dev 60k 分割ルールを実績(70〜112k)に合わせて見直す
-blocked: なし（オーナーへ Q-2: スマホで調整値を URL で返してほしい。新しく縦画面の寄り視点、二刀（Q で 5 番目）と層 twinCombo も試せる）、Q-3: エイム補助はソフトエイム案で進めてよいか（返事なしでも PBI-39 で進める）
+next: T1 Dev-Engine PBI-36 から
+blocked: なし（オーナーへ Q-2 調整値 URL、Q-3 ソフトエイム案）
