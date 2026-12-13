@@ -30,7 +30,8 @@ export class Combat {
     this.swings++;
     this.player.swordPivot.visible = true;
     this.player.swordPivot.rotation.y = this.startAngle;
-    events.emit('swing', { attackerId: this.player.id });
+    const { x, y, z } = this.player.position;
+    events.emit('swing', { attackerId: this.player.id, origin: { x, y, z }, facing: this.startAngle });
   }
 
   update(dt: number): void {

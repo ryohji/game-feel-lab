@@ -6,6 +6,8 @@ import { Player } from './game/player';
 import { spawnEnemies } from './game/enemies';
 import { Combat } from './game/combat';
 import { createHud } from './game/hud';
+import { layers } from './engine/layers';
+import { createLayerPanel } from './game/layerPanel';
 
 const app = document.getElementById('app')!;
 
@@ -57,6 +59,10 @@ const updateHud = createHud(app);
 
 const debug = { hits: 0, swings: 0 };
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
+
+// フィール層トグル（テスト用に window.__layers も公開）
+createLayerPanel(app);
+(window as unknown as { __layers: typeof layers }).__layers = layers;
 
 startLoop({
   update: (dt) => {

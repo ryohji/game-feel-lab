@@ -91,13 +91,38 @@ export const SWING = {
 
 export const ENEMIES = {
   color: 0xf472b6,
-  count: 6,
   radius: 0.4,
   length: 0.8,
-  /** プレイヤー初期位置の周囲に円形配置する距離（剣の半径内に入る） */
-  ringRadius: 2.0,
   /** 配置の開始角度（ラジアン） */
   ringStartAngle: Math.PI / 6,
+  /**
+   * プレイヤー初期位置からの距離（1 体ずつ）。等角度で並べる。
+   * SWING.radius(2.4) の内外を混在させ、1 振りで当たる敵と当たらない敵を分ける。
+   * 内: 1.6, 2.0, 2.2 / 外: 3.2, 3.8, 3.0
+   */
+  distances: [1.6, 3.2, 2.0, 3.8, 2.2, 3.0],
+};
+
+/** フィール層の定義。既定はすべて OFF（層0 = ベースライン） */
+export const LAYERS = [
+  { id: 'hitFeedback', label: '層1 攻撃フィードバック', defaultOn: false },
+] as const;
+
+export type LayerId = (typeof LAYERS)[number]['id'];
+
+export const LAYER_PANEL = {
+  font: '12px monospace',
+  margin: '8px',
+  gap: '4px',
+  padding: '6px 10px',
+  /** タップしやすい最小高さ（px） */
+  minHeight: '32px',
+  colorOn: '#1b1d23',
+  bgOn: '#facc15',
+  colorOff: '#c8ccd6',
+  bgOff: 'rgba(40,44,54,0.85)',
+  border: '1px solid #555b6a',
+  radius: '4px',
 };
 
 export const HUD = {

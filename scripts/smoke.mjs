@@ -20,6 +20,7 @@ if (!existsSync(html)) {
   process.exit(1);
 }
 
+const TOTAL_ENEMIES = 6; // src/tuning.ts ENEMIES.distances の長さ
 const errors = [];
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 try {
@@ -37,8 +38,27 @@ try {
   if (!gfl) errors.push('window.__gfl がない');
   else {
     if (!(gfl.swings >= 1)) errors.push(`swings=${gfl.swings} (>=1 を期待)`);
-    if (!(gfl.hits >= 1)) errors.push(`hits=${gfl.hits} (>=1 を期待)`);
+    // 配置は剣の半径の内外が混在: 1 振りで一部だけ当たる（全員同時ヒットしない）
+    if (!(gfl.hits >= 1 && gfl.hits < TOTAL_ENEMIES)) errors.push(`hits=${gfl.hits} (1..${TOTAL_ENEMIES - 1} を期待)`);
     console.log(`smoke: swings=${gfl.swings} hits=${gfl.hits}`);
+  }
+  // 層トグル: 既定 OFF → ボタンクリックで ON → スクショ（層 ON）→ API で OFF に戻す
+  const L = () => page.evaluate(() => window.__layers && Object.fromEntries(window.__layers.ids().map((id) => [id, window.__layers.isOn(id)])));
+  const before = await L();
+  if (!before) errors.push('window.__layers がない');
+  else {
+    if (Object.values(before).some(Boolean)) errors.push(`既定で ON の層がある: ${JSON.stringify(before)}`);
+    await page.click('button[data-layer="hitFeedback"]');
+    const after = await L();
+    if (!after.hitFeedback) errors.push('トグルクリックで hitFeedback が ON にならない');
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(120);
+    await page.screenshot({ path: resolve(root, 'screenshots/smoke-layers-on.png') });
+    await page.waitForTimeout(800);
+    const g2 = await page.evaluate(() => window.__gfl);
+    if (!(g2.swings >= 2)) errors.push(`層ON後の斬撃が走らない swings=${g2.swings}`);
+    await page.evaluate(() => window.__layers.set('hitFeedback', false));
+    console.log(`smoke: layers ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   }
 } finally {
   await browser.close();
@@ -49,4 +69,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png');

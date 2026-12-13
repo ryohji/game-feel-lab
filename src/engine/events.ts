@@ -3,7 +3,7 @@
 export type Vec3Like = { x: number; y: number; z: number };
 
 export interface GameEvents {
-  swing: { attackerId: string };
+  swing: { attackerId: string; origin: Vec3Like; facing: number };
   hit: { attackerId: string; targetId: string; point: Vec3Like; damage: number };
   land: { entityId: string; speed: number };
 }
