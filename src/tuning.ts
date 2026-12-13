@@ -106,6 +106,7 @@ export const ENEMIES = {
 /** フィール層の定義。既定はすべて OFF（層0 = ベースライン） */
 export const LAYERS = [
   { id: 'hitFeedback', label: '層1 攻撃フィードバック', defaultOn: false },
+  { id: 'hitReaction', label: '層2 被弾リアクション', defaultOn: false },
 ] as const;
 
 export type LayerId = (typeof LAYERS)[number]['id'];
@@ -230,4 +231,26 @@ export const SFX = {
   },
   /** 減衰の最終ゲイン（exponentialRamp は 0 を受け付けないため） */
   floorGain: 0.0001,
+};
+
+/** 層2 被弾リアクション: ノックバック（攻撃者から離れる向きへ押し出し、指数減衰） */
+export const KNOCKBACK = {
+  /** 初速 (m/s) */
+  speed: 6,
+  /** 減衰率 (1/s)。v *= exp(-damping * dt)。総移動距離 ≈ speed / damping */
+  damping: 14,
+  /** この速さ (m/s) を下回ったら停止 */
+  minSpeed: 0.05,
+  /** パネルの個別切替ボタン表示 */
+  labels: { on: '  ノックバック: ON', off: '  ノックバック: OFF' },
+};
+
+/** 層2 被弾リアクション: 白フラッシュ（emissive を一瞬白く） */
+export const HIT_FLASH = {
+  /** 光っている時間 (s)。線形にフェードアウト */
+  duration: 0.12,
+  color: 0xffffff,
+  /** 発光の最大強度 */
+  intensity: 1.6,
+  labels: { on: '  白フラッシュ: ON', off: '  白フラッシュ: OFF' },
 };

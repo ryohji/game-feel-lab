@@ -39,7 +39,7 @@ try {
   else {
     if (!(gfl.swings >= 1)) errors.push(`swings=${gfl.swings} (>=1 を期待)`);
     // 配置は剣の半径の内外が混在: 1 振りで一部だけ当たる（全員同時ヒットしない）
-    if (gfl.stoppedSteps !== 0 || gfl.sparks !== 0 || gfl.trail !== 0) errors.push(`層OFF なのにフィードバックが動いた ${JSON.stringify(gfl)}`);
+    if (gfl.stoppedSteps !== 0 || gfl.sparks !== 0 || gfl.trail !== 0 || gfl.flashing !== 0 || gfl.displaced !== 0) errors.push(`層OFF なのにフィードバックが動いた ${JSON.stringify(gfl)}`);
     if (!(gfl.hits >= 1 && gfl.hits < TOTAL_ENEMIES)) errors.push(`hits=${gfl.hits} (1..${TOTAL_ENEMIES - 1} を期待)`);
     console.log(`smoke: swings=${gfl.swings} hits=${gfl.hits}`);
   }
@@ -52,14 +52,19 @@ try {
     await page.click('button[data-layer="hitFeedback"]');
     const after = await L();
     if (!after.hitFeedback) errors.push('トグルクリックで hitFeedback が ON にならない');
+    await page.click('button[data-layer="hitReaction"]');
+    after.hitReaction = (await L()).hitReaction;
+    if (!after.hitReaction) errors.push('トグルクリックで hitReaction が ON にならない');
     await page.evaluate(() => { window.__gfl.freezeFx = true; }); // 撮影遅延で火花が消えないよう凍結
     await page.keyboard.press('Space');
     // ヒット直後の火花を写す: 火花が出た瞬間にスクショ
     const sparked = await page.waitForFunction(() => window.__gfl.sparks > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
     const trailed = await page.evaluate(() => window.__gfl.trail > 1);
+    const flashed = await page.evaluate(() => window.__gfl.flashing > 0);
     await page.screenshot({ path: resolve(root, 'screenshots/smoke-layers-on.png') });
     if (!sparked) errors.push('層ON でヒットしても火花が出ない');
     if (!trailed) errors.push('層ON で斬撃の軌跡が出ない');
+    if (!flashed) errors.push('層2 ON でヒットしても白フラッシュしない');
     await page.evaluate(() => { window.__gfl.freezeFx = false; });
     await page.waitForTimeout(800);
     const g2 = await page.evaluate(() => window.__gfl);
@@ -67,8 +72,14 @@ try {
     if (!(g2.stoppedSteps > 0)) errors.push('層ON でヒットストップが働かない');
     if (g2.sparks !== 0) errors.push(`火花が寿命で消えない sparks=${g2.sparks}`);
     if (g2.trail !== 0) errors.push(`軌跡が寿命で消えない trail=${g2.trail}`);
+    if (!(g2.displaced > 0)) errors.push('層2 ON でノックバックしない');
+    if (g2.flashing !== 0) errors.push(`白フラッシュが消えない flashing=${g2.flashing}`);
     console.log(`smoke: layer ON stoppedSteps=${g2.stoppedSteps} sparks(peak seen)=${sparked} trail(seen)=${trailed}`);
     await page.evaluate(() => window.__layers.set('hitFeedback', false));
+    await page.evaluate(() => window.__layers.set('hitReaction', false));
+    await page.waitForTimeout(100);
+    const g3 = await page.evaluate(() => window.__gfl);
+    if (g3.displaced !== 0 || g3.flashing !== 0) errors.push(`層2 OFF で元に戻らない ${JSON.stringify(g3)}`);
     console.log(`smoke: layers ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   }
 } finally {

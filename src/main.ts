@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, FLOOR, HIT_STOP, LIGHT, LOOP, RENDER } from './tuning';
+import { CAMERA, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input } from './engine/input';
 import { Player } from './game/player';
@@ -11,6 +11,7 @@ import { createLayerPanel } from './game/layerPanel';
 import { HitSparks, HitStop } from './game/hitFeedback';
 import { SwordTrail } from './game/swordTrail';
 import { Sfx } from './game/sfx';
+import { HitReaction } from './game/hitReaction';
 
 const app = document.getElementById('app')!;
 
@@ -61,7 +62,7 @@ const combat = new Combat(player, enemies);
 const updateHud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, freezeFx: false };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, freezeFx: false };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -69,6 +70,10 @@ const sparks = new HitSparks(scene);
 const trail = new SwordTrail(scene, player.swordPivot);
 const sfx = new Sfx();
 (window as unknown as { __sfx: typeof sfx }).__sfx = sfx;
+
+// --- 層2: 被弾リアクション（hitReaction 層が ON のときだけ反応） ---
+const reaction = new HitReaction(enemies, (id) => (id === player.id ? player.position : undefined));
+(window as unknown as { __reaction: typeof reaction }).__reaction = reaction;
 let lastRender = performance.now();
 let pendingAttack = false;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
@@ -78,6 +83,14 @@ createLayerPanel(app, [{
   id: 'hitStopMode',
   label: () => HIT_STOP.modeLabels[hitStop.mode],
   onClick: () => hitStop.toggleMode(),
+}, {
+  id: 'knockback',
+  label: () => (reaction.knockbackOn ? KNOCKBACK.labels.on : KNOCKBACK.labels.off),
+  onClick: () => reaction.toggleKnockback(),
+}, {
+  id: 'hitFlash',
+  label: () => (reaction.flashOn ? HIT_FLASH.labels.on : HIT_FLASH.labels.off),
+  onClick: () => reaction.toggleFlash(),
 }]);
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 (window as unknown as { __layers: typeof layers }).__layers = layers;
@@ -99,6 +112,8 @@ startLoop({
     if (state.attackPressed || pendingAttack) combat.tryStart();
     pendingAttack = false;
     combat.update(dt);
+    reaction.updateSim(dt);
+    debug.displaced = reaction.displaced;
     debug.hits = combat.hits;
     debug.swings = combat.swings;
     updateHud(combat.hits);
@@ -111,6 +126,8 @@ startLoop({
     debug.sparks = sparks.active;
     trail.update(realDt, debug.freezeFx);
     debug.trail = trail.active;
+    reaction.updateFx(realDt, debug.freezeFx);
+    debug.flashing = reaction.flashing;
     renderer.render(scene, camera);
   },
 });
