@@ -154,6 +154,28 @@ export const HIT_SPARK = {
   color: 0xfff3a0,
 };
 
+/** 層1 攻撃フィードバック: 斬撃の軌跡（剣先が掃いた帯をリボンで描き、実時間でフェードアウト） */
+export const SWORD_TRAIL = {
+  /** 保持するサンプル数の上限（描画フレームごとに 1 つ。寿命内に収まる数より多めに） */
+  maxSamples: 48,
+  /** 1 サンプルの寿命（秒）。これを過ぎた部分は消える＝軌跡の長さを決める */
+  life: 0.16,
+  /** サンプル間を角度で補間する分割数（フレーム間で剣が大きく回っても円弧が角ばらない） */
+  subdivisions: 4,
+  /** リボンの外端・内端（剣の回転軸からの距離）。外端は剣先、内端との差が太さ */
+  outerRadius: SWORD.handleOffset + SWORD.length,
+  innerRadius: SWORD.handleOffset + SWORD.length * 0.45,
+  /** 高さ（回転軸の高さからのオフセット）。床・剣とのちらつきを避けて少しだけ上げる */
+  offsetY: 0.02,
+  /** 色（先端側＝新しいほど明るい） */
+  color: 0xcfe8ff,
+  /** 不透明度: 最新サンプル・内端の倍率 */
+  headAlpha: 0.85,
+  innerAlphaScale: 0.15,
+  /** 経過に対するフェードの曲がり（>1 で早めに薄くなる） */
+  fadePower: 1.6,
+};
+
 export const LAYER_PANEL = {
   font: '12px monospace',
   margin: '8px',

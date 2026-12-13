@@ -1,0 +1,127 @@
+// 層1 攻撃フィードバック（後半1）: 斬撃の軌跡。
+// 剣が見えている間、描画フレームごとに「回転軸の位置 + 剣の角度」をサンプルし、
+// 内端〜剣先の帯をリボン（頂点アルファ付き）で描く。実時間で古いものから消える。
+// 'hitFeedback' 層が ON のときだけサンプルし、OFF にすると即座に消す。
+import * as THREE from 'three';
+import { SWORD_TRAIL as T } from '../tuning';
+import { layers } from '../engine/layers';
+
+const LAYER = 'hitFeedback';
+
+interface Sample {
+  x: number;
+  y: number;
+  z: number;
+  /** 剣の角度（連続化済み。rotation.y と同じ向き: 0 = +X、反時計回り） */
+  angle: number;
+  age: number;
+}
+
+const tmpPos = new THREE.Vector3();
+
+export class SwordTrail {
+  private samples: Sample[] = [];
+  private readonly mesh: THREE.Mesh;
+  private readonly geo = new THREE.BufferGeometry();
+  private readonly pos: Float32Array;
+  private readonly col: Float32Array;
+  private readonly base = new THREE.Color(T.color);
+  private lastAngle = 0;
+  private wasVisible = false;
+
+  constructor(scene: THREE.Scene, private pivot: THREE.Object3D) {
+    const maxVerts = ((T.maxSamples - 1) * T.subdivisions + 1) * 2;
+    this.pos = new Float32Array(maxVerts * 3);
+    this.col = new Float32Array(maxVerts * 4);
+    this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
+    const idx: number[] = [];
+    for (let i = 0; i < maxVerts / 2 - 1; i++) {
+      const a = i * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    this.geo.setIndex(idx);
+    this.geo.setDrawRange(0, 0);
+    this.mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, depthWrite: false,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    scene.add(this.mesh);
+    layers.subscribe((id, on) => { if (id === LAYER && !on) this.clear(); });
+  }
+
+  /** 生きているサンプル数（デバッグ・スモーク用） */
+  get active(): number {
+    return this.samples.length;
+  }
+
+  /** 実時間 dt（秒）で古いサンプルを進め、剣が見えていれば今の位置を足す。freeze 中は加齢しない */
+  update(dt: number, freeze = false): void {
+    if (!freeze) for (const s of this.samples) s.age += dt;
+    while (this.samples.length && this.samples[0].age >= T.life) this.samples.shift();
+    const visible = layers.isOn(LAYER) && this.pivot.visible;
+    if (visible && !this.wasVisible) this.samples.length = 0; // 新しい斬撃: 前の残りと繋げない
+    if (visible) this.addSample();
+    this.wasVisible = visible;
+    this.rebuild();
+  }
+
+  private addSample(): void {
+    this.pivot.getWorldPosition(tmpPos);
+    let angle = this.pivot.rotation.y;
+    const prev = this.samples[this.samples.length - 1];
+    if (prev) {
+      // 直前のサンプルから最短の向きで連続化（補間が逆回りしないように）
+      const d = Math.atan2(Math.sin(angle - this.lastAngle), Math.cos(angle - this.lastAngle));
+      angle = prev.angle + d;
+      if (d === 0 && prev.x === tmpPos.x && prev.z === tmpPos.z) { prev.age = 0; return; } // 停止中は重ねない
+    }
+    this.lastAngle = this.pivot.rotation.y;
+    if (this.samples.length >= T.maxSamples) this.samples.shift();
+    this.samples.push({ x: tmpPos.x, y: tmpPos.y + T.offsetY, z: tmpPos.z, angle, age: 0 });
+  }
+
+  private rebuild(): void {
+    const n = this.samples.length;
+    if (n < 2) {
+      this.mesh.visible = false;
+      this.geo.setDrawRange(0, 0);
+      return;
+    }
+    let v = 0;
+    const r = this.base.r, g = this.base.g, b = this.base.b;
+    for (let i = 0; i < n - 1; i++) {
+      const s0 = this.samples[i], s1 = this.samples[i + 1];
+      const steps = i === n - 2 ? T.subdivisions + 1 : T.subdivisions;
+      for (let k = 0; k < steps; k++) {
+        const t = k / T.subdivisions;
+        const x = s0.x + (s1.x - s0.x) * t;
+        const y = s0.y + (s1.y - s0.y) * t;
+        const z = s0.z + (s1.z - s0.z) * t;
+        const a = s0.angle + (s1.angle - s0.angle) * t;
+        const age = s0.age + (s1.age - s0.age) * t;
+        const alpha = T.headAlpha * Math.pow(Math.max(0, 1 - age / T.life), T.fadePower);
+        const cx = Math.cos(a), cz = -Math.sin(a);
+        this.writeVert(v++, x + cx * T.innerRadius, y, z + cz * T.innerRadius, r, g, b, alpha * T.innerAlphaScale);
+        this.writeVert(v++, x + cx * T.outerRadius, y, z + cz * T.outerRadius, r, g, b, alpha);
+      }
+    }
+    this.geo.setDrawRange(0, (v / 2 - 1) * 6);
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.color.needsUpdate = true;
+    this.mesh.visible = true;
+  }
+
+  private writeVert(i: number, x: number, y: number, z: number, r: number, g: number, b: number, a: number): void {
+    this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
+    // 加算合成なので RGB にもアルファを掛けて薄くする
+    this.col[i * 4] = r * a; this.col[i * 4 + 1] = g * a; this.col[i * 4 + 2] = b * a; this.col[i * 4 + 3] = a;
+  }
+
+  clear(): void {
+    this.samples.length = 0;
+    this.rebuild();
+  }
+}

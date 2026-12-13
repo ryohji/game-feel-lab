@@ -9,6 +9,7 @@ import { createHud } from './game/hud';
 import { layers } from './engine/layers';
 import { createLayerPanel } from './game/layerPanel';
 import { HitSparks, HitStop } from './game/hitFeedback';
+import { SwordTrail } from './game/swordTrail';
 
 const app = document.getElementById('app')!;
 
@@ -59,11 +60,12 @@ const combat = new Combat(player, enemies);
 const updateHud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, stoppedSteps: 0, freezeFx: false };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, freezeFx: false };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
 const sparks = new HitSparks(scene);
+const trail = new SwordTrail(scene, player.swordPivot);
 let lastRender = performance.now();
 let pendingAttack = false;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
@@ -104,6 +106,8 @@ startLoop({
     lastRender = now;
     if (!debug.freezeFx) sparks.update(realDt);
     debug.sparks = sparks.active;
+    trail.update(realDt, debug.freezeFx);
+    debug.trail = trail.active;
     renderer.render(scene, camera);
   },
 });

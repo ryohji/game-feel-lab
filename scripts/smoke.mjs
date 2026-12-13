@@ -39,7 +39,7 @@ try {
   else {
     if (!(gfl.swings >= 1)) errors.push(`swings=${gfl.swings} (>=1 を期待)`);
     // 配置は剣の半径の内外が混在: 1 振りで一部だけ当たる（全員同時ヒットしない）
-    if (gfl.stoppedSteps !== 0 || gfl.sparks !== 0) errors.push(`層OFF なのにフィードバックが動いた ${JSON.stringify(gfl)}`);
+    if (gfl.stoppedSteps !== 0 || gfl.sparks !== 0 || gfl.trail !== 0) errors.push(`層OFF なのにフィードバックが動いた ${JSON.stringify(gfl)}`);
     if (!(gfl.hits >= 1 && gfl.hits < TOTAL_ENEMIES)) errors.push(`hits=${gfl.hits} (1..${TOTAL_ENEMIES - 1} を期待)`);
     console.log(`smoke: swings=${gfl.swings} hits=${gfl.hits}`);
   }
@@ -56,15 +56,18 @@ try {
     await page.keyboard.press('Space');
     // ヒット直後の火花を写す: 火花が出た瞬間にスクショ
     const sparked = await page.waitForFunction(() => window.__gfl.sparks > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+    const trailed = await page.evaluate(() => window.__gfl.trail > 1);
     await page.screenshot({ path: resolve(root, 'screenshots/smoke-layers-on.png') });
     if (!sparked) errors.push('層ON でヒットしても火花が出ない');
+    if (!trailed) errors.push('層ON で斬撃の軌跡が出ない');
     await page.evaluate(() => { window.__gfl.freezeFx = false; });
     await page.waitForTimeout(800);
     const g2 = await page.evaluate(() => window.__gfl);
     if (!(g2.swings >= 2)) errors.push(`層ON後の斬撃が走らない swings=${g2.swings}`);
     if (!(g2.stoppedSteps > 0)) errors.push('層ON でヒットストップが働かない');
     if (g2.sparks !== 0) errors.push(`火花が寿命で消えない sparks=${g2.sparks}`);
-    console.log(`smoke: layer ON stoppedSteps=${g2.stoppedSteps} sparks(peak seen)=${sparked}`);
+    if (g2.trail !== 0) errors.push(`軌跡が寿命で消えない trail=${g2.trail}`);
+    console.log(`smoke: layer ON stoppedSteps=${g2.stoppedSteps} sparks(peak seen)=${sparked} trail(seen)=${trailed}`);
     await page.evaluate(() => window.__layers.set('hitFeedback', false));
     console.log(`smoke: layers ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   }
