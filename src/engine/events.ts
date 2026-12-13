@@ -5,6 +5,8 @@ export type Vec3Like = { x: number; y: number; z: number };
 export interface GameEvents {
   swing: { attackerId: string; origin: Vec3Like; facing: number };
   hit: { attackerId: string; targetId: string; point: Vec3Like; damage: number; /** 溜めの強さ（0..1。溜めのない武器は 1） */ power?: number };
+  /** 地面への着弾（ハンマーの振り終わり。WeaponDef.groundImpact の武器だけ） */
+  impact: { attackerId: string; point: Vec3Like; power: number };
   land: { entityId: string; speed: number };
 }
 
@@ -32,4 +34,5 @@ export const events = new EventBus<GameEvents>();
 
 export const onSwing = (fn: Handler<GameEvents['swing']>) => events.on('swing', fn);
 export const onHit = (fn: Handler<GameEvents['hit']>) => events.on('hit', fn);
+export const onImpact = (fn: Handler<GameEvents['impact']>) => events.on('impact', fn);
 export const onLand = (fn: Handler<GameEvents['land']>) => events.on('land', fn);

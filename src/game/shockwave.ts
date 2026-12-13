@@ -1,0 +1,132 @@
+// ハンマーの地面衝撃波（PBI-15b）。'hammerShockwave' 層が ON の時だけ 'impact' を処理する。
+// 着弾点から輪が広がり（シミュレーション時間）、輪が届いた敵を 1 回だけ外へ押す（遠い敵ほど遅れる）。
+// 着弾の瞬間にカメラを下へ沈ませ、減衰振動で戻す（カメラシェイク層とは独立。前フレームの分を外してから足す）。
+// 値はすべて tuning.ts の SHOCKWAVE（毎回参照するのでスライダー/URL が次の着弾から効く）。
+import * as THREE from 'three';
+import { SHOCKWAVE as S } from '../tuning';
+import { layers } from '../engine/layers';
+import { onImpact } from '../engine/events';
+import type { Enemy } from './enemies';
+
+const LAYER = 'hammerShockwave';
+
+interface Wave {
+  x: number;
+  z: number;
+  /** 経過 (s) */
+  t: number;
+  /** 強さの倍率（溜めの強さから） */
+  scale: number;
+  mesh: THREE.Mesh;
+  /** まだ輪が届いていない敵 */
+  pending: Set<string>;
+}
+
+export class Shockwave {
+  /** 今までに押した回数（smoke 用） */
+  pushes = 0;
+  /** 押した順の記録（id と着弾からの秒数。smoke 用） */
+  readonly log: { id: string; t: number; dist: number }[] = [];
+  private waves: Wave[] = [];
+  private camT = -1;
+  private camScale = 1;
+  private camApplied = 0;
+
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly enemies: Enemy[],
+    private readonly push: (id: string, dx: number, dz: number, speed: number) => void,
+  ) {
+    onImpact(({ point, power }) => {
+      if (!layers.isOn(LAYER)) return;
+      const scale = S.powerScaleMin + (1 - S.powerScaleMin) * Math.min(1, Math.max(0, power));
+      const mesh = new THREE.Mesh(
+        new THREE.RingGeometry(1, 1, S.ringSegments),
+        new THREE.MeshBasicMaterial({ color: S.ringColor, transparent: true, opacity: S.ringOpacity, side: THREE.DoubleSide, depthWrite: false }),
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(point.x, S.ringHeight, point.z);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.waves.push({ x: point.x, z: point.z, t: 0, scale, mesh, pending: new Set(this.enemies.map((e) => e.id)) });
+      this.camT = 0;
+      this.camScale = scale;
+    });
+    layers.subscribe((id, on) => { if (id === LAYER && !on) this.clear(); });
+  }
+
+  /** 広がっている輪の数 */
+  get active(): number { return this.waves.length; }
+
+  /** 一番大きい輪の今の半径（smoke 用） */
+  get ringRadius(): number {
+    return this.waves.reduce((m, w) => Math.max(m, w.mesh.visible ? this.radiusOf(w) : 0), 0);
+  }
+
+  private radiusOf(w: Wave): number {
+    return Math.min(w.t * S.speed, S.radius * w.scale);
+  }
+
+  /** シミュレーション step（ヒットストップ中は呼ばれない = 輪も止まる） */
+  updateSim(dt: number): void {
+    if (this.camT >= 0) this.camT += dt;
+    for (const w of this.waves) {
+      w.t += dt;
+      const maxR = S.radius * w.scale;
+      const r = this.radiusOf(w);
+      for (const e of this.enemies) {
+        if (!w.pending.has(e.id)) continue;
+        const dx = e.root.position.x - w.x;
+        const dz = e.root.position.z - w.z;
+        const d = Math.hypot(dx, dz);
+        if (d > maxR) { w.pending.delete(e.id); continue; }
+        if (d > r) continue;
+        w.pending.delete(e.id);
+        const k = 1 - (1 - S.strengthFalloff) * (maxR > 0 ? d / maxR : 0);
+        this.push(e.id, dx, dz, S.strength * w.scale * k);
+        this.pushes++;
+        this.log.push({ id: e.id, t: w.t, dist: d });
+      }
+      // 見た目: 内径 = 半径 - 太さ（0 未満にしない）。広がるにつれ薄く
+      const inner = Math.max(0, r - S.ringWidth);
+      w.mesh.visible = r > 0;
+      if (r > 0) {
+        w.mesh.geometry.dispose();
+        w.mesh.geometry = new THREE.RingGeometry(inner, r, S.ringSegments);
+      }
+      (w.mesh.material as THREE.MeshBasicMaterial).opacity = S.ringOpacity * (1 - (maxR > 0 ? r / maxR : 1));
+    }
+    const done = this.waves.filter((w) => this.radiusOf(w) >= S.radius * w.scale);
+    for (const w of done) this.dispose(w);
+    if (done.length) this.waves = this.waves.filter((w) => !done.includes(w));
+  }
+
+  /** カメラの沈み込み: 前フレームの分を外してから今の分を足す（シェイクの後に呼ぶ） */
+  applyCamera(camera: THREE.Camera): void {
+    camera.position.y -= this.camApplied;
+    this.camApplied = 0;
+    if (this.camT < 0) return;
+    if (this.camT > S.cameraDuration) { this.camT = -1; return; }
+    const off = -S.cameraDip * this.camScale * Math.exp(-S.cameraDecay * this.camT) * Math.cos(2 * Math.PI * S.cameraFreq * this.camT);
+    camera.position.y += off;
+    this.camApplied = off;
+  }
+
+  /** 前フレームの沈み込みを外す（シェイクより先に呼ぶ。シェイクが基準位置を取り直しても二重にならない） */
+  removeCamera(camera: THREE.Camera): void {
+    camera.position.y -= this.camApplied;
+    this.camApplied = 0;
+  }
+
+  private dispose(w: Wave): void {
+    this.scene.remove(w.mesh);
+    w.mesh.geometry.dispose();
+    (w.mesh.material as THREE.Material).dispose();
+  }
+
+  clear(): void {
+    for (const w of this.waves) this.dispose(w);
+    this.waves = [];
+    this.camT = -1;
+  }
+}

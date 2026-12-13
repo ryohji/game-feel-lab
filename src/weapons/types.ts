@@ -97,6 +97,8 @@ export interface WeaponDef {
    * 空なら tuning.ts の初期値そのまま。
    */
   layerDefaults: Partial<Record<string, number>>;
+  /** true なら振り終わりに地面へ着弾し 'impact' イベントを出す（ハンマー。PBI-15b） */
+  groundImpact?: boolean;
   /** 連携（省略 = motion/hitShape/damage の 1 段だけ。剣・大剣はこれ） */
   chain?: WeaponChain;
 }

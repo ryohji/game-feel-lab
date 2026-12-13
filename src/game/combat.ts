@@ -218,6 +218,7 @@ export class Combat {
         this.swinging = false;
         this.player.swordPivot.visible = false;
         this.player.setThrust(0);
+        if (this.weapon.groundImpact) this.emitImpact(arc);
         if (this.chargeRatio > 0) this.setChargeRatio(0);
         this.recoveryLeft = recovery;
         const f = this.feel();
@@ -248,6 +249,15 @@ export class Combat {
     }
     this.bufferLeft = 0;
     this.linkLeft = this.weapon.chain?.linkWindow ?? 0;
+  }
+
+  /** 振り終わりの頭の位置（掃き終えた向きに判定半径だけ先）を着弾点として 'impact' を出す */
+  private emitImpact(arc: number): void {
+    const shape = this.step?.hitShape;
+    const r = shape?.kind === 'arc' ? shape.radius : 0;
+    const a = this.startAngle + arc;
+    const p = this.player.position;
+    events.emit('impact', { attackerId: this.player.id, point: { x: p.x + Math.cos(a) * r, y: 0, z: p.z - Math.sin(a) * r }, power: this.power });
   }
 
   private checkHits(swept: number, extend: number): void {

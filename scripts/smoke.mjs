@@ -435,6 +435,26 @@ try {
       const hu = await wp.evaluate(() => ({ id: window.__gfl.weapon, v: ['hammerWindup', 'hammerDuration', 'hitStopFirst'].map((id) => window.__tuning.get(id)) }));
       if (hu.id !== 'hammer' || hu.v.join() !== '0.2,0.5,11') errors.push(`URL からハンマーの調整値が復元されない ${JSON.stringify(hu)}`);
       console.log(`smoke: hammer hs=${hm.hs} windup=${hd.windup} hit=${hHit} url=${JSON.stringify(hu)}`);
+      // PBI-15b: 層 hammerShockwave OFF（既定）では輪も押しも出ない（上の 2 振りで確認）。ON で着弾点から輪が広がり、遠い敵ほど遅れて押される
+      const swOff = await wp.evaluate(() => ({ pushes: window.__shockwave.pushes, active: window.__shockwave.active }));
+      if (swOff.pushes !== 0 || swOff.active !== 0) errors.push(`hammerShockwave OFF なのに衝撃波が出た ${JSON.stringify(swOff)}`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&hammerShockwave=1&shockwaveSpeed=4`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
+      await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); });
+      await wp.keyboard.down('Space');
+      await wp.waitForTimeout(200);
+      await wp.keyboard.up('Space');
+      const ringSeen = await wp.waitForFunction(() => window.__shockwave.ringRadius > 1, null, { timeout: 3000, polling: 'raf' }).then(() => true, () => false);
+      await wp.evaluate(() => { window.__gfl.freezeFx = true; });
+      await wp.screenshot({ path: resolve(root, 'screenshots/smoke-hammer-shockwave.png') });
+      await wp.evaluate(() => { window.__gfl.freezeFx = false; });
+      await wp.waitForFunction(() => window.__shockwave.active === 0, null, { timeout: 4000 }).catch(() => {});
+      const swLog = await wp.evaluate(() => window.__shockwave.log.slice());
+      const near = swLog.reduce((a, b) => (b.dist < a.dist ? b : a), swLog[0]);
+      const far = swLog.reduce((a, b) => (b.dist > a.dist ? b : a), swLog[0]);
+      if (!ringSeen) errors.push('hammerShockwave ON で衝撃波の輪が出ない');
+      if (swLog.length < 2 || !(far.dist > near.dist && far.t > near.t)) errors.push(`衝撃波で遠い敵が近い敵より遅れて押されない ${JSON.stringify(swLog)}`);
+      console.log(`smoke: hammer shockwave ring=${ringSeen} pushes=${swLog.length} near ${near?.dist.toFixed(2)}@${near?.t.toFixed(3)}s far ${far?.dist.toFixed(2)}@${far?.t.toFixed(3)}s`);
     }
     console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; keep kb ${w5.kb}/${w6.kb}; trail ${trSword} -> ${tr.outer}; url ${w4.q}`);
     await wp.close();
@@ -663,4 +683,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');

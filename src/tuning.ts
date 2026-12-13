@@ -154,6 +154,37 @@ export const HAMMER_SWING = {
   layerDefaults: { hitStopFirst: 10, hitStopMax: 12, knockbackSpeed: 14, shakeTrauma: 0.8 } as Record<string, number>,
 };
 
+/**
+ * ハンマーの地面衝撃波（PBI-15b）。LAYERS の 'hammerShockwave' が ON の時だけ。
+ * 振り終わりに頭が地面に落ちた点（プレイヤーから HAMMER_SWING.radius 先）から輪が広がり、
+ * 輪が届いた（距離 / speed 秒後の）敵を着弾点から外へ押す。シミュレーション時間で進む（ヒットストップ中は止まる）。
+ * 溜めの強さ power（minPower..1）で半径・押す強さ・カメラを lerp(powerScaleMin, 1, power) 倍にする。
+ */
+export const SHOCKWAVE = {
+  /** 輪の最大半径 (m)。スライダー shockwaveRadius */
+  radius: 4.5,
+  /** 輪の広がる速さ (m/s)。スライダー shockwaveSpeed */
+  speed: 7,
+  /** 押す初速 (m/s)。距離で strengthFalloff まで線形に弱まる。スライダー shockwaveStrength */
+  strength: 9,
+  /** 輪の縁での押す強さの割合（中心 1 → 縁でこの値） */
+  strengthFalloff: 0.4,
+  /** 溜め最小（power = 0 相当）での倍率。power 1 で 1 倍 */
+  powerScaleMin: 0.5,
+  /** 輪の見た目: 太さ (m)・色・不透明度（広がるにつれ 0 へ）・床からの高さ・分割数 */
+  ringWidth: 0.35,
+  ringColor: 0xffd27a,
+  ringOpacity: 0.85,
+  ringHeight: 0.03,
+  ringSegments: 48,
+  /** カメラの沈み込み: 着弾で下へ dip (m) ずれ、減衰振動で戻る */
+  cameraDip: 0.22,
+  cameraFreq: 6,
+  cameraDecay: 7,
+  /** 沈み込みがこの時間 (s) を過ぎたら打ち切って基準へ戻す */
+  cameraDuration: 0.6,
+};
+
 /** 槍（PBI-14a）: 細長い柄。突きで前へ伸び、払いで扇に振る */
 export const SPEAR = {
   color: 0xb8c4a0,
@@ -248,6 +279,8 @@ export const LAYERS = [
   { id: 'uiCombo', label: '層3b コンボ表示', defaultOn: false },
   /** 槍の退き・キャンセル猶予・入力バッファ（PBI-14b）。剣・大剣には効かない */
   { id: 'spearStep', label: '槍 退き・キャンセル', defaultOn: false },
+  /** ハンマーの地面衝撃波（PBI-15b）。着弾点から輪が広がり、届いた敵を押す + カメラの沈み込み。剣・大剣・槍には効かない */
+  { id: 'hammerShockwave', label: 'ハンマー 衝撃波', defaultOn: false },
 ] as const;
 
 export type LayerId = (typeof LAYERS)[number]['id'];
@@ -628,6 +661,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'hammerChargeMin', label: 'ハンマー 最小溜め(s)', target: HAMMER_SWING, key: 'chargeMin', min: 0, max: 1, step: 0.01 },
   { id: 'hammerMinPower', label: 'ハンマー 最小溜めの強さ', target: HAMMER_SWING, key: 'minPower', min: 0, max: 1, step: 0.02 },
   { id: 'hammerDuration', label: 'ハンマー 振りの時間(s)', target: HAMMER_SWING, key: 'duration', min: 0.2, max: 1.5, step: 0.05 },
+  { id: 'shockwaveRadius', label: '衝撃波 半径', target: SHOCKWAVE, key: 'radius', min: 0.5, max: 10, step: 0.1 },
+  { id: 'shockwaveSpeed', label: '衝撃波 速さ(m/s)', target: SHOCKWAVE, key: 'speed', min: 1, max: 30, step: 0.5 },
+  { id: 'shockwaveStrength', label: '衝撃波 押す強さ', target: SHOCKWAVE, key: 'strength', min: 0, max: 20, step: 0.5 },
   { id: 'knockbackForward', label: 'ノックバック 前方寄せ', target: KNOCKBACK, key: 'forwardBias', min: 0, max: 1, step: 0.05 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];

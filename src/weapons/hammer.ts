@@ -20,4 +20,5 @@ export const hammer: WeaponDef = {
   },
   model: HAMMER,
   layerDefaults: H.layerDefaults,
+  groundImpact: true,
 };

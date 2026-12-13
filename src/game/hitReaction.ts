@@ -87,6 +87,24 @@ export class HitReaction {
     layers.subscribe((id, on) => { if (id === LAYER && !on) this.reset(); });
   }
 
+  /**
+   * 外からの押し（衝撃波など。PBI-15b）。(dx, dz) の向きに speed で押す。層2 の ON/OFF に関係なく効く
+   * （呼ぶ側の層が判定する）。層2 ON ならスクワッシュ・よろめき・フラッシュも出す。
+   */
+  push(targetId: string, dx: number, dz: number, speed: number): void {
+    const s = this.states.get(targetId);
+    if (!s) return;
+    const len = Math.hypot(dx, dz);
+    if (len > 0) { dx /= len; dz /= len; } else { dx = 1; dz = 0; }
+    s.vx = dx * speed;
+    s.vz = dz * speed;
+    s.traveled = 0;
+    if (!layers.isOn(LAYER)) return;
+    if (this.squashOn) s.squashT = 0;
+    if (this.staggerOn) { s.staggerT = 0; s.sdx = dx; s.sdz = dz; }
+    if (this.flashOn) s.flash = HIT_FLASH.duration;
+  }
+
   toggleKnockback(): void {
     this.knockbackOn = !this.knockbackOn;
     if (!this.knockbackOn) this.reset(true, false);

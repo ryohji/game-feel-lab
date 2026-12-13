@@ -20,6 +20,7 @@ import { EnemyAI } from './game/enemyAI';
 import { PlayerHitFlash } from './game/playerHitFlash';
 import { DamageNumbers } from './game/damageNumbers';
 import { ComboCounter } from './game/comboCounter';
+import { Shockwave } from './game/shockwave';
 
 const app = document.getElementById('app')!;
 
@@ -100,6 +101,10 @@ Object.assign(window, { __player: player, __enemies: enemies });
 // --- 層3a: カメラシェイク（cameraShake 層が ON のときだけ反応） ---
 const shake = new CameraShake(camera);
 (window as unknown as { __shake: typeof shake }).__shake = shake;
+
+// --- ハンマー衝撃波（hammerShockwave 層が ON のときだけ。振り終わりの着弾から輪が広がり、届いた敵を押す） ---
+const shockwave = new Shockwave(scene, enemies, (id, dx, dz, speed) => reaction.push(id, dx, dz, speed));
+(window as unknown as { __shockwave: typeof shockwave }).__shockwave = shockwave;
 
 // --- 層3b: UI フィードバック（uiFeedback 層が ON のときだけ。ダメージ数字は見た目用で体力処理なし） ---
 // パネルより先に DOM へ足す（パネルのボタンが数字より手前に来るように）
@@ -182,6 +187,7 @@ startLoop({
     if (state.attackPressed || pendingAttack) combat.tryStart();
     pendingAttack = false;
     combat.update(dt, state.attackHeld);
+    shockwave.updateSim(dt);
     reaction.updateSim(dt);
     ai.update(dt);
     debug.aiApproach = ai.count('approach');
@@ -213,8 +219,10 @@ startLoop({
     debug.flashing = reaction.flashing;
     playerHitFlash.update(realDt, debug.freezeFx);
     debug.playerFlashing = playerHitFlash.active ? 1 : 0;
+    shockwave.removeCamera(camera);
     shake.update(realDt);
     debug.shake = shake.amount;
+    shockwave.applyCamera(camera);
     damageNumbers.update(realDt, debug.freezeFx);
     debug.damageNumbers = damageNumbers.active;
     combo.update(realDt, debug.freezeFx);
