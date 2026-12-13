@@ -4,6 +4,7 @@
 // motion.windup のある武器は入力から windup 秒の溜め（判定なし・後ろへ引く）の後に振る。
 // motion.charge のある武器（ハンマー）は押している間だけ溜まり（上限 windup）、離すと振る。最小溜め未満で離したら最小溜めまで待つ。
 // 強さ（power）= minPower〜1 をダメージに掛け、hit イベントに載せる。charge.layer（'hammerCharge'）が OFF なら自動 windup（強さ 1・hit に載せない）。
+// 層 attackFacingLock（PBI-36）ON なら攻撃の向きは 1 段目の開始時に固定し、連携の段もその向き（移動入力では回らない）。
 // chain を持たない武器（剣・大剣・ハンマー）は従来どおり 1 段・硬直 0・振りの途中の入力は無視。
 // chain.step の層が ON（槍の 'spearStep'）なら: 先行入力は inputBuffer 秒で失効、硬直の残りが cancelWindow 以下で
 // 先行入力があれば硬直を切り上げて次の段へ、backstep の段は振り終わりに後方へ退く。層 OFF なら 14a と同じ。
@@ -43,6 +44,8 @@ export class Combat {
   chargeRatio = 0;
   private elapsed = 0;
   private startAngle = 0;
+  /** 攻撃開始（1 段目）時の向き。層 attackFacingLock ON なら連携の段もこれを使う */
+  private lockedFacing = 0;
   private recoveryLeft = 0;
   private linkLeft = 0;
   /** 先行入力の残り時間（0 = なし。層 OFF 時は Infinity = 振り終わりまで保持） */
@@ -102,7 +105,9 @@ export class Combat {
     this.player.setWeaponModel(this.weapon.model);
     this.player.setThrust(0);
     this.elapsed = 0;
-    this.startAngle = this.player.facing + (this.step.motion.startOffset ?? 0);
+    // 層 attackFacingLock ON: 向きは 1 段目の開始時に固定し、連携の段も同じ向き。OFF: 段ごとに読み直す（S013）
+    if (this.stepIndex === 0 || !layers.isOn('attackFacingLock')) this.lockedFacing = this.player.facing;
+    this.startAngle = this.lockedFacing + (this.step.motion.startOffset ?? 0);
     this.hitThisSwing.clear();
     this.player.swordPivot.visible = true;
     this.player.swordPivot.rotation.y = this.startAngle;

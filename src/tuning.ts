@@ -345,6 +345,8 @@ export const LAYERS = [
   { id: 'cameraAngle', label: '層4 カメラアングル', defaultOn: false },
   /** 二刀の剣舞コンボ（PBI-16b）: 連打で 3 段につながる。OFF = 16a と同じ 1 入力 1 回の多段。他武器には効かない */
   { id: 'twinCombo', label: '二刀 剣舞コンボ', defaultOn: false },
+  /** 攻撃の向き固定（PBI-36）: 攻撃開始時の向きを、振り・連携の段・硬直・連携猶予のあいだ使い続ける（移動入力では回らない）。OFF = 段ごとに player.facing を読み直す（S013）。全武器 */
+  { id: 'attackFacingLock', label: '攻撃の向き固定', defaultOn: true },
 ] as const;
 
 /**

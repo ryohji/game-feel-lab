@@ -70,7 +70,9 @@ try {
   const before = await L();
   if (!before) errors.push('window.__layers がない');
   else {
-    if (Object.values(before).some(Boolean)) errors.push(`既定で ON の層がある: ${JSON.stringify(before)}`);
+    // 既定 ON はベースラインの修正として入れた層だけ（PBI-36 attackFacingLock）
+    const defaultOnIds = ['attackFacingLock'];
+    if (Object.entries(before).some(([id, on]) => on !== defaultOnIds.includes(id))) errors.push(`既定の ON/OFF が想定と違う: ${JSON.stringify(before)}`);
     await page.click('button[data-layer="hitFeedback"]');
     const after = await L();
     if (!after.hitFeedback) errors.push('トグルクリックで hitFeedback が ON にならない');
@@ -368,6 +370,31 @@ try {
     if (!thrustHit) errors.push(`槍の突きが遠い敵（${far.id} 距離 ${far.d.toFixed(2)}）に当たらない`);
     if (!swept) errors.push(`突きの後に続けて入力しても払いが出ない ${JSON.stringify(await wp.evaluate(() => ({ s: window.__gfl.swings, step: window.__gfl.attackStep })))}`);
     console.log(`smoke: spear thrust -> ${far.id} d=${far.d.toFixed(2)} hit=${thrustHit} chain=${swept}`);
+    // PBI-36: 槍で右へ突き → 上を押し続けながら払いへ連携。層 attackFacingLock ON なら開始時と終了時の攻撃の向きの差 0、OFF（S013）は払いが上を向く
+    const facingRun = async (lock) => {
+      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&attackFacingLock=${lock ? 1 : 0}`);
+      await wp.waitForTimeout(300);
+      await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); window.__player.facing = 0; });
+      const s0 = await wp.evaluate(() => window.__gfl.swings);
+      await wp.keyboard.press('Space');
+      await wp.waitForFunction((s) => window.__gfl.swings > s, s0, { timeout: 1000, polling: 'raf' }).catch(() => {});
+      const start = await wp.evaluate(() => window.__gfl.attackFacing);
+      await wp.keyboard.down('ArrowUp');
+      await wp.waitForTimeout(60);
+      await wp.keyboard.press('Space');
+      const chained = await wp.waitForFunction(() => window.__gfl.attackStep === 1, null, { timeout: 1500, polling: 'raf' }).then(() => true, () => false);
+      await wp.waitForTimeout(500);
+      await wp.keyboard.up('ArrowUp');
+      const end = await wp.evaluate(() => ({ a: window.__gfl.attackFacing, body: window.__player.facing }));
+      return { chained, start, end: end.a, body: end.body, diff: Math.abs(end.a - start) };
+    };
+    const lockOn = await facingRun(true);
+    const lockOff = await facingRun(false);
+    if (!lockOn.chained || !lockOff.chained) errors.push(`PBI-36 槍の払いへ連携しない ${JSON.stringify({ lockOn, lockOff })}`);
+    if (!(Math.abs(lockOn.body - Math.PI / 2) < 1e-6)) errors.push(`PBI-36 上移動で体の向きが上にならない body=${lockOn.body}`);
+    if (lockOn.diff !== 0) errors.push(`PBI-36 層 ON で攻撃の向きが変わった start=${lockOn.start} end=${lockOn.end}`);
+    if (!(Math.abs(lockOff.end - Math.PI / 2) < 1e-6)) errors.push(`PBI-36 層 OFF で S013 と同じ（払いが上向き）にならない ${JSON.stringify(lockOff)}`);
+    console.log(`smoke: attackFacingLock ON start=${lockOn.start.toFixed(4)} end=${lockOn.end.toFixed(4)} diff=${lockOn.diff.toFixed(4)} body=${lockOn.body.toFixed(4)} | OFF start=${lockOff.start.toFixed(4)} end=${lockOff.end.toFixed(4)} diff=${lockOff.diff.toFixed(4)}`);
     // PBI-14c: 槍の layerDefaults（仮値）が効き、判定スライダーが URL で復元され、短くすると遠い敵に届かない
     const spDef = await wp.evaluate(() => ({ hs: window.__tuning.get('hitStopFirst'), kf: window.__tuning.get('knockbackForward') }));
     if (spDef.hs !== 2 || spDef.kf !== 0.7) errors.push(`槍の layerDefaults が適用されない ${JSON.stringify(spDef)}`);
