@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { CAMERA, ENEMY_AI, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER, URL_SHARE } from './tuning';
+import { CAMERA, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER, URL_SHARE } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input } from './engine/input';
 import { Player } from './game/player';
 import { spawnEnemies } from './game/enemies';
 import { Combat } from './game/combat';
-import { currentWeapon } from './weapons';
+import { currentWeapon, cycleWeapon, onWeaponChange } from './weapons';
+import { createWeaponSwitcher } from './game/weaponSwitcher';
 import { createHud } from './game/hud';
 import { layers } from './engine/layers';
 import { createLayerPanel } from './game/layerPanel';
@@ -69,7 +70,7 @@ const combat = new Combat(player, enemies);
 const updateHud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, weapon: currentWeapon().id, freezeFx: false };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, weapon: currentWeapon().id, weaponLength: 0, freezeFx: false };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -102,6 +103,9 @@ const shake = new CameraShake(camera);
 const damageNumbers = new DamageNumbers(app, camera);
 // コンボ表示（uiCombo 層）: 左上に連続ヒット数と猶予バー
 const combo = new ComboCounter(app);
+// 武器切替（PC: Q キー、スマホ: 左上のボタン）。振っていなければ即メッシュを作り直す（振り中は次の振り始めで追いつく）
+createWeaponSwitcher(app);
+onWeaponChange((w) => { if (!combat.isSwinging) player.setWeaponModel(w.model); });
 let lastRender = performance.now();
 let pendingAttack = false;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
@@ -143,7 +147,7 @@ createLayerPanel(app, [{
   label: () => (reaction.staggerOn ? STAGGER.labels.on : STAGGER.labels.off),
   onClick: () => reaction.toggleStagger(),
   value: () => onOff(reaction.staggerOn),
-}]);
+}], [{ id: WEAPON.urlKey, value: () => currentWeapon().id, onClick: () => { cycleWeapon(); } }]);
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 (window as unknown as { __layers: typeof layers }).__layers = layers;
 (window as unknown as { __hitFeedbackParts: typeof hitFeedbackParts }).__hitFeedbackParts = hitFeedbackParts;
@@ -176,6 +180,7 @@ startLoop({
     debug.hits = combat.hits;
     debug.swings = combat.swings;
     debug.weapon = currentWeapon().id;
+    debug.weaponLength = (player.sword.geometry as THREE.BoxGeometry).parameters.width;
     updateHud(combat.hits);
   },
   render: () => {

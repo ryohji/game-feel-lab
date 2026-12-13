@@ -93,6 +93,39 @@ export const SWING = {
 export const WEAPON = {
   /** 起動時の武器 id */
   defaultId: 'sword',
+  /** 武器切替キー（PC）。押すたびに登録順で次の武器へ */
+  switchKeys: ['KeyQ'],
+  /** URL 共有のキー（?weapon=greatsword） */
+  urlKey: 'weapon',
+};
+
+/** 大剣（仮）: 切替確認用の 2 本目。剣より長く重い（遅い・広い・強い） */
+export const GREATSWORD = {
+  color: 0x8f6a3a,
+  length: 2.4,
+  width: 0.22,
+  thickness: 0.1,
+  handleOffset: 0.3,
+  height: 0.8,
+};
+
+export const GREATSWING = {
+  duration: 0.6,
+  arc: Math.PI * 2,
+  radius: 3.0,
+  damage: 2,
+  /** 切替時に適用する調整値（TUNING_SLIDERS の id → 値）。重い手応え寄り */
+  layerDefaults: { hitStopFirst: 6, knockbackSpeed: 10, shakeTrauma: 0.55 } as Record<string, number>,
+};
+
+/** 武器切替ボタン（PC・スマホ共通）。スマホ幅でもコンボ表示（左上）・層パネル（右上）・ボトムシート・右端の攻撃タップ領域と重ならない位置 */
+export const WEAPON_UI = {
+  /** 画面左からの位置と、上からの位置（コンボ表示の最大サイズ × ヒット時のポップ拡大でも重ならない高さ） */
+  left: '8px',
+  top: '132px',
+  /** ラベル（武器名の前）と PC 用のキー表示 */
+  labelPrefix: '武器: ',
+  keyHint: ' [Q]',
 };
 
 export const ENEMIES = {

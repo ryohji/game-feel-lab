@@ -1,9 +1,10 @@
 // プレイヤー: 移動と向き。武器のメッシュ（起動時の武器の model）はここで持ち、回転は combat が決める。
-// 12b で武器を切り替える時はメッシュの寸法・色を作り直す必要がある。
+// 武器を切り替えたら setWeaponModel でメッシュの寸法・色を作り直す（振りの途中は combat が振り終わりまで待つ）。
 import * as THREE from 'three';
 import { PLAYER } from '../tuning';
 import { currentWeapon } from '../weapons';
 import type { InputState } from '../engine/input';
+import type { WeaponModel } from '../weapons/types';
 import { makeCapsule } from './capsule';
 
 export class Player {
@@ -11,22 +12,41 @@ export class Player {
   readonly root: THREE.Group;
   /** 剣の回転軸（rotation.y が剣の角度。0 = +X、反時計回り） */
   readonly swordPivot = new THREE.Group();
-  readonly sword: THREE.Mesh;
+  sword: THREE.Mesh;
+  /** 今のメッシュの元になった見た目 */
+  private model: WeaponModel;
   /** 向き（ラジアン。0 = +X、反時計回り＝画面上方向が +π/2） */
   facing = PLAYER.initialFacing;
 
   constructor() {
     this.root = makeCapsule(PLAYER);
-    const m = currentWeapon().model;
-    this.sword = new THREE.Mesh(
-      new THREE.BoxGeometry(m.length, m.thickness, m.width),
-      new THREE.MeshStandardMaterial({ color: m.color }),
-    );
-    this.sword.position.x = m.handleOffset + m.length / 2;
-    this.swordPivot.position.y = m.height;
+    this.model = currentWeapon().model;
+    this.sword = Player.makeWeaponMesh(this.model);
+    this.swordPivot.position.y = this.model.height;
     this.swordPivot.add(this.sword);
     this.swordPivot.visible = false;
     this.root.add(this.swordPivot);
+  }
+
+  private static makeWeaponMesh(m: WeaponModel): THREE.Mesh {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(m.length, m.thickness, m.width),
+      new THREE.MeshStandardMaterial({ color: m.color }),
+    );
+    mesh.position.x = m.handleOffset + m.length / 2;
+    return mesh;
+  }
+
+  /** 武器の見た目を差し替える（同じ model なら何もしない）。古いメッシュは破棄する */
+  setWeaponModel(m: WeaponModel): void {
+    if (m === this.model) return;
+    this.model = m;
+    this.swordPivot.remove(this.sword);
+    this.sword.geometry.dispose();
+    (this.sword.material as THREE.Material).dispose();
+    this.sword = Player.makeWeaponMesh(m);
+    this.swordPivot.position.y = m.height;
+    this.swordPivot.add(this.sword);
   }
 
   get position(): THREE.Vector3 {

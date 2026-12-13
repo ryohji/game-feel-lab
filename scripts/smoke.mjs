@@ -42,6 +42,7 @@ try {
     // 配置は剣の半径の内外が混在: 1 振りで一部だけ当たる（全員同時ヒットしない）
     if (gfl.stoppedSteps !== 0 || gfl.sparks !== 0 || gfl.trail !== 0 || gfl.flashing !== 0 || gfl.displaced !== 0 || gfl.deformed !== 0 || gfl.damageNumbers !== 0 || gfl.combo !== 0) errors.push(`層OFF なのにフィードバックが動いた ${JSON.stringify(gfl)}`);
     if (!(gfl.hits >= 1 && gfl.hits < TOTAL_ENEMIES)) errors.push(`hits=${gfl.hits} (1..${TOTAL_ENEMIES - 1} を期待)`);
+    if (gfl.hits !== 3) errors.push(`既定（剣・全層 OFF）の当たり数が従来と違う hits=${gfl.hits} (3 を期待)`);
     console.log(`smoke: weapon=${gfl.weapon} swings=${gfl.swings} hits=${gfl.hits}`);
   }
   // 層トグル: 既定 OFF → ボタンクリックで ON → スクショ（層 ON）→ API で OFF に戻す
@@ -206,6 +207,49 @@ try {
     console.log(`smoke: enemyAI attacked=${attacked} playerFlash=${pflash} interrupted=${interrupted.map((e) => e.id)}`);
     await ap.close();
   }
+  // 武器切替（PBI-12b）PC: Q キーで大剣（仮）→ メッシュ作り直し・layerDefaults 適用・URL に載る。もう一度 Q で剣に戻り値も戻る
+  {
+    const wp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    wp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(weapon): ${m.text()}`); });
+    wp.on('pageerror', (e) => errors.push(`pageerror(weapon): ${e.message}`));
+    await wp.goto(pathToFileURL(html).href);
+    await wp.waitForTimeout(500);
+    const W = () => wp.evaluate(() => ({ id: window.__gfl.weapon, len: window.__gfl.weaponLength, hs: window.__tuning.get('hitStopFirst'), kb: window.__tuning.get('knockbackSpeed'), q: window.__urlState.query(), label: document.querySelector('button[data-option="weaponSwitch"]').textContent }));
+    const w0 = await W();
+    if (w0.id !== 'sword' || w0.q !== '') errors.push(`既定の武器が剣でない/URL が空でない ${JSON.stringify(w0)}`);
+    await wp.keyboard.press('KeyQ');
+    await wp.waitForTimeout(100);
+    const w1 = await W();
+    if (w1.id !== 'greatsword') errors.push(`Q キーで武器が切り替わらない ${JSON.stringify(w1)}`);
+    if (!(w1.len > w0.len)) errors.push(`切替で武器メッシュが作り直されない len ${w0.len} -> ${w1.len}`);
+    if (w1.hs !== 6 || w1.kb !== 10) errors.push(`切替で layerDefaults が適用されない ${JSON.stringify(w1)}`);
+    if (!w1.label.includes('大剣')) errors.push(`切替ボタンの表示が更新されない ${w1.label}`);
+    if (new URLSearchParams(w1.q).get('weapon') !== 'greatsword') errors.push(`URL に武器が載らない q=${w1.q}`);
+    const h0 = await wp.evaluate(() => window.__gfl.hits);
+    await wp.keyboard.press('Space');
+    await wp.waitForTimeout(150);
+    await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-pc.png') });
+    // 振り途中で剣に戻す: 見た目は振り終わるまで大剣のまま、次の振りで剣になる
+    await wp.keyboard.press('KeyQ');
+    const midLen = await wp.evaluate(() => window.__gfl.weaponLength);
+    await wp.waitForTimeout(700);
+    const w2 = await W();
+    const h1 = await wp.evaluate(() => window.__gfl.hits);
+    if (!(h1 - h0 >= 1)) errors.push(`大剣で振っても当たらない hits ${h0} -> ${h1}`);
+    if (midLen !== w1.len) errors.push(`振りの途中で武器メッシュが変わった ${w1.len} -> ${midLen}`);
+    if (w2.id !== 'sword' || w2.hs !== w0.hs || w2.kb !== w0.kb || w2.q !== '') errors.push(`剣に戻すと値・URL が戻らない ${JSON.stringify(w2)}`);
+    await wp.keyboard.press('Space');
+    await wp.waitForTimeout(100);
+    const w3 = await W();
+    if (w3.len !== w0.len) errors.push(`剣に戻した後の振りで剣のメッシュにならない len=${w3.len}`);
+    // URL 共有: ?weapon=greatsword&hitStopFirst=2 → 大剣 + URL のスライダー値が layerDefaults より優先
+    await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&hitStopFirst=2`);
+    await wp.waitForTimeout(300);
+    const w4 = await W();
+    if (w4.id !== 'greatsword' || w4.hs !== 2 || w4.kb !== 10 || !(w4.len > w0.len)) errors.push(`URL から武器が復元されない ${JSON.stringify(w4)}`);
+    console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; url ${w4.q}`);
+    await wp.close();
+  }
   // スマホ幅・タッチ: 調整値パネルを閉じた状態/開いた状態で、右下タップで攻撃が出る（パネルがタップを吸わない）
   const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
   const mp = await ctx.newPage();
@@ -305,6 +349,42 @@ try {
     if (overlap(comboBox, await dp.locator(sel).boundingBox())) errors.push(`コンボが層ボタン ${id} に重なる ${JSON.stringify(comboBox)}`);
   }
   if (mCombo) await dp.screenshot({ path: resolve(root, 'screenshots/smoke-combo-mobile.png') });
+  // 武器切替（PBI-12b）スマホ: ボタンのタップで切替。ボタンはコンボ（最大サイズ・ポップ中）・ボトムシート・層ボタン・右端の攻撃タップ領域と重ならない
+  {
+    const wbtn = 'button[data-option="weaponSwitch"]';
+    if (!(await dp.isVisible(wbtn))) errors.push('スマホ幅で武器切替ボタンが出ていない');
+    const wBox = await dp.locator(wbtn).boundingBox();
+    // コンボの最悪サイズ（数字の最大文字サイズ × ポップ拡大）を作って測る
+    const comboMax = await dp.evaluate(() => {
+      const box = document.querySelector('[data-ui="combo"]');
+      const num = box.firstElementChild;
+      const prev = [box.style.display, box.style.transform, num.style.fontSize, num.textContent];
+      box.style.display = 'block'; box.style.transform = 'scale(1.4)'; num.style.fontSize = `${34 * 1.5}px`; num.textContent = '99';
+      const r = box.getBoundingClientRect();
+      [box.style.display, box.style.transform, num.style.fontSize, num.textContent] = prev;
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+    if (overlap(wBox, comboMax)) errors.push(`武器ボタンがコンボ表示（最大）に重なる btn=${JSON.stringify(wBox)} combo=${JSON.stringify(comboMax)}`);
+    if (overlap(wBox, sheet)) errors.push(`武器ボタンがボトムシートに重なる ${JSON.stringify(wBox)}`);
+    if (wBox && wBox.x + wBox.width > 390 - 64) errors.push(`武器ボタンが右端の攻撃タップ領域に掛かる ${JSON.stringify(wBox)}`);
+    for (const sel of ['button[data-option="layersToggle"]', 'button[data-option="tuningToggle"]', 'button[data-layer="hitFeedback"]']) {
+      if (overlap(wBox, await dp.locator(sel).boundingBox())) errors.push(`武器ボタンが ${sel} に重なる`);
+    }
+    await dp.tap('button[data-option="layersToggle"]'); // 層ボタン列を閉じる
+    await dp.evaluate(() => { window.__gfl.freezeFx = false; });
+    const sw = await dp.evaluate(() => window.__gfl.swings);
+    await dp.tap(wbtn);
+    await dp.waitForTimeout(100);
+    const mw = await dp.evaluate(() => ({ id: window.__gfl.weapon, swings: window.__gfl.swings, label: document.querySelector('button[data-option="weaponSwitch"]').textContent }));
+    if (mw.id !== 'greatsword') errors.push(`スマホでボタンをタップしても武器が切り替わらない ${JSON.stringify(mw)}`);
+    if (mw.swings !== sw) errors.push('武器ボタンのタップで攻撃が出た');
+    if (mw.label.includes('[Q]')) errors.push(`スマホ幅でキー表示が出ている ${mw.label}`);
+    await dp.tap('button[data-option="tuningToggle"]'); // ボトムシートを開いた状態で撮る
+    await dp.touchscreen.tap(360, 650);
+    await dp.waitForTimeout(200);
+    await dp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-mobile.png') });
+    console.log(`smoke: weapon mobile btn=${JSON.stringify(wBox)} comboMax=${JSON.stringify(comboMax)} -> ${mw.id}`);
+  }
   console.log(`smoke: mobile combo ${JSON.stringify(comboBox)}`);
   console.log(`smoke: mobile sheet ${JSON.stringify(sheet)}`);
   await dp.close();
@@ -318,4 +398,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-mobile.png');

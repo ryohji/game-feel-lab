@@ -3,7 +3,8 @@
 // ボタンはキャンバス外の要素なので攻撃入力にはならない。
 import { LAYERS, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U } from '../tuning';
 import { layers } from '../engine/layers';
-import { applyState, captureDefaults, encodeState, shareUrl } from './urlState';
+import { applyState, captureDefaults, encodeState, shareUrl, type ShareableOption } from './urlState';
+import { onWeaponChange } from '../weapons';
 
 /** 層トグル以外の切替ボタン（例: ヒットストップの停止モード） */
 export interface PanelOption {
@@ -17,11 +18,16 @@ export interface PanelOption {
 /** スマホ幅か（MOBILE_PANEL.maxWidth 以下）。回転・リサイズで切り替わる */
 const mobileQuery = (): MediaQueryList => window.matchMedia(`(max-width: ${M.maxWidth}px)`);
 
-export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = []): void {
+/**
+ * shareOnly: パネルにボタンを出さず URL 共有だけに載せる切替（例: 武器。専用ボタンは別にある）。
+ * 層ボタンの切替より先に反映する（武器の layerDefaults の後に URL のスライダー値で上書きするため、スライダーは最後）。
+ */
+export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [], shareOnly: ShareableOption[] = []): void {
+  const shared: ShareableOption[] = [...shareOnly, ...options];
   // 既定値を控えてから URL のクエリを反映する（ボタン・スライダーは反映後の値で描く）
-  const defaults = captureDefaults(options);
-  applyState(window.location.search, options);
-  const currentQuery = () => encodeState(options, defaults);
+  const defaults = captureDefaults(shared);
+  applyState(window.location.search, shared);
+  const currentQuery = () => encodeState(shared, defaults);
   (window as unknown as { __urlState: { query: () => string; url: () => string } }).__urlState = {
     query: currentQuery, url: () => shareUrl(currentQuery()),
   };
@@ -180,6 +186,9 @@ function createTuningSliders(
   });
   body.appendChild(reset);
   body.appendChild(createShareButton(currentQuery));
+
+  // 武器切替で layerDefaults が適用されたらスライダー表示を追従させる
+  onWeaponChange(() => refreshers.forEach((r) => r()));
 
   // テスト用: 現在値の参照
   (window as unknown as { __tuning: { get: (id: string) => number | undefined } }).__tuning = {

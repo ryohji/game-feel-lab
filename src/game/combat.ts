@@ -28,6 +28,8 @@ export class Combat {
     if (this.swinging) return;
     this.swinging = true;
     this.weapon = currentWeapon();
+    // 振りの途中で切り替えた場合はここで見た目が追いつく
+    this.player.setWeaponModel(this.weapon.model);
     this.elapsed = 0;
     this.startAngle = this.player.facing;
     this.hitThisSwing.clear();
