@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER } from './tuning';
+import { CAMERA, ENEMY_AI, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input } from './engine/input';
 import { Player } from './game/player';
@@ -14,6 +14,7 @@ import { SwordTrail } from './game/swordTrail';
 import { Sfx } from './game/sfx';
 import { HitReaction } from './game/hitReaction';
 import { CameraShake } from './game/cameraShake';
+import { EnemyAI } from './game/enemyAI';
 
 const app = document.getElementById('app')!;
 
@@ -64,7 +65,7 @@ const combat = new Combat(player, enemies);
 const updateHud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, freezeFx: false };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, freezeFx: false };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -77,6 +78,10 @@ const sfx = new Sfx();
 const reaction = new HitReaction(enemies, (id) => (id === player.id ? player.position : undefined));
 (window as unknown as { __reaction: typeof reaction }).__reaction = reaction;
 
+// --- 層0: 敵の簡易 AI（既定 OFF。ノックバック中は動かさない） ---
+const ai = new EnemyAI(enemies, () => player.position, { isBusy: (id) => reaction.isKnockedBack(id) });
+(window as unknown as { __ai: typeof ai }).__ai = ai;
+
 // --- 層3a: カメラシェイク（cameraShake 層が ON のときだけ反応） ---
 const shake = new CameraShake(camera);
 (window as unknown as { __shake: typeof shake }).__shake = shake;
@@ -85,7 +90,11 @@ let pendingAttack = false;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
 
 // フィール層トグル（テスト用に window.__layers も公開）
-createLayerPanel(app, [...hitFeedbackParts.ids().map((p) => ({
+createLayerPanel(app, [{
+  id: 'enemyAI',
+  label: () => (ai.enabled ? ENEMY_AI.labels.on : ENEMY_AI.labels.off),
+  onClick: () => ai.toggle(),
+}, ...hitFeedbackParts.ids().map((p) => ({
   id: p,
   label: () => hitFeedbackParts.label(p),
   onClick: () => hitFeedbackParts.toggle(p),
@@ -132,6 +141,9 @@ startLoop({
     pendingAttack = false;
     combat.update(dt);
     reaction.updateSim(dt);
+    ai.update(dt);
+    debug.aiApproach = ai.count('approach');
+    debug.aiTelegraph = ai.count('telegraph');
     debug.displaced = reaction.displaced;
     debug.deformed = reaction.deformed;
     debug.hits = combat.hits;

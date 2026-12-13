@@ -314,6 +314,28 @@ export const CAMERA_SHAKE = {
   seeds: [11, 37, 73],
 };
 
+/** 敵の簡易 AI（層0 の基礎挙動。既定 OFF = S005 までの静止した敵） */
+export const ENEMY_AI = {
+  /** 既定の ON/OFF */
+  defaultOn: false,
+  /** 接近速度 (m/s) */
+  approachSpeed: 1.6,
+  /** プレイヤーとの中心間距離がこれ以下で止まり、予兆に入る (m) */
+  stopDistance: 1.4,
+  /** 停止距離からこれだけ離れたら予兆を中断して再接近する（境界でのばたつき防止） (m) */
+  resumeMargin: 0.15,
+  /** 予兆の長さ (s)。終わると攻撃フック（PBI-13b で実装）を呼ぶ */
+  telegraphTime: 0.8,
+  /** 予兆後、次の判断までの待ち時間 (s)（攻撃が入るまでの仮の間） */
+  recoverTime: 0.6,
+  /** 予兆の色（予兆の進行に合わせて元の色からこの色へ寄せる） */
+  telegraphColor: 0xff6a00,
+  /** 予兆中の点滅周波数 (Hz) と点滅で戻す色の割合（0 = 点滅なし） */
+  telegraphPulseHz: 6,
+  telegraphPulseAmount: 0.35,
+  labels: { on: '敵 AI: ON', off: '敵 AI: OFF' },
+};
+
 /** 調整値スライダー（フィール層パネルの折りたたみ内）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
 export interface TuningSliderDef {
   id: string;
@@ -330,6 +352,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'hitStopMax', label: 'ヒットストップ上限(step)', target: HIT_STOP, key: 'maxStepsPerSwing', min: 0, max: 20, step: 1 },
   { id: 'knockbackSpeed', label: 'ノックバック初速', target: KNOCKBACK, key: 'speed', min: 0, max: 20, step: 0.5 },
   { id: 'knockbackMaxDist', label: 'ノックバック最大距離', target: KNOCKBACK, key: 'maxDistance', min: 0, max: 3, step: 0.05 },
+  { id: 'aiApproachSpeed', label: '敵 接近速度', target: ENEMY_AI, key: 'approachSpeed', min: 0, max: 6, step: 0.1 },
+  { id: 'aiStopDistance', label: '敵 停止距離', target: ENEMY_AI, key: 'stopDistance', min: 0.5, max: 4, step: 0.05 },
+  { id: 'aiTelegraphTime', label: '敵 予兆時間(s)', target: ENEMY_AI, key: 'telegraphTime', min: 0.1, max: 3, step: 0.05 },
   { id: 'squashAmount', label: 'スクワッシュ量', target: SQUASH, key: 'amount', min: 0, max: 0.8, step: 0.02 },
   { id: 'staggerAngle', label: 'よろめき角度(rad)', target: STAGGER, key: 'angle', min: 0, max: 1, step: 0.01 },
   { id: 'shakeTrauma', label: 'シェイク加算/ヒット', target: CAMERA_SHAKE, key: 'traumaPerHit', min: 0, max: 1, step: 0.05 },

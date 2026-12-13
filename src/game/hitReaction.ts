@@ -106,6 +106,12 @@ export class HitReaction {
     return n;
   }
 
+  /** ノックバックで動かされている最中か（敵 AI はこの間は動かさない） */
+  isKnockedBack(id: string): boolean {
+    const s = this.states.get(id);
+    return !!s && (s.vx !== 0 || s.vz !== 0);
+  }
+
   /** 元位置から動いている敵の数（デバッグ用） */
   get displaced(): number {
     let n = 0;
