@@ -7,6 +7,8 @@ export interface InputState {
   moveY: number;
   /** このフレームで攻撃が押されたか（consumeAttack で消費） */
   attackPressed: boolean;
+  /** 攻撃キー/右半分のタッチを押し続けているか（溜め武器の「離したら振る」判定。PBI-15c） */
+  attackHeld: boolean;
 }
 
 const KEY_DIRS: Record<string, [number, number]> = {
@@ -20,6 +22,8 @@ export class Input {
   private keys = new Set<string>();
   private attackQueued = false;
   private stickId: number | null = null;
+  /** 押している攻撃タッチの pointerId */
+  private attackPointers = new Set<number>();
   private stickOrigin = { x: 0, y: 0 };
   private stick = { x: 0, y: 0 };
 
@@ -56,7 +60,8 @@ export class Input {
     if (len > 1) { x /= len; y /= len; }
     const attackPressed = this.attackQueued;
     this.attackQueued = false;
-    return { moveX: x, moveY: y, attackPressed };
+    const attackHeld = this.attackPointers.size > 0 || INPUT.attackKeys.some((k) => this.keys.has(k));
+    return { moveX: x, moveY: y, attackPressed, attackHeld };
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -67,7 +72,7 @@ export class Input {
 
   private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
 
-  private onBlur = () => { this.keys.clear(); this.stickId = null; };
+  private onBlur = () => { this.keys.clear(); this.stickId = null; this.attackPointers.clear(); };
 
   private onPointerDown = (e: PointerEvent) => {
     if (e.pointerType === 'mouse') return; // マウスはキーボード操作を想定
@@ -78,6 +83,7 @@ export class Input {
       this.stick = { x: 0, y: 0 };
     } else if (!isLeft) {
       this.attackQueued = true;
+      this.attackPointers.add(e.pointerId);
     }
   };
 
@@ -93,6 +99,7 @@ export class Input {
   };
 
   private onPointerUp = (e: PointerEvent) => {
+    this.attackPointers.delete(e.pointerId);
     if (e.pointerId !== this.stickId) return;
     this.stickId = null;
     this.stick = { x: 0, y: 0 };

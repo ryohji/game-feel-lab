@@ -407,14 +407,28 @@ try {
         return { d: Math.hypot(n.dx, n.dz), windup: window.__tuning.get('hammerWindup'), swings: window.__gfl.swings, hits: window.__gfl.hits };
       });
       if (!(hd.d < 2.6)) errors.push(`ハンマーの半径内に敵がいない d=${hd.d}`);
-      await wp.keyboard.press('Space');
-      await wp.waitForTimeout(Math.max(0, hd.windup * 1000 - 200));
-      const mid = await wp.evaluate(() => ({ swings: window.__gfl.swings, hits: window.__gfl.hits }));
-      if (mid.swings !== hd.swings || mid.hits !== hd.hits) errors.push(`ハンマーの溜めの間に振り/ヒットが出た ${JSON.stringify(mid)}`);
+      // PBI-15c: 押し続けで溜め、離して振る。溜め上限を過ぎても押している間は振らない。溜め切り = power 1
+      await wp.keyboard.down('Space');
+      await wp.waitForTimeout(hd.windup * 1000 + 250);
+      const mid = await wp.evaluate(() => ({ swings: window.__gfl.swings, hits: window.__gfl.hits, charge: window.__gfl.charge }));
+      if (mid.swings !== hd.swings || mid.hits !== hd.hits) errors.push(`ハンマーの溜め（押している間）に振り/ヒットが出た ${JSON.stringify(mid)}`);
+      if (mid.charge !== 1) errors.push(`ハンマーが溜め切りにならない charge=${mid.charge}`);
+      await wp.screenshot({ path: resolve(root, 'screenshots/smoke-hammer-charge.png') });
+      await wp.keyboard.up('Space');
       const hHit = await wp.waitForFunction((h) => window.__gfl.hits > h, hd.hits, { timeout: 2500, polling: 'raf' }).then(() => true, () => false);
       await wp.screenshot({ path: resolve(root, 'screenshots/smoke-hammer.png') });
-      const hEnd = await wp.evaluate(() => window.__gfl.swings);
-      if (!hHit || hEnd !== hd.swings + 1) errors.push(`ハンマーの 1 振りが当たらない hit=${hHit} swings ${hd.swings} -> ${hEnd}`);
+      const hFull = await wp.evaluate(() => ({ swings: window.__gfl.swings, power: window.__gfl.power }));
+      if (!hHit || hFull.swings !== hd.swings + 1) errors.push(`ハンマーの 1 振りが当たらない hit=${hHit} swings ${hd.swings} -> ${hFull.swings}`);
+      if (hFull.power !== 1) errors.push(`溜め切りの振りが最大の強さでない power=${hFull.power}`);
+      // 短押し: 最小溜めで振り、強さが minPower（溜め切りより弱い）
+      await wp.waitForFunction(() => window.__gfl.charge === 0, null, { timeout: 3000 }).catch(() => {});
+      await wp.waitForTimeout(500);
+      const sh0 = await wp.evaluate(() => ({ swings: window.__gfl.swings, min: window.__tuning.get('hammerMinPower') }));
+      await wp.keyboard.press('Space');
+      const shortSwung = await wp.waitForFunction((s) => window.__gfl.swings > s, sh0.swings, { timeout: 1500, polling: 'raf' }).then(() => true, () => false);
+      const shortPow = await wp.evaluate(() => window.__gfl.power);
+      if (!shortSwung || !(Math.abs(shortPow - sh0.min) < 1e-6 && shortPow < hFull.power)) errors.push(`短押しで弱い振りにならない swung=${shortSwung} power=${shortPow} min=${sh0.min}`);
+      console.log(`smoke: hammer charge full power=${hFull.power} short power=${shortPow}`);
       // URL 共有: 溜め・振りの時間・ヒットストップが復元される
       await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&hammerWindup=0.2&hammerDuration=0.5&hitStopFirst=11`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
@@ -497,6 +511,26 @@ try {
   const q0 = await mp.evaluate(() => window.__urlState && window.__urlState.query());
   if (q0 !== '') errors.push(`クエリなしで既定値になっていない query=${q0}`);
   const query = 'hitFeedback=1&cameraShake=1&enemyAI=1&sparks=0&hitStopMode=keepMove&knockbackSpeed=12&aiTelegraphTime=1.5&bogus=3&hitStopFirst=abc&hitReaction=maybe&stagger=xyz';
+  // PBI-15c: スマホ（390px）でタップ長押し → 溜め → 離して振る。溜め中のハンマーの形をスクショ
+  {
+    const hp2 = await ctx.newPage();
+    hp2.on('pageerror', (e) => errors.push(`pageerror(hammer-mobile): ${e.message}`));
+    await hp2.goto(`${pathToFileURL(html).href}?weapon=hammer`);
+    await hp2.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
+    await hp2.waitForTimeout(300);
+    const cdp = await ctx.newCDPSession(hp2);
+    const s0 = await hp2.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); return { swings: window.__gfl.swings, windup: window.__tuning.get('hammerWindup') }; });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 360, y: 650 }] });
+    await hp2.waitForTimeout(s0.windup * 1000 + 250);
+    const held = await hp2.evaluate(() => ({ swings: window.__gfl.swings, charge: window.__gfl.charge }));
+    await hp2.screenshot({ path: resolve(root, 'screenshots/smoke-hammer-mobile.png') });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const swung = await hp2.waitForFunction((s) => window.__gfl.swings > s, s0.swings, { timeout: 1500, polling: 'raf' }).then(() => true, () => false);
+    const pw = await hp2.evaluate(() => window.__gfl.power);
+    if (held.swings !== s0.swings || held.charge !== 1 || !swung || pw !== 1) errors.push(`スマホの長押しで溜め→離して振るにならない ${JSON.stringify({ held, swung, pw })}`);
+    console.log(`smoke: hammer mobile hold charge=${held.charge} swung=${swung} power=${pw}`);
+    await hp2.close();
+  }
   const up = await ctx.newPage();
   up.on('pageerror', (e) => errors.push(`pageerror(url): ${e.message}`));
   up.on('console', (m) => { if (m.type() === 'error') errors.push(`console(url): ${m.text()}`); });
@@ -629,4 +663,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-hammer.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');

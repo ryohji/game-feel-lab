@@ -1,7 +1,9 @@
 // 攻撃: 現在の武器のモーションで回転（突きなら前へ伸ばし）、判定形状の範囲内の敵に 1 振り 1 回だけヒット。
 // 判定形状: 'arc' = 掃いた角度範囲かつ半径内、'line' = 向きに沿った細長いカプセル（突き。伸びに合わせて長くなる）。
 // 連携（WeaponDef.chain）を持つ武器は、振りの途中/硬直中の攻撃入力を 1 回だけ先行入力として持ち、硬直明けに次の段を出す。
-// motion.windup のある武器（ハンマー）は入力から windup 秒の溜め（判定なし・後ろへ引く）の後に振る。
+// motion.windup のある武器は入力から windup 秒の溜め（判定なし・後ろへ引く）の後に振る。
+// motion.charge のある武器（ハンマー）は押している間だけ溜まり（上限 windup）、離すと振る。最小溜め未満で離したら最小溜めまで待つ。
+// 強さ（power）= minPower〜1 をダメージに掛け、hit イベントに載せる。
 // chain を持たない武器（剣・大剣・ハンマー）は従来どおり 1 段・硬直 0・振りの途中の入力は無視。
 // chain.step の層が ON（槍の 'spearStep'）なら: 先行入力は inputBuffer 秒で失効、硬直の残りが cancelWindow 以下で
 // 先行入力があれば硬直を切り上げて次の段へ、backstep の段は振り終わりに後方へ退く。層 OFF なら 14a と同じ。
@@ -28,6 +30,14 @@ export class Combat {
   private swinging = false;
   /** 溜めの残り（秒）。> 0 の間は振らず判定もしない（ハンマー。windup のない武器は常に 0） */
   private windupLeft = 0;
+  /** 押し続け溜めの最中か（motion.charge のある武器） */
+  private charging = false;
+  /** 溜めた秒数（上限 motion.windup） */
+  private charged = 0;
+  /** 今（または直前）の振りの強さ（0..1。溜めのない武器は 1） */
+  power = 1;
+  /** 溜めの割合（0..1。溜めていない時 0） */
+  chargeRatio = 0;
   private elapsed = 0;
   private startAngle = 0;
   private recoveryLeft = 0;
@@ -62,7 +72,7 @@ export class Combat {
 
   /** 振りの途中か硬直中（武器の見た目の差し替えを待つ） */
   get isSwinging(): boolean {
-    return this.windupLeft > 0 || this.swinging || this.recoveryLeft > 0;
+    return this.charging || this.windupLeft > 0 || this.swinging || this.recoveryLeft > 0;
   }
 
   /** 攻撃入力。振りの途中/硬直中は、連携のある武器なら先行入力として持つ（ない武器は無視） */
@@ -91,7 +101,17 @@ export class Combat {
     this.hitThisSwing.clear();
     this.player.swordPivot.visible = true;
     this.player.swordPivot.rotation.y = this.startAngle;
+    this.power = 1;
+    this.charged = 0;
+    this.setChargeRatio(0);
     this.windupLeft = this.step.motion.windup ?? 0;
+    if (this.step.motion.charge && this.windupLeft > 0) {
+      // 押し続け溜め: 離すまで（かつ最小溜めまで）振らない
+      this.charging = true;
+      this.windupLeft = 0;
+      this.swinging = false;
+      return;
+    }
     if (this.windupLeft > 0) {
       // 溜め: 振り（swing イベント・判定）は溜めが明けてから
       this.swinging = false;
@@ -107,6 +127,31 @@ export class Combat {
     this.player.swordPivot.rotation.y = this.startAngle;
     const { x, y, z } = this.player.position;
     events.emit('swing', { attackerId: this.player.id, origin: { x, y, z }, facing: this.startAngle });
+  }
+
+  private setChargeRatio(r: number): void {
+    this.chargeRatio = r;
+    this.player.setCharge(r);
+  }
+
+  /** 押し続け溜めを進める。離して最小溜めを過ぎていれば振る */
+  private updateCharge(dt: number, held: boolean): void {
+    const m = this.step!.motion;
+    const cap = m.windup ?? 0;
+    const minT = Math.min(m.charge!.min, cap);
+    const prev = this.charged;
+    this.charged = Math.min(prev + dt, cap);
+    // 最小溜めの前に離していたら、最小溜めちょうどで振る（フレームの端数で強さがずれないように）
+    if (!held && prev < minT) this.charged = Math.min(this.charged, minT);
+    const ratio = this.charged / Math.max(cap, Number.EPSILON);
+    this.player.swordPivot.rotation.y = this.startAngle - ratio * (m.windupBack ?? 0);
+    this.setChargeRatio(ratio);
+    if (held || this.charged < minT) return;
+    const span = cap - minT;
+    const t = span > 0 ? Math.min(1, (this.charged - minT) / span) : 1;
+    this.power = m.charge!.minPower + (1 - m.charge!.minPower) * t;
+    this.charging = false;
+    this.beginSwing();
   }
 
   /** 退き・キャンセルの設定（層が ON の時だけ） */
@@ -143,9 +188,14 @@ export class Combat {
     this.player.position.z += this.backDirZ * d;
   }
 
-  update(dt: number): void {
+  /** held = 攻撃を押し続けているか（溜め武器だけが使う） */
+  update(dt: number, held = false): void {
     this.updateBackstep(dt);
     if (this.bufferLeft > 0) this.bufferLeft = Math.max(0, this.bufferLeft - dt);
+    if (this.charging && this.step) {
+      this.updateCharge(dt, held);
+      return;
+    }
     if (this.windupLeft > 0 && this.step) {
       this.windupLeft = Math.max(0, this.windupLeft - dt);
       const total = Math.max(this.step.motion.windup ?? 0, Number.EPSILON);
@@ -168,6 +218,7 @@ export class Combat {
         this.swinging = false;
         this.player.swordPivot.visible = false;
         this.player.setThrust(0);
+        if (this.chargeRatio > 0) this.setChargeRatio(0);
         this.recoveryLeft = recovery;
         const f = this.feel();
         if (f && this.step.backstep) this.startBackstep(f);
@@ -227,7 +278,8 @@ export class Combat {
         attackerId: this.player.id,
         targetId: e.id,
         point: { x, y, z },
-        damage: this.step.damage,
+        damage: Math.max(1, Math.round(this.step.damage * this.power)),
+        power: this.power,
       });
     }
   }

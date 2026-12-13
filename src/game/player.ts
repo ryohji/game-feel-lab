@@ -32,13 +32,43 @@ export class Player {
     this.root.add(this.swordPivot);
   }
 
+  /** 柄（または刀身）の箱。model.head があれば柄の先端に頭の箱を子として付ける（T 字。PBI-15c） */
   private static makeWeaponMesh(m: WeaponModel): THREE.Mesh {
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(m.length, m.thickness, m.width),
       new THREE.MeshStandardMaterial({ color: m.color }),
     );
     mesh.position.x = m.handleOffset + m.length / 2;
+    if (m.head) {
+      const head = new THREE.Mesh(
+        new THREE.BoxGeometry(m.head.length, m.head.thickness, m.head.width),
+        new THREE.MeshStandardMaterial({ color: m.head.color }),
+      );
+      head.name = 'head';
+      head.position.x = (m.length - m.head.length) / 2;
+      mesh.add(head);
+    }
     return mesh;
+  }
+
+  /** 頭のメッシュ（なければ null） */
+  private get head(): THREE.Mesh | null {
+    return (this.sword.getObjectByName('head') as THREE.Mesh | undefined) ?? null;
+  }
+
+  private readonly tmpColor = new THREE.Color();
+
+  /** 溜めの見た目（0..1。1 = 溜め切り）。model.charge と head がある武器だけ変わる */
+  setCharge(r: number): void {
+    const c = this.model.charge;
+    const head = this.head;
+    if (!c || !head || !this.model.head) return;
+    const mat = head.material as THREE.MeshStandardMaterial;
+    if (r >= 1) mat.color.setHex(c.fullColor);
+    else mat.color.setHex(this.model.head.color).lerp(this.tmpColor.setHex(c.chargeColor), r);
+    mat.emissive.copy(mat.color);
+    mat.emissiveIntensity = r * c.emissiveMax;
+    head.scale.setScalar(1 + r * c.grow);
   }
 
   /** 武器の見た目を差し替える（同じ model なら何もしない）。古いメッシュは破棄する */
@@ -46,8 +76,11 @@ export class Player {
     if (m === this.model) return;
     this.model = m;
     this.swordPivot.remove(this.sword);
-    this.sword.geometry.dispose();
-    (this.sword.material as THREE.Material).dispose();
+    this.sword.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      (o.material as THREE.Material).dispose();
+    });
     this.sword = Player.makeWeaponMesh(m);
     this.swordPivot.position.y = m.height;
     this.swordPivot.add(this.sword);

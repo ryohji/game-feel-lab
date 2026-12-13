@@ -18,6 +18,11 @@ export interface WeaponMotion {
   windup?: number;
   /** 溜めの間に振り始めの向きから後ろへ引く角度（ラジアン。見た目だけ）。省略 = 0 */
   windupBack?: number;
+  /**
+   * 押し続けで溜める（PBI-15c）。あれば windup は「溜め上限」: 押している間だけ溜まり、離すと振る。
+   * min 秒より早く離しても min まで溜めてから振る。強さ = minPower（min で離す）〜 1（windup で溜め切り）。省略 = 入力から windup 秒で自動で振る
+   */
+  charge?: { min: number; minPower: number };
 }
 
 /** 判定形状。'arc' = プレイヤー中心の扇（掃いた角度範囲かつ半径内）。'line' = 向きに沿った細長いカプセル（突き） */
@@ -72,6 +77,10 @@ export interface WeaponModel {
   thickness: number;
   handleOffset: number;
   height: number;
+  /** 柄の先端に付ける頭（ハンマー）。省略 = 箱 1 つ */
+  head?: { color: number; length: number; width: number; thickness: number };
+  /** 溜めの見た目（頭の色・発光・大きさ）。省略 = 溜めても見た目は変わらない */
+  charge?: { chargeColor: number; fullColor: number; emissiveMax: number; grow: number };
 }
 
 export interface WeaponDef {
