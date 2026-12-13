@@ -434,6 +434,23 @@ export const TUNING_PANEL = {
   valueDigits: 2,
 };
 
+/** スマホ幅のパネル配置（PBI-03b3）。この幅以下で調整値をボトムシートにし、層ボタン列を折りたためるようにする */
+export const MOBILE_PANEL = {
+  /** スマホ扱いにする最大ビューポート幅（px） */
+  maxWidth: 600,
+  /** ボトムシートの最大高さ（40vh 以下。390x700 で中央下の敵・プレイヤーに掛からない高さ） */
+  sheetMaxHeight: '34vh',
+  /** 右端を攻撃タップ用に空ける幅（シートはこの分だけ右を開ける） */
+  attackGap: '64px',
+  /** 半透明の背景（ゲーム画面が透けて見える） */
+  sheetBg: 'rgba(40,44,54,0.6)',
+  sheetRadius: '8px 8px 0 0',
+  /** 層ボタン列の折りたたみボタン */
+  layersToggleLabels: { open: '層 ▲', closed: '層 ▼' },
+  /** スマホ幅では層ボタン列を既定で折りたたむ（右側の敵とダメージ数字を隠さない） */
+  layersDefaultOpen: false,
+};
+
 /** 設定の URL 共有（クエリ文字列）。既定値と違う項目だけ書き出す。キーは層・部品・スライダーの id をそのまま使う */
 export const URL_SHARE = {
   copyLabel: 'URL をコピー',

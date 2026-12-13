@@ -140,6 +140,7 @@ try {
     const tv0 = await tv();
     if (tv0 === undefined) errors.push('window.__tuning がない');
     if (await page.isVisible('[data-tuning="body"]')) errors.push('スライダー群が既定で開いている');
+    if (await page.isVisible('button[data-option="layersToggle"]')) errors.push('PC 幅で層の折りたたみボタンが出ている');
     await page.click('button[data-option="tuningToggle"]');
     await page.locator('input[data-tuning="knockbackSpeed"]').fill('12');
     const tv1 = await tv();
@@ -248,6 +249,27 @@ try {
   const mPopped = await dp.waitForFunction(() => window.__gfl.damageNumbers > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
   if (!mPopped) errors.push('スマホ幅で層3b ON のヒットでダメージ数字が出ない');
   else await dp.screenshot({ path: resolve(root, 'screenshots/smoke-damage-mobile.png') });
+  // スマホ幅パネル配置（PBI-03b3）: 層ボタン列は既定で折りたたみ・1 タップで開閉。調整値は下部のボトムシート（40vh 以下）
+  if (await dp.isVisible('button[data-layer="hitFeedback"]')) errors.push('スマホ幅で層ボタン列が既定で折りたたまれていない');
+  await dp.tap('button[data-option="layersToggle"]');
+  if (!(await dp.isVisible('button[data-layer="hitFeedback"]'))) errors.push('層 ▼ のタップで層ボタン列が開かない');
+  await dp.tap('button[data-option="layersToggle"]');
+  if (await dp.isVisible('button[data-layer="hitFeedback"]')) errors.push('層 ▲ のタップで層ボタン列が閉じない');
+  await dp.evaluate(() => { window.__gfl.freezeFx = false; });
+  await dp.waitForTimeout(1500);
+  await dp.tap('button[data-option="tuningToggle"]');
+  const sheet = await dp.locator('[data-tuning="body"]').boundingBox();
+  const vh = 700;
+  if (!sheet || sheet.height > vh * 0.4 + 1 || sheet.y + sheet.height < vh - 1) errors.push(`調整値がボトムシート（下端・高さ 40vh 以下）になっていない ${JSON.stringify(sheet)}`);
+  else if (sheet.x + sheet.width > 360) errors.push(`ボトムシートが右下の攻撃タップ位置を覆う ${JSON.stringify(sheet)}`);
+  await dp.evaluate(() => { window.__gfl.freezeFx = true; });
+  const sw0 = await dp.evaluate(() => window.__gfl.swings);
+  await dp.touchscreen.tap(360, 650);
+  const mPopped2 = await dp.waitForFunction(() => window.__gfl.damageNumbers > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+  if (!(await dp.evaluate((s) => window.__gfl.swings > s, sw0))) errors.push('ボトムシート表示中に右下タップで攻撃が出ない');
+  if (mPopped2) await dp.screenshot({ path: resolve(root, 'screenshots/smoke-mobile-sheet.png') });
+  else errors.push('ボトムシート表示中のヒットでダメージ数字が出ない');
+  console.log(`smoke: mobile sheet ${JSON.stringify(sheet)}`);
   await dp.close();
   await ctx.close();
 } finally {
@@ -259,4 +281,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png');

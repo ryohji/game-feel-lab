@@ -1,7 +1,7 @@
 // 画面右上のフィール層トグル（DOM ボタン。クリック/タップ両対応）。
 // HUD は左下、仮想スティックは左半分のタッチ、攻撃は右半分のキャンバスタップ。
 // ボタンはキャンバス外の要素なので攻撃入力にはならない。
-import { LAYERS, LAYER_PANEL as P, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U } from '../tuning';
+import { LAYERS, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U } from '../tuning';
 import { layers } from '../engine/layers';
 import { applyState, captureDefaults, encodeState, shareUrl } from './urlState';
 
@@ -13,6 +13,9 @@ export interface PanelOption {
   /** URL 共有用の現在値（ON/OFF は URL_SHARE.on/off、多値はモード名など） */
   value: () => string;
 }
+
+/** スマホ幅か（MOBILE_PANEL.maxWidth 以下）。回転・リサイズで切り替わる */
+const mobileQuery = (): MediaQueryList => window.matchMedia(`(max-width: ${M.maxWidth}px)`);
 
 export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = []): void {
   // 既定値を控えてから URL のクエリを反映する（ボタン・スライダーは反映後の値で描く）
@@ -32,6 +35,25 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     pointerEvents: 'none',
   });
   const buttons: HTMLButtonElement[] = [];
+  // スマホ幅だけ出す「層 ▲/▼」: 層・部品ボタン列を 1 タップで折りたたむ
+  const mq = mobileQuery();
+  let layersOpen = M.layersDefaultOpen;
+  let tuningOpen = T.defaultOpen;
+  const layersToggle = document.createElement('button');
+  layersToggle.type = 'button';
+  layersToggle.dataset.option = 'layersToggle';
+  Object.assign(layersToggle.style, btnStyle());
+  const paintButtons = () => {
+    const mobile = mq.matches;
+    layersToggle.style.display = mobile ? '' : 'none';
+    layersToggle.textContent = layersOpen ? M.layersToggleLabels.open : M.layersToggleLabels.closed;
+    layersToggle.setAttribute('aria-expanded', String(layersOpen));
+    const hide = tuningOpen || (mobile && !layersOpen);
+    for (const b of buttons) b.style.display = hide ? 'none' : '';
+  };
+  layersToggle.addEventListener('click', () => { layersOpen = !layersOpen; paintButtons(); layersToggle.blur(); });
+  mq.addEventListener('change', paintButtons);
+  box.appendChild(layersToggle);
   for (const def of LAYERS) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -70,9 +92,8 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     box.appendChild(btn);
   }
   // スライダー表示中は層・部品ボタンを隠し、パネルを右上に収める（右下の攻撃タップ領域を空ける）
-  box.appendChild(createTuningSliders(defaults.sliders, currentQuery, (open) => {
-    for (const b of buttons) b.style.display = open ? 'none' : '';
-  }));
+  box.appendChild(createTuningSliders(defaults.sliders, currentQuery, (open) => { tuningOpen = open; paintButtons(); }));
+  paintButtons();
   parent.appendChild(box);
 }
 
@@ -102,6 +123,17 @@ function createTuningSliders(
     padding: P.padding, border: P.border, borderRadius: P.radius, background: P.bgOff,
     color: P.colorOff, font: P.font, boxSizing: 'border-box', pointerEvents: 'auto',
   });
+
+  // スマホ幅: 画面下部の半透明ボトムシート（右端は攻撃タップ用に空ける）。PC 幅: 右上のパネル（従来どおり）
+  const mq = mobileQuery();
+  const desktopStyle = { position: '', left: '', right: '', bottom: '', width: T.width, maxHeight: T.maxHeight, background: P.bgOff, borderRadius: P.radius };
+  const paintLayout = () => {
+    Object.assign(body.style, mq.matches
+      ? { position: 'fixed', left: '0', right: M.attackGap, bottom: '0', width: 'auto', maxHeight: M.sheetMaxHeight, background: M.sheetBg, borderRadius: M.sheetRadius }
+      : desktopStyle);
+  };
+  mq.addEventListener('change', paintLayout);
+  paintLayout();
 
   let open = T.defaultOpen;
   const paintOpen = () => {
