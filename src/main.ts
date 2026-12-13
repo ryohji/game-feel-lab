@@ -71,7 +71,7 @@ const combat = new Combat(player, enemies);
 const hud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, weaponLength: 0, trailOuter: 0, trailReach: 0, freezeFx: false, power: 1, charge: 0 };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, weaponLength: 0, trailOuter: 0, trailReach: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0 };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -202,6 +202,8 @@ startLoop({
     debug.attackStep = combat.stepIndex;
     debug.power = combat.power;
     debug.charge = combat.chargeRatio;
+    debug.hitStopSwing = hitStop.lastSwingSteps;
+    debug.pushed = reaction.maxTraveled;
     debug.weaponLength = (player.sword.geometry as THREE.BoxGeometry).parameters.width;
     hud.update(combat.hits);
   },

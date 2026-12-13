@@ -2,7 +2,8 @@
 // 'hitReaction' 層が ON のときだけ hit を処理する。OFF にすると敵を元の位置・色に戻す。
 // 各部品は個別にも切り替えられる（層 ON 中のサブ切替）。OFF でスケール・回転も初期値に戻す。
 import * as THREE from 'three';
-import { HIT_FLASH, KNOCKBACK, SQUASH, STAGGER } from '../tuning';
+import { CHARGE_FEEL, HIT_FLASH, KNOCKBACK, SQUASH, STAGGER } from '../tuning';
+import { powerScale } from './chargeFeel';
 import { onHit } from '../engine/events';
 import { layers } from '../engine/layers';
 import type { Enemy } from './enemies';
@@ -17,6 +18,8 @@ interface ReactState {
   vz: number;
   /** 今回のノックバックで動いた距離 (m) */
   traveled: number;
+  /** 今のノックバックの倍率（溜めの強さ。初速と最大距離に掛ける。PBI-15d） */
+  kbScale: number;
   flash: number;
   homeScale: THREE.Vector3;
   homeRot: THREE.Euler;
@@ -54,10 +57,10 @@ export class HitReaction {
         const m = (o as THREE.Mesh).material;
         if (m instanceof THREE.MeshStandardMaterial) mats.push(m);
       });
-      this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, vx: 0, vz: 0, traveled: 0, flash: 0,
+      this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, vx: 0, vz: 0, traveled: 0, kbScale: 1, flash: 0,
         homeScale: e.root.scale.clone(), homeRot: e.root.rotation.clone(), squashT: -1, staggerT: -1, sdx: 1, sdz: 0 });
     }
-    onHit(({ attackerId, targetId }) => {
+    onHit(({ attackerId, targetId, power }) => {
       if (!layers.isOn(LAYER)) return;
       const s = this.states.get(targetId);
       if (!s) return;
@@ -78,8 +81,9 @@ export class HitReaction {
       if (this.squashOn) s.squashT = 0;
       if (this.staggerOn) { s.staggerT = 0; s.sdx = dx; s.sdz = dz; }
       if (this.knockbackOn) {
-        s.vx = dx * KNOCKBACK.speed;
-        s.vz = dz * KNOCKBACK.speed;
+        s.kbScale = powerScale(CHARGE_FEEL.knockback, power);
+        s.vx = dx * KNOCKBACK.speed * s.kbScale;
+        s.vz = dz * KNOCKBACK.speed * s.kbScale;
         s.traveled = 0;
       }
       if (this.flashOn) s.flash = HIT_FLASH.duration;
@@ -99,6 +103,7 @@ export class HitReaction {
     s.vx = dx * speed;
     s.vz = dz * speed;
     s.traveled = 0;
+    s.kbScale = 1;
     if (!layers.isOn(LAYER)) return;
     if (this.squashOn) s.squashT = 0;
     if (this.staggerOn) { s.staggerT = 0; s.sdx = dx; s.sdz = dz; }
@@ -158,15 +163,22 @@ export class HitReaction {
     return n;
   }
 
+  /** 直近のノックバックで最も遠く押された距離 (m)（スモーク確認用） */
+  get maxTraveled(): number {
+    let m = 0;
+    this.states.forEach((s) => { m = Math.max(m, s.traveled); });
+    return m;
+  }
+
   /** シミュレーション step（ヒットストップ中は呼ばれない = ノックバックも止まる） */
   updateSim(dt: number): void {
     const decay = Math.exp(-KNOCKBACK.damping * dt);
     this.states.forEach((s) => {
       this.stepShape(s, dt);
       if (s.vx === 0 && s.vz === 0) return;
-      // 1 回のノックバックの総移動量を KNOCKBACK.maxDistance で頭打ちにする
+      // 1 回のノックバックの総移動量を KNOCKBACK.maxDistance（× 溜めの倍率）で頭打ちにする
       const step = Math.hypot(s.vx, s.vz) * dt;
-      const room = Math.max(0, KNOCKBACK.maxDistance - s.traveled);
+      const room = Math.max(0, KNOCKBACK.maxDistance * s.kbScale - s.traveled);
       const k = step > room ? room / step : 1;
       s.enemy.root.position.x += s.vx * dt * k;
       s.enemy.root.position.z += s.vz * dt * k;

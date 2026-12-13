@@ -20,9 +20,10 @@ export interface WeaponMotion {
   windupBack?: number;
   /**
    * 押し続けで溜める（PBI-15c）。あれば windup は「溜め上限」: 押している間だけ溜まり、離すと振る。
-   * min 秒より早く離しても min まで溜めてから振る。強さ = minPower（min で離す）〜 1（windup で溜め切り）。省略 = 入力から windup 秒で自動で振る
+   * min 秒より早く離しても min まで溜めてから振る。強さ = minPower（min で離す）〜 1（windup で溜め切り）。省略 = 入力から windup 秒で自動で振る。
+   * layer が OFF の時も自動で振る（PBI-15d。強さ 1・手応えの倍率なし）
    */
-  charge?: { min: number; minPower: number };
+  charge?: { min: number; minPower: number; layer: LayerId };
 }
 
 /** 判定形状。'arc' = プレイヤー中心の扇（掃いた角度範囲かつ半径内）。'line' = 向きに沿った細長いカプセル（突き） */

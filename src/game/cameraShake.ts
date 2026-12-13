@@ -1,6 +1,7 @@
 // 層3a カメラシェイク: トラウマ方式。基準の位置・回転は保持し、毎フレーム基準へ戻してからオフセットを足す。
 import * as THREE from 'three';
-import { CAMERA_SHAKE as S } from '../tuning';
+import { CAMERA_SHAKE as S, CHARGE_FEEL } from '../tuning';
+import { powerScale } from './chargeFeel';
 import { layers } from '../engine/layers';
 import { onHit } from '../engine/events';
 
@@ -31,8 +32,9 @@ export class CameraShake {
   constructor(private readonly camera: THREE.Camera) {
     this.basePos.copy(camera.position);
     this.baseQuat.copy(camera.quaternion);
-    onHit(() => {
-      if (layers.isOn('cameraShake')) this.trauma = Math.min(S.maxTrauma, this.trauma + S.traumaPerHit);
+    onHit(({ power }) => {
+      // 溜めの強さでトラウマ加算を縮める（PBI-15d。power なし = 倍率 1）
+      if (layers.isOn('cameraShake')) this.trauma = Math.min(S.maxTrauma, this.trauma + S.traumaPerHit * powerScale(CHARGE_FEEL.shake, power));
     });
     layers.subscribe((id, on) => {
       if (id === 'cameraShake' && !on) this.reset();

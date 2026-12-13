@@ -1,7 +1,8 @@
 // 層1 攻撃フィードバック（前半）: ヒットストップ + ヒットスパーク。
 // 'hitFeedback' 層が ON のときだけ hit/swing を処理する。OFF にすると状態を即座に破棄する。
 import * as THREE from 'three';
-import { HIT_SPARK, HIT_STOP, type HitStopMode } from '../tuning';
+import { CHARGE_FEEL, HIT_SPARK, HIT_STOP, type HitStopMode } from '../tuning';
+import { powerScale } from './chargeFeel';
 import { onHit, onSwing } from '../engine/events';
 import { hitFeedbackParts } from './hitFeedbackParts';
 
@@ -9,15 +10,19 @@ import { hitFeedbackParts } from './hitFeedbackParts';
 export class HitStop {
   private remaining = 0;
   private usedThisSwing = 0;
+  /** 直前の振りで止めた step 数の合計（スモーク確認用） */
+  get lastSwingSteps(): number { return this.usedThisSwing; }
   /** 停止モード（実行時に切り替え可能） */
   mode: HitStopMode = HIT_STOP.defaultMode;
 
   constructor() {
     onSwing(() => { this.usedThisSwing = 0; });
-    onHit(() => {
+    onHit(({ power }) => {
       if (!hitFeedbackParts.isOn('hitStop')) return;
-      const want = this.usedThisSwing === 0 ? HIT_STOP.firstHitSteps : HIT_STOP.extraHitSteps;
-      const add = Math.min(want, HIT_STOP.maxStepsPerSwing - this.usedThisSwing);
+      // 溜めの強さで step 数と上限を縮める（PBI-15d。power なし = 倍率 1）
+      const k = powerScale(CHARGE_FEEL.hitStop, power);
+      const want = Math.round((this.usedThisSwing === 0 ? HIT_STOP.firstHitSteps : HIT_STOP.extraHitSteps) * k);
+      const add = Math.min(want, Math.round(HIT_STOP.maxStepsPerSwing * k) - this.usedThisSwing);
       if (add <= 0) return;
       this.usedThisSwing += add;
       this.remaining += add;

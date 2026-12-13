@@ -21,6 +21,8 @@ if (!existsSync(html)) {
 }
 
 const TOTAL_ENEMIES = 6; // src/tuning.ts ENEMIES.distances の長さ
+/** ハンマー溜め切りの押し時間 (ms)。溜め上限 HAMMER_SWING.windup 0.45s より長く */
+const HAMMER_FEEL_HOLD_MS = 700;
 const errors = [];
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 try {
@@ -404,6 +406,7 @@ try {
         const es = window.__enemies.map((e) => ({ dx: e.root.position.x - p.x, dz: e.root.position.z - p.z }));
         const n = es.reduce((a, b) => (Math.hypot(b.dx, b.dz) < Math.hypot(a.dx, a.dz) ? b : a));
         window.__player.facing = Math.atan2(-n.dz, n.dx);
+        window.__layers.set('hammerCharge', true);
         return { d: Math.hypot(n.dx, n.dz), windup: window.__tuning.get('hammerWindup'), swings: window.__gfl.swings, hits: window.__gfl.hits };
       });
       if (!(hd.d < 2.6)) errors.push(`ハンマーの半径内に敵がいない d=${hd.d}`);
@@ -455,6 +458,31 @@ try {
       if (!ringSeen) errors.push('hammerShockwave ON で衝撃波の輪が出ない');
       if (swLog.length < 2 || !(far.dist > near.dist && far.t > near.t)) errors.push(`衝撃波で遠い敵が近い敵より遅れて押されない ${JSON.stringify(swLog)}`);
       console.log(`smoke: hammer shockwave ring=${ringSeen} pushes=${swLog.length} near ${near?.dist.toFixed(2)}@${near?.t.toFixed(3)}s far ${far?.dist.toFixed(2)}@${far?.t.toFixed(3)}s`);
+      // PBI-15d: 溜めの強さがヒットストップ・押し距離に効く（早離し < 溜め切り）。hammerCharge OFF は自動 windup（押したままでも振る・強さ 1・溜め切りと同じ手応え）
+      const feelRun = async (q, holdMs) => {
+        await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&hitFeedback=1&hitReaction=1${q}`);
+        await wp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
+        const b = await wp.evaluate(() => {
+          if (window.__ai.enabled) window.__ai.toggle();
+          const p = window.__player.position;
+          const n = window.__enemies.map((e) => ({ dx: e.root.position.x - p.x, dz: e.root.position.z - p.z })).reduce((a, c) => (Math.hypot(c.dx, c.dz) < Math.hypot(a.dx, a.dz) ? c : a));
+          window.__player.facing = Math.atan2(-n.dz, n.dx);
+          return window.__gfl.hits;
+        });
+        await wp.keyboard.down('Space');
+        await wp.waitForTimeout(holdMs);
+        await wp.keyboard.up('Space');
+        const hit = await wp.waitForFunction((h) => window.__gfl.hits > h, b, { timeout: 2500, polling: 'raf' }).then(() => true, () => false);
+        await wp.waitForTimeout(600);
+        return { hit, ...(await wp.evaluate(() => ({ hs: window.__gfl.hitStopSwing, push: window.__gfl.pushed, power: window.__gfl.power }))) };
+      };
+      const wu = HAMMER_FEEL_HOLD_MS;
+      const fShort = await feelRun('&hammerCharge=1', 0);
+      const fFull = await feelRun('&hammerCharge=1', wu);
+      const fAuto = await feelRun('', wu);
+      if (!fShort.hit || !fFull.hit || !(fShort.hs < fFull.hs && fShort.push < fFull.push)) errors.push(`早離しと溜め切りでヒットストップ/押し距離の差が出ない short=${JSON.stringify(fShort)} full=${JSON.stringify(fFull)}`);
+      if (!fAuto.hit || fAuto.power !== 1 || fAuto.hs !== fFull.hs || Math.abs(fAuto.push - fFull.push) > 1e-6) errors.push(`hammerCharge OFF（自動 windup）の手応えが倍率 1 でない auto=${JSON.stringify(fAuto)} full=${JSON.stringify(fFull)}`);
+      console.log(`smoke: hammer charge feel short hs=${fShort.hs} push=${fShort.push.toFixed(2)} / full hs=${fFull.hs} push=${fFull.push.toFixed(2)} / auto hs=${fAuto.hs} push=${fAuto.push.toFixed(2)}`);
     }
     console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; keep kb ${w5.kb}/${w6.kb}; trail ${trSword} -> ${tr.outer}; url ${w4.q}`);
     await wp.close();
@@ -535,7 +563,7 @@ try {
   {
     const hp2 = await ctx.newPage();
     hp2.on('pageerror', (e) => errors.push(`pageerror(hammer-mobile): ${e.message}`));
-    await hp2.goto(`${pathToFileURL(html).href}?weapon=hammer`);
+    await hp2.goto(`${pathToFileURL(html).href}?weapon=hammer&hammerCharge=1`);
     await hp2.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
     await hp2.waitForTimeout(300);
     const cdp = await ctx.newCDPSession(hp2);

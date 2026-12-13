@@ -281,7 +281,21 @@ export const LAYERS = [
   { id: 'spearStep', label: '槍 退き・キャンセル', defaultOn: false },
   /** ハンマーの地面衝撃波（PBI-15b）。着弾点から輪が広がり、届いた敵を押す + カメラの沈み込み。剣・大剣・槍には効かない */
   { id: 'hammerShockwave', label: 'ハンマー 衝撃波', defaultOn: false },
+  /** ハンマーの押し続け溜め・離して振る（PBI-15c/15d）。OFF = 入力から windup 秒で自動で振る（S009）。剣・大剣・槍には効かない */
+  { id: 'hammerCharge', label: 'ハンマー 押し続け溜め', defaultOn: false },
 ] as const;
+
+/**
+ * 溜めの強さ → 手応えの倍率（PBI-15d）。押し続け溜め（層 hammerCharge）の振りのヒットだけに掛ける（hit.power がある時だけ）。
+ * 倍率 = min + (max - min) * 強さ。min = 強さ 0 の倍率、max = 強さ 1（溜め切り）の倍率。
+ * 強さは HAMMER_SWING.minPower（早離し）〜 1。max 1 なら溜め切りは S010 と同じ手応え。
+ * hitStop はヒットストップの step 数と 1 振りの上限、knockback は初速と最大距離、shake はトラウマ加算に掛ける。
+ */
+export const CHARGE_FEEL = {
+  hitStop: { min: 0.1, max: 1 },
+  knockback: { min: 0.1, max: 1 },
+  shake: { min: 0.2, max: 1 },
+};
 
 export type LayerId = (typeof LAYERS)[number]['id'];
 

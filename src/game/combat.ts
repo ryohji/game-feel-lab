@@ -3,7 +3,7 @@
 // 連携（WeaponDef.chain）を持つ武器は、振りの途中/硬直中の攻撃入力を 1 回だけ先行入力として持ち、硬直明けに次の段を出す。
 // motion.windup のある武器は入力から windup 秒の溜め（判定なし・後ろへ引く）の後に振る。
 // motion.charge のある武器（ハンマー）は押している間だけ溜まり（上限 windup）、離すと振る。最小溜め未満で離したら最小溜めまで待つ。
-// 強さ（power）= minPower〜1 をダメージに掛け、hit イベントに載せる。
+// 強さ（power）= minPower〜1 をダメージに掛け、hit イベントに載せる。charge.layer（'hammerCharge'）が OFF なら自動 windup（強さ 1・hit に載せない）。
 // chain を持たない武器（剣・大剣・ハンマー）は従来どおり 1 段・硬直 0・振りの途中の入力は無視。
 // chain.step の層が ON（槍の 'spearStep'）なら: 先行入力は inputBuffer 秒で失効、硬直の残りが cancelWindow 以下で
 // 先行入力があれば硬直を切り上げて次の段へ、backstep の段は振り終わりに後方へ退く。層 OFF なら 14a と同じ。
@@ -36,6 +36,8 @@ export class Combat {
   private charged = 0;
   /** 今（または直前）の振りの強さ（0..1。溜めのない武器は 1） */
   power = 1;
+  /** 今の振りが押し続け溜めの振りか（true の時だけ hit に power を載せる） */
+  private chargedSwing = false;
   /** 溜めの割合（0..1。溜めていない時 0） */
   chargeRatio = 0;
   private elapsed = 0;
@@ -102,10 +104,12 @@ export class Combat {
     this.player.swordPivot.visible = true;
     this.player.swordPivot.rotation.y = this.startAngle;
     this.power = 1;
+    this.chargedSwing = false;
     this.charged = 0;
     this.setChargeRatio(0);
     this.windupLeft = this.step.motion.windup ?? 0;
-    if (this.step.motion.charge && this.windupLeft > 0) {
+    const charge = this.step.motion.charge;
+    if (charge && layers.isOn(charge.layer) && this.windupLeft > 0) {
       // 押し続け溜め: 離すまで（かつ最小溜めまで）振らない
       this.charging = true;
       this.windupLeft = 0;
@@ -150,6 +154,7 @@ export class Combat {
     const span = cap - minT;
     const t = span > 0 ? Math.min(1, (this.charged - minT) / span) : 1;
     this.power = m.charge!.minPower + (1 - m.charge!.minPower) * t;
+    this.chargedSwing = true;
     this.charging = false;
     this.beginSwing();
   }
@@ -289,7 +294,7 @@ export class Combat {
         targetId: e.id,
         point: { x, y, z },
         damage: Math.max(1, Math.round(this.step.damage * this.power)),
-        power: this.power,
+        power: this.chargedSwing ? this.power : undefined,
       });
     }
   }
