@@ -1,7 +1,7 @@
 // 層1 攻撃フィードバック（前半）: ヒットストップ + ヒットスパーク。
 // 'hitFeedback' 層が ON のときだけ hit/swing を処理する。OFF にすると状態を即座に破棄する。
 import * as THREE from 'three';
-import { HIT_SPARK, HIT_STOP } from '../tuning';
+import { HIT_SPARK, HIT_STOP, type HitStopMode } from '../tuning';
 import { onHit, onSwing } from '../engine/events';
 import { layers } from '../engine/layers';
 
@@ -11,6 +11,8 @@ const LAYER = 'hitFeedback';
 export class HitStop {
   private remaining = 0;
   private usedThisSwing = 0;
+  /** 停止モード（実行時に切り替え可能） */
+  mode: HitStopMode = HIT_STOP.defaultMode;
 
   constructor() {
     onSwing(() => { this.usedThisSwing = 0; });
@@ -23,6 +25,11 @@ export class HitStop {
       this.remaining += add;
     });
     layers.subscribe((id, on) => { if (id === LAYER && !on) this.remaining = 0; });
+  }
+
+  /** 停止モードを 'all' ⇔ 'keepMove' で切り替える */
+  toggleMode(): void {
+    this.mode = this.mode === 'all' ? 'keepMove' : 'all';
   }
 
   /** この step を止めるなら true（残りを 1 消費する） */

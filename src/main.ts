@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, FLOOR, LIGHT, LOOP, RENDER } from './tuning';
+import { CAMERA, FLOOR, HIT_STOP, LIGHT, LOOP, RENDER } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input } from './engine/input';
 import { Player } from './game/player';
@@ -65,19 +65,34 @@ const debug = { hits: 0, swings: 0, sparks: 0, stoppedSteps: 0, freezeFx: false 
 const hitStop = new HitStop();
 const sparks = new HitSparks(scene);
 let lastRender = performance.now();
+let pendingAttack = false;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
 
 // フィール層トグル（テスト用に window.__layers も公開）
-createLayerPanel(app);
+createLayerPanel(app, [{
+  id: 'hitStopMode',
+  label: () => HIT_STOP.modeLabels[hitStop.mode],
+  onClick: () => hitStop.toggleMode(),
+}]);
+(window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 (window as unknown as { __layers: typeof layers }).__layers = layers;
 
 startLoop({
   update: (dt) => {
-    // ヒットストップ中はシミュレーションを止める（入力も溜めたまま次の step へ）
-    if (hitStop.consume()) { debug.stoppedSteps++; return; }
+    // ヒットストップ中: 'all' はシミュレーション全体を止める（入力も溜めたまま次の step へ）。
+    // 'keepMove' はプレイヤー移動だけ進め、攻撃（斬撃）と敵は止める。攻撃入力は停止明けまで保留する。
+    if (hitStop.consume()) {
+      debug.stoppedSteps++;
+      if (hitStop.mode === 'all') return;
+      const s = input.poll();
+      player.update(dt, s);
+      pendingAttack ||= s.attackPressed;
+      return;
+    }
     const state = input.poll();
     player.update(dt, state);
-    if (state.attackPressed) combat.tryStart();
+    if (state.attackPressed || pendingAttack) combat.tryStart();
+    pendingAttack = false;
     combat.update(dt);
     debug.hits = combat.hits;
     debug.swings = combat.swings;

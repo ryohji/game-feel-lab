@@ -110,14 +110,21 @@ export const LAYERS = [
 
 export type LayerId = (typeof LAYERS)[number]['id'];
 
+/** ヒットストップ中に何を止めるか: 'all' = 全停止 / 'keepMove' = プレイヤー移動は止めない（敵と攻撃だけ止める） */
+export type HitStopMode = 'all' | 'keepMove';
+
 /** 層1 攻撃フィードバック: ヒットストップ */
 export const HIT_STOP = {
-  /** 最初のヒットで止めるシミュレーション step 数（LOOP.fixedDt 単位。4 ≈ 67ms） */
-  firstHitSteps: 4,
+  /** 最初のヒットで止めるシミュレーション step 数（LOOP.fixedDt 単位。3 ≈ 50ms） */
+  firstHitSteps: 3,
   /** 同一スイングの 2 ヒット目以降に足す step 数 */
-  extraHitSteps: 2,
-  /** 1 スイングで止める合計 step 数の上限 */
-  maxStepsPerSwing: 8,
+  extraHitSteps: 1,
+  /** 1 スイングで止める合計 step 数の上限（3 ヒット連続でも重くならないよう 8→5） */
+  maxStepsPerSwing: 5,
+  /** 既定の停止モード（パネルのボタンで切り替え可能） */
+  defaultMode: 'all' as HitStopMode,
+  /** パネルのボタン表示名 */
+  modeLabels: { all: '停止: 全停止', keepMove: '停止: 移動継続' } as Record<HitStopMode, string>,
 };
 
 /** 層1 攻撃フィードバック: ヒットスパーク（プールした小片を放射状に飛ばす） */

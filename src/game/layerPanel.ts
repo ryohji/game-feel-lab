@@ -4,7 +4,14 @@
 import { LAYERS, LAYER_PANEL as P } from '../tuning';
 import { layers } from '../engine/layers';
 
-export function createLayerPanel(parent: HTMLElement): void {
+/** 層トグル以外の切替ボタン（例: ヒットストップの停止モード） */
+export interface PanelOption {
+  id: string;
+  label: () => string;
+  onClick: () => void;
+}
+
+export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = []): void {
   const box = document.createElement('div');
   Object.assign(box.style, {
     position: 'absolute', top: P.margin, right: P.margin,
@@ -29,6 +36,20 @@ export function createLayerPanel(parent: HTMLElement): void {
     btn.addEventListener('click', () => { layers.toggle(def.id); btn.blur(); });
     layers.subscribe((id) => { if (id === def.id) paint(); });
     paint();
+    box.appendChild(btn);
+  }
+  for (const opt of options) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.option = opt.id;
+    Object.assign(btn.style, {
+      font: P.font, padding: P.padding, minHeight: P.minHeight,
+      border: P.border, borderRadius: P.radius, cursor: 'pointer',
+      touchAction: 'manipulation', userSelect: 'none',
+      color: P.colorOff, background: P.bgOff,
+    });
+    btn.textContent = opt.label();
+    btn.addEventListener('click', () => { opt.onClick(); btn.textContent = opt.label(); btn.blur(); });
     box.appendChild(btn);
   }
   parent.appendChild(box);
