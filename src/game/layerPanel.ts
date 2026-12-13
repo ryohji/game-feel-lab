@@ -4,7 +4,7 @@
 import { LAYERS, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U } from '../tuning';
 import { layers } from '../engine/layers';
 import { applyState, captureDefaults, encodeState, shareUrl, type ShareableOption } from './urlState';
-import { clearTouched, markTouched, onWeaponChange } from '../weapons';
+import { markTouched, onWeaponChange, resetToWeaponDefaults } from '../weapons';
 
 /** 層トグル以外の切替ボタン（例: ヒットストップの停止モード） */
 export interface PanelOption {
@@ -123,7 +123,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   list.addEventListener('scroll', paintFade, { passive: true });
   window.addEventListener('resize', paintFade);
   // スライダー表示中は層・部品ボタンを隠し、パネルを右上に収める（右下の攻撃タップ領域を空ける）
-  box.appendChild(createTuningSliders(defaults.sliders, currentQuery, (open) => { tuningOpen = open; paintButtons(); }));
+  box.appendChild(createTuningSliders(currentQuery, (open) => { tuningOpen = open; paintButtons(); }));
   paintButtons();
   parent.appendChild(box);
   paintFade(); // DOM に載ってから寸法が決まる
@@ -138,7 +138,7 @@ const btnStyle = (): Partial<CSSStyleDeclaration> => ({
 
 /** 調整値スライダー群（折りたたみ。既定は閉じる）。値は tuning のオブジェクトを直接書き換えて即反映 */
 function createTuningSliders(
-  defaults: Map<string, number>, currentQuery: () => string, onOpenChange: (open: boolean) => void,
+  currentQuery: () => string, onOpenChange: (open: boolean) => void,
 ): HTMLElement {
   const wrap = document.createElement('div');
   Object.assign(wrap.style, { pointerEvents: 'none', display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end', flexShrink: '0' });
@@ -206,8 +206,7 @@ function createTuningSliders(
   Object.assign(reset.style, btnStyle());
   reset.textContent = T.resetLabel;
   reset.addEventListener('click', () => {
-    for (const def of TUNING_SLIDERS) def.target[def.key] = defaults.get(def.id);
-    clearTouched();
+    resetToWeaponDefaults();
     refreshers.forEach((r) => r());
     reset.blur();
   });

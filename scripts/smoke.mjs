@@ -487,6 +487,37 @@ try {
     console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; keep kb ${w5.kb}/${w6.kb}; trail ${trSword} -> ${tr.outer}; url ${w4.q}`);
     await wp.close();
   }
+  // PBI-33b: 「既定に戻す」は今の武器の既定値（layerDefaults）へ戻し touched を消す（剣は上の調整値テストで従来どおり）
+  {
+    const rp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    rp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(reset): ${m.text()}`); });
+    rp.on('pageerror', (e) => errors.push(`pageerror(reset): ${e.message}`));
+    const ids = ['hitStopFirst', 'hitStopMax', 'knockbackSpeed', 'knockbackForward', 'shakeTrauma'];
+    const V = () => rp.evaluate((xs) => ({ id: window.__gfl.weapon, v: xs.map((x) => window.__tuning.get(x)).join() }), ids);
+    const fresh = async (w) => { await rp.goto(`${pathToFileURL(html).href}?weapon=${w}`); await rp.waitForFunction((x) => window.__gfl?.weapon === x, w, { timeout: 3000 }).catch(() => {}); return V(); };
+    const hamDef = await fresh('hammer');
+    const spDef = await fresh('spear');
+    await rp.click('button[data-option="tuningToggle"]');
+    const bump = async (id) => { const sl = rp.locator(`input[data-tuning="${id}"]`); await sl.fill(await sl.getAttribute('max')); };
+    await bump('hitStopFirst');
+    await bump('knockbackForward');
+    const spMoved = await V();
+    if (spMoved.v === spDef.v) errors.push(`槍でスライダーを動かしても値が変わらない ${spMoved.v}`);
+    await rp.click('button[data-option="tuningReset"]');
+    const spReset = await V();
+    if (spReset.id !== 'spear' || spReset.v !== spDef.v) errors.push(`槍で「既定に戻す」が槍の既定に戻らない ${spReset.v} (期待 ${spDef.v})`);
+    await rp.keyboard.press('KeyQ'); // 槍 → ハンマー: touched が消えていればハンマーの layerDefaults が全部効く
+    await rp.waitForFunction(() => window.__gfl.weapon === 'hammer', null, { timeout: 1000 }).catch(() => {});
+    const hamSw = await V();
+    if (hamSw.id !== 'hammer' || hamSw.v !== hamDef.v) errors.push(`リセット後の切替でハンマーの既定にならない（touched が残る？） ${hamSw.v} (期待 ${hamDef.v})`);
+    await bump('knockbackSpeed');
+    await bump('shakeTrauma');
+    await rp.click('button[data-option="tuningReset"]');
+    const hamReset = await V();
+    if (hamReset.v !== hamDef.v) errors.push(`ハンマーで「既定に戻す」がハンマーの既定に戻らない ${hamReset.v} (期待 ${hamDef.v})`);
+    console.log(`smoke: reset spear ${spMoved.v} -> ${spReset.v}; hammer switch ${hamSw.v}, reset ${hamReset.v}`);
+    await rp.close();
+  }
   // PBI-32: コンボ猶予はゲーム時間（ヒットストップ中は減らさない）。実時間に切り替えると同じ条件で途切れる（OFF で S007 の挙動）。
   // PC 960x540 で層列を展開しても下端がはみ出さない（列だけスクロール、調整値ボタンは画面内）
   {

@@ -40,8 +40,20 @@ export function markTouched(id: string): void {
   touched.add(id);
 }
 
-/** 「既定に戻す」などで全値を未変更扱いに戻す */
+/** 全値を未変更扱いに戻す */
 export function clearTouched(): void {
+  touched.clear();
+}
+
+/**
+ * 「既定に戻す」（PBI-33b）: 全スライダーを今の武器の既定値（layerDefaults か tuning.ts の初期値）に戻し、touched を消す。
+ * 剣は layerDefaults が空なので、従来どおり起動時の値に戻る。
+ */
+export function resetToWeaponDefaults(): void {
+  for (const d of TUNING_SLIDERS) {
+    const want = weaponDefault(current, d);
+    if (want !== undefined) d.target[d.key] = want;
+  }
   touched.clear();
 }
 
