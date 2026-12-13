@@ -18,7 +18,10 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end',
     // 上下マージンを除いた高さに収め、超えたらパネル内スクロール（低い画面でボタンが画面外に出ないように）
     maxHeight: `calc(100% - 2 * ${P.margin})`, overflowY: 'auto', touchAction: 'pan-y',
+    // 外枠は列の最大幅まで広がるので、空白部分が攻撃タップを吸わないようにする（子要素だけ auto）
+    pointerEvents: 'none',
   });
+  const buttons: HTMLButtonElement[] = [];
   for (const def of LAYERS) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -26,7 +29,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     Object.assign(btn.style, {
       font: P.font, padding: P.padding, minHeight: P.minHeight,
       border: P.border, borderRadius: P.radius, cursor: 'pointer',
-      touchAction: 'manipulation', userSelect: 'none',
+      touchAction: 'manipulation', userSelect: 'none', pointerEvents: 'auto',
     });
     const paint = () => {
       const on = layers.isOn(def.id);
@@ -38,6 +41,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     btn.addEventListener('click', () => { layers.toggle(def.id); btn.blur(); });
     layers.subscribe((id) => { if (id === def.id) paint(); });
     paint();
+    buttons.push(btn);
     box.appendChild(btn);
   }
   for (const opt of options) {
@@ -48,13 +52,17 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
       font: P.font, padding: P.padding, minHeight: P.minHeight,
       border: P.border, borderRadius: P.radius, cursor: 'pointer',
       touchAction: 'manipulation', userSelect: 'none',
-      color: P.colorOff, background: P.bgOff,
+      color: P.colorOff, background: P.bgOff, pointerEvents: 'auto',
     });
     btn.textContent = opt.label();
     btn.addEventListener('click', () => { opt.onClick(); btn.textContent = opt.label(); btn.blur(); });
+    buttons.push(btn);
     box.appendChild(btn);
   }
-  box.appendChild(createTuningSliders());
+  // スライダー表示中は層・部品ボタンを隠し、パネルを右上に収める（右下の攻撃タップ領域を空ける）
+  box.appendChild(createTuningSliders((open) => {
+    for (const b of buttons) b.style.display = open ? 'none' : '';
+  }));
   parent.appendChild(box);
 }
 
@@ -62,14 +70,14 @@ const btnStyle = (): Partial<CSSStyleDeclaration> => ({
   font: P.font, padding: P.padding, minHeight: P.minHeight,
   border: P.border, borderRadius: P.radius, cursor: 'pointer',
   touchAction: 'manipulation', userSelect: 'none',
-  color: P.colorOff, background: P.bgOff,
+  color: P.colorOff, background: P.bgOff, pointerEvents: 'auto',
 });
 
 /** 調整値スライダー群（折りたたみ。既定は閉じる）。値は tuning のオブジェクトを直接書き換えて即反映 */
-function createTuningSliders(): HTMLElement {
+function createTuningSliders(onOpenChange: (open: boolean) => void): HTMLElement {
   const defaults = new Map(TUNING_SLIDERS.map((d) => [d.id, d.target[d.key] as number]));
   const wrap = document.createElement('div');
-  Object.assign(wrap.style, { display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end' });
+  Object.assign(wrap.style, { pointerEvents: 'none', display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end' });
 
   const toggle = document.createElement('button');
   toggle.type = 'button';
@@ -81,7 +89,7 @@ function createTuningSliders(): HTMLElement {
   Object.assign(body.style, {
     flexDirection: 'column', gap: P.gap, width: T.width, maxHeight: T.maxHeight, overflowY: 'auto',
     padding: P.padding, border: P.border, borderRadius: P.radius, background: P.bgOff,
-    color: P.colorOff, font: P.font, boxSizing: 'border-box',
+    color: P.colorOff, font: P.font, boxSizing: 'border-box', pointerEvents: 'auto',
   });
 
   let open = T.defaultOpen;
@@ -89,6 +97,7 @@ function createTuningSliders(): HTMLElement {
     body.style.display = open ? 'flex' : 'none';
     toggle.textContent = open ? T.toggleLabels.open : T.toggleLabels.closed;
     toggle.setAttribute('aria-expanded', String(open));
+    onOpenChange(open);
   };
   toggle.addEventListener('click', () => { open = !open; paintOpen(); toggle.blur(); });
 

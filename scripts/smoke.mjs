@@ -128,6 +128,26 @@ try {
     console.log(`smoke: tuning knockbackSpeed ${tv0} -> ${tv1} -> reset ${tv2}`);
     console.log(`smoke: layers ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   }
+  // スマホ幅・タッチ: 調整値パネルを閉じた状態/開いた状態で、右下タップで攻撃が出る（パネルがタップを吸わない）
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
+  const mp = await ctx.newPage();
+  mp.on('pageerror', (e) => errors.push(`pageerror(mobile): ${e.message}`));
+  await mp.goto(pathToFileURL(html).href);
+  await mp.waitForTimeout(1000);
+  const tapAttack = async (state) => {
+    const s0 = await mp.evaluate(() => window.__gfl.swings);
+    await mp.touchscreen.tap(360, 650);
+    await mp.waitForTimeout(500); // 斬撃完了を待つ
+    const s1 = await mp.evaluate(() => window.__gfl.swings);
+    if (!(s1 > s0)) errors.push(`パネル${state}の状態で右下タップしても攻撃が出ない swings ${s0} -> ${s1}`);
+    return s1 - s0;
+  };
+  const closedSw = await tapAttack('閉じた');
+  await mp.touchscreen.tap(...(await (async () => { const b = await mp.locator('button[data-option="tuningToggle"]').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; })()));
+  if (!(await mp.isVisible('[data-tuning="body"]'))) errors.push('タップでスライダー群が開かない');
+  const openSw = await tapAttack('開いた');
+  console.log(`smoke: mobile tap attack closed=${closedSw} open=${openSw}`);
+  await ctx.close();
 } finally {
   await browser.close();
 }
