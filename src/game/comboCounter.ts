@@ -1,6 +1,7 @@
 // 層3b UI フィードバック: コンボ表示。スイングをまたいだ連続ヒット数を画面左上に出し、途切れまでの猶予をバーで見せる。
 // 猶予（COMBO.graceSec）内に次のヒットがなければ途切れてフェードアウト。層 OFF 中は数えず何も出さない。
-import { COMBO as C } from '../tuning';
+// 猶予の時計は COMBO.defaultClock: 'game' = シミュレーション step で数え、ヒットストップ中は減らさない / 'real' = 実時間（S007 の挙動）。
+import { COMBO as C, type ComboClock } from '../tuning';
 import { layers } from '../engine/layers';
 import { onHit } from '../engine/events';
 
@@ -10,8 +11,12 @@ export class ComboCounter {
   private readonly bar: HTMLDivElement;
   /** 現在の連続ヒット数（途切れたら 0） */
   count = 0;
-  /** 最後のヒットからの経過（実時間, 秒） */
+  /** 最後のヒットからの経過（秒。clock に応じてゲーム時間か実時間） */
   private sinceHit = 0;
+  /** 猶予を数える時計（実行時に切り替え可能） */
+  clock: ComboClock = C.defaultClock;
+  /** 猶予切れで途切れた回数（スモーク確認用） */
+  breaks = 0;
   /** 途切れた後のフェード経過（秒）。負 = フェード中でない */
   private fadeAge = -1;
   private shown = 0;
@@ -48,6 +53,17 @@ export class ComboCounter {
   /** 表示中のヒット数（非表示なら 0） */
   get visible(): number { return this.shown; }
 
+  /** 猶予の時計を 'game' ⇔ 'real' で切り替える */
+  toggleClock(): void {
+    this.clock = this.clock === 'game' ? 'real' : 'game';
+  }
+
+  /** シミュレーション step ごと（ヒットストップで止まった step では呼ばない）。clock='game' の時だけ猶予を進める */
+  tickGame(dt: number, freeze = false): void {
+    if (this.clock !== 'game' || freeze || this.count === 0 || this.fadeAge >= 0) return;
+    this.sinceHit += dt;
+  }
+
   /** 即座に消して数をリセット（層 OFF 時） */
   clear(): void {
     this.count = 0;
@@ -56,7 +72,7 @@ export class ComboCounter {
     this.box.style.display = 'none';
   }
 
-  /** 描画フレームごと（実時間）。freeze 中は経過を止める（スモーク撮影用） */
+  /** 描画フレームごと（実時間）。表示・フェードを進め、clock='real' なら猶予も進める。freeze 中は経過を止める（スモーク撮影用） */
   update(realDt: number, freeze = false): void {
     if (!layers.isOn('uiCombo')) return;
     const dt = freeze ? 0 : realDt;
@@ -67,10 +83,11 @@ export class ComboCounter {
       return;
     }
     if (this.count === 0) return;
-    this.sinceHit += dt;
+    if (this.clock === 'real') this.sinceHit += dt;
     if (this.sinceHit >= C.graceSec) {
       // 途切れ: 表示していたらフェード、していなければそのままリセット
       this.count = 0;
+      this.breaks++;
       if (this.shown > 0) { this.fadeAge = 0; this.bar.style.transform = 'scaleX(0)'; } else this.clear();
       return;
     }

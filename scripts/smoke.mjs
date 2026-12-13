@@ -290,6 +290,44 @@ try {
     console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; keep kb ${w5.kb}/${w6.kb}; trail ${trSword} -> ${tr.outer}; url ${w4.q}`);
     await wp.close();
   }
+  // PBI-32: コンボ猶予はゲーム時間（ヒットストップ中は減らさない）。実時間に切り替えると同じ条件で途切れる（OFF で S007 の挙動）。
+  // PC 960x540 で層列を展開しても下端がはみ出さない（列だけスクロール、調整値ボタンは画面内）
+  {
+    const hp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    hp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(hitstop-combo): ${m.text()}`); });
+    hp.on('pageerror', (e) => errors.push(`pageerror(hitstop-combo): ${e.message}`));
+    await hp.goto(pathToFileURL(html).href);
+    await hp.waitForTimeout(1000);
+    const lay = await hp.evaluate(() => {
+      const r = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; };
+      const list = document.querySelector('[data-panel="layers"]');
+      return { list: r(list), scroll: list.scrollHeight > list.clientHeight, toggle: r(document.querySelector('button[data-option="tuningToggle"]')), vh: window.innerHeight };
+    });
+    if (lay.list.bottom > lay.vh || lay.toggle.bottom > lay.vh) errors.push(`960x540 で層列・調整値ボタンが下端からはみ出す ${JSON.stringify(lay)}`);
+    await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-pc-540.png') });
+    // 長いヒットストップ（12 step ≈ 0.2s）と短い猶予（0.2s）で多段ヒット
+    await hp.evaluate(() => {
+      const set = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = String(v); i.dispatchEvent(new Event('input')); };
+      set('hitStopFirst', 12); set('hitStopMax', 20); set('comboGrace', 0.2);
+      window.__layers.set('hitFeedback', true); window.__layers.set('uiCombo', true);
+      window.__peak = 0; const f = () => { window.__peak = Math.max(window.__peak, window.__gfl.combo); requestAnimationFrame(f); }; f();
+    });
+    const swingPeak = async () => {
+      await hp.evaluate(() => { window.__peak = 0; });
+      const h0 = await hp.evaluate(() => window.__gfl.hits);
+      await hp.keyboard.press('Space');
+      await hp.waitForTimeout(1200);
+      return hp.evaluate((h) => ({ peak: window.__peak, hits: window.__gfl.hits - h, stopped: window.__gfl.stoppedSteps }), h0);
+    };
+    const g = await swingPeak();
+    if (!(g.hits >= 2 && g.stopped > 0)) errors.push(`多段ヒット・ヒットストップが起きない ${JSON.stringify(g)}`);
+    else if (g.peak !== g.hits) errors.push(`ヒットストップ中にコンボが途切れた（ゲーム時間） ${JSON.stringify(g)}`);
+    await hp.click('button[data-option="comboClock"]');
+    const rl = await swingPeak();
+    if (!(rl.peak < rl.hits)) errors.push(`コンボ猶予を実時間に切り替えても挙動が変わらない ${JSON.stringify(rl)}`);
+    console.log(`smoke: combo under hitstop game=${JSON.stringify(g)} real=${JSON.stringify(rl)}; pc540 layers=${JSON.stringify(lay)}`);
+    await hp.close();
+  }
   // スマホ幅・タッチ: 調整値パネルを閉じた状態/開いた状態で、右下タップで攻撃が出る（パネルがタップを吸わない）
   const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
   const mp = await ctx.newPage();
@@ -369,6 +407,13 @@ try {
   const vh = 700;
   if (!sheet || sheet.height > vh * 0.4 + 1 || sheet.y + sheet.height < vh - 1) errors.push(`調整値がボトムシート（下端・高さ 40vh 以下）になっていない ${JSON.stringify(sheet)}`);
   else if (sheet.x + sheet.width > 360) errors.push(`ボトムシートが右下の攻撃タップ位置を覆う ${JSON.stringify(sheet)}`);
+  // PBI-32: シート展開中は左下の hits 表示をシート上端の上へ逃がす（画面内・シートと重ならない）
+  {
+    const hudBox = await dp.locator('[data-ui="hud"]').boundingBox();
+    if (!hudBox || !sheet || hudBox.y + hudBox.height > sheet.y || hudBox.y < 0) errors.push(`シート展開中に hits 表示がシートに重なる/画面外 hud=${JSON.stringify(hudBox)} sheet=${JSON.stringify(sheet)}`);
+    await dp.screenshot({ path: resolve(root, 'screenshots/smoke-mobile-sheet-hud.png') });
+    console.log(`smoke: mobile sheet hud ${JSON.stringify(hudBox)}`);
+  }
   await dp.evaluate(() => { window.__gfl.freezeFx = true; });
   const sw0 = await dp.evaluate(() => window.__gfl.swings);
   await dp.touchscreen.tap(360, 650);
@@ -438,4 +483,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');

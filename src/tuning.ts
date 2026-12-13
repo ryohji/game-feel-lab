@@ -247,12 +247,16 @@ export const LAYER_PANEL = {
   bgOff: 'rgba(40,44,54,0.85)',
   border: '1px solid #555b6a',
   radius: '4px',
+  /** 層・部品ボタン列の最大高さ。（上下マージン 16px + 調整値ボタン 32px + 間隔分を引く）。超えたら列だけスクロールし、下の調整値ボタンは常に画面内に残す。スマホ幅は層 ▼ ボタンの分だけ列が縮む */
+  listMaxHeight: 'calc(100vh - 56px)',
 };
 
 export const HUD = {
   font: '12px monospace',
   color: '#c8ccd6',
   margin: '8px',
+  /** ボトムシート展開中はシート上端からこの距離だけ上に逃がす（px） */
+  sheetGapPx: 4,
 };
 
 /** 効果音（WebAudio で合成。音声ファイルなし）。層1 とは独立に LAYERS の 'sfx' で ON/OFF */
@@ -397,9 +401,16 @@ export const DAMAGE_NUMBERS = {
 };
 
 /** 層3b コンボ表示（左上に連続ヒット数と途切れまでの残り猶予バー。スマホでも層ボタン列・ボトムシートと重ならない位置） */
+/** コンボ猶予を数える時計: 'game' = ゲーム時間（ヒットストップ中は減らさない）/ 'real' = 実時間（S007 の挙動） */
+export type ComboClock = 'game' | 'real';
+
 export const COMBO = {
   /** 最後のヒットからこの秒数ヒットがなければコンボが途切れる（スイングをまたいで続く） */
   graceSec: 1.5,
+  /** 既定の猶予の時計（パネルのボタンで切り替え可能。既定はヒットストップ中に止める） */
+  defaultClock: 'game' as ComboClock,
+  /** パネルのボタン表示名 */
+  clockLabels: { game: '  コンボ猶予: 停止中は止める', real: '  コンボ猶予: 実時間' } as Record<ComboClock, string>,
   /** この連続ヒット数以上で表示する（1 = 単発でも出す） */
   minShow: 2,
   /** 途切れた後に消えるまでの時間（秒） */

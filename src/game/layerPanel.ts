@@ -41,6 +41,14 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     pointerEvents: 'none',
   });
   const buttons: HTMLButtonElement[] = [];
+  // 層・部品ボタン列: 低い画面では列だけスクロールし（max-height + 縮む）、下の調整値ボタンは常に画面内に残す
+  const list = document.createElement('div');
+  list.dataset.panel = 'layers';
+  Object.assign(list.style, {
+    display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end',
+    maxHeight: P.listMaxHeight, minHeight: '0', flex: '0 1 auto', overflowY: 'auto',
+    touchAction: 'pan-y', pointerEvents: 'none',
+  });
   // スマホ幅だけ出す「層 ▲/▼」: 層・部品ボタン列を 1 タップで折りたたむ
   const mq = mobileQuery();
   let layersOpen = M.layersDefaultOpen;
@@ -48,7 +56,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   const layersToggle = document.createElement('button');
   layersToggle.type = 'button';
   layersToggle.dataset.option = 'layersToggle';
-  Object.assign(layersToggle.style, btnStyle());
+  Object.assign(layersToggle.style, btnStyle(), { flexShrink: '0' });
   const paintButtons = () => {
     const mobile = mq.matches;
     layersToggle.style.display = mobile ? '' : 'none';
@@ -56,6 +64,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     layersToggle.setAttribute('aria-expanded', String(layersOpen));
     const hide = tuningOpen || (mobile && !layersOpen);
     for (const b of buttons) b.style.display = hide ? 'none' : '';
+    list.style.display = hide ? 'none' : 'flex';
   };
   layersToggle.addEventListener('click', () => { layersOpen = !layersOpen; paintButtons(); layersToggle.blur(); });
   mq.addEventListener('change', paintButtons);
@@ -80,7 +89,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     layers.subscribe((id) => { if (id === def.id) paint(); });
     paint();
     buttons.push(btn);
-    box.appendChild(btn);
+    list.appendChild(btn);
   }
   for (const opt of options) {
     const btn = document.createElement('button');
@@ -95,8 +104,9 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     btn.textContent = opt.label();
     btn.addEventListener('click', () => { opt.onClick(); btn.textContent = opt.label(); btn.blur(); });
     buttons.push(btn);
-    box.appendChild(btn);
+    list.appendChild(btn);
   }
+  box.appendChild(list);
   // スライダー表示中は層・部品ボタンを隠し、パネルを右上に収める（右下の攻撃タップ領域を空ける）
   box.appendChild(createTuningSliders(defaults.sliders, currentQuery, (open) => { tuningOpen = open; paintButtons(); }));
   paintButtons();
@@ -115,7 +125,7 @@ function createTuningSliders(
   defaults: Map<string, number>, currentQuery: () => string, onOpenChange: (open: boolean) => void,
 ): HTMLElement {
   const wrap = document.createElement('div');
-  Object.assign(wrap.style, { pointerEvents: 'none', display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end' });
+  Object.assign(wrap.style, { pointerEvents: 'none', display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end', flexShrink: '0' });
 
   const toggle = document.createElement('button');
   toggle.type = 'button';
