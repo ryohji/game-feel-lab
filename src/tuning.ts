@@ -378,7 +378,13 @@ export const SWORD_TRAIL = {
    * 突きの軌跡（PBI-14c）: 判定（LineHitShape）の伸びた先を向きに沿って並べた直線の帯。
    * 帯の先端 = 判定の長さ × 伸び、幅 = 判定の幅 × lineWidthFraction（判定より細く見せる）
    */
-  lineWidthFraction: 0.45,
+  lineWidthFraction: 0.9,
+  /** 突きの帯の寿命（秒）。振りの life と別。長いほど突いた筋が残る（スライダー spearTrailLife） */
+  lineLife: 0.26,
+  /** 突きの帯の最新サンプルの不透明度（振りの headAlpha より濃く。加算合成なので 1 で最も明るい） */
+  lineAlpha: 1,
+  /** 突きの帯のフェードの曲がり（<1 で寿命の終わりまで濃さを保つ） */
+  lineFadePower: 0.7,
 };
 
 export const LAYER_PANEL = {
@@ -666,6 +672,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'comboMinShow', label: 'コンボ 表示する最小ヒット数', target: COMBO, key: 'minShow', min: 1, max: 10, step: 1 },
   { id: 'spearCancel', label: '槍 キャンセル猶予(s)', target: SPEAR_STEP, key: 'cancelWindow', min: 0, max: 0.3, step: 0.01 },
   { id: 'spearBuffer', label: '槍 入力バッファ(s)', target: SPEAR_STEP, key: 'inputBuffer', min: 0, max: 0.6, step: 0.01 },
+  { id: 'spearBackDur', label: '槍 退く時間(s)', target: SPEAR_STEP, key: 'backstepDuration', min: 0.02, max: 0.6, step: 0.01 },
+  { id: 'spearTrailLife', label: '槍 突きの帯 寿命(s)', target: SWORD_TRAIL, key: 'lineLife', min: 0.05, max: 0.8, step: 0.01 },
+  { id: 'spearTrailWidth', label: '槍 突きの帯 幅(判定比)', target: SWORD_TRAIL, key: 'lineWidthFraction', min: 0.1, max: 1.5, step: 0.05 },
   { id: 'spearBackDist', label: '槍 退く距離', target: SPEAR_STEP, key: 'backstepDistance', min: 0, max: 2.5, step: 0.05 },
   { id: 'spearLength', label: '槍 突きの判定長さ', target: SPEAR_MOVES.thrust, key: 'length', min: 1.5, max: 7, step: 0.1 },
   { id: 'spearSweepDeg', label: '槍 払いの扇角(度)', target: SPEAR_MOVES.sweep, key: 'arcDeg', min: 30, max: 360, step: 5 },

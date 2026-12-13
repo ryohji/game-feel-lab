@@ -351,10 +351,10 @@ try {
     await wp.waitForTimeout(100);
     await wp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-thrust.png') });
     await wp.evaluate(() => { window.__gfl.freezeFx = false; });
-    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&spearLength=2&spearSweepDeg=60&spearThrustRecovery=0.3`);
+    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&spearLength=2&spearSweepDeg=60&spearThrustRecovery=0.3&spearBackDur=0.3&spearTrailLife=0.4&spearTrailWidth=1.2`);
     await wp.waitForTimeout(300);
-    const spUrl = await wp.evaluate(() => ['spearLength', 'spearSweepDeg', 'spearThrustRecovery'].map((id) => window.__tuning.get(id)));
-    if (JSON.stringify(spUrl) !== JSON.stringify([2, 60, 0.3])) errors.push(`槍の判定スライダーが URL で復元されない ${JSON.stringify(spUrl)}`);
+    const spUrl = await wp.evaluate(() => ['spearLength', 'spearSweepDeg', 'spearThrustRecovery', 'spearBackDur', 'spearTrailLife', 'spearTrailWidth'].map((id) => window.__tuning.get(id)));
+    if (JSON.stringify(spUrl) !== JSON.stringify([2, 60, 0.3, 0.3, 0.4, 1.2])) errors.push(`槍のスライダーが URL で復元されない ${JSON.stringify(spUrl)}`);
     await wp.evaluate((fid) => {
       if (window.__ai.enabled) window.__ai.toggle();
       const p = window.__player.position;
@@ -391,6 +391,17 @@ try {
     if (!(Math.abs(onBack - wantBack) < 0.05)) errors.push(`spearStep ON で突きの後に ${wantBack} 退かない（${onBack.toFixed(3)}）`);
     if (!onSwept) errors.push('spearStep ON で突きの途中の入力から払いが出ない');
     console.log(`smoke: spearStep off back=${offBack.toFixed(3)} on back=${onBack.toFixed(3)}/${wantBack} chain=${onSwept}`);
+    // PBI-14d: 入力バッファの失効。バッファ（spearBuffer）を硬直明けより十分短くし、突きの直後に押した入力は捨てられて払いが出ない
+    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&spearStep=1&spearBuffer=0.03&spearCancel=0`);
+    await wp.waitForTimeout(300);
+    const bx0 = await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); return window.__gfl.swings; });
+    await wp.keyboard.press('Space');
+    await wp.waitForTimeout(20);
+    await wp.keyboard.press('Space');
+    await wp.waitForTimeout(700);
+    const bx = await wp.evaluate(() => ({ swings: window.__gfl.swings, step: window.__gfl.attackStep }));
+    if (bx.swings !== bx0 + 1) errors.push(`入力バッファを過ぎた入力が捨てられない（払いが出た）${JSON.stringify({ bx0, bx })}`);
+    console.log(`smoke: spear buffer expiry swings +${bx.swings - bx0} (期待 +1)`);
     // PBI-15a: ハンマーは Q 3 回（剣 → 大剣 → 槍 → ハンマー）。layerDefaults で重いヒットストップ。溜めの間は振らず、溜め明けに 1 振りで当たる
     {
       await wp.goto(pathToFileURL(html).href);
@@ -590,6 +601,26 @@ try {
   const q0 = await mp.evaluate(() => window.__urlState && window.__urlState.query());
   if (q0 !== '') errors.push(`クエリなしで既定値になっていない query=${q0}`);
   const query = 'hitFeedback=1&cameraShake=1&enemyAI=1&sparks=0&hitStopMode=keepMove&knockbackSpeed=12&aiTelegraphTime=1.5&bogus=3&hitStopFirst=abc&hitReaction=maybe&stagger=xyz';
+  // PBI-14d: スマホ（390px）でも突きの帯が見える（伸び切ったら軌跡を止めて撮る）
+  {
+    const sp2 = await ctx.newPage();
+    sp2.on('pageerror', (e) => errors.push(`pageerror(spear-mobile): ${e.message}`));
+    await sp2.goto(`${pathToFileURL(html).href}?weapon=spear&hitFeedback=1`);
+    await sp2.waitForFunction(() => window.__gfl?.weapon === 'spear', null, { timeout: 3000 }).catch(() => {});
+    await sp2.waitForTimeout(300);
+    await sp2.evaluate(() => {
+      if (window.__ai.enabled) window.__ai.toggle();
+      const L = window.__tuning.get('spearLength');
+      const f = () => { if (window.__gfl.trailReach > L * 0.9) window.__gfl.freezeFx = true; else requestAnimationFrame(f); };
+      f();
+    });
+    await sp2.keyboard.press('Space');
+    const mLine = await sp2.waitForFunction(() => window.__gfl.freezeFx, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+    if (!mLine) errors.push('スマホで突きの軌跡が伸び切らない');
+    await sp2.waitForTimeout(100);
+    await sp2.screenshot({ path: resolve(root, 'screenshots/smoke-spear-thrust-mobile.png') });
+    await sp2.close();
+  }
   // PBI-15c: スマホ（390px）でタップ長押し → 溜め → 離して振る。溜め中のハンマーの形をスクショ
   {
     const hp2 = await ctx.newPage();
@@ -742,4 +773,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');

@@ -4,6 +4,7 @@
 // 'hitFeedback' 層かつ個別切替 trail が ON のときだけサンプルし、OFF にすると即座に消す。
 // 帯の内端・外端は表示中の武器の model（柄の距離 + 長さ）から取る（大剣なら大剣の先端に沿う）。
 // 突き（PBI-14c）: 角度がほぼ変わらず帯が潰れるので、判定（LineHitShape）の伸びた先端を向きに沿って並べた直線の帯にする。
+// 14d: 突きの帯は寿命・濃さ・フェードを振りと別の調整値（SWORD_TRAIL.line*）にして太く濃く見せる。振りの帯は従来のまま。
 import * as THREE from 'three';
 import { SWORD_TRAIL as T } from '../tuning';
 import type { WeaponModel } from '../weapons/types';
@@ -25,6 +26,9 @@ interface Sample {
 }
 
 const tmpPos = new THREE.Vector3();
+
+/** サンプルの寿命: 突きの帯は lineLife、振りの帯は life（毎回読むのでスライダーが即効く） */
+const lifeOf = (s: Sample): number => (s.reach >= 0 ? T.lineLife : T.life);
 
 export class SwordTrail {
   private samples: Sample[] = [];
@@ -82,7 +86,7 @@ export class SwordTrail {
   /** 実時間 dt（秒）で古いサンプルを進め、剣が見えていれば今の位置を足す。freeze 中は加齢しない */
   update(dt: number, freeze = false): void {
     if (!freeze) for (const s of this.samples) s.age += dt;
-    while (this.samples.length && this.samples[0].age >= T.life) this.samples.shift();
+    while (this.samples.length && this.samples[0].age >= lifeOf(this.samples[0])) this.samples.shift();
     const visible = hitFeedbackParts.isOn(PART) && this.pivot.visible;
     if (visible && !this.wasVisible) this.samples.length = 0; // 新しい斬撃: 前の残りと繋げない
     if (visible) this.addSample();
@@ -132,7 +136,9 @@ export class SwordTrail {
         const z = s0.z + (s1.z - s0.z) * t;
         const a = s0.angle + (s1.angle - s0.angle) * t;
         const age = s0.age + (s1.age - s0.age) * t;
-        const alpha = T.headAlpha * Math.pow(Math.max(0, 1 - age / T.life), T.fadePower);
+        const alpha = line
+          ? T.lineAlpha * Math.pow(Math.max(0, 1 - age / T.lineLife), T.lineFadePower)
+          : T.headAlpha * Math.pow(Math.max(0, 1 - age / T.life), T.fadePower);
         const cx = Math.cos(a), cz = -Math.sin(a);
         if (line) {
           // 突き: 先端（判定の伸び）を中心に、向きと直角へ半幅ずつ広げる
