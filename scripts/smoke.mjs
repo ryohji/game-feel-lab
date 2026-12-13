@@ -638,6 +638,7 @@ try {
       return [...c.position.toArray(), ...c.quaternion.toArray()];
     });
     const s011 = await pose();
+    const fovS011 = await vp.evaluate(() => window.__cameraView.camera.fov);
     if (await vp.isVisible('button[data-option="cameraView"]')) errors.push(`${tag}: 層4 OFF なのに視点ボタンが見えている`);
     await vp.evaluate(() => window.__layers.set('cameraAngle', true));
     const btn = vp.locator('button[data-option="cameraView"]');
@@ -655,16 +656,32 @@ try {
       if (mode !== want) errors.push(`${tag}: ${touch ? 'ボタン' : 'V キー'}で視点が ${want} にならない (${mode})`);
       const settled = await vp.waitForFunction(() => window.__cameraView.settle < 0.005, null, { timeout: 3000, polling: 'raf' }).then(() => true, () => false);
       if (!settled) errors.push(`${tag}: 視点 ${want} が落ち着かない`);
-      const pts = await vp.evaluate(() => {
+      // PBI-07c: 縦長の寄りは「剣の一回転斬りの円（SWING.radius）+ 内側 3 体」を収める（外側 3 体は画面外でよい）
+      const r = await vp.evaluate(({ total }) => {
         const v = window.__cameraView;
-        return [v.project(window.__player.position), ...window.__enemies.map((e) => v.project(e.root.position))];
-      });
-      const worst = Math.max(...pts.flat().map(Math.abs));
-      if (pts.length !== 1 + TOTAL_ENEMIES || !(worst <= 1)) errors.push(`${tag}: 視点 ${want} でプレイヤー/敵が画面外 worst=${worst.toFixed(3)}`);
-      out[want] = Number(worst.toFixed(3));
+        const p = window.__player.position;
+        const swing = window.__swingRadius;
+        const closePortrait = v.portrait && v.mode === 'close';
+        const enemies = window.__enemies.map((e) => e.root.position)
+          .filter((e) => !closePortrait || Math.hypot(e.x - p.x, e.z - p.z) <= swing);
+        const ring = closePortrait ? Array.from({ length: 16 }, (_, i) => {
+          const a = (i / 16) * Math.PI * 2;
+          return p.clone().set(p.x + Math.cos(a) * swing, 0, p.z + Math.sin(a) * swing);
+        }) : [];
+        const pts = [p, ...enemies, ...ring].map((q) => v.project(q));
+        const c = v.camera;
+        return { pts, n: enemies.length, want: closePortrait ? 3 : total, dist: Number(v.distance.toFixed(2)), fov: Number(c.fov.toFixed(2)) };
+      }, { total: TOTAL_ENEMIES });
+      const worst = Math.max(...r.pts.flat().map(Math.abs));
+      if (r.n !== r.want || !(worst <= 1)) errors.push(`${tag}: 視点 ${want} でプレイヤー/敵/剣の円が画面外 worst=${worst.toFixed(3)} n=${r.n}/${r.want}`);
+      out[want] = { worst: Number(worst.toFixed(3)), dist: r.dist, fov: r.fov };
       await vp.screenshot({ path: resolve(root, `screenshots/smoke-view-${want}-${tag}.png`) });
     }
+    // 寄りは俯瞰より明らかに近い（縦長でも距離 0.7 倍以下）
+    if (!(out.close.dist <= out.overhead.dist * 0.7)) errors.push(`${tag}: 寄りが俯瞰より近くない ${JSON.stringify(out)}`);
     await vp.evaluate(() => window.__layers.set('cameraAngle', false));
+    const fovOff = await vp.evaluate(() => window.__cameraView.camera.fov);
+    if (fovOff !== fovS011) errors.push(`${tag}: 層4 OFF で画角が S011 に戻らない fov=${fovOff}`);
     const back = await pose();
     if (back.some((v, i) => v !== s011[i])) errors.push(`${tag}: 層4 OFF で S011 の姿勢に戻らない ${JSON.stringify(back)} vs ${JSON.stringify(s011)}`);
     await vp.waitForTimeout(200);

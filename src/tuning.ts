@@ -543,7 +543,7 @@ export const CAMERA_ZOOM = {
 /**
  * 層4 カメラアングル（後半, PBI-07b）: 俯瞰と寄りの 2 視点を切り替える（cameraAngle 層が ON のときだけ）。
  * 視点は「注視点・見下ろし角・距離」で表す（方位はカメラが +Z 側 = S011 と同じ）。OFF = S011 の CAMERA そのまま。
- * 画面が狭い時（スマホ縦）は fitRadius の円が画面に収まるまで自動で距離を伸ばす。
+ * 画面が狭い時（スマホ縦）は fitRadius の円が画面に収まるまで自動で距離を伸ばす（縦長は portrait の画角・半径を使う）。
  */
 export const CAMERA_VIEW = {
   /** 層 ON 時の最初の視点 */
@@ -580,6 +580,20 @@ export const CAMERA_VIEW = {
   blendRate: 7,
   /** 自動距離の上限（極端な縦長画面で遠くなりすぎないように） */
   maxDistance: 40,
+  /**
+   * 縦長画面（スマホ縦, PBI-07c）: 画角を広げ、収める半径を小さくして距離を伸ばしすぎない。
+   * 横長（aspect ≥ maxAspect）では使わない（960x540 は S012 と同じ）。層 OFF では画角も CAMERA.fov に戻す。
+   */
+  portrait: {
+    /** これ未満の aspect（幅 / 高さ）を縦長とみなす */
+    maxAspect: 1,
+    /** 縦長時の画角（縦, 度。横長は CAMERA.fov） */
+    fovDeg: 70,
+    /** 俯瞰: 縦長でも敵 6 体が収まる半径・距離の下限（横長と同じ） */
+    overhead: { fitRadius: 5.5, distance: 15 },
+    /** 寄り: 剣の一回転斬り（SWING.radius 2.4）と内側 3 体が収まる半径・距離の下限 */
+    close: { fitRadius: 2.8, distance: 6 },
+  },
 };
 
 /** 層3b UI フィードバック: ダメージ数字（敵の頭上にポップ→浮き上がり→フェード。値は見た目用で体力処理なし） */
@@ -765,6 +779,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'viewOverheadDist', label: '層4 俯瞰 距離', target: CAMERA_VIEW.overhead, key: 'distance', min: 6, max: 30, step: 0.5 },
   { id: 'viewClosePitch', label: '層4 寄り 角度(度)', target: CAMERA_VIEW.close, key: 'pitchDeg', min: 15, max: 80, step: 1 },
   { id: 'viewCloseDist', label: '層4 寄り 距離', target: CAMERA_VIEW.close, key: 'distance', min: 3, max: 20, step: 0.5 },
+  { id: 'viewPortraitFov', label: '層4 縦長 画角(度)', target: CAMERA_VIEW.portrait, key: 'fovDeg', min: 30, max: 100, step: 1 },
+  { id: 'viewPortraitCloseFit', label: '層4 縦長 寄り 収める半径', target: CAMERA_VIEW.portrait.close, key: 'fitRadius', min: 1, max: 8, step: 0.1 },
+  { id: 'viewPortraitCloseDist', label: '層4 縦長 寄り 距離下限', target: CAMERA_VIEW.portrait.close, key: 'distance', min: 3, max: 20, step: 0.5 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

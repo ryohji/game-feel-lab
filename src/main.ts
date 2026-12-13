@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER, URL_SHARE } from './tuning';
+import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER, SWING, URL_SHARE } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input } from './engine/input';
 import { Player } from './game/player';
@@ -107,7 +107,7 @@ const shake = new CameraShake(camera);
 const zoom = new CameraZoom(camera);
 // --- 層4: カメラアングル（後半）俯瞰 / 寄りの視点切替（cameraAngle 層が ON のときだけ。OFF で S011 の視点へ即戻す） ---
 const view = new CameraView(camera, () => player.position, (pos, quat) => shake.setBase(pos, quat));
-Object.assign(window, { __cameraView: view });
+Object.assign(window, { __cameraView: view, __swingRadius: SWING.radius });
 
 // --- ハンマー衝撃波（hammerShockwave 層が ON のときだけ。振り終わりの着弾から輪が広がり、届いた敵を押す） ---
 const shockwave = new Shockwave(scene, enemies, (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist));

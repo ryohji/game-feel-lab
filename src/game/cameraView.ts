@@ -8,7 +8,7 @@ import { layers } from '../engine/layers';
 
 export type ViewMode = 'overhead' | 'close';
 
-interface Pose { pitch: number; distance: number; fx: number; fz: number }
+interface Pose { pitch: number; distance: number; fx: number; fz: number; fov: number }
 
 const DEG = Math.PI / 180;
 
@@ -16,7 +16,7 @@ const DEG = Math.PI / 180;
 function s011Pose(): Pose {
   const dy = CAMERA.position.y - CAMERA.lookAt.y;
   const dz = CAMERA.position.z - CAMERA.lookAt.z;
-  return { pitch: Math.atan2(dy, dz), distance: Math.hypot(dy, dz), fx: CAMERA.lookAt.x, fz: CAMERA.lookAt.z };
+  return { pitch: Math.atan2(dy, dz), distance: Math.hypot(dy, dz), fx: CAMERA.lookAt.x, fz: CAMERA.lookAt.z, fov: CAMERA.fov };
 }
 
 export class CameraView {
@@ -48,7 +48,8 @@ export class CameraView {
   /** 目標との差（角度ラジアン + 距離 + 注視点）。小さければ切替が落ち着いた */
   get settle(): number {
     const a = this.pose; const b = this.target;
-    return Math.abs(a.pitch - b.pitch) + Math.abs(a.distance - b.distance) + Math.hypot(a.fx - b.fx, a.fz - b.fz);
+    return Math.abs(a.pitch - b.pitch) + Math.abs(a.distance - b.distance) + Math.hypot(a.fx - b.fx, a.fz - b.fz)
+      + Math.abs(a.fov - b.fov) * DEG;
   }
 
   update(realDt: number): void {
@@ -61,25 +62,36 @@ export class CameraView {
     p.distance += (t.distance - p.distance) * k;
     p.fx += (t.fx - p.fx) * k;
     p.fz += (t.fz - p.fz) * k;
+    p.fov += (t.fov - p.fov) * k;
     const c = this.camera;
+    if (c.fov !== p.fov) { c.fov = p.fov; c.updateProjectionMatrix(); }
     c.position.set(p.fx, CAMERA.lookAt.y + Math.sin(p.pitch) * p.distance, p.fz + Math.cos(p.pitch) * p.distance);
     c.lookAt(p.fx, CAMERA.lookAt.y, p.fz);
     this.onBase(c.position, c.quaternion);
   }
 
+  /** 現在の注視点からの距離（スモークの数値出力用） */
+  get distance(): number { return this.pose.distance; }
+
+  /** 縦長画面（スマホ縦）か。縦長は portrait の画角・半径・距離下限を使う */
+  get portrait(): boolean { return this.camera.aspect < V.portrait.maxAspect; }
+
   /** 目標の視点。狭い画面では fitRadius の円が収まるまで距離を伸ばす */
   private computeTarget(): void {
     const v = V[this.mode];
+    const fit = this.portrait ? V.portrait[this.mode] : v;
+    const fov = this.portrait ? V.portrait.fovDeg : CAMERA.fov;
     const pitch = v.pitchDeg * DEG;
-    const tanV = Math.tan((this.camera.fov * DEG) / 2);
+    const tanV = Math.tan((fov * DEG) / 2);
     const tanH = tanV * this.camera.aspect;
-    const r = v.fitRadius;
+    const r = fit.fitRadius;
     const fitH = (V.fitMargin * r) / tanH;
     // 手前側の地面（注視点から r 手前）が画面下端に入る距離: r·sinθ / (d − r·cosθ) ≤ tanV / margin
     const fitV = r * Math.cos(pitch) + (V.fitMargin * r * Math.sin(pitch)) / tanV;
     const f = this.focus();
     this.target.pitch = pitch;
-    this.target.distance = Math.min(V.maxDistance, Math.max(v.distance, fitH, fitV));
+    this.target.fov = fov;
+    this.target.distance = Math.min(V.maxDistance, Math.max(fit.distance, fitH, fitV));
     this.target.fx = CAMERA.lookAt.x + (f.x - CAMERA.lookAt.x) * v.follow;
     this.target.fz = CAMERA.lookAt.z + (f.z - CAMERA.lookAt.z) * v.follow;
   }
@@ -87,6 +99,8 @@ export class CameraView {
   private restoreS011(): void {
     this.active = false;
     this.pose = s011Pose();
+    this.camera.fov = CAMERA.fov;
+    this.camera.updateProjectionMatrix();
     this.camera.position.set(CAMERA.position.x, CAMERA.position.y, CAMERA.position.z);
     this.camera.lookAt(CAMERA.lookAt.x, CAMERA.lookAt.y, CAMERA.lookAt.z);
     this.onBase(this.camera.position, this.camera.quaternion);
