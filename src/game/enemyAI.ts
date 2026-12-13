@@ -1,12 +1,12 @@
-// 敵の簡易 AI（PBI-13a）: 接近 → 停止距離で止まって予兆。既定 OFF（OFF = S005 までの静止した敵）。
-// 状態機械: idle（次の判断待ち） / approach（接近） / telegraph（攻撃予兆）。
-// ノックバック中は AI が動かさない（中断扱いで idle へ）。離されたら再接近する。
-// PBI-13b 用の拡張点: onTelegraphEnd（攻撃の開始）と interrupt()（被弾・よろめきでの中断）。
+// 敵の簡易 AI（PBI-13a/13b）: 接近 → 停止距離で止まって予兆 → 攻撃 → 硬直。既定 OFF（OFF = S005 までの静止した敵）。
+// 状態機械: idle（次の判断待ち・攻撃後の硬直） / approach（接近） / telegraph（攻撃予兆） / attack（攻撃の持続）。
+// ノックバック・よろめき中（hooks.isBusy）は AI が動かさず、予兆/攻撃を中断して idle へ（斬って押し返すと攻撃が潰れる）。
+// 攻撃の持続中にプレイヤーが attackReach 以内なら 1 回だけ onAttackHit を呼ぶ（体力処理なし）。
 import * as THREE from 'three';
 import { ENEMY_AI } from '../tuning';
 import type { Enemy } from './enemies';
 
-export type AiStateName = 'idle' | 'approach' | 'telegraph';
+export type AiStateName = 'idle' | 'approach' | 'telegraph' | 'attack';
 
 interface AiState {
   enemy: Enemy;
@@ -18,19 +18,28 @@ interface AiState {
   t: number;
   /** idle の残り待ち時間 (s) */
   wait: number;
+  /** 今回の攻撃が当たったか（1 攻撃 1 ヒット） */
+  landed: boolean;
+  /** 攻撃を出した回数（デバッグ・スモーク用） */
+  attacks: number;
 }
 
 export interface EnemyAiHooks {
   /** 位置を外部（ノックバック等）が動かしている間は true。AI は動かさない */
   isBusy?: (id: string) => boolean;
-  /** 予兆が満了した瞬間に呼ばれる（PBI-13b でここから攻撃を始める） */
+  /** 予兆が満了して攻撃を始めた瞬間に呼ばれる */
   onTelegraphEnd?: (enemy: Enemy) => void;
+  /** 攻撃がプレイヤーに当たった瞬間に呼ばれる（1 攻撃につき 1 回） */
+  onAttackHit?: (enemy: Enemy) => void;
 }
 
 export class EnemyAI {
   enabled = ENEMY_AI.defaultOn;
   private states = new Map<string, AiState>();
   private telegraphColor = new THREE.Color(ENEMY_AI.telegraphColor);
+  private attackColor = new THREE.Color(ENEMY_AI.attackColor);
+  /** 攻撃がプレイヤーに当たった回数（デバッグ・スモーク用） */
+  playerHits = 0;
   private tmp = new THREE.Color();
 
   constructor(enemies: Enemy[], private target: () => THREE.Vector3, private hooks: EnemyAiHooks = {}) {
@@ -41,7 +50,7 @@ export class EnemyAI {
         if (m instanceof THREE.MeshStandardMaterial) mats.push(m);
       });
       this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, baseColors: mats.map((m) => m.color.clone()),
-        state: 'idle', t: 0, wait: 0 });
+        state: 'idle', t: 0, wait: 0, landed: false, attacks: 0 });
     }
   }
 
@@ -61,7 +70,12 @@ export class EnemyAI {
     return this.states.get(id)?.state;
   }
 
-  /** 行動を中断して idle へ（被弾・よろめき用。PBI-13b で攻撃中断にも使う） */
+  /** その敵が攻撃を出した回数 */
+  attacksOf(id: string): number {
+    return this.states.get(id)?.attacks ?? 0;
+  }
+
+  /** 行動（予兆・攻撃を含む）を中断して idle へ（被弾・よろめき用） */
   interrupt(id: string, wait = 0): void {
     const s = this.states.get(id);
     if (s) this.enter(s, 'idle', wait);
@@ -98,29 +112,48 @@ export class EnemyAI {
         case 'telegraph':
           if (dist > ENEMY_AI.stopDistance + ENEMY_AI.resumeMargin) { this.enter(s, 'approach'); break; }
           if (s.t >= ENEMY_AI.telegraphTime) {
+            this.enter(s, 'attack');
+            s.attacks++;
             this.hooks.onTelegraphEnd?.(s.enemy);
-            this.enter(s, 'idle', ENEMY_AI.recoverTime);
+            this.paint(s, this.attackColor, 1);
+            this.tryLand(s, dist);
             break;
           }
           this.paintTelegraph(s);
+          break;
+        case 'attack':
+          this.tryLand(s, dist);
+          if (s.t >= ENEMY_AI.attackDuration) this.enter(s, 'idle', ENEMY_AI.recoverTime);
           break;
       }
     });
   }
 
   private enter(s: AiState, next: AiStateName, wait = 0): void {
-    if (s.state === 'telegraph') this.restoreColor(s);
+    if (s.state === 'telegraph' || s.state === 'attack') this.restoreColor(s);
     s.state = next;
     s.t = 0;
     s.wait = wait;
+    s.landed = false;
+  }
+
+  /** 攻撃の持続中、届く距離にいれば 1 回だけ当てる */
+  private tryLand(s: AiState, dist: number): void {
+    if (s.landed || dist > ENEMY_AI.attackReach) return;
+    s.landed = true;
+    this.playerHits++;
+    this.hooks.onAttackHit?.(s.enemy);
+  }
+
+  private paint(s: AiState, color: THREE.Color, k: number): void {
+    s.mats.forEach((m, i) => m.color.copy(this.tmp.copy(s.baseColors[i]).lerp(color, k)));
   }
 
   /** 予兆の見た目: 進行に合わせて予兆色へ寄せ、点滅させる */
   private paintTelegraph(s: AiState): void {
     const progress = Math.min(1, s.t / ENEMY_AI.telegraphTime);
     const pulse = ENEMY_AI.telegraphPulseAmount * (0.5 + 0.5 * Math.cos(2 * Math.PI * ENEMY_AI.telegraphPulseHz * s.t));
-    const k = progress * (1 - pulse);
-    s.mats.forEach((m, i) => m.color.copy(this.tmp.copy(s.baseColors[i]).lerp(this.telegraphColor, k)));
+    this.paint(s, this.telegraphColor, progress * (1 - pulse));
   }
 
   private restoreColor(s: AiState): void {
@@ -134,6 +167,7 @@ export class EnemyAI {
       s.state = 'idle';
       s.t = 0;
       s.wait = 0;
+      s.landed = false;
       s.enemy.root.position.copy(s.home);
     });
   }

@@ -324,16 +324,31 @@ export const ENEMY_AI = {
   stopDistance: 1.4,
   /** 停止距離からこれだけ離れたら予兆を中断して再接近する（境界でのばたつき防止） (m) */
   resumeMargin: 0.15,
-  /** 予兆の長さ (s)。終わると攻撃フック（PBI-13b で実装）を呼ぶ */
+  /** 予兆の長さ (s)。終わると攻撃に移る */
   telegraphTime: 0.8,
-  /** 予兆後、次の判断までの待ち時間 (s)（攻撃が入るまでの仮の間） */
+  /** 攻撃の届く距離（敵とプレイヤーの中心間, m）。攻撃の持続中にこの距離以内なら 1 回だけ当たる */
+  attackReach: 1.8,
+  /** 攻撃の持続時間 (s) */
+  attackDuration: 0.2,
+  /** 攻撃後の硬直時間 (s)。終わると次の判断へ */
   recoverTime: 0.6,
+  /** 攻撃中の色 */
+  attackColor: 0xff1a1a,
   /** 予兆の色（予兆の進行に合わせて元の色からこの色へ寄せる） */
   telegraphColor: 0xff6a00,
   /** 予兆中の点滅周波数 (Hz) と点滅で戻す色の割合（0 = 点滅なし） */
   telegraphPulseHz: 6,
   telegraphPulseAmount: 0.35,
   labels: { on: '敵 AI: ON', off: '敵 AI: OFF' },
+};
+
+/** 敵の攻撃がプレイヤーに当たった時の被弾表示（体力処理なし。プレイヤーを短く発光させるだけ） */
+export const PLAYER_HIT = {
+  /** 光っている時間 (s)。線形にフェードアウト */
+  duration: 0.18,
+  color: 0xff3030,
+  /** 発光の最大強度 */
+  intensity: 1.4,
 };
 
 /** 調整値スライダー（フィール層パネルの折りたたみ内）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
@@ -355,6 +370,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'aiApproachSpeed', label: '敵 接近速度', target: ENEMY_AI, key: 'approachSpeed', min: 0, max: 6, step: 0.1 },
   { id: 'aiStopDistance', label: '敵 停止距離', target: ENEMY_AI, key: 'stopDistance', min: 0.5, max: 4, step: 0.05 },
   { id: 'aiTelegraphTime', label: '敵 予兆時間(s)', target: ENEMY_AI, key: 'telegraphTime', min: 0.1, max: 3, step: 0.05 },
+  { id: 'aiAttackReach', label: '敵 攻撃の届く距離', target: ENEMY_AI, key: 'attackReach', min: 0.5, max: 4, step: 0.05 },
+  { id: 'aiAttackDuration', label: '敵 攻撃の持続(s)', target: ENEMY_AI, key: 'attackDuration', min: 0.05, max: 1, step: 0.05 },
+  { id: 'aiRecoverTime', label: '敵 攻撃後の硬直(s)', target: ENEMY_AI, key: 'recoverTime', min: 0, max: 3, step: 0.05 },
   { id: 'squashAmount', label: 'スクワッシュ量', target: SQUASH, key: 'amount', min: 0, max: 0.8, step: 0.02 },
   { id: 'staggerAngle', label: 'よろめき角度(rad)', target: STAGGER, key: 'angle', min: 0, max: 1, step: 0.01 },
   { id: 'shakeTrauma', label: 'シェイク加算/ヒット', target: CAMERA_SHAKE, key: 'traumaPerHit', min: 0, max: 1, step: 0.05 },

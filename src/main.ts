@@ -15,6 +15,7 @@ import { Sfx } from './game/sfx';
 import { HitReaction } from './game/hitReaction';
 import { CameraShake } from './game/cameraShake';
 import { EnemyAI } from './game/enemyAI';
+import { PlayerHitFlash } from './game/playerHitFlash';
 
 const app = document.getElementById('app')!;
 
@@ -65,7 +66,7 @@ const combat = new Combat(player, enemies);
 const updateHud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, freezeFx: false };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, freezeFx: false };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -75,11 +76,18 @@ const sfx = new Sfx();
 (window as unknown as { __sfx: typeof sfx }).__sfx = sfx;
 
 // --- 層2: 被弾リアクション（hitReaction 層が ON のときだけ反応） ---
-const reaction = new HitReaction(enemies, (id) => (id === player.id ? player.position : undefined));
+// AI ON 中は敵の位置を AI が持つので、層2 OFF でも初期位置へ戻さない（ノックバックだけ止める）
+const reaction = new HitReaction(enemies, (id) => (id === player.id ? player.position : undefined), (): boolean => ai.enabled);
 (window as unknown as { __reaction: typeof reaction }).__reaction = reaction;
 
-// --- 層0: 敵の簡易 AI（既定 OFF。ノックバック中は動かさない） ---
-const ai = new EnemyAI(enemies, () => player.position, { isBusy: (id) => reaction.isKnockedBack(id) });
+// --- 層0: 敵の簡易 AI（既定 OFF。ノックバック・よろめき中は動かさず、予兆/攻撃を中断する） ---
+// 攻撃が当たるとプレイヤーを短く発光させる（体力処理なし。剣は光らせない）
+const playerBody = player.root.children[0] as THREE.Mesh;
+const playerHitFlash = new PlayerHitFlash([playerBody.material as THREE.MeshStandardMaterial]);
+const ai = new EnemyAI(enemies, () => player.position, {
+  isBusy: (id): boolean => reaction.isKnockedBack(id) || reaction.isStaggered(id),
+  onAttackHit: () => playerHitFlash.trigger(),
+});
 (window as unknown as { __ai: typeof ai }).__ai = ai;
 
 // --- 層3a: カメラシェイク（cameraShake 層が ON のときだけ反応） ---
@@ -93,7 +101,7 @@ let pendingAttack = false;
 createLayerPanel(app, [{
   id: 'enemyAI',
   label: () => (ai.enabled ? ENEMY_AI.labels.on : ENEMY_AI.labels.off),
-  onClick: () => ai.toggle(),
+  onClick: () => { ai.toggle(); if (!ai.enabled) playerHitFlash.clear(); },
 }, ...hitFeedbackParts.ids().map((p) => ({
   id: p,
   label: () => hitFeedbackParts.label(p),
@@ -144,6 +152,8 @@ startLoop({
     ai.update(dt);
     debug.aiApproach = ai.count('approach');
     debug.aiTelegraph = ai.count('telegraph');
+    debug.aiAttack = ai.count('attack');
+    debug.playerHits = ai.playerHits;
     debug.displaced = reaction.displaced;
     debug.deformed = reaction.deformed;
     debug.hits = combat.hits;
@@ -160,6 +170,8 @@ startLoop({
     debug.trail = trail.active;
     reaction.updateFx(realDt, debug.freezeFx);
     debug.flashing = reaction.flashing;
+    playerHitFlash.update(realDt, debug.freezeFx);
+    debug.playerFlashing = playerHitFlash.active ? 1 : 0;
     shake.update(realDt);
     debug.shake = shake.amount;
     renderer.render(scene, camera);

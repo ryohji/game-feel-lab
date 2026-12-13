@@ -40,7 +40,12 @@ export class HitReaction {
   private states = new Map<string, ReactState>();
   private flashColor = new THREE.Color(HIT_FLASH.color);
 
-  constructor(enemies: Enemy[], private attackerPos: (id: string) => THREE.Vector3 | undefined) {
+  /**
+   * keepPosition: true の間は OFF/リセットで位置を初期位置へ戻さない（ノックバックの速度だけ止める）。
+   * 敵 AI が位置を動かしている間に層2 を OFF にしても、敵がスポーン位置へ瞬間移動しないようにする。
+   */
+  constructor(enemies: Enemy[], private attackerPos: (id: string) => THREE.Vector3 | undefined,
+    private keepPosition: () => boolean = () => false) {
     for (const e of enemies) {
       const mats: THREE.MeshStandardMaterial[] = [];
       e.root.traverse((o) => {
@@ -112,6 +117,12 @@ export class HitReaction {
     return !!s && (s.vx !== 0 || s.vz !== 0);
   }
 
+  /** よろめき中か */
+  isStaggered(id: string): boolean {
+    const s = this.states.get(id);
+    return !!s && s.staggerT >= 0;
+  }
+
   /** 元位置から動いている敵の数（デバッグ用） */
   get displaced(): number {
     let n = 0;
@@ -176,7 +187,10 @@ export class HitReaction {
     this.states.forEach((s) => {
       if (squash) { s.squashT = -1; s.enemy.root.scale.copy(s.homeScale); }
       if (stagger) { s.staggerT = -1; s.enemy.root.rotation.copy(s.homeRot); }
-      if (pos) { s.vx = 0; s.vz = 0; s.traveled = 0; s.enemy.root.position.copy(s.home); }
+      if (pos) {
+        s.vx = 0; s.vz = 0; s.traveled = 0;
+        if (!this.keepPosition()) s.enemy.root.position.copy(s.home);
+      }
       if (flash) {
         s.flash = 0;
         for (const m of s.mats) { m.emissive.setHex(0); m.emissiveIntensity = 1; }

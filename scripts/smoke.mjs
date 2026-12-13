@@ -128,6 +128,38 @@ try {
     console.log(`smoke: tuning knockbackSpeed ${tv0} -> ${tv1} -> reset ${tv2}`);
     console.log(`smoke: layers ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   }
+  // 敵 AI（PBI-13b）: 新しいページで AI ON → 予兆→攻撃でプレイヤーに被弾表示 → 層2 ON で予兆中に斬ると攻撃が潰れる
+  {
+    const ap = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    ap.on('console', (m) => { if (m.type() === 'error') errors.push(`console(ai): ${m.text()}`); });
+    ap.on('pageerror', (e) => errors.push(`pageerror(ai): ${e.message}`));
+    await ap.goto(pathToFileURL(html).href);
+    await ap.waitForTimeout(500);
+    await ap.click('button[data-option="enemyAI"]');
+    const attacked = await ap.waitForFunction(() => window.__gfl.playerHits > 0, null, { timeout: 6000, polling: 'raf' }).then(() => true, () => false);
+    const pflash = await ap.evaluate(() => window.__gfl.playerFlashing > 0);
+    if (!attacked) errors.push('敵 AI ON で予兆→攻撃がプレイヤーに当たらない');
+    else if (!pflash) errors.push('敵の攻撃が当たってもプレイヤーに被弾表示が出ない');
+    else await ap.screenshot({ path: resolve(root, 'screenshots/smoke-ai-attack.png') });
+    // 中断: 予兆を長くして、予兆中の敵を斬ってノックバック → その敵の攻撃回数が増えない
+    await ap.click('button[data-option="tuningToggle"]');
+    await ap.locator('input[data-tuning="aiTelegraphTime"]').fill('3');
+    await ap.click('button[data-option="tuningToggle"]');
+    await ap.click('button[data-layer="hitReaction"]');
+    await ap.waitForFunction(() => window.__gfl.aiAttack === 0 && window.__gfl.aiTelegraph > 0, null, { timeout: 6000, polling: 'raf' }).catch(() => {});
+    const ids = ['enemy-0', 'enemy-1', 'enemy-2', 'enemy-3', 'enemy-4', 'enemy-5'];
+    const snap = () => ap.evaluate((ids) => ids.map((id) => ({ id, st: window.__ai.stateOf(id), n: window.__ai.attacksOf(id), kb: window.__reaction.isKnockedBack(id) })), ids);
+    const pre = await snap();
+    await ap.keyboard.press('Space');
+    await ap.waitForTimeout(400);
+    const post = await snap();
+    const known = pre.some((e) => e.st !== undefined);
+    const interrupted = pre.filter((e, i) => e.st === 'telegraph' && post[i].st !== 'telegraph' && post[i].st !== 'attack' && post[i].n === e.n);
+    if (!known) errors.push('敵 ID が想定と違う（smoke の ids を更新）');
+    else if (interrupted.length === 0) errors.push(`予兆中に斬っても攻撃が中断されない pre=${JSON.stringify(pre)} post=${JSON.stringify(post)}`);
+    console.log(`smoke: enemyAI attacked=${attacked} playerFlash=${pflash} interrupted=${interrupted.map((e) => e.id)}`);
+    await ap.close();
+  }
   // スマホ幅・タッチ: 調整値パネルを閉じた状態/開いた状態で、右下タップで攻撃が出る（パネルがタップを吸わない）
   const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
   const mp = await ctx.newPage();
@@ -157,4 +189,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png');
