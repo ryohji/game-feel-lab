@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER, URL_SHARE } from './tuning';
+import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER, URL_SHARE } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input } from './engine/input';
 import { Player } from './game/player';
@@ -17,6 +17,7 @@ import { Sfx } from './game/sfx';
 import { HitReaction } from './game/hitReaction';
 import { CameraShake } from './game/cameraShake';
 import { CameraZoom } from './game/cameraZoom';
+import { CameraView, createViewSwitcher } from './game/cameraView';
 import { EnemyAI } from './game/enemyAI';
 import { PlayerHitFlash } from './game/playerHitFlash';
 import { DamageNumbers } from './game/damageNumbers';
@@ -104,6 +105,9 @@ const shake = new CameraShake(camera);
 (window as unknown as { __shake: typeof shake }).__shake = shake;
 // --- 層4: カメラアングル（前半）ヒット時の微ズーム（cameraAngle 層が ON のときだけ） ---
 const zoom = new CameraZoom(camera);
+// --- 層4: カメラアングル（後半）俯瞰 / 寄りの視点切替（cameraAngle 層が ON のときだけ。OFF で S011 の視点へ即戻す） ---
+const view = new CameraView(camera, () => player.position, (pos, quat) => shake.setBase(pos, quat));
+Object.assign(window, { __cameraView: view });
 
 // --- ハンマー衝撃波（hammerShockwave 層が ON のときだけ。振り終わりの着弾から輪が広がり、届いた敵を押す） ---
 const shockwave = new Shockwave(scene, enemies, (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist));
@@ -116,6 +120,7 @@ const damageNumbers = new DamageNumbers(app, camera);
 const combo = new ComboCounter(app);
 // 武器切替（PC: Q キー、スマホ: 左上のボタン）。振っていなければ即メッシュを作り直す（振り中は次の振り始めで追いつく）
 createWeaponSwitcher(app);
+createViewSwitcher(app, view);
 onWeaponChange((w) => { if (!combat.isSwinging) player.setWeaponModel(w.model); });
 let lastRender = performance.now();
 let pendingAttack = false;
@@ -163,7 +168,8 @@ createLayerPanel(app, [{
   label: () => (reaction.staggerOn ? STAGGER.labels.on : STAGGER.labels.off),
   onClick: () => reaction.toggleStagger(),
   value: () => onOff(reaction.staggerOn),
-}], [{ id: WEAPON.urlKey, value: () => currentWeapon().id, onClick: () => { cycleWeapon(); } }]);
+}], [{ id: WEAPON.urlKey, value: () => currentWeapon().id, onClick: () => { cycleWeapon(); } },
+  { id: CAMERA_VIEW.urlKey, value: () => view.mode, onClick: () => view.toggle() }]);
 // ボトムシート（スマホ幅の調整値）展開中は左下の hits 表示をシートの上へ
 const sheet = app.querySelector<HTMLElement>('[data-tuning="body"]');
 if (sheet) hud.avoid(sheet);
@@ -225,6 +231,7 @@ startLoop({
     playerHitFlash.update(realDt, debug.freezeFx);
     debug.playerFlashing = playerHitFlash.active ? 1 : 0;
     shockwave.removeCamera(camera);
+    view.update(realDt);
     shake.update(realDt);
     debug.shake = shake.amount;
     shockwave.applyCamera(camera);

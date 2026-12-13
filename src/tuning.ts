@@ -285,7 +285,7 @@ export const LAYERS = [
   { id: 'hammerShockwave', label: 'ハンマー 衝撃波', defaultOn: false },
   /** ハンマーの押し続け溜め・離して振る（PBI-15c/15d）。OFF = 入力から windup 秒で自動で振る（S009）。剣・大剣・槍には効かない */
   { id: 'hammerCharge', label: 'ハンマー 押し続け溜め', defaultOn: false },
-  /** 層4 カメラアングル（PBI-07a 前半）: ヒット時の微ズーム（寄って戻る）。OFF = ズームなし（S011） */
+  /** 層4 カメラアングル（PBI-07a/07b）: ヒット時の微ズーム + 俯瞰/寄りの視点切替。OFF = ズームなし・S011 の視点 */
   { id: 'cameraAngle', label: '層4 カメラアングル', defaultOn: false },
 ] as const;
 
@@ -540,6 +540,48 @@ export const CAMERA_ZOOM = {
   outTime: 0.3,
 };
 
+/**
+ * 層4 カメラアングル（後半, PBI-07b）: 俯瞰と寄りの 2 視点を切り替える（cameraAngle 層が ON のときだけ）。
+ * 視点は「注視点・見下ろし角・距離」で表す（方位はカメラが +Z 側 = S011 と同じ）。OFF = S011 の CAMERA そのまま。
+ * 画面が狭い時（スマホ縦）は fitRadius の円が画面に収まるまで自動で距離を伸ばす。
+ */
+export const CAMERA_VIEW = {
+  /** 層 ON 時の最初の視点 */
+  defaultMode: 'overhead' as 'overhead' | 'close',
+  /** 切替キー（PC） */
+  switchKeys: ['KeyV'],
+  /** URL 共有のキー（?cameraView=close） */
+  urlKey: 'cameraView',
+  labels: { overhead: '視点: 俯瞰', close: '視点: 寄り' },
+  keyHint: ' [V]',
+  /** 画面ボタンの位置（武器ボタン top 132px + 高さ 32px の下） */
+  ui: { left: '8px', top: '172px' },
+  /** 俯瞰: 高い角度から広く。注視点は原点固定（follow 0） */
+  overhead: {
+    /** 見下ろし角（度。90 = 真上, S011 は 45） */
+    pitchDeg: 68,
+    /** 注視点からの距離（S011 は約 14.1） */
+    distance: 15,
+    /** 注視点がプレイヤーを追う割合（0 = 原点固定, 1 = プレイヤー中心） */
+    follow: 0,
+    /** 画面に必ず収める注視点まわりの半径（地面上, ワールド単位） */
+    fitRadius: 5.5,
+  },
+  /** 寄り: 低めの角度で近く。プレイヤーを追う */
+  close: {
+    pitchDeg: 36,
+    distance: 7.5,
+    follow: 1,
+    fitRadius: 4.4,
+  },
+  /** fitRadius の判定に掛ける余白（1 = ちょうど画面端） */
+  fitMargin: 1.15,
+  /** 視点・注視点の追従の速さ（1/s。指数補間。大きいほど速く切り替わる） */
+  blendRate: 7,
+  /** 自動距離の上限（極端な縦長画面で遠くなりすぎないように） */
+  maxDistance: 40,
+};
+
 /** 層3b UI フィードバック: ダメージ数字（敵の頭上にポップ→浮き上がり→フェード。値は見た目用で体力処理なし） */
 export const DAMAGE_NUMBERS = {
   /** 同時に出せる最大数（DOM 要素のプール） */
@@ -719,6 +761,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'zoomIn', label: '層4 ズーム 寄る時間(s)', target: CAMERA_ZOOM, key: 'inTime', min: 0.01, max: 0.3, step: 0.01 },
   { id: 'zoomHold', label: '層4 ズーム 保持(s)', target: CAMERA_ZOOM, key: 'hold', min: 0, max: 0.5, step: 0.01 },
   { id: 'zoomOut', label: '層4 ズーム 戻る時間(s)', target: CAMERA_ZOOM, key: 'outTime', min: 0.05, max: 1.5, step: 0.05 },
+  { id: 'viewOverheadPitch', label: '層4 俯瞰 角度(度)', target: CAMERA_VIEW.overhead, key: 'pitchDeg', min: 30, max: 89, step: 1 },
+  { id: 'viewOverheadDist', label: '層4 俯瞰 距離', target: CAMERA_VIEW.overhead, key: 'distance', min: 6, max: 30, step: 0.5 },
+  { id: 'viewClosePitch', label: '層4 寄り 角度(度)', target: CAMERA_VIEW.close, key: 'pitchDeg', min: 15, max: 80, step: 1 },
+  { id: 'viewCloseDist', label: '層4 寄り 距離', target: CAMERA_VIEW.close, key: 'distance', min: 3, max: 20, step: 0.5 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

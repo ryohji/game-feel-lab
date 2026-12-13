@@ -41,6 +41,12 @@ export class CameraShake {
     });
   }
 
+  /** 基準の位置・回転を差し替える（視点切替 PBI-07b。揺れていなければカメラはそのまま） */
+  setBase(pos: THREE.Vector3, quat: THREE.Quaternion): void {
+    this.basePos.copy(pos);
+    this.baseQuat.copy(quat);
+  }
+
   /** 揺れを止め、カメラを基準へ即座に戻す */
   reset(): void {
     this.trauma = 0;

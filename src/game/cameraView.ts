@@ -1,0 +1,132 @@
+// 層4 カメラアングル（後半, PBI-07b）: 俯瞰 / 寄りの 2 視点を切り替える（キー + 画面ボタン）。
+// 視点 = 注視点・見下ろし角・距離。現在値を目標へ指数補間で寄せる（切替も追従も滑らか）。
+// 層 OFF の間はカメラに一切触れない。OFF にした瞬間に S011 の CAMERA へ即戻す（位置・回転とも同じ計算）。
+// シェイクは基準位置を持つので、視点を動かすたびに setBase で基準を渡す。
+import * as THREE from 'three';
+import { CAMERA, CAMERA_VIEW as V, LAYER_PANEL as P, MOBILE_PANEL as M } from '../tuning';
+import { layers } from '../engine/layers';
+
+export type ViewMode = 'overhead' | 'close';
+
+interface Pose { pitch: number; distance: number; fx: number; fz: number }
+
+const DEG = Math.PI / 180;
+
+/** S011 の CAMERA を「注視点・角度・距離」で表したもの（ON にした直後の補間の出発点） */
+function s011Pose(): Pose {
+  const dy = CAMERA.position.y - CAMERA.lookAt.y;
+  const dz = CAMERA.position.z - CAMERA.lookAt.z;
+  return { pitch: Math.atan2(dy, dz), distance: Math.hypot(dy, dz), fx: CAMERA.lookAt.x, fz: CAMERA.lookAt.z };
+}
+
+export class CameraView {
+  mode: ViewMode = V.defaultMode;
+  private pose: Pose = s011Pose();
+  private target: Pose = s011Pose();
+  private active = false;
+  private readonly ndc = new THREE.Vector3();
+
+  constructor(
+    private readonly camera: THREE.PerspectiveCamera,
+    private readonly focus: () => THREE.Vector3,
+    private readonly onBase: (pos: THREE.Vector3, quat: THREE.Quaternion) => void,
+  ) {
+    layers.subscribe((id, on) => {
+      if (id === 'cameraAngle' && !on) this.restoreS011();
+    });
+  }
+
+  private readonly listeners: (() => void)[] = [];
+
+  onChange(fn: () => void): void { this.listeners.push(fn); }
+
+  toggle(): void {
+    this.mode = this.mode === 'overhead' ? 'close' : 'overhead';
+    for (const fn of this.listeners) fn();
+  }
+
+  /** 目標との差（角度ラジアン + 距離 + 注視点）。小さければ切替が落ち着いた */
+  get settle(): number {
+    const a = this.pose; const b = this.target;
+    return Math.abs(a.pitch - b.pitch) + Math.abs(a.distance - b.distance) + Math.hypot(a.fx - b.fx, a.fz - b.fz);
+  }
+
+  update(realDt: number): void {
+    if (!layers.isOn('cameraAngle')) return;
+    if (!this.active) { this.active = true; this.pose = s011Pose(); }
+    this.computeTarget();
+    const k = 1 - Math.exp(-V.blendRate * realDt);
+    const p = this.pose; const t = this.target;
+    p.pitch += (t.pitch - p.pitch) * k;
+    p.distance += (t.distance - p.distance) * k;
+    p.fx += (t.fx - p.fx) * k;
+    p.fz += (t.fz - p.fz) * k;
+    const c = this.camera;
+    c.position.set(p.fx, CAMERA.lookAt.y + Math.sin(p.pitch) * p.distance, p.fz + Math.cos(p.pitch) * p.distance);
+    c.lookAt(p.fx, CAMERA.lookAt.y, p.fz);
+    this.onBase(c.position, c.quaternion);
+  }
+
+  /** 目標の視点。狭い画面では fitRadius の円が収まるまで距離を伸ばす */
+  private computeTarget(): void {
+    const v = V[this.mode];
+    const pitch = v.pitchDeg * DEG;
+    const tanV = Math.tan((this.camera.fov * DEG) / 2);
+    const tanH = tanV * this.camera.aspect;
+    const r = v.fitRadius;
+    const fitH = (V.fitMargin * r) / tanH;
+    // 手前側の地面（注視点から r 手前）が画面下端に入る距離: r·sinθ / (d − r·cosθ) ≤ tanV / margin
+    const fitV = r * Math.cos(pitch) + (V.fitMargin * r * Math.sin(pitch)) / tanV;
+    const f = this.focus();
+    this.target.pitch = pitch;
+    this.target.distance = Math.min(V.maxDistance, Math.max(v.distance, fitH, fitV));
+    this.target.fx = CAMERA.lookAt.x + (f.x - CAMERA.lookAt.x) * v.follow;
+    this.target.fz = CAMERA.lookAt.z + (f.z - CAMERA.lookAt.z) * v.follow;
+  }
+
+  private restoreS011(): void {
+    this.active = false;
+    this.pose = s011Pose();
+    this.camera.position.set(CAMERA.position.x, CAMERA.position.y, CAMERA.position.z);
+    this.camera.lookAt(CAMERA.lookAt.x, CAMERA.lookAt.y, CAMERA.lookAt.z);
+    this.onBase(this.camera.position, this.camera.quaternion);
+  }
+
+  /** スモーク確認用: ワールド座標を NDC（-1..1）へ */
+  project(p: THREE.Vector3): [number, number] {
+    this.ndc.copy(p).project(this.camera);
+    return [this.ndc.x, this.ndc.y];
+  }
+}
+
+/** 画面ボタン（武器ボタンの下）と切替キー。層 OFF の間はボタンを隠し、キーも効かない */
+export function createViewSwitcher(parent: HTMLElement, view: CameraView): void {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.dataset.option = 'cameraView';
+  Object.assign(btn.style, {
+    position: 'absolute', left: V.ui.left, top: V.ui.top,
+    font: P.font, padding: P.padding, minHeight: P.minHeight,
+    border: P.border, borderRadius: P.radius, cursor: 'pointer',
+    touchAction: 'manipulation', userSelect: 'none',
+    color: P.colorOff, background: P.bgOff,
+  });
+  const mq = window.matchMedia(`(max-width: ${M.maxWidth}px)`);
+  const paint = () => {
+    btn.textContent = V.labels[view.mode] + (mq.matches ? '' : V.keyHint);
+    btn.style.display = layers.isOn('cameraAngle') ? '' : 'none';
+  };
+  const flip = () => view.toggle();
+  view.onChange(paint);
+  mq.addEventListener('change', paint);
+  layers.subscribe((id) => { if (id === 'cameraAngle') paint(); });
+  btn.addEventListener('click', () => { flip(); btn.blur(); });
+  window.addEventListener('keydown', (e) => {
+    if (!V.switchKeys.includes(e.code) || e.repeat || !layers.isOn('cameraAngle')) return;
+    if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
+    e.preventDefault();
+    flip();
+  });
+  paint();
+  parent.appendChild(btn);
+}

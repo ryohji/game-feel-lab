@@ -625,6 +625,68 @@ try {
     console.log(`smoke: combo under hitstop game=${JSON.stringify(g)} real=${JSON.stringify(rl)}; pc540 layers=${JSON.stringify(lay)}`);
     await hp.close();
   }
+  // PBI-07b 層4 視点切替: OFF = S011 の姿勢。ON で俯瞰/寄りを切替（PC はキー V、スマホは画面ボタン）。
+  // 各視点で落ち着いてから撮影し、プレイヤーと敵 6 体が画面内（NDC |x|,|y| ≤ 1）にあることを数値で確かめる。OFF で S011 の姿勢に完全に戻る。
+  const checkViews = async (newPage, tag, touch) => {
+    const vp = await newPage();
+    vp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(view ${tag}): ${m.text()}`); });
+    vp.on('pageerror', (e) => errors.push(`pageerror(view ${tag}): ${e.message}`));
+    await vp.goto(pathToFileURL(html).href);
+    await vp.waitForTimeout(600);
+    const pose = () => vp.evaluate(() => {
+      const c = window.__cameraView.camera;
+      return [...c.position.toArray(), ...c.quaternion.toArray()];
+    });
+    const s011 = await pose();
+    if (await vp.isVisible('button[data-option="cameraView"]')) errors.push(`${tag}: 層4 OFF なのに視点ボタンが見えている`);
+    await vp.evaluate(() => window.__layers.set('cameraAngle', true));
+    const btn = vp.locator('button[data-option="cameraView"]');
+    if (!(await btn.isVisible())) errors.push(`${tag}: 層4 ON で視点ボタンが出ない`);
+    const box = await btn.boundingBox();
+    const vs = vp.viewportSize();
+    if (!box || box.x < 0 || box.y < 0 || box.x + box.width > vs.width || box.y + box.height > vs.height) errors.push(`${tag}: 視点ボタンが画面外 ${JSON.stringify(box)}`);
+    const out = {};
+    for (const want of ['overhead', 'close']) {
+      if ((await vp.evaluate(() => window.__cameraView.mode)) !== want) {
+        if (touch) await vp.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+        else await vp.keyboard.press('KeyV');
+      }
+      const mode = await vp.evaluate(() => window.__cameraView.mode);
+      if (mode !== want) errors.push(`${tag}: ${touch ? 'ボタン' : 'V キー'}で視点が ${want} にならない (${mode})`);
+      const settled = await vp.waitForFunction(() => window.__cameraView.settle < 0.005, null, { timeout: 3000, polling: 'raf' }).then(() => true, () => false);
+      if (!settled) errors.push(`${tag}: 視点 ${want} が落ち着かない`);
+      const pts = await vp.evaluate(() => {
+        const v = window.__cameraView;
+        return [v.project(window.__player.position), ...window.__enemies.map((e) => v.project(e.root.position))];
+      });
+      const worst = Math.max(...pts.flat().map(Math.abs));
+      if (pts.length !== 1 + TOTAL_ENEMIES || !(worst <= 1)) errors.push(`${tag}: 視点 ${want} でプレイヤー/敵が画面外 worst=${worst.toFixed(3)}`);
+      out[want] = Number(worst.toFixed(3));
+      await vp.screenshot({ path: resolve(root, `screenshots/smoke-view-${want}-${tag}.png`) });
+    }
+    await vp.evaluate(() => window.__layers.set('cameraAngle', false));
+    const back = await pose();
+    if (back.some((v, i) => v !== s011[i])) errors.push(`${tag}: 層4 OFF で S011 の姿勢に戻らない ${JSON.stringify(back)} vs ${JSON.stringify(s011)}`);
+    await vp.waitForTimeout(200);
+    const still = await pose();
+    if (still.some((v, i) => v !== s011[i])) errors.push(`${tag}: 層4 OFF 後にカメラが動く`);
+    console.log(`smoke: view ${tag} worstNDC=${JSON.stringify(out)} offExact=${back.every((v, i) => v === s011[i])}`);
+    await vp.close();
+  };
+  await checkViews(() => browser.newPage({ viewport: { width: 960, height: 540 } }), 'pc', false);
+  // URL 往復: 視点と角度・距離がクエリから復元され、同じクエリに書き戻される
+  {
+    const uq = 'cameraAngle=1&cameraView=close&viewOverheadPitch=75&viewCloseDist=9.5';
+    const up2 = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    up2.on('pageerror', (e) => errors.push(`pageerror(view url): ${e.message}`));
+    await up2.goto(`${pathToFileURL(html).href}?${uq}`);
+    await up2.waitForTimeout(400);
+    const r = await up2.evaluate(() => ({ mode: window.__cameraView.mode, q: window.__urlState.query(), label: document.querySelector('button[data-option="cameraView"]').textContent }));
+    const sorted = (q) => [...new URLSearchParams(q)].map(([k, v]) => `${k}=${v}`).sort().join('&');
+    if (r.mode !== 'close' || sorted(r.q) !== sorted(uq) || !r.label.includes('寄り')) errors.push(`視点の URL 往復が合わない ${JSON.stringify(r)}`);
+    console.log(`smoke: view url ${JSON.stringify(r)}`);
+    await up2.close();
+  }
   // スマホ幅・タッチ: 調整値パネルを閉じた状態/開いた状態で、右下タップで攻撃が出る（パネルがタップを吸わない）
   const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
   const mp = await ctx.newPage();
@@ -644,6 +706,7 @@ try {
   if (!(await mp.isVisible('[data-tuning="body"]'))) errors.push('タップでスライダー群が開かない');
   const openSw = await tapAttack('開いた');
   console.log(`smoke: mobile tap attack closed=${closedSw} open=${openSw}`);
+  await checkViews(() => ctx.newPage(), 'mobile', true);
   // URL 共有: クエリなし = 既定値（空クエリ）。クエリ付き URL を開くと設定が復元され、未知/不正な値は無視される
   const q0 = await mp.evaluate(() => window.__urlState && window.__urlState.query());
   if (q0 !== '') errors.push(`クエリなしで既定値になっていない query=${q0}`);
