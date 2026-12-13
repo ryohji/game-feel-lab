@@ -53,6 +53,11 @@ export class Player {
     this.swordPivot.add(this.sword);
   }
 
+  /** 突きの伸び: 武器メッシュを回転軸から前へ d だけずらす（0 で元の位置） */
+  setThrust(d: number): void {
+    this.sword.position.x = this.model.handleOffset + this.model.length / 2 + d;
+  }
+
   get position(): THREE.Vector3 {
     return this.root.position;
   }

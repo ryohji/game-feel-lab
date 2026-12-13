@@ -6,15 +6,44 @@ export interface WeaponMotion {
   duration: number;
   /** 掃く角度（ラジアン、反時計回り）。2π で一回転 */
   arc: number;
+  /** 振り始めの角度ずれ（向きからのラジアン）。省略 = 0（向きから反時計回りに掃く）。払いを向きの中心に振るなら -arc/2 */
+  startOffset?: number;
+  /** 突きで武器が前へ伸びる距離（見た目）。省略 = 0 */
+  thrust?: number;
+  /** 振り終わり後の硬直（秒）。この間は次の振りが出ない（連携の先行入力は受け付ける）。省略 = 0 */
+  recovery?: number;
 }
 
-/** 判定形状。'arc' = プレイヤー中心の扇（掃いた角度範囲かつ半径内）。槍の突き等は 12b 以降で種類を足す */
+/** 判定形状。'arc' = プレイヤー中心の扇（掃いた角度範囲かつ半径内）。'line' = 向きに沿った細長いカプセル（突き） */
 export interface ArcHitShape {
   kind: 'arc';
   /** 半径（プレイヤー中心から） */
   radius: number;
 }
-export type WeaponHitShape = ArcHitShape;
+/** 突き: プレイヤー中心から向きに沿った線分（長さ length）からの距離が width/2 以内。長さは突きの伸びに合わせて 0 → length */
+export interface LineHitShape {
+  kind: 'line';
+  length: number;
+  /** 判定の幅（線分からの距離の 2 倍） */
+  width: number;
+  /** モーションの何割で length まで伸び切るか（0〜1） */
+  extendRatio: number;
+}
+export type WeaponHitShape = ArcHitShape | LineHitShape;
+
+/** 連携の 1 段（突き→払い 等） */
+export interface AttackStep {
+  motion: WeaponMotion;
+  hitShape: WeaponHitShape;
+  damage: number;
+}
+
+/** 連携: 振りの途中/硬直中の攻撃入力で次の段へ。最後の段の後は最初に戻る */
+export interface WeaponChain {
+  steps: AttackStep[];
+  /** 硬直が明けた後も、この秒数以内の入力なら次の段から出す（過ぎたら最初の段へ） */
+  linkWindow: number;
+}
 
 /** 見た目（細長い箱）。回転軸からの柄の距離と高さ */
 export interface WeaponModel {
@@ -40,4 +69,6 @@ export interface WeaponDef {
    * 空なら tuning.ts の初期値そのまま。
    */
   layerDefaults: Partial<Record<string, number>>;
+  /** 連携（省略 = motion/hitShape/damage の 1 段だけ。剣・大剣はこれ） */
+  chain?: WeaponChain;
 }

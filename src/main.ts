@@ -70,7 +70,7 @@ const combat = new Combat(player, enemies);
 const hud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, weaponLength: 0, trailOuter: 0, freezeFx: false };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, weaponLength: 0, trailOuter: 0, freezeFx: false };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -93,6 +93,8 @@ const ai = new EnemyAI(enemies, () => player.position, {
   onAttackHit: () => playerHitFlash.trigger(),
 });
 (window as unknown as { __ai: typeof ai }).__ai = ai;
+// テスト用: 槍の突きが遠い敵に届くかを smoke で確かめる（向きと敵位置）
+Object.assign(window, { __player: player, __enemies: enemies });
 
 // --- 層3a: カメラシェイク（cameraShake 層が ON のときだけ反応） ---
 const shake = new CameraShake(camera);
@@ -190,6 +192,7 @@ startLoop({
     debug.hits = combat.hits;
     debug.swings = combat.swings;
     debug.weapon = currentWeapon().id;
+    debug.attackStep = combat.stepIndex;
     debug.weaponLength = (player.sword.geometry as THREE.BoxGeometry).parameters.width;
     hud.update(combat.hits);
   },

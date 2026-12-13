@@ -120,6 +120,47 @@ export const GREATSWING = {
   layerDefaults: { hitStopFirst: 6, knockbackSpeed: 10, shakeTrauma: 0.55 } as Record<string, number>,
 };
 
+/** 槍（PBI-14a）: 細長い柄。突きで前へ伸び、払いで扇に振る */
+export const SPEAR = {
+  color: 0xb8c4a0,
+  length: 2.6,
+  width: 0.08,
+  thickness: 0.08,
+  handleOffset: 0.2,
+  height: 0.8,
+};
+
+/** 槍の連携: 突き（細長い判定、剣・大剣の半径の外まで届く）→ 払い（向きを中心にした扇） */
+export const SPEAR_MOVES = {
+  thrust: {
+    /** 所要時間（秒）。短く鋭く */
+    duration: 0.18,
+    /** 見た目で前へ伸びる距離 */
+    reach: 1.2,
+    /** 判定の長さ（プレイヤー中心から）。GREATSWING.radius(3.0) より長い */
+    length: 4.2,
+    /** 判定の幅 */
+    width: 0.7,
+    /** モーションの何割で伸び切るか */
+    extendRatio: 0.6,
+    /** 突いた後の硬直（秒） */
+    recovery: 0.12,
+    damage: 1,
+  },
+  sweep: {
+    duration: 0.26,
+    /** 払う角度（ラジアン）。向きを中心に左右へ半分ずつ */
+    arc: (Math.PI * 2) / 3,
+    radius: 3.2,
+    recovery: 0.2,
+    damage: 1,
+  },
+  /** 硬直明け後も次の段を出せる猶予（秒） */
+  linkWindow: 0.3,
+  /** 切替時に適用する調整値（TUNING_SLIDERS の id → 値）。空 = tuning.ts の初期値 */
+  layerDefaults: {} as Record<string, number>,
+};
+
 /** 武器切替ボタン（PC・スマホ共通）。スマホ幅でもコンボ表示（左上）・層パネル（右上）・ボトムシート・右端の攻撃タップ領域と重ならない位置 */
 export const WEAPON_UI = {
   /** 画面左からの位置と、上からの位置（コンボ表示の最大サイズ × ヒット時のポップ拡大でも重ならない高さ） */

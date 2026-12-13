@@ -247,7 +247,8 @@ try {
     await wp.keyboard.press('Space');
     await wp.waitForTimeout(150);
     await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-pc.png') });
-    // 振り途中で剣に戻す: 見た目は振り終わるまで大剣のまま、次の振りで剣になる
+    // 振り途中で剣に戻す（大剣 → 槍 → 剣）: 見た目は振り終わるまで大剣のまま、次の振りで剣になる
+    await wp.keyboard.press('KeyQ');
     await wp.keyboard.press('KeyQ');
     const midLen = await wp.evaluate(() => window.__gfl.weaponLength);
     await wp.waitForTimeout(700);
@@ -267,6 +268,7 @@ try {
     await wp.waitForTimeout(100);
     const w5 = await W();
     await wp.keyboard.press('KeyQ');
+    await wp.keyboard.press('KeyQ'); // 大剣 → 槍 → 剣
     await wp.waitForTimeout(100);
     const w6 = await W();
     if (w5.id !== 'greatsword' || w5.kb !== kbUser || w5.hs !== 6) errors.push(`大剣へ切替でユーザー値が上書きされた/未変更値に既定が当たらない ${JSON.stringify(w5)}`);
@@ -287,6 +289,36 @@ try {
     const tr = await wp.evaluate(() => ({ outer: window.__gfl.trailOuter, n: window.__gfl.trail }));
     await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-trail.png') });
     if (!(tr.outer > trSword) || !(tr.n > 0)) errors.push(`大剣の軌跡が大剣の寸法にならない sword=${trSword} greatsword=${JSON.stringify(tr)}`);
+    // PBI-14a: 槍は Q のサイクルに入る（剣 → 大剣 → 槍）。突きは剣・大剣の半径の外の敵に届き、続けて入力で払いが出る
+    await wp.goto(pathToFileURL(html).href);
+    await wp.waitForTimeout(300);
+    await wp.keyboard.press('KeyQ');
+    await wp.keyboard.press('KeyQ');
+    await wp.waitForTimeout(100);
+    const sp0 = await W();
+    if (sp0.id !== 'spear' || !sp0.label.includes('槍')) errors.push(`Q 2 回で槍にならない ${JSON.stringify(sp0)}`);
+    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&hitFeedback=1`);
+    await wp.waitForTimeout(300);
+    // 最も遠い敵（剣 2.4・大剣 3.0 の外）へ向け、AI は止める
+    const far = await wp.evaluate(() => {
+      if (window.__ai.enabled) window.__ai.toggle();
+      const p = window.__player.position;
+      const es = window.__enemies.map((e) => ({ id: e.id, dx: e.root.position.x - p.x, dz: e.root.position.z - p.z }));
+      const f = es.reduce((a, b) => (Math.hypot(b.dx, b.dz) > Math.hypot(a.dx, a.dz) ? b : a));
+      window.__player.facing = Math.atan2(-f.dz, f.dx);
+      return { id: f.id, d: Math.hypot(f.dx, f.dz) };
+    });
+    if (!(far.d > 3.0)) errors.push(`遠い敵が剣(2.4)・大剣(3.0)の半径の内側にいる ${JSON.stringify(far)}`);
+    const sp1 = await wp.evaluate(() => ({ hits: window.__gfl.hits, swings: window.__gfl.swings }));
+    await wp.keyboard.press('Space');
+    await wp.waitForTimeout(60);
+    await wp.keyboard.press('Space'); // 突きの途中の入力 → 硬直明けに払い
+    const thrustHit = await wp.waitForFunction((h) => window.__gfl.hits > h, sp1.hits, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+    await wp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-thrust.png') });
+    const swept = await wp.waitForFunction((s) => window.__gfl.swings >= s + 2 && window.__gfl.attackStep === 1, sp1.swings, { timeout: 1500, polling: 'raf' }).then(() => true, () => false);
+    if (!thrustHit) errors.push(`槍の突きが遠い敵（${far.id} 距離 ${far.d.toFixed(2)}）に当たらない`);
+    if (!swept) errors.push(`突きの後に続けて入力しても払いが出ない ${JSON.stringify(await wp.evaluate(() => ({ s: window.__gfl.swings, step: window.__gfl.attackStep })))}`);
+    console.log(`smoke: spear thrust -> ${far.id} d=${far.d.toFixed(2)} hit=${thrustHit} chain=${swept}`);
     console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; keep kb ${w5.kb}/${w6.kb}; trail ${trSword} -> ${tr.outer}; url ${w4.q}`);
     await wp.close();
   }
@@ -483,4 +515,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
