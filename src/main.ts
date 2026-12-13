@@ -10,6 +10,7 @@ import { layers } from './engine/layers';
 import { createLayerPanel } from './game/layerPanel';
 import { HitSparks, HitStop } from './game/hitFeedback';
 import { SwordTrail } from './game/swordTrail';
+import { Sfx } from './game/sfx';
 
 const app = document.getElementById('app')!;
 
@@ -66,6 +67,8 @@ const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, freeze
 const hitStop = new HitStop();
 const sparks = new HitSparks(scene);
 const trail = new SwordTrail(scene, player.swordPivot);
+const sfx = new Sfx();
+(window as unknown as { __sfx: typeof sfx }).__sfx = sfx;
 let lastRender = performance.now();
 let pendingAttack = false;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;

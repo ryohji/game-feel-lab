@@ -1,0 +1,129 @@
+// 層1 攻撃フィードバック: 効果音。WebAudio でその場で合成する。
+// AudioContext は最初のユーザー操作で作成/resume する（スマホの自動再生制限）。
+// 非対応環境・音量 0・層 OFF では何もしない（例外を出さない）。
+import { SFX } from '../tuning';
+import { onHit, onSwing } from '../engine/events';
+import { layers } from '../engine/layers';
+
+const LAYER = 'hitFeedback' as const;
+
+type AudioCtor = typeof AudioContext;
+
+export class Sfx {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private noise: AudioBuffer | null = null;
+  private lastHit = -Infinity;
+  /** テスト用: 鳴らした回数 */
+  played = { hit: 0, swing: 0 };
+
+  constructor() {
+    const unlock = () => this.unlock();
+    SFX.unlockEvents.forEach((ev) => window.addEventListener(ev, unlock, { passive: true }));
+    onSwing(() => { if (layers.isOn(LAYER)) this.playSwing(); });
+    onHit(() => { if (layers.isOn(LAYER)) this.playHit(); });
+  }
+
+  private unlock(): void {
+    try {
+      if (!this.ctx) {
+        const w = window as unknown as { AudioContext?: AudioCtor; webkitAudioContext?: AudioCtor };
+        const Ctor = w.AudioContext ?? w.webkitAudioContext;
+        if (!Ctor) return;
+        this.ctx = new Ctor();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = SFX.masterVolume;
+        this.master.connect(this.ctx.destination);
+        this.noise = this.makeNoise(this.ctx);
+      }
+      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
+    } catch {
+      this.ctx = null;
+      this.master = null;
+    }
+  }
+
+  private makeNoise(ctx: AudioContext): AudioBuffer {
+    const len = Math.ceil(ctx.sampleRate * Math.max(SFX.swing.duration, SFX.hit.noiseDuration));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    return buf;
+  }
+
+  /** 鳴らせる状態なら ctx を返す */
+  private ready(volume: number): AudioContext | null {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || !this.noise) return null;
+    if (ctx.state !== 'running' || SFX.masterVolume <= 0 || volume <= 0) return null;
+    return ctx;
+  }
+
+  private envelope(ctx: AudioContext, peak: number, t0: number, attack: number, dur: number): GainNode {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(attack > 0 ? SFX.floorGain : peak, t0);
+    if (attack > 0) g.gain.linearRampToValueAtTime(peak, t0 + attack);
+    g.gain.exponentialRampToValueAtTime(SFX.floorGain, t0 + dur);
+    g.connect(this.master!);
+    return g;
+  }
+
+  private noiseBurst(ctx: AudioContext): AudioBufferSourceNode {
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    return src;
+  }
+
+  playSwing(): void {
+    const c = SFX.swing;
+    try {
+      const ctx = this.ready(c.volume);
+      if (!ctx) return;
+      const t0 = ctx.currentTime;
+      const env = this.envelope(ctx, c.volume, t0, c.attack, c.duration);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = c.q;
+      bp.frequency.setValueAtTime(c.freqStart, t0);
+      bp.frequency.exponentialRampToValueAtTime(c.freqEnd, t0 + c.duration);
+      bp.connect(env);
+      const src = this.noiseBurst(ctx);
+      src.connect(bp);
+      src.start(t0);
+      src.stop(t0 + c.duration);
+      this.played.swing++;
+    } catch { /* 音は演出なので失敗しても無視 */ }
+  }
+
+  playHit(): void {
+    const c = SFX.hit;
+    try {
+      const ctx = this.ready(c.volume);
+      if (!ctx) return;
+      const t0 = ctx.currentTime;
+      if (t0 - this.lastHit < c.minInterval) return;
+      this.lastHit = t0;
+      // 打撃トーン
+      const toneEnv = this.envelope(ctx, c.volume, t0, 0, c.toneDuration);
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(c.toneFreqStart, t0);
+      osc.frequency.exponentialRampToValueAtTime(c.toneFreqEnd, t0 + c.toneDuration);
+      osc.connect(toneEnv);
+      osc.start(t0);
+      osc.stop(t0 + c.toneDuration);
+      // アタックのノイズ
+      const nEnv = this.envelope(ctx, c.volume * c.noiseGain, t0, 0, c.noiseDuration);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = c.noiseFreq;
+      bp.Q.value = c.noiseQ;
+      bp.connect(nEnv);
+      const src = this.noiseBurst(ctx);
+      src.connect(bp);
+      src.start(t0);
+      src.stop(t0 + c.noiseDuration);
+      this.played.hit++;
+    } catch { /* 無視 */ }
+  }
+}

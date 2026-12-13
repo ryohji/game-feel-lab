@@ -196,3 +196,38 @@ export const HUD = {
   color: '#c8ccd6',
   margin: '8px',
 };
+
+/** 層1 攻撃フィードバック: 効果音（WebAudio で合成。音声ファイルなし） */
+export const SFX = {
+  /** 全体音量（0 で無音） */
+  masterVolume: 0.6,
+  /** AudioContext を作成/resume するユーザー操作イベント（スマホの自動再生制限対策） */
+  unlockEvents: ['pointerdown', 'touchstart', 'keydown'] as const,
+  /** ヒット音: 低いサイン波の打撃 + 短いノイズのアタック */
+  hit: {
+    volume: 0.9,
+    /** 打撃トーンの開始・終了周波数（Hz）。短時間で下降させて重さを出す */
+    toneFreqStart: 220,
+    toneFreqEnd: 60,
+    toneDuration: 0.12,
+    /** アタックのノイズ（バンドパス）の長さ・中心周波数・Q・音量比 */
+    noiseDuration: 0.05,
+    noiseFreq: 2500,
+    noiseQ: 0.8,
+    noiseGain: 0.7,
+    /** 同じ step 内の多段ヒットで音が重なりすぎないよう、最短間隔（秒） */
+    minInterval: 0.03,
+  },
+  /** 空振り（スイング）音: バンドパスしたノイズを周波数スイープさせる「ヒュッ」 */
+  swing: {
+    volume: 0.35,
+    duration: 0.16,
+    freqStart: 600,
+    freqEnd: 2200,
+    q: 1.2,
+    /** 立ち上がりまでの時間（秒） */
+    attack: 0.03,
+  },
+  /** 減衰の最終ゲイン（exponentialRamp は 0 を受け付けないため） */
+  floorGain: 0.0001,
+};
