@@ -39,7 +39,7 @@ try {
   else {
     if (!(gfl.swings >= 1)) errors.push(`swings=${gfl.swings} (>=1 を期待)`);
     // 配置は剣の半径の内外が混在: 1 振りで一部だけ当たる（全員同時ヒットしない）
-    if (gfl.stoppedSteps !== 0 || gfl.sparks !== 0 || gfl.trail !== 0 || gfl.flashing !== 0 || gfl.displaced !== 0) errors.push(`層OFF なのにフィードバックが動いた ${JSON.stringify(gfl)}`);
+    if (gfl.stoppedSteps !== 0 || gfl.sparks !== 0 || gfl.trail !== 0 || gfl.flashing !== 0 || gfl.displaced !== 0 || gfl.deformed !== 0) errors.push(`層OFF なのにフィードバックが動いた ${JSON.stringify(gfl)}`);
     if (!(gfl.hits >= 1 && gfl.hits < TOTAL_ENEMIES)) errors.push(`hits=${gfl.hits} (1..${TOTAL_ENEMIES - 1} を期待)`);
     console.log(`smoke: swings=${gfl.swings} hits=${gfl.hits}`);
   }
@@ -61,11 +61,13 @@ try {
     const sparked = await page.waitForFunction(() => window.__gfl.sparks > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
     const trailed = await page.evaluate(() => window.__gfl.trail > 1);
     const flashed = await page.evaluate(() => window.__gfl.flashing > 0);
+    const deformedSeen = page.waitForFunction(() => window.__gfl.deformed > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
     await page.screenshot({ path: resolve(root, 'screenshots/smoke-layers-on.png') });
     if (!sparked) errors.push('層ON でヒットしても火花が出ない');
     if (!trailed) errors.push('層ON で斬撃の軌跡が出ない');
     if (!flashed) errors.push('層2 ON でヒットしても白フラッシュしない');
     await page.evaluate(() => { window.__gfl.freezeFx = false; });
+    if (!(await deformedSeen)) errors.push('層2 ON でヒットしてもスクワッシュ/よろめきしない');
     await page.waitForTimeout(800);
     const g2 = await page.evaluate(() => window.__gfl);
     if (!(g2.swings >= 2)) errors.push(`層ON後の斬撃が走らない swings=${g2.swings}`);
@@ -74,12 +76,25 @@ try {
     if (g2.trail !== 0) errors.push(`軌跡が寿命で消えない trail=${g2.trail}`);
     if (!(g2.displaced > 0)) errors.push('層2 ON でノックバックしない');
     if (g2.flashing !== 0) errors.push(`白フラッシュが消えない flashing=${g2.flashing}`);
+    if (g2.deformed !== 0) errors.push(`スクワッシュ/よろめきが戻らない deformed=${g2.deformed}`);
+    // 部品 OFF: 変形中に スクワッシュ・よろめき を個別 OFF → 初期スケール・回転へ戻る → ON に戻す
+    await page.keyboard.press('Space');
+    const midDeform = await page.waitForFunction(() => window.__gfl.deformed > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+    await page.click('button[data-option="squash"]');
+    await page.click('button[data-option="stagger"]');
+    await page.waitForTimeout(100);
+    const gp = await page.evaluate(() => window.__gfl);
+    if (midDeform && gp.deformed !== 0) errors.push(`部品 OFF でスケール・回転が戻らない deformed=${gp.deformed}`);
+    if (!midDeform) errors.push('部品 OFF 確認用のヒットで変形しない');
+    await page.click('button[data-option="squash"]');
+    await page.click('button[data-option="stagger"]');
+    await page.waitForTimeout(600);
     console.log(`smoke: layer ON stoppedSteps=${g2.stoppedSteps} sparks(peak seen)=${sparked} trail(seen)=${trailed}`);
     await page.evaluate(() => window.__layers.set('hitFeedback', false));
     await page.evaluate(() => window.__layers.set('hitReaction', false));
     await page.waitForTimeout(100);
     const g3 = await page.evaluate(() => window.__gfl);
-    if (g3.displaced !== 0 || g3.flashing !== 0) errors.push(`層2 OFF で元に戻らない ${JSON.stringify(g3)}`);
+    if (g3.displaced !== 0 || g3.flashing !== 0 || g3.deformed !== 0) errors.push(`層2 OFF で元に戻らない ${JSON.stringify(g3)}`);
     console.log(`smoke: layers ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   }
 } finally {

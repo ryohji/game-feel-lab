@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER } from './tuning';
+import { CAMERA, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input } from './engine/input';
 import { Player } from './game/player';
@@ -63,7 +63,7 @@ const combat = new Combat(player, enemies);
 const updateHud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, freezeFx: false };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, freezeFx: false };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -96,6 +96,14 @@ createLayerPanel(app, [...hitFeedbackParts.ids().map((p) => ({
   id: 'hitFlash',
   label: () => (reaction.flashOn ? HIT_FLASH.labels.on : HIT_FLASH.labels.off),
   onClick: () => reaction.toggleFlash(),
+}, {
+  id: 'squash',
+  label: () => (reaction.squashOn ? SQUASH.labels.on : SQUASH.labels.off),
+  onClick: () => reaction.toggleSquash(),
+}, {
+  id: 'stagger',
+  label: () => (reaction.staggerOn ? STAGGER.labels.on : STAGGER.labels.off),
+  onClick: () => reaction.toggleStagger(),
 }]);
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 (window as unknown as { __layers: typeof layers }).__layers = layers;
@@ -120,6 +128,7 @@ startLoop({
     combat.update(dt);
     reaction.updateSim(dt);
     debug.displaced = reaction.displaced;
+    debug.deformed = reaction.deformed;
     debug.hits = combat.hits;
     debug.swings = combat.swings;
     updateHud(combat.hits);

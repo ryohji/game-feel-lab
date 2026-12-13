@@ -1,8 +1,8 @@
-// 層2 被弾リアクション（前半）: ノックバック + 白フラッシュ。
+// 層2 被弾リアクション: ノックバック + 白フラッシュ + スクワッシュ&ストレッチ + よろめき。
 // 'hitReaction' 層が ON のときだけ hit を処理する。OFF にすると敵を元の位置・色に戻す。
-// ノックバック/フラッシュは個別にも切り替えられる（層 ON 中のサブ切替）。
+// 各部品は個別にも切り替えられる（層 ON 中のサブ切替）。OFF でスケール・回転も初期値に戻す。
 import * as THREE from 'three';
-import { HIT_FLASH, KNOCKBACK } from '../tuning';
+import { HIT_FLASH, KNOCKBACK, SQUASH, STAGGER } from '../tuning';
 import { onHit } from '../engine/events';
 import { layers } from '../engine/layers';
 import type { Enemy } from './enemies';
@@ -18,11 +18,25 @@ interface ReactState {
   /** 今回のノックバックで動いた距離 (m) */
   traveled: number;
   flash: number;
+  homeScale: THREE.Vector3;
+  homeRot: THREE.Euler;
+  /** スクワッシュ経過時間 (s)。<0 は非アクティブ */
+  squashT: number;
+  /** よろめき経過時間 (s)。<0 は非アクティブ */
+  staggerT: number;
+  /** よろめきの向き（攻撃者から離れる水平単位ベクトル） */
+  sdx: number;
+  sdz: number;
 }
+
+/** 減衰振動の包絡: t=0 で 1、以後 cos で振れながら指数減衰 */
+const ring = (t: number, freq: number, decay: number): number => Math.exp(-decay * t) * Math.cos(2 * Math.PI * freq * t);
 
 export class HitReaction {
   knockbackOn = true;
   flashOn = true;
+  squashOn = true;
+  staggerOn = true;
   private states = new Map<string, ReactState>();
   private flashColor = new THREE.Color(HIT_FLASH.color);
 
@@ -33,19 +47,22 @@ export class HitReaction {
         const m = (o as THREE.Mesh).material;
         if (m instanceof THREE.MeshStandardMaterial) mats.push(m);
       });
-      this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, vx: 0, vz: 0, traveled: 0, flash: 0 });
+      this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, vx: 0, vz: 0, traveled: 0, flash: 0,
+        homeScale: e.root.scale.clone(), homeRot: e.root.rotation.clone(), squashT: -1, staggerT: -1, sdx: 1, sdz: 0 });
     }
     onHit(({ attackerId, targetId }) => {
       if (!layers.isOn(LAYER)) return;
       const s = this.states.get(targetId);
       if (!s) return;
+      const a = this.attackerPos(attackerId);
+      const p = s.enemy.root.position;
+      let dx = a ? p.x - a.x : 1;
+      let dz = a ? p.z - a.z : 0;
+      const len = Math.hypot(dx, dz);
+      if (len > 0) { dx /= len; dz /= len; } else { dx = 1; dz = 0; }
+      if (this.squashOn) s.squashT = 0;
+      if (this.staggerOn) { s.staggerT = 0; s.sdx = dx; s.sdz = dz; }
       if (this.knockbackOn) {
-        const a = this.attackerPos(attackerId);
-        const p = s.enemy.root.position;
-        let dx = a ? p.x - a.x : 1;
-        let dz = a ? p.z - a.z : 0;
-        const len = Math.hypot(dx, dz);
-        if (len > 0) { dx /= len; dz /= len; } else { dx = 1; dz = 0; }
         s.vx = dx * KNOCKBACK.speed;
         s.vz = dz * KNOCKBACK.speed;
         s.traveled = 0;
@@ -63,6 +80,23 @@ export class HitReaction {
   toggleFlash(): void {
     this.flashOn = !this.flashOn;
     if (!this.flashOn) this.reset(false, true);
+  }
+
+  toggleSquash(): void {
+    this.squashOn = !this.squashOn;
+    if (!this.squashOn) this.reset(false, false, true, false);
+  }
+
+  toggleStagger(): void {
+    this.staggerOn = !this.staggerOn;
+    if (!this.staggerOn) this.reset(false, false, false, true);
+  }
+
+  /** スケール・回転が初期値から変わっている敵の数（デバッグ用） */
+  get deformed(): number {
+    let n = 0;
+    this.states.forEach((s) => { if (!s.enemy.root.scale.equals(s.homeScale) || !s.enemy.root.rotation.equals(s.homeRot)) n++; });
+    return n;
   }
 
   /** 光っている敵の数（デバッグ用） */
@@ -83,6 +117,7 @@ export class HitReaction {
   updateSim(dt: number): void {
     const decay = Math.exp(-KNOCKBACK.damping * dt);
     this.states.forEach((s) => {
+      this.stepShape(s, dt);
       if (s.vx === 0 && s.vz === 0) return;
       // 1 回のノックバックの総移動量を KNOCKBACK.maxDistance で頭打ちにする
       const step = Math.hypot(s.vx, s.vz) * dt;
@@ -109,8 +144,32 @@ export class HitReaction {
     });
   }
 
-  private reset(pos = true, flash = true): void {
+  /** スクワッシュ&ストレッチとよろめき（シミュレーション時間。ヒットストップ中はつぶれた姿勢で止まる） */
+  private stepShape(s: ReactState, dt: number): void {
+    const r = s.enemy.root;
+    if (s.squashT >= 0) {
+      if (s.squashT >= SQUASH.duration) { s.squashT = -1; r.scale.copy(s.homeScale); } else {
+        // 縦 sy、横 1/sqrt(sy) で体積 (sx*sy*sz) をおおむね一定に保つ
+        const sy = 1 - SQUASH.amount * ring(s.squashT, SQUASH.frequency, SQUASH.decay);
+        const sxz = 1 / Math.sqrt(sy);
+        r.scale.set(s.homeScale.x * sxz, s.homeScale.y * sy, s.homeScale.z * sxz);
+        s.squashT += dt;
+      }
+    }
+    if (s.staggerT >= 0) {
+      if (s.staggerT >= STAGGER.duration) { s.staggerT = -1; r.rotation.copy(s.homeRot); } else {
+        // 攻撃者から離れる向きへ頭を傾け、減衰振動で揺れ戻す
+        const ang = STAGGER.angle * ring(s.staggerT, STAGGER.frequency, STAGGER.decay);
+        r.rotation.set(s.homeRot.x + s.sdz * ang, s.homeRot.y, s.homeRot.z - s.sdx * ang);
+        s.staggerT += dt;
+      }
+    }
+  }
+
+  private reset(pos = true, flash = true, squash = pos && flash, stagger = pos && flash): void {
     this.states.forEach((s) => {
+      if (squash) { s.squashT = -1; s.enemy.root.scale.copy(s.homeScale); }
+      if (stagger) { s.staggerT = -1; s.enemy.root.rotation.copy(s.homeRot); }
       if (pos) { s.vx = 0; s.vz = 0; s.traveled = 0; s.enemy.root.position.copy(s.home); }
       if (flash) {
         s.flash = 0;
