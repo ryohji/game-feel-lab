@@ -618,15 +618,27 @@ try {
     await sp2.goto(`${pathToFileURL(html).href}?weapon=spear&hitFeedback=1`);
     await sp2.waitForFunction(() => window.__gfl?.weapon === 'spear', null, { timeout: 3000 }).catch(() => {});
     await sp2.waitForTimeout(300);
-    await sp2.evaluate(() => {
+    // PBI-35: 縦長画面では横向きの突きが右端で切れる。届く敵のうち画面の上方向（-z）に最も近い敵へ向けて撮る
+    const mt = await sp2.evaluate(() => {
       if (window.__ai.enabled) window.__ai.toggle();
       const L = window.__tuning.get('spearLength');
+      const p = window.__player.position;
+      const es = window.__enemies.map((e) => ({ id: e.id, dx: e.root.position.x - p.x, dz: e.root.position.z - p.z }))
+        .map((e) => ({ ...e, d: Math.hypot(e.dx, e.dz) })).filter((e) => e.d < L * 0.9);
+      if (!es.length) return null;
+      const t = es.reduce((a, b) => (-b.dz / b.d > -a.dz / a.d ? b : a));
+      window.__player.facing = Math.atan2(-t.dz, t.dx);
       const f = () => { if (window.__gfl.trailReach > L * 0.9) window.__gfl.freezeFx = true; else requestAnimationFrame(f); };
       f();
+      return { id: t.id, d: t.d, up: -t.dz / t.d, hits: window.__gfl.hits };
     });
+    if (!mt) errors.push('スマホの突き: 槍の届く範囲に敵がいない');
     await sp2.keyboard.press('Space');
     const mLine = await sp2.waitForFunction(() => window.__gfl.freezeFx, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
     if (!mLine) errors.push('スマホで突きの軌跡が伸び切らない');
+    const mHit = mt ? await sp2.waitForFunction((h) => window.__gfl.hits > h, mt.hits, { timeout: 1000, polling: 'raf' }).then(() => true, () => false) : false;
+    if (!mHit) errors.push(`スマホの突きが敵に当たらない（ヒット 0） ${JSON.stringify(mt)}`);
+    console.log(`smoke: spear mobile thrust -> ${mt?.id} d=${mt?.d.toFixed(2)} up=${mt?.up.toFixed(2)} hits=${await sp2.evaluate(() => window.__gfl.hits)}`);
     await sp2.waitForTimeout(100);
     await sp2.screenshot({ path: resolve(root, 'screenshots/smoke-spear-thrust-mobile.png') });
     await sp2.close();
