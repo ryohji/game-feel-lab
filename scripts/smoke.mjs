@@ -602,7 +602,7 @@ try {
     }
     // PBI-16b: 層 twinCombo ON で連打が 3 段の剣舞につながり、間が空く（猶予 twinLink を過ぎる）と 1 段目へ戻る。猶予は URL で復元。剣と手応えの量を比べる
     {
-      const comboRun = async (q, gaps) => {
+      const comboRun = async (q, gaps, shot) => {
         await wp.goto(`${pathToFileURL(html).href}?${q}`);
         await wp.waitForFunction(() => !!window.__gfl && !!window.__enemies, null, { timeout: 3000 }).catch(() => {});
         await wp.waitForTimeout(200);
@@ -622,14 +622,15 @@ try {
         });
         await wp.keyboard.press('Space');
         for (const g of gaps) { await wp.waitForTimeout(g); await wp.keyboard.press('Space'); }
+        if (shot) { await wp.waitForTimeout(150); await wp.screenshot({ path: resolve(root, `screenshots/${shot}.png`) }); }
         await wp.waitForTimeout(1200);
         const end = await wp.evaluate(() => ({ hits: window.__gfl.hits, stop: window.__gfl.stoppedSteps, log: window.__comboLog, weapon: window.__gfl.weapon }));
         return { steps: end.log, hits: end.hits - st.h0, stop: end.stop - st.stop0, weapon: end.weapon };
       };
       const mash = [120, 200];
-      const cOn = await comboRun('weapon=twin&twinCombo=1&hitFeedback=1', mash);
+      const cOn = await comboRun('weapon=twin&twinCombo=1&hitFeedback=1', mash, 'smoke-twin-combo-on');
       if (cOn.steps.join() !== '0,1,2') errors.push(`二刀の連打で 3 段がつながらない steps=${cOn.steps}`);
-      const cOff = await comboRun('weapon=twin&hitFeedback=1', mash);
+      const cOff = await comboRun('weapon=twin&hitFeedback=1', mash, 'smoke-twin-combo-off');
       if (!(cOff.steps.length > 0 && cOff.steps.every((x) => x === 0))) errors.push(`twinCombo OFF で 1 段目以外が出た steps=${cOff.steps}`);
       const cGap = await comboRun('weapon=twin&twinCombo=1', [650]);
       if (cGap.steps.join() !== '0,0') errors.push(`二刀で間が空いても 1 段目に戻らない steps=${cGap.steps}`);
@@ -808,6 +809,16 @@ try {
     if (r.mode !== 'close' || sorted(r.q) !== sorted(uq) || !r.label.includes('寄り') || r.zoom[0] !== 0.12 || r.zoom[1] !== 0.6) errors.push(`視点の URL 往復が合わない ${JSON.stringify(r)}`);
     console.log(`smoke: view url ${JSON.stringify(r)}`);
     await up2.close();
+    // PBI-07c（S013 QA）: 縦長スライダー 3 本（画角・寄りの収める半径・寄りの距離下限）も URL 往復し、390px 縦で効く
+    const pq = 'cameraAngle=1&cameraView=close&viewPortraitFov=80&viewPortraitCloseFit=3.2&viewPortraitCloseDist=7';
+    const up3 = await browser.newPage({ viewport: { width: 390, height: 700 } });
+    up3.on('pageerror', (e) => errors.push(`pageerror(view portrait url): ${e.message}`));
+    await up3.goto(`${pathToFileURL(html).href}?${pq}`);
+    await up3.waitForFunction(() => window.__cameraView.settle < 0.005, null, { timeout: 3000, polling: 'raf' }).catch(() => {});
+    const pr = await up3.evaluate(() => ({ mode: window.__cameraView.mode, portrait: window.__cameraView.portrait, q: window.__urlState.query(), v: ['viewPortraitFov', 'viewPortraitCloseFit', 'viewPortraitCloseDist'].map((k) => window.__tuning.get(k)), fov: Number(window.__cameraView.camera.fov.toFixed(2)), dist: Number(window.__cameraView.distance.toFixed(2)) }));
+    if (pr.mode !== 'close' || !pr.portrait || sorted(pr.q) !== sorted(pq) || pr.v.join() !== '80,3.2,7' || Math.abs(pr.fov - 80) > 0.5 || !(pr.dist >= 7)) errors.push(`縦長スライダーの URL 往復が合わない ${JSON.stringify(pr)}`);
+    console.log(`smoke: view portrait url ${JSON.stringify(pr)}`);
+    await up3.close();
   }
   // スマホ幅・タッチ: 調整値パネルを閉じた状態/開いた状態で、右下タップで攻撃が出る（パネルがタップを吸わない）
   const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
