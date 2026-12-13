@@ -1,5 +1,5 @@
-status: done
-sprint: 004
+status: in_progress
+sprint: 005
 last_run: 2026-12-13
-next: Sprint 005 — キャパシティ 170k: PBI-05a2 層1/2 調整（ヒット時スイング音抑制・ノックバック上限, 85）+ PBI-05b スクワッシュ&ストレッチ・よろめき(85)。QA はスプリント末に 1 回
-blocked: なし（オーナーへ iOS 実機確認を依頼中、返事なしでも進行可）
+next: T1 Dev-Feel PBI-05a2（sprints/005.md）
+blocked: なし
