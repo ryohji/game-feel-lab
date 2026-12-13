@@ -145,6 +145,8 @@ export const ENEMIES = {
 /** フィール層の定義。既定はすべて OFF（層0 = ベースライン） */
 export const LAYERS = [
   { id: 'hitFeedback', label: '層1 攻撃フィードバック', defaultOn: false },
+  /** 効果音は層1 から独立した切替（層1 の ON/OFF に左右されない） */
+  { id: 'sfx', label: '効果音', defaultOn: false },
   { id: 'hitReaction', label: '層2 被弾リアクション', defaultOn: false },
   { id: 'cameraShake', label: '層3a カメラシェイク', defaultOn: false },
   { id: 'uiFeedback', label: '層3b UI フィードバック', defaultOn: false },
@@ -153,9 +155,8 @@ export const LAYERS = [
 
 export type LayerId = (typeof LAYERS)[number]['id'];
 
-/** 層1 の個別切替（層1 ON 中のサブ切替。層1 自体の ON/OFF がマスター）。既定はすべて ON */
+/** 層1 の個別切替（層1 ON 中のサブ切替。層1 自体の ON/OFF がマスター）。既定はすべて ON。効果音は LAYERS の独立切替 */
 export const HIT_FEEDBACK_PARTS = {
-  sfx: { defaultOn: true, labels: { on: '  効果音: ON', off: '  効果音: OFF' } },
   hitStop: { defaultOn: true, labels: { on: '  ヒットストップ: ON', off: '  ヒットストップ: OFF' } },
   sparks: { defaultOn: true, labels: { on: '  火花: ON', off: '  火花: OFF' } },
   trail: { defaultOn: true, labels: { on: '  斬撃の軌跡: ON', off: '  斬撃の軌跡: OFF' } },
@@ -250,7 +251,7 @@ export const HUD = {
   margin: '8px',
 };
 
-/** 層1 攻撃フィードバック: 効果音（WebAudio で合成。音声ファイルなし） */
+/** 効果音（WebAudio で合成。音声ファイルなし）。層1 とは独立に LAYERS の 'sfx' で ON/OFF */
 export const SFX = {
   /** 全体音量（0 で無音） */
   masterVolume: 0.6,

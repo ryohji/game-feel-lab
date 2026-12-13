@@ -45,6 +45,24 @@ try {
     if (gfl.hits !== 3) errors.push(`既定（剣・全層 OFF）の当たり数が従来と違う hits=${gfl.hits} (3 を期待)`);
     console.log(`smoke: weapon=${gfl.weapon} swings=${gfl.swings} hits=${gfl.hits}`);
   }
+  // 効果音は層1 から独立: 層1 ON・効果音 OFF では鳴らさず、層1 OFF・効果音 ON では鳴らす
+  {
+    const req = () => page.evaluate(() => window.__sfx.requested.swing);
+    const r0 = await req();
+    if (r0 !== 0) errors.push(`既定（全層 OFF）で効果音を鳴らそうとした requested=${r0}`);
+    await page.evaluate(() => { window.__layers.set('hitFeedback', true); window.__layers.set('sfx', false); });
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(800);
+    const r1 = await req();
+    if (r1 !== r0) errors.push(`層1 ON・効果音 OFF なのに効果音を鳴らそうとした requested=${r1}`);
+    await page.evaluate(() => { window.__layers.set('hitFeedback', false); window.__layers.set('sfx', true); });
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(800);
+    const r2 = await req();
+    if (r2 !== r1 + 1) errors.push(`層1 OFF・効果音 ON で効果音が鳴らない requested=${r2} (期待 ${r1 + 1})`);
+    await page.evaluate(() => { window.__layers.set('sfx', false); });
+    console.log(`smoke: sfx independent of layer1 (requested ${r0}->${r1}->${r2})`);
+  }
   // 層トグル: 既定 OFF → ボタンクリックで ON → スクショ（層 ON）→ API で OFF に戻す
   const L = () => page.evaluate(() => window.__layers && Object.fromEntries(window.__layers.ids().map((id) => [id, window.__layers.isOn(id)])));
   const before = await L();
@@ -280,11 +298,11 @@ try {
   await up.waitForTimeout(500);
   const restored = await up.evaluate(() => ({
     hitFeedback: window.__layers.isOn('hitFeedback'), hitReaction: window.__layers.isOn('hitReaction'), cameraShake: window.__layers.isOn('cameraShake'),
-    ai: window.__ai.enabled, sparks: window.__hitFeedbackParts.partOn('sparks'), sfx: window.__hitFeedbackParts.partOn('sfx'),
+    ai: window.__ai.enabled, sparks: window.__hitFeedbackParts.partOn('sparks'), sfx: window.__layers.isOn('sfx'),
     mode: window.__hitStop.mode, kb: window.__tuning.get('knockbackSpeed'), tele: window.__tuning.get('aiTelegraphTime'),
     q: window.__urlState.query(),
   }));
-  const expect = { hitFeedback: true, hitReaction: false, cameraShake: true, ai: true, sparks: false, sfx: true, mode: 'keepMove', kb: 12, tele: 1.5 };
+  const expect = { hitFeedback: true, hitReaction: false, cameraShake: true, ai: true, sparks: false, sfx: false, mode: 'keepMove', kb: 12, tele: 1.5 };
   for (const [k, v] of Object.entries(expect)) if (restored[k] !== v) errors.push(`URL から ${k} が復元されない ${restored[k]} (期待 ${v})`);
   const want = new URLSearchParams('hitFeedback=1&cameraShake=1&enemyAI=1&sparks=0&hitStopMode=keepMove&knockbackSpeed=12&aiTelegraphTime=1.5');
   const got = new URLSearchParams(restored.q);

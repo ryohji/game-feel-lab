@@ -1,4 +1,4 @@
-// 層1 の個別切替（効果音・ヒットストップ・火花・斬撃の軌跡）。
+// 層1 の個別切替（ヒットストップ・火花・斬撃の軌跡）。効果音は層1 から独立（LAYERS の 'sfx'）。
 // 実効 ON = 層1（hitFeedback）が ON かつ その部品が ON。層1 自体がマスター。
 import { HIT_FEEDBACK_PARTS, type HitFeedbackPart } from '../tuning';
 import { layers } from '../engine/layers';

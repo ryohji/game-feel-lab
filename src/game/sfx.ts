@@ -1,11 +1,11 @@
-// 層1 攻撃フィードバック: 効果音。WebAudio でその場で合成する。
+// 効果音。WebAudio でその場で合成する。層1 とは独立した切替（LAYERS の 'sfx'）。
 // AudioContext は最初のユーザー操作で作成/resume する（スマホの自動再生制限）。
 // 非対応環境・音量 0・層 OFF では何もしない（例外を出さない）。
 import { SFX } from '../tuning';
 import { onHit, onSwing } from '../engine/events';
-import { hitFeedbackParts } from './hitFeedbackParts';
+import { layers } from '../engine/layers';
 
-const PART = 'sfx' as const;
+const LAYER = 'sfx' as const;
 
 type AudioCtor = typeof AudioContext;
 
@@ -16,12 +16,14 @@ export class Sfx {
   private lastHit = -Infinity;
   /** テスト用: 鳴らした回数 */
   played = { hit: 0, swing: 0 };
+  /** テスト用: 切替が許して鳴らそうとした回数（AudioContext の有無に依らない） */
+  requested = { hit: 0, swing: 0 };
 
   constructor() {
     const unlock = () => this.unlock();
     SFX.unlockEvents.forEach((ev) => window.addEventListener(ev, unlock, { passive: true }));
-    onSwing(() => { if (hitFeedbackParts.isOn(PART)) this.playSwing(); });
-    onHit(() => { if (hitFeedbackParts.isOn(PART)) this.playHit(); });
+    onSwing(() => { if (layers.isOn(LAYER)) { this.requested.swing++; this.playSwing(); } });
+    onHit(() => { if (layers.isOn(LAYER)) { this.requested.hit++; this.playHit(); } });
   }
 
   private unlock(): void {
