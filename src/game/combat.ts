@@ -1,7 +1,8 @@
 // 攻撃: 現在の武器のモーションで回転（突きなら前へ伸ばし）、判定形状の範囲内の敵に 1 振り 1 回だけヒット。
 // 判定形状: 'arc' = 掃いた角度範囲かつ半径内、'line' = 向きに沿った細長いカプセル（突き。伸びに合わせて長くなる）。
 // 連携（WeaponDef.chain）を持つ武器は、振りの途中/硬直中の攻撃入力を 1 回だけ先行入力として持ち、硬直明けに次の段を出す。
-// chain を持たない武器（剣・大剣）は従来どおり 1 段・硬直 0・振りの途中の入力は無視。
+// motion.windup のある武器（ハンマー）は入力から windup 秒の溜め（判定なし・後ろへ引く）の後に振る。
+// chain を持たない武器（剣・大剣・ハンマー）は従来どおり 1 段・硬直 0・振りの途中の入力は無視。
 // chain.step の層が ON（槍の 'spearStep'）なら: 先行入力は inputBuffer 秒で失効、硬直の残りが cancelWindow 以下で
 // 先行入力があれば硬直を切り上げて次の段へ、backstep の段は振り終わりに後方へ退く。層 OFF なら 14a と同じ。
 import { currentWeapon } from '../weapons';
@@ -25,6 +26,8 @@ export class Combat {
   /** 今（または直前）の段の番号（0 始まり） */
   stepIndex = 0;
   private swinging = false;
+  /** 溜めの残り（秒）。> 0 の間は振らず判定もしない（ハンマー。windup のない武器は常に 0） */
+  private windupLeft = 0;
   private elapsed = 0;
   private startAngle = 0;
   private recoveryLeft = 0;
@@ -59,7 +62,7 @@ export class Combat {
 
   /** 振りの途中か硬直中（武器の見た目の差し替えを待つ） */
   get isSwinging(): boolean {
-    return this.swinging || this.recoveryLeft > 0;
+    return this.windupLeft > 0 || this.swinging || this.recoveryLeft > 0;
   }
 
   /** 攻撃入力。振りの途中/硬直中は、連携のある武器なら先行入力として持つ（ない武器は無視） */
@@ -78,7 +81,6 @@ export class Combat {
     const steps = stepsOf(this.weapon);
     this.stepIndex = index % steps.length;
     this.step = steps[this.stepIndex];
-    this.swinging = true;
     this.bufferLeft = 0;
     this.linkLeft = 0;
     // 振りの途中で切り替えた場合はここで見た目が追いつく
@@ -87,8 +89,21 @@ export class Combat {
     this.elapsed = 0;
     this.startAngle = this.player.facing + (this.step.motion.startOffset ?? 0);
     this.hitThisSwing.clear();
-    this.swings++;
     this.player.swordPivot.visible = true;
+    this.player.swordPivot.rotation.y = this.startAngle;
+    this.windupLeft = this.step.motion.windup ?? 0;
+    if (this.windupLeft > 0) {
+      // 溜め: 振り（swing イベント・判定）は溜めが明けてから
+      this.swinging = false;
+      return;
+    }
+    this.beginSwing();
+  }
+
+  /** 振り始め（溜めのない武器は入力と同時。溜めのある武器は溜め明け） */
+  private beginSwing(): void {
+    this.swinging = true;
+    this.swings++;
     this.player.swordPivot.rotation.y = this.startAngle;
     const { x, y, z } = this.player.position;
     events.emit('swing', { attackerId: this.player.id, origin: { x, y, z }, facing: this.startAngle });
@@ -131,6 +146,14 @@ export class Combat {
   update(dt: number): void {
     this.updateBackstep(dt);
     if (this.bufferLeft > 0) this.bufferLeft = Math.max(0, this.bufferLeft - dt);
+    if (this.windupLeft > 0 && this.step) {
+      this.windupLeft = Math.max(0, this.windupLeft - dt);
+      const total = Math.max(this.step.motion.windup ?? 0, Number.EPSILON);
+      const pull = (1 - this.windupLeft / total) * (this.step.motion.windupBack ?? 0);
+      this.player.swordPivot.rotation.y = this.startAngle - pull;
+      if (this.windupLeft <= 0) this.beginSwing();
+      return;
+    }
     if (this.swinging && this.step) {
       const { duration, arc, thrust = 0, recovery = 0 } = this.step.motion;
       this.elapsed = Math.min(this.elapsed + dt, duration);

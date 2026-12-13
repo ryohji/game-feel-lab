@@ -120,6 +120,33 @@ export const GREATSWING = {
   layerDefaults: { hitStopFirst: 6, knockbackSpeed: 10, shakeTrauma: 0.55 } as Record<string, number>,
 };
 
+/** ハンマー（PBI-15a）: 短い柄に重い頭。長い溜め → 遅い振り → 重いヒットストップ（layerDefaults） */
+export const HAMMER = {
+  color: 0x6d6f78,
+  length: 1.9,
+  width: 0.42,
+  thickness: 0.42,
+  handleOffset: 0.25,
+  height: 0.8,
+};
+
+export const HAMMER_SWING = {
+  /** 溜め（秒）。攻撃入力から振り始めまで。この間は判定なし。スライダー hammerWindup */
+  windup: 0.45,
+  /** 溜めの間に武器を振り始めの向きから後ろへ引く角度（度。見た目だけ） */
+  windupBackDeg: 35,
+  /** 振りの所要時間（秒）。剣 0.35・大剣 0.6 より遅い。スライダー hammerDuration */
+  duration: 0.8,
+  /** 掃く角度（度。hammer.ts でラジアンにする）。向きを中心に左右へ半分ずつ */
+  arcDeg: 150,
+  radius: 2.6,
+  damage: 3,
+  /** 振り終わり後の硬直（秒） */
+  recovery: 0.25,
+  /** 切替時に適用する調整値（仮値）。大剣（hitStopFirst 6）より重い手応え */
+  layerDefaults: { hitStopFirst: 10, hitStopMax: 12, knockbackSpeed: 14, shakeTrauma: 0.8 } as Record<string, number>,
+};
+
 /** 槍（PBI-14a）: 細長い柄。突きで前へ伸び、払いで扇に振る */
 export const SPEAR = {
   color: 0xb8c4a0,
@@ -586,6 +613,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'spearSweepDeg', label: '槍 払いの扇角(度)', target: SPEAR_MOVES.sweep, key: 'arcDeg', min: 30, max: 360, step: 5 },
   { id: 'spearThrustRecovery', label: '槍 突きの硬直(s)', target: SPEAR_MOVES.thrust, key: 'recovery', min: 0, max: 0.6, step: 0.01 },
   { id: 'spearSweepRecovery', label: '槍 払いの硬直(s)', target: SPEAR_MOVES.sweep, key: 'recovery', min: 0, max: 0.8, step: 0.01 },
+  { id: 'hammerWindup', label: 'ハンマー 溜め(s)', target: HAMMER_SWING, key: 'windup', min: 0, max: 1.5, step: 0.05 },
+  { id: 'hammerDuration', label: 'ハンマー 振りの時間(s)', target: HAMMER_SWING, key: 'duration', min: 0.2, max: 1.5, step: 0.05 },
   { id: 'knockbackForward', label: 'ノックバック 前方寄せ', target: KNOCKBACK, key: 'forwardBias', min: 0, max: 1, step: 0.05 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];

@@ -246,11 +246,13 @@ try {
     const h0 = await wp.evaluate(() => window.__gfl.hits);
     await wp.keyboard.press('Space');
     await wp.waitForTimeout(150);
-    await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-pc.png') });
-    // 振り途中で剣に戻す（大剣 → 槍 → 剣）: 見た目は振り終わるまで大剣のまま、次の振りで剣になる
+    // 振り途中で剣に戻す（大剣 → 槍 → ハンマー → 剣）: 見た目は振り終わるまで大剣のまま、次の振りで剣になる
+    // （撮影は遅い環境で 0.5s 近くかかり大剣の振りが終わることがあるので、切替と計測を先に済ませてから撮る）
+    await wp.keyboard.press('KeyQ');
     await wp.keyboard.press('KeyQ');
     await wp.keyboard.press('KeyQ');
     const midLen = await wp.evaluate(() => window.__gfl.weaponLength);
+    await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-pc.png') });
     await wp.waitForTimeout(700);
     const w2 = await W();
     const h1 = await wp.evaluate(() => window.__gfl.hits);
@@ -268,14 +270,15 @@ try {
     await wp.waitForTimeout(100);
     const w5 = await W();
     await wp.keyboard.press('KeyQ');
-    await wp.keyboard.press('KeyQ'); // 大剣 → 槍 → 剣
+    await wp.keyboard.press('KeyQ');
+    await wp.keyboard.press('KeyQ'); // 大剣 → 槍 → ハンマー → 剣
     await wp.waitForTimeout(100);
     const w6 = await W();
     if (w5.id !== 'greatsword' || w5.kb !== kbUser || w5.hs !== 6) errors.push(`大剣へ切替でユーザー値が上書きされた/未変更値に既定が当たらない ${JSON.stringify(w5)}`);
     if (w6.id !== 'sword' || w6.kb !== kbUser || w6.hs !== w0.hs) errors.push(`剣へ戻すとユーザー値が上書きされた ${JSON.stringify(w6)}`);
     // URL 共有: ?weapon=greatsword&hitStopFirst=2 → 大剣 + URL のスライダー値が layerDefaults より優先
     await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&hitStopFirst=2`);
-    await wp.waitForTimeout(300);
+    await wp.waitForFunction(() => window.__gfl?.weaponLength > 0, null, { timeout: 3000 }).catch(() => {});
     const w4 = await W();
     if (w4.id !== 'greatsword' || w4.hs !== 2 || w4.kb !== 10 || !(w4.len > w0.len)) errors.push(`URL から武器が復元されない ${JSON.stringify(w4)}`);
     // PBI-12c: 大剣の斬撃軌跡が大剣の先端（handleOffset + length）に沿う。剣より外へ出る
@@ -289,7 +292,7 @@ try {
     const tr = await wp.evaluate(() => ({ outer: window.__gfl.trailOuter, n: window.__gfl.trail }));
     await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-trail.png') });
     if (!(tr.outer > trSword) || !(tr.n > 0)) errors.push(`大剣の軌跡が大剣の寸法にならない sword=${trSword} greatsword=${JSON.stringify(tr)}`);
-    // PBI-14a: 槍は Q のサイクルに入る（剣 → 大剣 → 槍）。突きは剣・大剣の半径の外の敵に届き、続けて入力で払いが出る
+    // PBI-14a: 槍は Q のサイクルに入る（剣 → 大剣 → 槍 → ハンマー）。突きは剣・大剣の半径の外の敵に届き、続けて入力で払いが出る
     await wp.goto(pathToFileURL(html).href);
     await wp.waitForTimeout(300);
     await wp.keyboard.press('KeyQ');
@@ -380,6 +383,39 @@ try {
     if (!(Math.abs(onBack - wantBack) < 0.05)) errors.push(`spearStep ON で突きの後に ${wantBack} 退かない（${onBack.toFixed(3)}）`);
     if (!onSwept) errors.push('spearStep ON で突きの途中の入力から払いが出ない');
     console.log(`smoke: spearStep off back=${offBack.toFixed(3)} on back=${onBack.toFixed(3)}/${wantBack} chain=${onSwept}`);
+    // PBI-15a: ハンマーは Q 3 回（剣 → 大剣 → 槍 → ハンマー）。layerDefaults で重いヒットストップ。溜めの間は振らず、溜め明けに 1 振りで当たる
+    {
+      await wp.goto(pathToFileURL(html).href);
+      await wp.waitForTimeout(300);
+      for (let i = 0; i < 3; i++) await wp.keyboard.press('KeyQ');
+      await wp.waitForTimeout(100);
+      const hm = await W();
+      if (hm.id !== 'hammer' || !hm.label.includes('ハンマー')) errors.push(`Q 3 回でハンマーにならない ${JSON.stringify(hm)}`);
+      if (!(hm.hs > w1.hs)) errors.push(`ハンマーのヒットストップが大剣（${w1.hs}）より重くない ${hm.hs}`);
+      const hd = await wp.evaluate(() => {
+        if (window.__ai.enabled) window.__ai.toggle();
+        const p = window.__player.position;
+        const es = window.__enemies.map((e) => ({ dx: e.root.position.x - p.x, dz: e.root.position.z - p.z }));
+        const n = es.reduce((a, b) => (Math.hypot(b.dx, b.dz) < Math.hypot(a.dx, a.dz) ? b : a));
+        window.__player.facing = Math.atan2(-n.dz, n.dx);
+        return { d: Math.hypot(n.dx, n.dz), windup: window.__tuning.get('hammerWindup'), swings: window.__gfl.swings, hits: window.__gfl.hits };
+      });
+      if (!(hd.d < 2.6)) errors.push(`ハンマーの半径内に敵がいない d=${hd.d}`);
+      await wp.keyboard.press('Space');
+      await wp.waitForTimeout(Math.max(0, hd.windup * 1000 - 200));
+      const mid = await wp.evaluate(() => ({ swings: window.__gfl.swings, hits: window.__gfl.hits }));
+      if (mid.swings !== hd.swings || mid.hits !== hd.hits) errors.push(`ハンマーの溜めの間に振り/ヒットが出た ${JSON.stringify(mid)}`);
+      const hHit = await wp.waitForFunction((h) => window.__gfl.hits > h, hd.hits, { timeout: 2500, polling: 'raf' }).then(() => true, () => false);
+      await wp.screenshot({ path: resolve(root, 'screenshots/smoke-hammer.png') });
+      const hEnd = await wp.evaluate(() => window.__gfl.swings);
+      if (!hHit || hEnd !== hd.swings + 1) errors.push(`ハンマーの 1 振りが当たらない hit=${hHit} swings ${hd.swings} -> ${hEnd}`);
+      // URL 共有: 溜め・振りの時間・ヒットストップが復元される
+      await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&hammerWindup=0.2&hammerDuration=0.5&hitStopFirst=11`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
+      const hu = await wp.evaluate(() => ({ id: window.__gfl.weapon, v: ['hammerWindup', 'hammerDuration', 'hitStopFirst'].map((id) => window.__tuning.get(id)) }));
+      if (hu.id !== 'hammer' || hu.v.join() !== '0.2,0.5,11') errors.push(`URL からハンマーの調整値が復元されない ${JSON.stringify(hu)}`);
+      console.log(`smoke: hammer hs=${hm.hs} windup=${hd.windup} hit=${hHit} url=${JSON.stringify(hu)}`);
+    }
     console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; keep kb ${w5.kb}/${w6.kb}; trail ${trSword} -> ${tr.outer}; url ${w4.q}`);
     await wp.close();
   }
@@ -576,4 +612,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-hammer.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
