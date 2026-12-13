@@ -48,6 +48,16 @@ export class Player {
       head.position.x = (m.length - m.head.length) / 2;
       mesh.add(head);
     }
+    if (m.twin) {
+      // 2 本目の刃: 回転軸を挟んで angleDeg 回した位置（親メッシュからの相対で置く）
+      const a = THREE.MathUtils.degToRad(m.twin.angleDeg);
+      const c = mesh.position.x;
+      const twin = new THREE.Mesh(mesh.geometry.clone(), new THREE.MeshStandardMaterial({ color: m.color }));
+      twin.name = 'twin';
+      twin.position.set(c * Math.cos(a) - c, 0, -c * Math.sin(a));
+      twin.rotation.y = a;
+      mesh.add(twin);
+    }
     return mesh;
   }
 

@@ -246,6 +246,36 @@ export const SPEAR_STEP = {
   inputBuffer: 0.2,
 };
 
+/** 小剣二刀（PBI-16a）: 短い刃 2 本。twin.angleDeg = 回転軸を挟んだ 2 本目の向き（180 = 反対側） */
+export const TWIN = {
+  color: 0xc9e4ff,
+  length: 1.0,
+  width: 0.09,
+  thickness: 0.05,
+  handleOffset: 0.25,
+  height: 0.8,
+  twin: { angleDeg: 180 },
+};
+
+/**
+ * 二刀の多段（PBI-16a）: 1 入力で hitCount 拍の回転斬り。1 拍 = hitInterval 秒で beatArcDeg 回り、
+ * 左右の刃が交互に前を通る。拍ごとに半径内の各敵へ 1 回ずつ当たる（振りの時間 = hitCount × hitInterval）。
+ */
+export const TWIN_MOVES = {
+  /** 1 入力の多段の数（拍の数）。スライダー twinHitCount */
+  hitCount: 6,
+  /** 拍の間隔（秒）。スライダー twinHitInterval */
+  hitInterval: 0.07,
+  /** 判定の半径（プレイヤー中心から）。スライダー twinRadius */
+  radius: 1.8,
+  /** 1 拍で回る角度（度）。刃 2 本が反対向きなので 180 で 1 拍ごとに全周を 1 回掃く */
+  beatArcDeg: 180,
+  /** ヒット 1 回あたりのダメージ */
+  damage: 1,
+  /** 切替時に適用する調整値（16b で決める。今は空 = tuning.ts の初期値） */
+  layerDefaults: {} as Record<string, number>,
+};
+
 /** 武器切替ボタン（PC・スマホ共通）。スマホ幅でもコンボ表示（左上）・層パネル（右上）・ボトムシート・右端の攻撃タップ領域と重ならない位置 */
 export const WEAPON_UI = {
   /** 画面左からの位置と、上からの位置（コンボ表示の最大サイズ × ヒット時のポップ拡大でも重ならない高さ） */
@@ -782,6 +812,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'viewPortraitFov', label: '層4 縦長 画角(度)', target: CAMERA_VIEW.portrait, key: 'fovDeg', min: 30, max: 100, step: 1 },
   { id: 'viewPortraitCloseFit', label: '層4 縦長 寄り 収める半径', target: CAMERA_VIEW.portrait.close, key: 'fitRadius', min: 1, max: 8, step: 0.1 },
   { id: 'viewPortraitCloseDist', label: '層4 縦長 寄り 距離下限', target: CAMERA_VIEW.portrait.close, key: 'distance', min: 3, max: 20, step: 0.5 },
+  { id: 'twinHitCount', label: '二刀 多段の数', target: TWIN_MOVES, key: 'hitCount', min: 1, max: 12, step: 1 },
+  { id: 'twinHitInterval', label: '二刀 多段の間隔(s)', target: TWIN_MOVES, key: 'hitInterval', min: 0.03, max: 0.2, step: 0.01 },
+  { id: 'twinRadius', label: '二刀 判定半径', target: TWIN_MOVES, key: 'radius', min: 1, max: 3.5, step: 0.05 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

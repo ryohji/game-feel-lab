@@ -4,6 +4,7 @@
 // 'hitFeedback' 層かつ個別切替 trail が ON のときだけサンプルし、OFF にすると即座に消す。
 // 帯の内端・外端は表示中の武器の model（柄の距離 + 長さ）から取る（大剣なら大剣の先端に沿う）。
 // 突き（PBI-14c）: 角度がほぼ変わらず帯が潰れるので、判定（LineHitShape）の伸びた先端を向きに沿って並べた直線の帯にする。
+// PBI-16a: 二刀（model.twin）は 2 本目の刃用にもう 1 本作る（angleOffset = 2 本目の角度、enabled = twin の時だけ）。
 // 14d: 突きの帯は寿命・濃さ・フェードを振りと別の調整値（SWORD_TRAIL.line*）にして太く濃く見せる。振りの帯は従来のまま。
 import * as THREE from 'three';
 import { SWORD_TRAIL as T } from '../tuning';
@@ -43,7 +44,8 @@ export class SwordTrail {
   /** model = 今表示している武器の見た目を返す（振りの途中の切替でも見た目と軌跡を揃える） */
   /** thrust = 突きの途中なら判定の今の長さと幅（それ以外 null）。省略 = 突きなし（従来の帯だけ） */
   constructor(scene: THREE.Scene, private pivot: THREE.Object3D, private model: () => WeaponModel,
-    private thrust: () => { reach: number; width: number } | null = () => null) {
+    private thrust: () => { reach: number; width: number } | null = () => null,
+    private angleOffset = 0, private enabled: () => boolean = () => true) {
     const maxVerts = ((T.maxSamples - 1) * T.subdivisions + 1) * 2;
     this.pos = new Float32Array(maxVerts * 3);
     this.col = new Float32Array(maxVerts * 4);
@@ -87,7 +89,7 @@ export class SwordTrail {
   update(dt: number, freeze = false): void {
     if (!freeze) for (const s of this.samples) s.age += dt;
     while (this.samples.length && this.samples[0].age >= lifeOf(this.samples[0])) this.samples.shift();
-    const visible = hitFeedbackParts.isOn(PART) && this.pivot.visible;
+    const visible = hitFeedbackParts.isOn(PART) && this.pivot.visible && this.enabled();
     if (visible && !this.wasVisible) this.samples.length = 0; // 新しい斬撃: 前の残りと繋げない
     if (visible) this.addSample();
     this.wasVisible = visible;
@@ -134,7 +136,7 @@ export class SwordTrail {
         const x = s0.x + (s1.x - s0.x) * t;
         const y = s0.y + (s1.y - s0.y) * t;
         const z = s0.z + (s1.z - s0.z) * t;
-        const a = s0.angle + (s1.angle - s0.angle) * t;
+        const a = s0.angle + (s1.angle - s0.angle) * t + this.angleOffset;
         const age = s0.age + (s1.age - s0.age) * t;
         const alpha = line
           ? T.lineAlpha * Math.pow(Math.max(0, 1 - age / T.lineLife), T.lineFadePower)

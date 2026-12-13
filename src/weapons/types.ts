@@ -24,6 +24,11 @@ export interface WeaponMotion {
    * layer が OFF の時も自動で振る（PBI-15d。強さ 1・手応えの倍率なし）
    */
   charge?: { min: number; minPower: number; layer: LayerId };
+  /**
+   * 多段（PBI-16a。二刀）: 振りを count 拍に等分し、拍ごとに当たった記録を消して同じ敵へ何度も当てる。
+   * 拍 k の判定は「その拍で掃いた角度」を period ごとに繰り返した範囲（刃が period おきに並ぶ = 2 本なら π）。省略 = 1 振り 1 回
+   */
+  multiHit?: { count: number; period: number };
 }
 
 /** 判定形状。'arc' = プレイヤー中心の扇（掃いた角度範囲かつ半径内）。'line' = 向きに沿った細長いカプセル（突き） */
@@ -82,6 +87,8 @@ export interface WeaponModel {
   head?: { color: number; length: number; width: number; thickness: number };
   /** 溜めの見た目（頭の色・発光・大きさ）。省略 = 溜めても見た目は変わらない */
   charge?: { chargeColor: number; fullColor: number; emissiveMax: number; grow: number };
+  /** 2 本目の刃（二刀）: 回転軸を挟んで angleDeg（度）回した位置に同じ刃を置く。省略 = 1 本 */
+  twin?: { angleDeg: number };
 }
 
 export interface WeaponDef {

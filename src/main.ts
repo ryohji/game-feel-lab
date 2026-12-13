@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER, SWING, URL_SHARE } from './tuning';
+import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER, SWING, TWIN, URL_SHARE } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input } from './engine/input';
 import { Player } from './game/player';
@@ -73,12 +73,15 @@ const combat = new Combat(player, enemies);
 const hud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, weaponLength: 0, trailOuter: 0, trailReach: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0 };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0 };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
 const sparks = new HitSparks(scene);
 const trail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel, () => combat.thrustReach);
+// 二刀（PBI-16a）の 2 本目の刃の軌跡: model.twin の角度だけずらした帯（twin のない武器では出ない）
+const twinTrail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel, () => null,
+  THREE.MathUtils.degToRad(TWIN.twin.angleDeg), () => !!player.weaponModel.twin);
 const sfx = new Sfx();
 (window as unknown as { __sfx: typeof sfx }).__sfx = sfx;
 
@@ -206,6 +209,7 @@ startLoop({
     debug.displaced = reaction.displaced;
     debug.deformed = reaction.deformed;
     debug.hits = combat.hits;
+    debug.beat = combat.beat;
     debug.swings = combat.swings;
     debug.weapon = currentWeapon().id;
     debug.attackStep = combat.stepIndex;
@@ -224,6 +228,8 @@ startLoop({
     debug.sparks = sparks.active;
     trail.update(realDt, debug.freezeFx);
     debug.trail = trail.active;
+    twinTrail.update(realDt, debug.freezeFx);
+    debug.trailTwin = twinTrail.active;
     debug.trailOuter = trail.outerRadius;
     debug.trailReach = trail.lineReach;
     reaction.updateFx(realDt, debug.freezeFx);

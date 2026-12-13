@@ -285,8 +285,9 @@ try {
     const h0 = await wp.evaluate(() => window.__gfl.hits);
     await wp.keyboard.press('Space');
     await wp.waitForTimeout(150);
-    // 振り途中で剣に戻す（大剣 → 槍 → ハンマー → 剣）: 見た目は振り終わるまで大剣のまま、次の振りで剣になる
+    // 振り途中で剣に戻す（大剣 → 槍 → ハンマー → 二刀 → 剣）: 見た目は振り終わるまで大剣のまま、次の振りで剣になる
     // （撮影は遅い環境で 0.5s 近くかかり大剣の振りが終わることがあるので、切替と計測を先に済ませてから撮る）
+    await wp.keyboard.press('KeyQ');
     await wp.keyboard.press('KeyQ');
     await wp.keyboard.press('KeyQ');
     await wp.keyboard.press('KeyQ');
@@ -310,7 +311,8 @@ try {
     const w5 = await W();
     await wp.keyboard.press('KeyQ');
     await wp.keyboard.press('KeyQ');
-    await wp.keyboard.press('KeyQ'); // 大剣 → 槍 → ハンマー → 剣
+    await wp.keyboard.press('KeyQ');
+    await wp.keyboard.press('KeyQ'); // 大剣 → 槍 → ハンマー → 二刀 → 剣
     await wp.waitForTimeout(100);
     const w6 = await W();
     if (w5.id !== 'greatsword' || w5.kb !== kbUser || w5.hs !== 6) errors.push(`大剣へ切替でユーザー値が上書きされた/未変更値に既定が当たらない ${JSON.stringify(w5)}`);
@@ -541,6 +543,62 @@ try {
       if (!fFlat.hit || fFlat.hs !== fFull.hs || Math.abs(fFlat.push - fFull.push) > 1e-6) errors.push(`CHARGE_FEEL min=1 で早離しが溜め切りと同じ手応えにならない flat=${JSON.stringify(fFlat)} full=${JSON.stringify(fFull)}`);
       console.log(`smoke: charge feel min=1 short hs=${fFlat.hs} push=${fFlat.push.toFixed(2)}`);
       console.log(`smoke: hammer charge feel short hs=${fShort.hs} push=${fShort.push.toFixed(2)} / full hs=${fFull.hs} push=${fFull.push.toFixed(2)} / auto hs=${fAuto.hs} push=${fAuto.push.toFixed(2)}`);
+    }
+    // PBI-16a: 二刀は Q 4 回（剣 → 大剣 → 槍 → ハンマー → 二刀）。1 入力で多段（twinHitCount 拍 × 半径内の敵）。間隔・数をスライダー/URL で変えると拍が変わる
+    {
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=1`);
+      await wp.waitForTimeout(300);
+      for (let i = 0; i < 4; i++) await wp.keyboard.press('KeyQ');
+      await wp.waitForTimeout(100);
+      const tw = await W();
+      if (tw.id !== 'twin' || !tw.label.includes('二刀')) errors.push(`Q 4 回で二刀にならない ${JSON.stringify(tw)}`);
+      if (!(tw.len < w0.len)) errors.push(`二刀の刃が剣より短くない len=${tw.len}`);
+      // 敵 1 体の隣に立つ（他の敵は半径の外）。1 入力 → hits が拍の数だけ増える。拍の時刻を記録して間隔を測る
+      const twinRun = async (shot) => {
+        const st = await wp.evaluate(() => {
+          if (window.__ai.enabled) window.__ai.toggle();
+          const e = window.__enemies[0].root.position;
+          const p = window.__player.position;
+          p.x = e.x - 1; p.z = e.z;
+          window.__player.facing = 0;
+          const r = window.__tuning.get('twinRadius');
+          const inR = window.__enemies.filter((o) => Math.hypot(o.root.position.x - p.x, o.root.position.z - p.z) <= r).length;
+          const log = [];
+          window.__twinLog = log; // 前の計測の tick は自分の log にだけ書く（混ざらない）
+          const h0 = window.__gfl.hits;
+          const t0 = performance.now();
+          const tick = () => { if (window.__gfl.hits !== h0 + log.length) log.push(performance.now() - t0); if (window.__twinLog === log && performance.now() - t0 < 3000) requestAnimationFrame(tick); };
+          requestAnimationFrame(tick);
+          return { h0, s0: window.__gfl.swings, inR, n: window.__tuning.get('twinHitCount'), dt: window.__tuning.get('twinHitInterval') };
+        });
+        await wp.keyboard.press('Space');
+        await wp.waitForTimeout(st.n * st.dt * 1000 * 0.5);
+        const mid = await wp.evaluate(() => ({ trail: window.__gfl.trail, twin: window.__gfl.trailTwin, beat: window.__gfl.beat }));
+        if (shot) await wp.screenshot({ path: resolve(root, shot) }); // 振りの途中: 2 本の刃と軌跡・途中の hits
+        await wp.waitForFunction((s) => window.__gfl.hits - s.h0 >= s.n * s.inR, st, { timeout: 4000, polling: 'raf' }).catch(() => {});
+        await wp.waitForTimeout(300);
+        const end = await wp.evaluate(() => ({ hits: window.__gfl.hits, swings: window.__gfl.swings, log: window.__twinLog }));
+        return { ...st, mid, hits: end.hits - st.h0, swings: end.swings - st.s0, span: end.log.length > 1 ? end.log[end.log.length - 1] - end.log[0] : 0 };
+      };
+      const t1 = await twinRun('screenshots/smoke-twin.png');
+      await wp.screenshot({ path: resolve(root, 'screenshots/smoke-twin-hits.png') });
+      if (t1.inR !== 1) errors.push(`二刀テストの配置で半径内の敵が 1 体でない ${t1.inR}`);
+      if (t1.swings !== 1 || t1.hits !== t1.n * t1.inR || !(t1.n > 1)) errors.push(`二刀の 1 入力で多段にならない ${JSON.stringify(t1)}`);
+      if (!(t1.mid.trail > 1 && t1.mid.twin > 1)) errors.push(`二刀の 2 本の軌跡が出ない ${JSON.stringify(t1.mid)}`);
+      // スライダーで数を増やし間隔を延ばすと、hits が増え多段の拍の幅（最初〜最後のヒット）が伸びる
+      await wp.evaluate(() => { for (const [id, v] of [['twinHitCount', 9], ['twinHitInterval', 0.12]]) { const el = document.querySelector(`input[data-tuning="${id}"]`); el.value = String(v); el.dispatchEvent(new Event('input')); } });
+      const t2 = await twinRun();
+      if (t2.n !== 9 || t2.hits !== 9 * t2.inR) errors.push(`二刀の多段の数がスライダーで変わらない ${JSON.stringify(t2)}`);
+      if (!(t2.span > t1.span * 1.5)) errors.push(`二刀の多段の間隔がスライダーで伸びない span ${t1.span.toFixed(0)} -> ${t2.span.toFixed(0)}ms`);
+      const tq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
+      if (tq.get('weapon') !== 'twin' || tq.get('twinHitCount') !== '9' || tq.get('twinHitInterval') !== '0.12') errors.push(`二刀の設定が URL に載らない ${tq}`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=twin&twinHitCount=3&twinHitInterval=0.05&twinRadius=2.2`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'twin', null, { timeout: 3000 }).catch(() => {});
+      const tu = await wp.evaluate(() => ({ id: window.__gfl.weapon, v: ['twinHitCount', 'twinHitInterval', 'twinRadius'].map((id) => window.__tuning.get(id)) }));
+      if (tu.id !== 'twin' || tu.v.join() !== '3,0.05,2.2') errors.push(`URL から二刀の調整値が復元されない ${JSON.stringify(tu)}`);
+      const t3 = await twinRun();
+      if (t3.hits !== 3 * t3.inR) errors.push(`URL 復元後の二刀の多段の数が違う ${JSON.stringify(t3)}`);
+      console.log(`smoke: twin hits ${t1.hits}(n=${t1.n}, ${t1.dt}s, span ${t1.span.toFixed(0)}ms) -> ${t2.hits}(n=9, 0.12s, span ${t2.span.toFixed(0)}ms) url ${t3.hits}; trails ${t1.mid.trail}/${t1.mid.twin}`);
     }
     console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; keep kb ${w5.kb}/${w6.kb}; trail ${trSword} -> ${tr.outer}; url ${w4.q}`);
     await wp.close();
@@ -929,4 +987,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');

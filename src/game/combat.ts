@@ -7,6 +7,7 @@
 // chain を持たない武器（剣・大剣・ハンマー）は従来どおり 1 段・硬直 0・振りの途中の入力は無視。
 // chain.step の層が ON（槍の 'spearStep'）なら: 先行入力は inputBuffer 秒で失効、硬直の残りが cancelWindow 以下で
 // 先行入力があれば硬直を切り上げて次の段へ、backstep の段は振り終わりに後方へ退く。層 OFF なら 14a と同じ。
+// motion.multiHit（二刀。PBI-16a）: 振りを count 拍に等分し、拍ごとに半径内の各敵へ 1 回ずつ当てる（フレームが拍を飛ばしても取りこぼさない）。
 import { currentWeapon } from '../weapons';
 import type { WeaponDef } from '../weapons';
 import type { AttackStep } from '../weapons/types';
@@ -54,6 +55,8 @@ export class Combat {
   private backDirZ = 0;
   private step: AttackStep | null = null;
   private hitThisSwing = new Set<string>();
+  /** 多段の今の拍（0 始まり。multiHit のない振りでは 0 のまま） */
+  beat = 0;
   /** 振り始めの武器（振りの途中で切り替わっても最後まで同じ武器で振る） */
   private weapon: WeaponDef = currentWeapon();
 
@@ -128,6 +131,7 @@ export class Combat {
   private beginSwing(): void {
     this.swinging = true;
     this.swings++;
+    this.beat = 0;
     this.player.swordPivot.rotation.y = this.startAngle;
     const { x, y, z } = this.player.position;
     events.emit('swing', { attackerId: this.player.id, origin: { x, y, z }, facing: this.startAngle });
@@ -218,7 +222,9 @@ export class Combat {
       const shape = this.step.hitShape;
       const extend = shape.kind === 'line' ? Math.min(1, progress / Math.max(shape.extendRatio, Number.EPSILON)) : 1;
       if (thrust > 0) this.player.setThrust(thrust * extend);
-      this.checkHits(swept, extend);
+      const multi = this.step.motion.multiHit;
+      if (multi) this.updateMultiHit(swept, multi.count, multi.period);
+      else this.checkHits(swept, extend);
       if (this.elapsed >= duration) {
         this.swinging = false;
         this.player.swordPivot.visible = false;
@@ -265,7 +271,22 @@ export class Combat {
     events.emit('impact', { attackerId: this.player.id, point: { x: p.x + Math.cos(a) * r, y: 0, z: p.z - Math.sin(a) * r }, power: this.power });
   }
 
-  private checkHits(swept: number, extend: number): void {
+  /** 多段: 過ぎた拍は掃き切った扱いで判定してから記録を消し、今の拍はそこまで掃いた角度で判定する */
+  private updateMultiHit(swept: number, count: number, period: number): void {
+    const { duration, arc } = this.step!.motion;
+    const perBeat = arc / count;
+    const now = Math.min(count - 1, Math.floor((this.elapsed / duration) * count));
+    while (this.beat < now) {
+      this.checkHits(perBeat, 1, this.startAngle + this.beat * perBeat, period);
+      this.beat++;
+      this.hitThisSwing.clear();
+    }
+    const local = Math.min(perBeat, swept - this.beat * perBeat);
+    this.checkHits(local, 1, this.startAngle + this.beat * perBeat, period);
+  }
+
+  /** base から反時計回りに swept 掃いた範囲（period ごとに繰り返す）と判定形状に入る敵に当てる */
+  private checkHits(swept: number, extend: number, base = this.startAngle, period = TAU): void {
     if (!this.step) return;
     const p = this.player.position;
     const shape = this.step.hitShape;
@@ -279,7 +300,7 @@ export class Combat {
       if (shape.kind === 'arc') {
         if (Math.hypot(ux, uy) > shape.radius) continue;
         const a = Math.atan2(uy, ux);
-        const offset = (((a - this.startAngle) % TAU) + TAU) % TAU;
+        const offset = (((a - base) % period) + period) % period;
         if (offset > swept) continue;
       } else {
         const len = shape.length * extend;
