@@ -113,6 +113,19 @@ try {
     if (!shook2) errors.push('OFF 確認用のヒットでカメラが揺れない');
     if (off.shake !== 0 || off.trauma !== 0 || off.dev > 1e-6) errors.push(`層3a OFF でカメラが基準に戻らない ${JSON.stringify(off)}`);
     console.log(`smoke: cameraShake shook=${shook} settled=${settled} offDev=${off.dev}`);
+    // 調整値スライダー: 既定は閉じる → 開いて動かすと tuning 値が変わる → 初期値リセットで戻る
+    const tv = () => page.evaluate(() => window.__tuning && window.__tuning.get('knockbackSpeed'));
+    const tv0 = await tv();
+    if (tv0 === undefined) errors.push('window.__tuning がない');
+    if (await page.isVisible('[data-tuning="body"]')) errors.push('スライダー群が既定で開いている');
+    await page.click('button[data-option="tuningToggle"]');
+    await page.locator('input[data-tuning="knockbackSpeed"]').fill('12');
+    const tv1 = await tv();
+    if (tv1 !== 12) errors.push(`スライダーで KNOCKBACK.speed が変わらない ${tv0} -> ${tv1}`);
+    await page.click('button[data-option="tuningReset"]');
+    const tv2 = await tv();
+    if (tv2 !== tv0) errors.push(`初期値リセットで戻らない ${tv2} (期待 ${tv0})`);
+    console.log(`smoke: tuning knockbackSpeed ${tv0} -> ${tv1} -> reset ${tv2}`);
     console.log(`smoke: layers ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   }
 } finally {

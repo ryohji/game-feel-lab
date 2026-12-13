@@ -313,3 +313,40 @@ export const CAMERA_SHAKE = {
   /** 各軸のノイズ系列を分けるシード（x, y, 回転） */
   seeds: [11, 37, 73],
 };
+
+/** 調整値スライダー（フィール層パネルの折りたたみ内）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
+export interface TuningSliderDef {
+  id: string;
+  label: string;
+  target: Record<string, unknown>;
+  key: string;
+  min: number;
+  max: number;
+  step: number;
+}
+
+export const TUNING_SLIDERS: TuningSliderDef[] = [
+  { id: 'hitStopFirst', label: 'ヒットストップ初回(step)', target: HIT_STOP, key: 'firstHitSteps', min: 0, max: 12, step: 1 },
+  { id: 'hitStopMax', label: 'ヒットストップ上限(step)', target: HIT_STOP, key: 'maxStepsPerSwing', min: 0, max: 20, step: 1 },
+  { id: 'knockbackSpeed', label: 'ノックバック初速', target: KNOCKBACK, key: 'speed', min: 0, max: 20, step: 0.5 },
+  { id: 'knockbackMaxDist', label: 'ノックバック最大距離', target: KNOCKBACK, key: 'maxDistance', min: 0, max: 3, step: 0.05 },
+  { id: 'squashAmount', label: 'スクワッシュ量', target: SQUASH, key: 'amount', min: 0, max: 0.8, step: 0.02 },
+  { id: 'staggerAngle', label: 'よろめき角度(rad)', target: STAGGER, key: 'angle', min: 0, max: 1, step: 0.01 },
+  { id: 'shakeTrauma', label: 'シェイク加算/ヒット', target: CAMERA_SHAKE, key: 'traumaPerHit', min: 0, max: 1, step: 0.05 },
+  { id: 'shakeMaxOffset', label: 'シェイク最大オフセット', target: CAMERA_SHAKE, key: 'maxOffset', min: 0, max: 1.5, step: 0.05 },
+  { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
+];
+
+/** スライダー群の見た目 */
+export const TUNING_PANEL = {
+  toggleLabels: { open: '調整値 ▲', closed: '調整値 ▼' },
+  resetLabel: '初期値に戻す',
+  /** 既定で閉じる（スマホでパネルが画面を埋めないように） */
+  defaultOpen: false,
+  /** 開いた時の最大高さ（ビューポート比）。超えたらスクロール */
+  maxHeight: '50vh',
+  width: '220px',
+  sliderWidth: '100%',
+  /** 値表示の小数桁数 */
+  valueDigits: 2,
+};

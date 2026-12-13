@@ -1,7 +1,7 @@
 // 画面右上のフィール層トグル（DOM ボタン。クリック/タップ両対応）。
 // HUD は左下、仮想スティックは左半分のタッチ、攻撃は右半分のキャンバスタップ。
 // ボタンはキャンバス外の要素なので攻撃入力にはならない。
-import { LAYERS, LAYER_PANEL as P } from '../tuning';
+import { LAYERS, LAYER_PANEL as P, TUNING_SLIDERS, TUNING_PANEL as T } from '../tuning';
 import { layers } from '../engine/layers';
 
 /** 層トグル以外の切替ボタン（例: ヒットストップの停止モード） */
@@ -16,6 +16,8 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   Object.assign(box.style, {
     position: 'absolute', top: P.margin, right: P.margin,
     display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end',
+    // 上下マージンを除いた高さに収め、超えたらパネル内スクロール（低い画面でボタンが画面外に出ないように）
+    maxHeight: `calc(100% - 2 * ${P.margin})`, overflowY: 'auto', touchAction: 'pan-y',
   });
   for (const def of LAYERS) {
     const btn = document.createElement('button');
@@ -52,5 +54,86 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     btn.addEventListener('click', () => { opt.onClick(); btn.textContent = opt.label(); btn.blur(); });
     box.appendChild(btn);
   }
+  box.appendChild(createTuningSliders());
   parent.appendChild(box);
+}
+
+const btnStyle = (): Partial<CSSStyleDeclaration> => ({
+  font: P.font, padding: P.padding, minHeight: P.minHeight,
+  border: P.border, borderRadius: P.radius, cursor: 'pointer',
+  touchAction: 'manipulation', userSelect: 'none',
+  color: P.colorOff, background: P.bgOff,
+});
+
+/** 調整値スライダー群（折りたたみ。既定は閉じる）。値は tuning のオブジェクトを直接書き換えて即反映 */
+function createTuningSliders(): HTMLElement {
+  const defaults = new Map(TUNING_SLIDERS.map((d) => [d.id, d.target[d.key] as number]));
+  const wrap = document.createElement('div');
+  Object.assign(wrap.style, { display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end' });
+
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.dataset.option = 'tuningToggle';
+  Object.assign(toggle.style, btnStyle());
+
+  const body = document.createElement('div');
+  body.dataset.tuning = 'body';
+  Object.assign(body.style, {
+    flexDirection: 'column', gap: P.gap, width: T.width, maxHeight: T.maxHeight, overflowY: 'auto',
+    padding: P.padding, border: P.border, borderRadius: P.radius, background: P.bgOff,
+    color: P.colorOff, font: P.font, boxSizing: 'border-box',
+  });
+
+  let open = T.defaultOpen;
+  const paintOpen = () => {
+    body.style.display = open ? 'flex' : 'none';
+    toggle.textContent = open ? T.toggleLabels.open : T.toggleLabels.closed;
+    toggle.setAttribute('aria-expanded', String(open));
+  };
+  toggle.addEventListener('click', () => { open = !open; paintOpen(); toggle.blur(); });
+
+  const refreshers: (() => void)[] = [];
+  for (const def of TUNING_SLIDERS) {
+    const row = document.createElement('label');
+    Object.assign(row.style, { display: 'flex', flexDirection: 'column' });
+    const text = document.createElement('span');
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.dataset.tuning = def.id;
+    input.min = String(def.min);
+    input.max = String(def.max);
+    input.step = String(def.step);
+    input.style.width = T.sliderWidth;
+    const refresh = () => {
+      const v = def.target[def.key] as number;
+      input.value = String(v);
+      text.textContent = `${def.label}: ${Number.isInteger(def.step) ? v : v.toFixed(T.valueDigits)}`;
+    };
+    input.addEventListener('input', () => { def.target[def.key] = Number(input.value); refresh(); });
+    refreshers.push(refresh);
+    refresh();
+    row.append(text, input);
+    body.appendChild(row);
+  }
+
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.dataset.option = 'tuningReset';
+  Object.assign(reset.style, btnStyle());
+  reset.textContent = T.resetLabel;
+  reset.addEventListener('click', () => {
+    for (const def of TUNING_SLIDERS) def.target[def.key] = defaults.get(def.id);
+    refreshers.forEach((r) => r());
+    reset.blur();
+  });
+  body.appendChild(reset);
+
+  // テスト用: 現在値の参照
+  (window as unknown as { __tuning: { get: (id: string) => number | undefined } }).__tuning = {
+    get: (id) => { const d = TUNING_SLIDERS.find((x) => x.id === id); return d ? (d.target[d.key] as number) : undefined; },
+  };
+
+  paintOpen();
+  wrap.append(toggle, body);
+  return wrap;
 }
