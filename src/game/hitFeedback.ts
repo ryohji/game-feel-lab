@@ -3,9 +3,7 @@
 import * as THREE from 'three';
 import { HIT_SPARK, HIT_STOP, type HitStopMode } from '../tuning';
 import { onHit, onSwing } from '../engine/events';
-import { layers } from '../engine/layers';
-
-const LAYER = 'hitFeedback';
+import { hitFeedbackParts } from './hitFeedbackParts';
 
 /** ヒットストップ: シミュレーション step を止める残り数を管理する */
 export class HitStop {
@@ -17,14 +15,14 @@ export class HitStop {
   constructor() {
     onSwing(() => { this.usedThisSwing = 0; });
     onHit(() => {
-      if (!layers.isOn(LAYER)) return;
+      if (!hitFeedbackParts.isOn('hitStop')) return;
       const want = this.usedThisSwing === 0 ? HIT_STOP.firstHitSteps : HIT_STOP.extraHitSteps;
       const add = Math.min(want, HIT_STOP.maxStepsPerSwing - this.usedThisSwing);
       if (add <= 0) return;
       this.usedThisSwing += add;
       this.remaining += add;
     });
-    layers.subscribe((id, on) => { if (id === LAYER && !on) this.remaining = 0; });
+    hitFeedbackParts.onOff('hitStop', () => { this.remaining = 0; });
   }
 
   /** 停止モードを 'all' ⇔ 'keepMove' で切り替える */
@@ -65,8 +63,8 @@ export class HitSparks {
       scene.add(mesh);
       this.pool.push({ mesh, vel: new THREE.Vector3(), life: 0, maxLife: 1 });
     }
-    onHit(({ point }) => { if (layers.isOn(LAYER)) this.emit(point); });
-    layers.subscribe((id, on) => { if (id === LAYER && !on) this.clear(); });
+    onHit(({ point }) => { if (hitFeedbackParts.isOn('sparks')) this.emit(point); });
+    hitFeedbackParts.onOff('sparks', () => this.clear());
   }
 
   private emit(p: { x: number; y: number; z: number }): void {

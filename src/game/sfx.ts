@@ -3,9 +3,9 @@
 // 非対応環境・音量 0・層 OFF では何もしない（例外を出さない）。
 import { SFX } from '../tuning';
 import { onHit, onSwing } from '../engine/events';
-import { layers } from '../engine/layers';
+import { hitFeedbackParts } from './hitFeedbackParts';
 
-const LAYER = 'hitFeedback' as const;
+const PART = 'sfx' as const;
 
 type AudioCtor = typeof AudioContext;
 
@@ -20,8 +20,8 @@ export class Sfx {
   constructor() {
     const unlock = () => this.unlock();
     SFX.unlockEvents.forEach((ev) => window.addEventListener(ev, unlock, { passive: true }));
-    onSwing(() => { if (layers.isOn(LAYER)) this.playSwing(); });
-    onHit(() => { if (layers.isOn(LAYER)) this.playHit(); });
+    onSwing(() => { if (hitFeedbackParts.isOn(PART)) this.playSwing(); });
+    onHit(() => { if (hitFeedbackParts.isOn(PART)) this.playHit(); });
   }
 
   private unlock(): void {

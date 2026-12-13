@@ -9,6 +9,7 @@ import { createHud } from './game/hud';
 import { layers } from './engine/layers';
 import { createLayerPanel } from './game/layerPanel';
 import { HitSparks, HitStop } from './game/hitFeedback';
+import { hitFeedbackParts } from './game/hitFeedbackParts';
 import { SwordTrail } from './game/swordTrail';
 import { Sfx } from './game/sfx';
 import { HitReaction } from './game/hitReaction';
@@ -79,7 +80,11 @@ let pendingAttack = false;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
 
 // フィール層トグル（テスト用に window.__layers も公開）
-createLayerPanel(app, [{
+createLayerPanel(app, [...hitFeedbackParts.ids().map((p) => ({
+  id: p,
+  label: () => hitFeedbackParts.label(p),
+  onClick: () => hitFeedbackParts.toggle(p),
+})), {
   id: 'hitStopMode',
   label: () => HIT_STOP.modeLabels[hitStop.mode],
   onClick: () => hitStop.toggleMode(),
@@ -94,6 +99,7 @@ createLayerPanel(app, [{
 }]);
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 (window as unknown as { __layers: typeof layers }).__layers = layers;
+(window as unknown as { __hitFeedbackParts: typeof hitFeedbackParts }).__hitFeedbackParts = hitFeedbackParts;
 
 startLoop({
   update: (dt) => {

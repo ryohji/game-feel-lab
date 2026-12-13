@@ -1,12 +1,12 @@
 // 層1 攻撃フィードバック（後半1）: 斬撃の軌跡。
 // 剣が見えている間、描画フレームごとに「回転軸の位置 + 剣の角度」をサンプルし、
 // 内端〜剣先の帯をリボン（頂点アルファ付き）で描く。実時間で古いものから消える。
-// 'hitFeedback' 層が ON のときだけサンプルし、OFF にすると即座に消す。
+// 'hitFeedback' 層かつ個別切替 trail が ON のときだけサンプルし、OFF にすると即座に消す。
 import * as THREE from 'three';
 import { SWORD_TRAIL as T } from '../tuning';
-import { layers } from '../engine/layers';
+import { hitFeedbackParts } from './hitFeedbackParts';
 
-const LAYER = 'hitFeedback';
+const PART = 'trail';
 
 interface Sample {
   x: number;
@@ -49,7 +49,7 @@ export class SwordTrail {
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     scene.add(this.mesh);
-    layers.subscribe((id, on) => { if (id === LAYER && !on) this.clear(); });
+    hitFeedbackParts.onOff(PART, () => this.clear());
   }
 
   /** 生きているサンプル数（デバッグ・スモーク用） */
@@ -61,7 +61,7 @@ export class SwordTrail {
   update(dt: number, freeze = false): void {
     if (!freeze) for (const s of this.samples) s.age += dt;
     while (this.samples.length && this.samples[0].age >= T.life) this.samples.shift();
-    const visible = layers.isOn(LAYER) && this.pivot.visible;
+    const visible = hitFeedbackParts.isOn(PART) && this.pivot.visible;
     if (visible && !this.wasVisible) this.samples.length = 0; // 新しい斬撃: 前の残りと繋げない
     if (visible) this.addSample();
     this.wasVisible = visible;

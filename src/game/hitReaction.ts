@@ -15,6 +15,8 @@ interface ReactState {
   mats: THREE.MeshStandardMaterial[];
   vx: number;
   vz: number;
+  /** 今回のノックバックで動いた距離 (m) */
+  traveled: number;
   flash: number;
 }
 
@@ -31,7 +33,7 @@ export class HitReaction {
         const m = (o as THREE.Mesh).material;
         if (m instanceof THREE.MeshStandardMaterial) mats.push(m);
       });
-      this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, vx: 0, vz: 0, flash: 0 });
+      this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, vx: 0, vz: 0, traveled: 0, flash: 0 });
     }
     onHit(({ attackerId, targetId }) => {
       if (!layers.isOn(LAYER)) return;
@@ -46,6 +48,7 @@ export class HitReaction {
         if (len > 0) { dx /= len; dz /= len; } else { dx = 1; dz = 0; }
         s.vx = dx * KNOCKBACK.speed;
         s.vz = dz * KNOCKBACK.speed;
+        s.traveled = 0;
       }
       if (this.flashOn) s.flash = HIT_FLASH.duration;
     });
@@ -81,11 +84,16 @@ export class HitReaction {
     const decay = Math.exp(-KNOCKBACK.damping * dt);
     this.states.forEach((s) => {
       if (s.vx === 0 && s.vz === 0) return;
-      s.enemy.root.position.x += s.vx * dt;
-      s.enemy.root.position.z += s.vz * dt;
+      // 1 回のノックバックの総移動量を KNOCKBACK.maxDistance で頭打ちにする
+      const step = Math.hypot(s.vx, s.vz) * dt;
+      const room = Math.max(0, KNOCKBACK.maxDistance - s.traveled);
+      const k = step > room ? room / step : 1;
+      s.enemy.root.position.x += s.vx * dt * k;
+      s.enemy.root.position.z += s.vz * dt * k;
+      s.traveled += step * k;
       s.vx *= decay;
       s.vz *= decay;
-      if (Math.hypot(s.vx, s.vz) < KNOCKBACK.minSpeed) { s.vx = 0; s.vz = 0; }
+      if (k < 1 || Math.hypot(s.vx, s.vz) < KNOCKBACK.minSpeed) { s.vx = 0; s.vz = 0; }
     });
   }
 
@@ -103,7 +111,7 @@ export class HitReaction {
 
   private reset(pos = true, flash = true): void {
     this.states.forEach((s) => {
-      if (pos) { s.vx = 0; s.vz = 0; s.enemy.root.position.copy(s.home); }
+      if (pos) { s.vx = 0; s.vz = 0; s.traveled = 0; s.enemy.root.position.copy(s.home); }
       if (flash) {
         s.flash = 0;
         for (const m of s.mats) { m.emissive.setHex(0); m.emissiveIntensity = 1; }

@@ -111,6 +111,16 @@ export const LAYERS = [
 
 export type LayerId = (typeof LAYERS)[number]['id'];
 
+/** 層1 の個別切替（層1 ON 中のサブ切替。層1 自体の ON/OFF がマスター）。既定はすべて ON */
+export const HIT_FEEDBACK_PARTS = {
+  sfx: { defaultOn: true, labels: { on: '  効果音: ON', off: '  効果音: OFF' } },
+  hitStop: { defaultOn: true, labels: { on: '  ヒットストップ: ON', off: '  ヒットストップ: OFF' } },
+  sparks: { defaultOn: true, labels: { on: '  火花: ON', off: '  火花: OFF' } },
+  trail: { defaultOn: true, labels: { on: '  斬撃の軌跡: ON', off: '  斬撃の軌跡: OFF' } },
+} as const;
+
+export type HitFeedbackPart = keyof typeof HIT_FEEDBACK_PARTS;
+
 /** ヒットストップ中に何を止めるか: 'all' = 全停止 / 'keepMove' = プレイヤー移動は止めない（敵と攻撃だけ止める） */
 export type HitStopMode = 'all' | 'keepMove';
 
@@ -241,6 +251,8 @@ export const KNOCKBACK = {
   damping: 14,
   /** この速さ (m/s) を下回ったら停止 */
   minSpeed: 0.05,
+  /** 1 回のノックバックの最大総移動距離 (m)。既定 1.0 は現状の総移動（≈0.48m @60Hz）より大きいので挙動は変わらない */
+  maxDistance: 1.0,
   /** パネルの個別切替ボタン表示 */
   labels: { on: '  ノックバック: ON', off: '  ノックバック: OFF' },
 };
