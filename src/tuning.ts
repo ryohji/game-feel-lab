@@ -272,8 +272,34 @@ export const TWIN_MOVES = {
   beatArcDeg: 180,
   /** ヒット 1 回あたりのダメージ */
   damage: 1,
-  /** 切替時に適用する調整値（16b で決める。今は空 = tuning.ts の初期値） */
-  layerDefaults: {} as Record<string, number>,
+  /**
+   * 切替時に適用する調整値（PBI-16b）: 軽く速い手応え。多段でヒットストップが 1 振りの上限まで積み上がらないよう
+   * 初回・上限とも 1 step（剣は初回 3・上限 5）。シェイクは 1 ヒットを軽く、ノックバックは弱く（多段の間に半径の外へ押し出さない）
+   */
+  layerDefaults: { hitStopFirst: 1, hitStopMax: 1, shakeTrauma: 0.08, knockbackSpeed: 1.5 } as Record<string, number>,
+};
+
+/**
+ * 二刀の剣舞コンボ（PBI-16b）。LAYERS の 'twinCombo' が ON の時だけ（OFF = 16a と同じ 1 入力 1 回の多段）。
+ * 連打で 3 段がつながる。段 i の拍の数 = round(TWIN_MOVES.hitCount × beatScale)、拍の間隔 = hitInterval × intervalScale、
+ * 半径 = radius × radiusScale。3 段目は締め（拍が多く、少し広く速い・硬直長め）。最後の段の後は 1 段目に戻る。
+ */
+export const TWIN_COMBO = {
+  steps: [
+    { beatScale: 0.5, intervalScale: 1, radiusScale: 1, recovery: 0.03 },
+    { beatScale: 0.5, intervalScale: 1, radiusScale: 1, recovery: 0.03 },
+    /** 締め: recovery はスライダー twinFinishRecovery */
+    { beatScale: 1, intervalScale: 0.8, radiusScale: 1.2, recovery: 0.2 },
+  ],
+  /** 硬直明け後、この秒数以内の入力なら次の段（過ぎたら 1 段目へ）。スライダー twinLink */
+  linkWindow: 0.25,
+  /** 振りの途中の入力（先行入力）を覚えておく秒数。スライダー twinBuffer */
+  inputBuffer: 0.25,
+  /** 硬直の残りがこの秒数以下なら、先行入力で硬直を切り上げて次の段へ */
+  cancelWindow: 0.03,
+  /** 退きはしない（chain.step の形を満たすため 0） */
+  backstepDistance: 0,
+  backstepDuration: 0.1,
 };
 
 /** 武器切替ボタン（PC・スマホ共通）。スマホ幅でもコンボ表示（左上）・層パネル（右上）・ボトムシート・右端の攻撃タップ領域と重ならない位置 */
@@ -317,6 +343,8 @@ export const LAYERS = [
   { id: 'hammerCharge', label: 'ハンマー 押し続け溜め', defaultOn: false },
   /** 層4 カメラアングル（PBI-07a/07b）: ヒット時の微ズーム + 俯瞰/寄りの視点切替。OFF = ズームなし・S011 の視点 */
   { id: 'cameraAngle', label: '層4 カメラアングル', defaultOn: false },
+  /** 二刀の剣舞コンボ（PBI-16b）: 連打で 3 段につながる。OFF = 16a と同じ 1 入力 1 回の多段。他武器には効かない */
+  { id: 'twinCombo', label: '二刀 剣舞コンボ', defaultOn: false },
 ] as const;
 
 /**
@@ -815,6 +843,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'twinHitCount', label: '二刀 多段の数', target: TWIN_MOVES, key: 'hitCount', min: 1, max: 12, step: 1 },
   { id: 'twinHitInterval', label: '二刀 多段の間隔(s)', target: TWIN_MOVES, key: 'hitInterval', min: 0.03, max: 0.2, step: 0.01 },
   { id: 'twinRadius', label: '二刀 判定半径', target: TWIN_MOVES, key: 'radius', min: 1, max: 3.5, step: 0.05 },
+  { id: 'twinLink', label: '二刀 コンボ猶予(s)', target: TWIN_COMBO, key: 'linkWindow', min: 0, max: 1, step: 0.01 },
+  { id: 'twinBuffer', label: '二刀 入力バッファ(s)', target: TWIN_COMBO, key: 'inputBuffer', min: 0, max: 0.6, step: 0.01 },
+  { id: 'twinFinishRecovery', label: '二刀 締めの硬直(s)', target: TWIN_COMBO.steps[2], key: 'recovery', min: 0, max: 0.6, step: 0.01 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

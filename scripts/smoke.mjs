@@ -600,6 +600,52 @@ try {
       if (t3.hits !== 3 * t3.inR) errors.push(`URL 復元後の二刀の多段の数が違う ${JSON.stringify(t3)}`);
       console.log(`smoke: twin hits ${t1.hits}(n=${t1.n}, ${t1.dt}s, span ${t1.span.toFixed(0)}ms) -> ${t2.hits}(n=9, 0.12s, span ${t2.span.toFixed(0)}ms) url ${t3.hits}; trails ${t1.mid.trail}/${t1.mid.twin}`);
     }
+    // PBI-16b: 層 twinCombo ON で連打が 3 段の剣舞につながり、間が空く（猶予 twinLink を過ぎる）と 1 段目へ戻る。猶予は URL で復元。剣と手応えの量を比べる
+    {
+      const comboRun = async (q, gaps) => {
+        await wp.goto(`${pathToFileURL(html).href}?${q}`);
+        await wp.waitForFunction(() => !!window.__gfl && !!window.__enemies, null, { timeout: 3000 }).catch(() => {});
+        await wp.waitForTimeout(200);
+        const st = await wp.evaluate(() => {
+          if (window.__ai.enabled) window.__ai.toggle();
+          const e = window.__enemies[0].root.position;
+          const p = window.__player.position;
+          p.x = e.x - 1; p.z = e.z;
+          window.__player.facing = 0;
+          const log = [];
+          window.__comboLog = log;
+          let s0 = window.__gfl.swings;
+          const t0 = performance.now();
+          const tick = () => { if (window.__gfl.swings !== s0) { s0 = window.__gfl.swings; log.push(window.__gfl.attackStep); } if (window.__comboLog === log && performance.now() - t0 < 6000) requestAnimationFrame(tick); };
+          requestAnimationFrame(tick);
+          return { h0: window.__gfl.hits, stop0: window.__gfl.stoppedSteps, t0 };
+        });
+        await wp.keyboard.press('Space');
+        for (const g of gaps) { await wp.waitForTimeout(g); await wp.keyboard.press('Space'); }
+        await wp.waitForTimeout(1200);
+        const end = await wp.evaluate(() => ({ hits: window.__gfl.hits, stop: window.__gfl.stoppedSteps, log: window.__comboLog, weapon: window.__gfl.weapon }));
+        return { steps: end.log, hits: end.hits - st.h0, stop: end.stop - st.stop0, weapon: end.weapon };
+      };
+      const mash = [120, 200];
+      const cOn = await comboRun('weapon=twin&twinCombo=1&hitFeedback=1', mash);
+      if (cOn.steps.join() !== '0,1,2') errors.push(`二刀の連打で 3 段がつながらない steps=${cOn.steps}`);
+      const cOff = await comboRun('weapon=twin&hitFeedback=1', mash);
+      if (!(cOff.steps.length > 0 && cOff.steps.every((x) => x === 0))) errors.push(`twinCombo OFF で 1 段目以外が出た steps=${cOff.steps}`);
+      const cGap = await comboRun('weapon=twin&twinCombo=1', [650]);
+      if (cGap.steps.join() !== '0,0') errors.push(`二刀で間が空いても 1 段目に戻らない steps=${cGap.steps}`);
+      const cLong = await comboRun('weapon=twin&twinCombo=1&twinLink=0.6', [650]);
+      const lv = await wp.evaluate(() => window.__tuning.get('twinLink'));
+      if (lv !== 0.6) errors.push(`URL から twinLink が復元されない ${lv}`);
+      if (cLong.steps.join() !== '0,1') errors.push(`twinLink=0.6 で同じ間でも 2 段目につながらない steps=${cLong.steps}`);
+      const cq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
+      if (cq.get('twinCombo') !== '1' || cq.get('twinLink') !== '0.6') errors.push(`二刀コンボの設定が URL に載らない ${cq}`);
+      const sw = await comboRun('hitFeedback=1', []);
+      const per = (r) => (r.hits ? r.stop / r.hits : 0);
+      if (sw.weapon !== 'sword' || !(sw.hits > 0 && cOn.hits > sw.hits)) errors.push(`剣/二刀の比較が取れない sword=${JSON.stringify(sw)} twin=${JSON.stringify(cOn)}`);
+      if (!(per(cOn) < per(sw))) errors.push(`二刀の 1 ヒットあたりのヒットストップが剣より短くない ${per(cOn)} vs ${per(sw)}`);
+      console.log(`smoke: twin combo steps on=${cOn.steps} off=${cOff.steps} gap650(link0.25)=${cGap.steps} gap650(link0.6)=${cLong.steps}`);
+      console.log(`smoke: feel sword 1 input hits=${sw.hits} hitstop=${sw.stop}step (${per(sw).toFixed(2)}/hit) | twin 3-step combo hits=${cOn.hits} hitstop=${cOn.stop}step (${per(cOn).toFixed(2)}/hit)`);
+    }
     console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; keep kb ${w5.kb}/${w6.kb}; trail ${trSword} -> ${tr.outer}; url ${w4.q}`);
     await wp.close();
   }
