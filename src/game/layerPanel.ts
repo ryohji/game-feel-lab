@@ -1,17 +1,27 @@
 // 画面右上のフィール層トグル（DOM ボタン。クリック/タップ両対応）。
 // HUD は左下、仮想スティックは左半分のタッチ、攻撃は右半分のキャンバスタップ。
 // ボタンはキャンバス外の要素なので攻撃入力にはならない。
-import { LAYERS, LAYER_PANEL as P, TUNING_SLIDERS, TUNING_PANEL as T } from '../tuning';
+import { LAYERS, LAYER_PANEL as P, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U } from '../tuning';
 import { layers } from '../engine/layers';
+import { applyState, captureDefaults, encodeState, shareUrl } from './urlState';
 
 /** 層トグル以外の切替ボタン（例: ヒットストップの停止モード） */
 export interface PanelOption {
   id: string;
   label: () => string;
   onClick: () => void;
+  /** URL 共有用の現在値（ON/OFF は URL_SHARE.on/off、多値はモード名など） */
+  value: () => string;
 }
 
 export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = []): void {
+  // 既定値を控えてから URL のクエリを反映する（ボタン・スライダーは反映後の値で描く）
+  const defaults = captureDefaults(options);
+  applyState(window.location.search, options);
+  const currentQuery = () => encodeState(options, defaults);
+  (window as unknown as { __urlState: { query: () => string; url: () => string } }).__urlState = {
+    query: currentQuery, url: () => shareUrl(currentQuery()),
+  };
   const box = document.createElement('div');
   Object.assign(box.style, {
     position: 'absolute', top: P.margin, right: P.margin,
@@ -60,7 +70,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     box.appendChild(btn);
   }
   // スライダー表示中は層・部品ボタンを隠し、パネルを右上に収める（右下の攻撃タップ領域を空ける）
-  box.appendChild(createTuningSliders((open) => {
+  box.appendChild(createTuningSliders(defaults.sliders, currentQuery, (open) => {
     for (const b of buttons) b.style.display = open ? 'none' : '';
   }));
   parent.appendChild(box);
@@ -74,8 +84,9 @@ const btnStyle = (): Partial<CSSStyleDeclaration> => ({
 });
 
 /** 調整値スライダー群（折りたたみ。既定は閉じる）。値は tuning のオブジェクトを直接書き換えて即反映 */
-function createTuningSliders(onOpenChange: (open: boolean) => void): HTMLElement {
-  const defaults = new Map(TUNING_SLIDERS.map((d) => [d.id, d.target[d.key] as number]));
+function createTuningSliders(
+  defaults: Map<string, number>, currentQuery: () => string, onOpenChange: (open: boolean) => void,
+): HTMLElement {
   const wrap = document.createElement('div');
   Object.assign(wrap.style, { pointerEvents: 'none', display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end' });
 
@@ -136,6 +147,7 @@ function createTuningSliders(onOpenChange: (open: boolean) => void): HTMLElement
     reset.blur();
   });
   body.appendChild(reset);
+  body.appendChild(createShareButton(currentQuery));
 
   // テスト用: 現在値の参照
   (window as unknown as { __tuning: { get: (id: string) => number | undefined } }).__tuning = {
@@ -144,5 +156,49 @@ function createTuningSliders(onOpenChange: (open: boolean) => void): HTMLElement
 
   paintOpen();
   wrap.append(toggle, body);
+  return wrap;
+}
+
+/** 「URL をコピー」ボタン。clipboard API が使えなければ選択可能なテキスト欄に URL を出す */
+function createShareButton(currentQuery: () => string): HTMLElement {
+  const wrap = document.createElement('div');
+  Object.assign(wrap.style, { display: 'flex', flexDirection: 'column', gap: P.gap });
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.dataset.option = 'shareUrl';
+  Object.assign(btn.style, btnStyle());
+  btn.textContent = U.copyLabel;
+  const fallback = document.createElement('div');
+  fallback.dataset.share = 'fallback';
+  Object.assign(fallback.style, { display: 'none', flexDirection: 'column' });
+  const hint = document.createElement('span');
+  hint.textContent = U.fallbackHint;
+  const field = document.createElement('input');
+  field.type = 'text';
+  field.readOnly = true;
+  field.dataset.share = 'url';
+  Object.assign(field.style, { width: T.sliderWidth, font: P.font, boxSizing: 'border-box', userSelect: 'text' });
+  fallback.append(hint, field);
+
+  const showFallback = (url: string) => {
+    field.value = url;
+    fallback.style.display = 'flex';
+    field.focus();
+    field.select();
+  };
+  btn.addEventListener('click', () => {
+    const url = shareUrl(currentQuery());
+    // アドレスバーも合わせる（そのままブックマーク・共有できるように）
+    try { history.replaceState(null, '', url); } catch { /* file:// などで失敗しても続行 */ }
+    btn.blur();
+    const clip = navigator.clipboard;
+    if (!clip || !window.isSecureContext) { showFallback(url); return; }
+    clip.writeText(url).then(() => {
+      fallback.style.display = 'none';
+      btn.textContent = U.copiedLabel;
+      setTimeout(() => { btn.textContent = U.copyLabel; }, U.copiedLabelMs);
+    }, () => showFallback(url));
+  });
+  wrap.append(btn, fallback);
   return wrap;
 }

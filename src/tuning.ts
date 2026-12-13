@@ -393,3 +393,20 @@ export const TUNING_PANEL = {
   /** 値表示の小数桁数 */
   valueDigits: 2,
 };
+
+/** 設定の URL 共有（クエリ文字列）。既定値と違う項目だけ書き出す。キーは層・部品・スライダーの id をそのまま使う */
+export const URL_SHARE = {
+  copyLabel: 'URL をコピー',
+  copiedLabel: 'コピーしました',
+  /** コピー完了表示を元に戻すまでの時間 (ms) */
+  copiedLabelMs: 1500,
+  /** clipboard API が使えない時に出す選択可能テキストの説明 */
+  fallbackHint: '長押しでコピー:',
+  /** ON/OFF の書き出し値 */
+  on: '1',
+  off: '0',
+  /** 切替ボタン（多値トグル）を目的の値まで押す最大回数（1 周して見つからなければ元の値で止まる） */
+  maxOptionCycles: 8,
+  /** スライダー値の書き出し桁数（浮動小数の誤差を落とす） */
+  valueDigits: 4,
+};

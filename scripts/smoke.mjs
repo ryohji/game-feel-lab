@@ -179,6 +179,41 @@ try {
   if (!(await mp.isVisible('[data-tuning="body"]'))) errors.push('タップでスライダー群が開かない');
   const openSw = await tapAttack('開いた');
   console.log(`smoke: mobile tap attack closed=${closedSw} open=${openSw}`);
+  // URL 共有: クエリなし = 既定値（空クエリ）。クエリ付き URL を開くと設定が復元され、未知/不正な値は無視される
+  const q0 = await mp.evaluate(() => window.__urlState && window.__urlState.query());
+  if (q0 !== '') errors.push(`クエリなしで既定値になっていない query=${q0}`);
+  const query = 'hitFeedback=1&cameraShake=1&enemyAI=1&sparks=0&hitStopMode=keepMove&knockbackSpeed=12&aiTelegraphTime=1.5&bogus=3&hitStopFirst=abc&hitReaction=maybe&stagger=xyz';
+  const up = await ctx.newPage();
+  up.on('pageerror', (e) => errors.push(`pageerror(url): ${e.message}`));
+  up.on('console', (m) => { if (m.type() === 'error') errors.push(`console(url): ${m.text()}`); });
+  await up.goto(`${pathToFileURL(html).href}?${query}`);
+  await up.waitForTimeout(500);
+  const restored = await up.evaluate(() => ({
+    hitFeedback: window.__layers.isOn('hitFeedback'), hitReaction: window.__layers.isOn('hitReaction'), cameraShake: window.__layers.isOn('cameraShake'),
+    ai: window.__ai.enabled, sparks: window.__hitFeedbackParts.partOn('sparks'), sfx: window.__hitFeedbackParts.partOn('sfx'),
+    mode: window.__hitStop.mode, kb: window.__tuning.get('knockbackSpeed'), tele: window.__tuning.get('aiTelegraphTime'),
+    q: window.__urlState.query(),
+  }));
+  const expect = { hitFeedback: true, hitReaction: false, cameraShake: true, ai: true, sparks: false, sfx: true, mode: 'keepMove', kb: 12, tele: 1.5 };
+  for (const [k, v] of Object.entries(expect)) if (restored[k] !== v) errors.push(`URL から ${k} が復元されない ${restored[k]} (期待 ${v})`);
+  const want = new URLSearchParams('hitFeedback=1&cameraShake=1&enemyAI=1&sparks=0&hitStopMode=keepMove&knockbackSpeed=12&aiTelegraphTime=1.5');
+  const got = new URLSearchParams(restored.q);
+  if ([...want].some(([k, v]) => got.get(k) !== v) || [...got].length !== [...want].length) errors.push(`復元後の書き出しが元と一致しない ${restored.q}`);
+  if (!(await up.locator('button[data-layer="hitFeedback"]').textContent()).includes('ON')) errors.push('URL 復元後に層ボタン表示が更新されていない');
+  // URL をコピー: タップで反応（コピー済み表示 or 選択可能テキストのフォールバック）し、URL を開き直すと同じ設定
+  await up.tap('button[data-option="tuningToggle"]');
+  await up.tap('button[data-option="shareUrl"]');
+  await up.waitForTimeout(200);
+  const label = await up.locator('button[data-option="shareUrl"]').textContent();
+  const fb = await up.isVisible('[data-share="url"]');
+  if (!fb && !label.includes('コピーしました')) errors.push(`URL をコピーが反応しない label=${label}`);
+  const shared = await up.evaluate(() => window.__urlState.url());
+  await up.goto(shared);
+  await up.waitForTimeout(300);
+  const q2 = await up.evaluate(() => window.__urlState.query());
+  if (q2 !== restored.q) errors.push(`共有 URL を開き直すと設定が変わる ${q2} != ${restored.q}`);
+  console.log(`smoke: url share restored q=${restored.q} copy=${fb ? 'fallback' : 'clipboard'}`);
+  await up.close();
   await ctx.close();
 } finally {
   await browser.close();

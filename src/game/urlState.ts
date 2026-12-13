@@ -1,0 +1,85 @@
+// 設定（層・部品・敵 AI の切替、スライダー値）をクエリ文字列に書き出す／URL から復元する。
+// 既定値と違う項目だけを書き出す（例: ?hitFeedback=1&enemyAI=1&knockbackSpeed=12）。
+// 未知のキーや不正な値は黙って無視する。
+import { LAYERS, TUNING_SLIDERS, URL_SHARE as U, type LayerId } from '../tuning';
+import { layers } from '../engine/layers';
+
+/** 切替ボタンの状態（URL 用の値と、1 段進める操作） */
+export interface ShareableOption {
+  id: string;
+  value: () => string;
+  onClick: () => void;
+}
+
+export interface Defaults {
+  layers: Map<LayerId, boolean>;
+  options: Map<string, string>;
+  sliders: Map<string, number>;
+}
+
+export function captureDefaults(options: ShareableOption[]): Defaults {
+  return {
+    layers: new Map(LAYERS.map((l) => [l.id, layers.isOn(l.id)])),
+    options: new Map(options.map((o) => [o.id, o.value()])),
+    sliders: new Map(TUNING_SLIDERS.map((d) => [d.id, d.target[d.key] as number])),
+  };
+}
+
+const fmt = (v: number): string => String(Number(v.toFixed(U.valueDigits)));
+
+/** 現在の設定のうち既定値と違うものをクエリ文字列（先頭 ? なし）にする */
+export function encodeState(options: ShareableOption[], defaults: Defaults): string {
+  const q = new URLSearchParams();
+  for (const l of LAYERS) {
+    const on = layers.isOn(l.id);
+    if (on !== defaults.layers.get(l.id)) q.set(l.id, on ? U.on : U.off);
+  }
+  for (const o of options) {
+    const v = o.value();
+    if (v !== defaults.options.get(o.id)) q.set(o.id, v);
+  }
+  for (const d of TUNING_SLIDERS) {
+    const v = d.target[d.key] as number;
+    if (fmt(v) !== fmt(defaults.sliders.get(d.id) ?? v)) q.set(d.id, fmt(v));
+  }
+  return q.toString();
+}
+
+/** クエリ文字列の設定を反映する。反映した項目数を返す */
+export function applyState(search: string, options: ShareableOption[]): number {
+  let q: URLSearchParams;
+  try { q = new URLSearchParams(search); } catch { return 0; }
+  let applied = 0;
+  for (const l of LAYERS) {
+    const raw = q.get(l.id);
+    if (raw === U.on || raw === U.off) { layers.set(l.id, raw === U.on); applied++; }
+  }
+  for (const o of options) {
+    const want = q.get(o.id);
+    if (want === null) continue;
+    const start = o.value();
+    // 目的の値まで押す。1 周して戻ったら（未知の値）そこで止める＝元の値のまま
+    for (let i = 0; i < U.maxOptionCycles && o.value() !== want; i++) {
+      o.onClick();
+      if (o.value() === start) break;
+    }
+    if (o.value() === want && want !== start) applied++;
+  }
+  for (const d of TUNING_SLIDERS) {
+    const raw = q.get(d.id);
+    if (raw === null || raw.trim() === '') continue;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) continue;
+    d.target[d.key] = Math.min(d.max, Math.max(d.min, n));
+    applied++;
+  }
+  return applied;
+}
+
+/** 現在の設定を表す URL（クエリなし = 既定値） */
+export function shareUrl(query: string): string {
+  const { origin, pathname, hash } = window.location;
+  // file:// の origin は 'null' になるので href から組み立てる
+  const base = origin === 'null' ? window.location.href.split(/[?#]/)[0] : origin + pathname;
+  return base + (query ? `?${query}` : '') + hash;
+}

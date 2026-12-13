@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, ENEMY_AI, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER } from './tuning';
+import { CAMERA, ENEMY_AI, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER, URL_SHARE } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input } from './engine/input';
 import { Player } from './game/player';
@@ -97,35 +97,43 @@ let lastRender = performance.now();
 let pendingAttack = false;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
 
-// フィール層トグル（テスト用に window.__layers も公開）
+// フィール層トグル（テスト用に window.__layers も公開）。value は URL 共有用
+const onOff = (on: boolean): string => (on ? URL_SHARE.on : URL_SHARE.off);
 createLayerPanel(app, [{
   id: 'enemyAI',
   label: () => (ai.enabled ? ENEMY_AI.labels.on : ENEMY_AI.labels.off),
   onClick: () => { ai.toggle(); if (!ai.enabled) playerHitFlash.clear(); },
+  value: () => onOff(ai.enabled),
 }, ...hitFeedbackParts.ids().map((p) => ({
   id: p,
   label: () => hitFeedbackParts.label(p),
   onClick: () => hitFeedbackParts.toggle(p),
+  value: () => onOff(hitFeedbackParts.partOn(p)),
 })), {
   id: 'hitStopMode',
   label: () => HIT_STOP.modeLabels[hitStop.mode],
   onClick: () => hitStop.toggleMode(),
+  value: () => hitStop.mode,
 }, {
   id: 'knockback',
   label: () => (reaction.knockbackOn ? KNOCKBACK.labels.on : KNOCKBACK.labels.off),
   onClick: () => reaction.toggleKnockback(),
+  value: () => onOff(reaction.knockbackOn),
 }, {
   id: 'hitFlash',
   label: () => (reaction.flashOn ? HIT_FLASH.labels.on : HIT_FLASH.labels.off),
   onClick: () => reaction.toggleFlash(),
+  value: () => onOff(reaction.flashOn),
 }, {
   id: 'squash',
   label: () => (reaction.squashOn ? SQUASH.labels.on : SQUASH.labels.off),
   onClick: () => reaction.toggleSquash(),
+  value: () => onOff(reaction.squashOn),
 }, {
   id: 'stagger',
   label: () => (reaction.staggerOn ? STAGGER.labels.on : STAGGER.labels.off),
   onClick: () => reaction.toggleStagger(),
+  value: () => onOff(reaction.staggerOn),
 }]);
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 (window as unknown as { __layers: typeof layers }).__layers = layers;
