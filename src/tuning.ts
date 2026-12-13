@@ -108,6 +108,7 @@ export const LAYERS = [
   { id: 'hitFeedback', label: '層1 攻撃フィードバック', defaultOn: false },
   { id: 'hitReaction', label: '層2 被弾リアクション', defaultOn: false },
   { id: 'cameraShake', label: '層3a カメラシェイク', defaultOn: false },
+  { id: 'uiFeedback', label: '層3b UI フィードバック', defaultOn: false },
 ] as const;
 
 export type LayerId = (typeof LAYERS)[number]['id'];
@@ -314,6 +315,42 @@ export const CAMERA_SHAKE = {
   seeds: [11, 37, 73],
 };
 
+/** 層3b UI フィードバック: ダメージ数字（敵の頭上にポップ→浮き上がり→フェード。値は見た目用で体力処理なし） */
+export const DAMAGE_NUMBERS = {
+  /** 同時に出せる最大数（DOM 要素のプール） */
+  poolSize: 32,
+  /** 表示値の基準（SWING.damage × これ）。体力には影響しない */
+  displayScale: 12,
+  /** 表示値のばらつき（±割合） */
+  variance: 0.2,
+  /** 同じスイングの 2 ヒット目以降、1 ヒットごとに値を増やす割合 */
+  comboBonus: 0.25,
+  /** 出現位置: 敵の足元からの高さ（カプセル全高 1.6 の少し上） */
+  headOffsetY: 1.9,
+  /** 出現位置の水平ばらつき（ワールド単位, ±）。重なり防止 */
+  jitterX: 0.25,
+  /** 寿命内に浮き上がる高さ（ワールド単位） */
+  rise: 0.9,
+  /** 寿命（秒） */
+  life: 0.8,
+  /** 寿命のこの割合を過ぎたらフェードアウト開始 */
+  fadeStart: 0.55,
+  /** ポップ: 出現直後の拡大率と、等倍に戻るまでの時間（秒） */
+  popScale: 1.8,
+  popTime: 0.12,
+  /** 基本の文字サイズ（px）。スマホ幅でも読める大きさ */
+  fontPx: 26,
+  /** 多段ヒット 1 段ごとの文字サイズ増加率と上限倍率 */
+  comboSizeStep: 0.18,
+  comboSizeMax: 1.6,
+  /** 段数ごとの色（1 ヒット目, 2 ヒット目, 3 ヒット目以降） */
+  colors: ['#ffffff', '#ffe066', '#ff8a3d'],
+  fontFamily: 'system-ui, sans-serif',
+  fontWeight: '800',
+  /** 縁取り（背景に埋もれないよう影で輪郭を付ける） */
+  outline: '0 0 3px #000, 0 2px 0 #000, 0 -1px 0 #000, 2px 0 0 #000, -2px 0 0 #000',
+};
+
 /** 敵の簡易 AI（層0 の基礎挙動。既定 OFF = S005 までの静止した敵） */
 export const ENEMY_AI = {
   /** 既定の ON/OFF */
@@ -377,6 +414,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'staggerAngle', label: 'よろめき角度(rad)', target: STAGGER, key: 'angle', min: 0, max: 1, step: 0.01 },
   { id: 'shakeTrauma', label: 'シェイク加算/ヒット', target: CAMERA_SHAKE, key: 'traumaPerHit', min: 0, max: 1, step: 0.05 },
   { id: 'shakeMaxOffset', label: 'シェイク最大オフセット', target: CAMERA_SHAKE, key: 'maxOffset', min: 0, max: 1.5, step: 0.05 },
+  { id: 'dmgFontPx', label: 'ダメージ数字 サイズ(px)', target: DAMAGE_NUMBERS, key: 'fontPx', min: 10, max: 60, step: 1 },
+  { id: 'dmgRise', label: 'ダメージ数字 上昇量', target: DAMAGE_NUMBERS, key: 'rise', min: 0, max: 3, step: 0.05 },
+  { id: 'dmgLife', label: 'ダメージ数字 寿命(s)', target: DAMAGE_NUMBERS, key: 'life', min: 0.2, max: 3, step: 0.05 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

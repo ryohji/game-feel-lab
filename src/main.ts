@@ -16,6 +16,7 @@ import { HitReaction } from './game/hitReaction';
 import { CameraShake } from './game/cameraShake';
 import { EnemyAI } from './game/enemyAI';
 import { PlayerHitFlash } from './game/playerHitFlash';
+import { DamageNumbers } from './game/damageNumbers';
 
 const app = document.getElementById('app')!;
 
@@ -66,7 +67,7 @@ const combat = new Combat(player, enemies);
 const updateHud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, freezeFx: false };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, freezeFx: false };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -93,6 +94,10 @@ const ai = new EnemyAI(enemies, () => player.position, {
 // --- 層3a: カメラシェイク（cameraShake 層が ON のときだけ反応） ---
 const shake = new CameraShake(camera);
 (window as unknown as { __shake: typeof shake }).__shake = shake;
+
+// --- 層3b: UI フィードバック（uiFeedback 層が ON のときだけ。ダメージ数字は見た目用で体力処理なし） ---
+// パネルより先に DOM へ足す（パネルのボタンが数字より手前に来るように）
+const damageNumbers = new DamageNumbers(app, camera);
 let lastRender = performance.now();
 let pendingAttack = false;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
@@ -182,6 +187,8 @@ startLoop({
     debug.playerFlashing = playerHitFlash.active ? 1 : 0;
     shake.update(realDt);
     debug.shake = shake.amount;
+    damageNumbers.update(realDt, debug.freezeFx);
+    debug.damageNumbers = damageNumbers.active;
     renderer.render(scene, camera);
   },
 });

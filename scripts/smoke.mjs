@@ -39,7 +39,7 @@ try {
   else {
     if (!(gfl.swings >= 1)) errors.push(`swings=${gfl.swings} (>=1 を期待)`);
     // 配置は剣の半径の内外が混在: 1 振りで一部だけ当たる（全員同時ヒットしない）
-    if (gfl.stoppedSteps !== 0 || gfl.sparks !== 0 || gfl.trail !== 0 || gfl.flashing !== 0 || gfl.displaced !== 0 || gfl.deformed !== 0) errors.push(`層OFF なのにフィードバックが動いた ${JSON.stringify(gfl)}`);
+    if (gfl.stoppedSteps !== 0 || gfl.sparks !== 0 || gfl.trail !== 0 || gfl.flashing !== 0 || gfl.displaced !== 0 || gfl.deformed !== 0 || gfl.damageNumbers !== 0) errors.push(`層OFF なのにフィードバックが動いた ${JSON.stringify(gfl)}`);
     if (!(gfl.hits >= 1 && gfl.hits < TOTAL_ENEMIES)) errors.push(`hits=${gfl.hits} (1..${TOTAL_ENEMIES - 1} を期待)`);
     console.log(`smoke: swings=${gfl.swings} hits=${gfl.hits}`);
   }
@@ -113,6 +113,28 @@ try {
     if (!shook2) errors.push('OFF 確認用のヒットでカメラが揺れない');
     if (off.shake !== 0 || off.trauma !== 0 || off.dev > 1e-6) errors.push(`層3a OFF でカメラが基準に戻らない ${JSON.stringify(off)}`);
     console.log(`smoke: cameraShake shook=${shook} settled=${settled} offDev=${off.dev}`);
+    // 層3b UI（ダメージ数字）: ON → ヒットで数字が出る（撮影）→ 寿命で消える → 表示中に OFF で即消える
+    await page.waitForTimeout(300);
+    await page.click('button[data-layer="uiFeedback"]');
+    if (!(await L()).uiFeedback) errors.push('トグルクリックで uiFeedback が ON にならない');
+    await page.evaluate(() => { window.__gfl.freezeFx = true; });
+    await page.keyboard.press('Space');
+    const popped = await page.waitForFunction(() => window.__gfl.damageNumbers >= 2, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+    if (!popped) errors.push('層3b ON でヒットしてもダメージ数字が出ない');
+    else await page.screenshot({ path: resolve(root, 'screenshots/smoke-damage-numbers.png') });
+    const dnText = await page.evaluate(() => [...document.querySelectorAll('[data-ui="damageNumbers"] > div')].filter((d) => d.style.display !== 'none').map((d) => d.textContent));
+    if (popped && !dnText.every((t) => /^\d+$/.test(t))) errors.push(`ダメージ数字の表示が数字でない ${JSON.stringify(dnText)}`);
+    await page.evaluate(() => { window.__gfl.freezeFx = false; });
+    const faded = await page.waitForFunction(() => window.__gfl.damageNumbers === 0, null, { timeout: 3000, polling: 'raf' }).then(() => true, () => false);
+    if (!faded) errors.push('ダメージ数字が寿命で消えない');
+    await page.keyboard.press('Space');
+    const popped2 = await page.waitForFunction(() => window.__gfl.damageNumbers > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+    await page.evaluate(() => window.__layers.set('uiFeedback', false));
+    const dnOff = await page.evaluate(() => window.__gfl.damageNumbers);
+    if (!popped2) errors.push('OFF 確認用のヒットでダメージ数字が出ない');
+    if (dnOff !== 0) errors.push(`層3b OFF でダメージ数字が消えない n=${dnOff}`);
+    await page.waitForTimeout(500);
+    console.log(`smoke: damageNumbers popped=${popped} texts=${JSON.stringify(dnText)} faded=${faded} off=${dnOff}`);
     // 調整値スライダー: 既定は閉じる → 開いて動かすと tuning 値が変わる → 初期値リセットで戻る
     const tv = () => page.evaluate(() => window.__tuning && window.__tuning.get('knockbackSpeed'));
     const tv0 = await tv();
@@ -214,6 +236,19 @@ try {
   if (q2 !== restored.q) errors.push(`共有 URL を開き直すと設定が変わる ${q2} != ${restored.q}`);
   console.log(`smoke: url share restored q=${restored.q} copy=${fb ? 'fallback' : 'clipboard'}`);
   await up.close();
+  // スマホ幅: URL で層3b を ON にしてタップ攻撃 → ダメージ数字を撮影（読める大きさの確認用）
+  const dp = await ctx.newPage();
+  dp.on('pageerror', (e) => errors.push(`pageerror(dmg-mobile): ${e.message}`));
+  dp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(dmg-mobile): ${m.text()}`); });
+  await dp.goto(`${pathToFileURL(html).href}?uiFeedback=1`);
+  await dp.waitForTimeout(800);
+  if (!(await dp.evaluate(() => window.__layers.isOn('uiFeedback')))) errors.push('URL から uiFeedback が復元されない');
+  await dp.evaluate(() => { window.__gfl.freezeFx = true; });
+  await dp.touchscreen.tap(360, 650);
+  const mPopped = await dp.waitForFunction(() => window.__gfl.damageNumbers > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+  if (!mPopped) errors.push('スマホ幅で層3b ON のヒットでダメージ数字が出ない');
+  else await dp.screenshot({ path: resolve(root, 'screenshots/smoke-damage-mobile.png') });
+  await dp.close();
   await ctx.close();
 } finally {
   await browser.close();
@@ -224,4 +259,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png');
