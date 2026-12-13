@@ -70,12 +70,12 @@ const combat = new Combat(player, enemies);
 const updateHud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, weapon: currentWeapon().id, weaponLength: 0, freezeFx: false };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, weapon: currentWeapon().id, weaponLength: 0, trailOuter: 0, freezeFx: false };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
 const sparks = new HitSparks(scene);
-const trail = new SwordTrail(scene, player.swordPivot);
+const trail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel);
 const sfx = new Sfx();
 (window as unknown as { __sfx: typeof sfx }).__sfx = sfx;
 
@@ -191,6 +191,7 @@ startLoop({
     debug.sparks = sparks.active;
     trail.update(realDt, debug.freezeFx);
     debug.trail = trail.active;
+    debug.trailOuter = trail.outerRadius;
     reaction.updateFx(realDt, debug.freezeFx);
     debug.flashing = reaction.flashing;
     playerHitFlash.update(realDt, debug.freezeFx);

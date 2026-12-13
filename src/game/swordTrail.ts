@@ -2,8 +2,10 @@
 // 剣が見えている間、描画フレームごとに「回転軸の位置 + 剣の角度」をサンプルし、
 // 内端〜剣先の帯をリボン（頂点アルファ付き）で描く。実時間で古いものから消える。
 // 'hitFeedback' 層かつ個別切替 trail が ON のときだけサンプルし、OFF にすると即座に消す。
+// 帯の内端・外端は表示中の武器の model（柄の距離 + 長さ）から取る（大剣なら大剣の先端に沿う）。
 import * as THREE from 'three';
 import { SWORD_TRAIL as T } from '../tuning';
+import type { WeaponModel } from '../weapons/types';
 import { hitFeedbackParts } from './hitFeedbackParts';
 
 const PART = 'trail';
@@ -29,7 +31,8 @@ export class SwordTrail {
   private lastAngle = 0;
   private wasVisible = false;
 
-  constructor(scene: THREE.Scene, private pivot: THREE.Object3D) {
+  /** model = 今表示している武器の見た目を返す（振りの途中の切替でも見た目と軌跡を揃える） */
+  constructor(scene: THREE.Scene, private pivot: THREE.Object3D, private model: () => WeaponModel) {
     const maxVerts = ((T.maxSamples - 1) * T.subdivisions + 1) * 2;
     this.pos = new Float32Array(maxVerts * 3);
     this.col = new Float32Array(maxVerts * 4);
@@ -55,6 +58,12 @@ export class SwordTrail {
   /** 生きているサンプル数（デバッグ・スモーク用） */
   get active(): number {
     return this.samples.length;
+  }
+
+  /** 今の外端半径（デバッグ・スモーク用） */
+  get outerRadius(): number {
+    const m = this.model();
+    return m.handleOffset + m.length;
   }
 
   /** 実時間 dt（秒）で古いサンプルを進め、剣が見えていれば今の位置を足す。freeze 中は加齢しない */
@@ -91,6 +100,9 @@ export class SwordTrail {
       return;
     }
     let v = 0;
+    const m = this.model();
+    const outerRadius = m.handleOffset + m.length;
+    const innerRadius = m.handleOffset + m.length * T.innerFraction;
     const r = this.base.r, g = this.base.g, b = this.base.b;
     for (let i = 0; i < n - 1; i++) {
       const s0 = this.samples[i], s1 = this.samples[i + 1];
@@ -104,8 +116,8 @@ export class SwordTrail {
         const age = s0.age + (s1.age - s0.age) * t;
         const alpha = T.headAlpha * Math.pow(Math.max(0, 1 - age / T.life), T.fadePower);
         const cx = Math.cos(a), cz = -Math.sin(a);
-        this.writeVert(v++, x + cx * T.innerRadius, y, z + cz * T.innerRadius, r, g, b, alpha * T.innerAlphaScale);
-        this.writeVert(v++, x + cx * T.outerRadius, y, z + cz * T.outerRadius, r, g, b, alpha);
+        this.writeVert(v++, x + cx * innerRadius, y, z + cz * innerRadius, r, g, b, alpha * T.innerAlphaScale);
+        this.writeVert(v++, x + cx * outerRadius, y, z + cz * outerRadius, r, g, b, alpha);
       }
     }
     this.geo.setDrawRange(0, (v / 2 - 1) * 6);

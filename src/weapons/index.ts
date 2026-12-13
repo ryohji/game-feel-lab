@@ -24,15 +24,24 @@ export function onWeaponChange(fn: (w: WeaponDef) => void): void {
   listeners.push(fn);
 }
 
+/** 武器 w を持っている時の、スライダー id の「既定値」（layerDefaults か tuning.ts の初期値。範囲内に丸める） */
+function weaponDefault(w: WeaponDef, d: (typeof TUNING_SLIDERS)[number]): number | undefined {
+  const v = w.layerDefaults[d.id] ?? baseSliderValues.get(d.id);
+  return v === undefined ? undefined : Math.min(d.max, Math.max(d.min, v));
+}
+
 /**
- * 武器の layerDefaults を調整値に適用する。前の武器が上書きしていて新しい武器が持たない値は tuning.ts の初期値へ戻す。
- * それ以外のスライダー（どちらの武器も触らない値）はユーザーの調整を保つ。
+ * 武器の layerDefaults を調整値に適用する（PBI-12c）。
+ * 今の値が前の武器の既定値のまま（＝ユーザーがスライダー/URL で触っていない）値だけを新しい武器の既定値にする。
+ * ユーザーが変えた値（前の武器の既定値と違う値）はそのまま保つ。
  */
 function applyLayerDefaults(prev: WeaponDef, next: WeaponDef): void {
   for (const d of TUNING_SLIDERS) {
-    const v = next.layerDefaults[d.id];
-    if (v !== undefined) d.target[d.key] = Math.min(d.max, Math.max(d.min, v));
-    else if (prev.layerDefaults[d.id] !== undefined) d.target[d.key] = baseSliderValues.get(d.id);
+    const cur = d.target[d.key] as number;
+    const was = weaponDefault(prev, d);
+    const want = weaponDefault(next, d);
+    if (was === undefined || want === undefined) continue;
+    if (Math.abs(cur - was) <= WEAPON.userValueEpsilon) d.target[d.key] = want;
   }
 }
 

@@ -260,12 +260,34 @@ try {
     await wp.waitForTimeout(100);
     const w3 = await W();
     if (w3.len !== w0.len) errors.push(`剣に戻した後の振りで剣のメッシュにならない len=${w3.len}`);
+    // PBI-12c: スライダーで変えた値は武器を往復しても残り、触っていない値だけ武器の既定値になる
+    const kbUser = 15;
+    await wp.evaluate((v) => { const el = document.querySelector('input[data-tuning="knockbackSpeed"]'); el.value = String(v); el.dispatchEvent(new Event('input')); }, kbUser);
+    await wp.keyboard.press('KeyQ');
+    await wp.waitForTimeout(100);
+    const w5 = await W();
+    await wp.keyboard.press('KeyQ');
+    await wp.waitForTimeout(100);
+    const w6 = await W();
+    if (w5.id !== 'greatsword' || w5.kb !== kbUser || w5.hs !== 6) errors.push(`大剣へ切替でユーザー値が上書きされた/未変更値に既定が当たらない ${JSON.stringify(w5)}`);
+    if (w6.id !== 'sword' || w6.kb !== kbUser || w6.hs !== w0.hs) errors.push(`剣へ戻すとユーザー値が上書きされた ${JSON.stringify(w6)}`);
     // URL 共有: ?weapon=greatsword&hitStopFirst=2 → 大剣 + URL のスライダー値が layerDefaults より優先
     await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&hitStopFirst=2`);
     await wp.waitForTimeout(300);
     const w4 = await W();
     if (w4.id !== 'greatsword' || w4.hs !== 2 || w4.kb !== 10 || !(w4.len > w0.len)) errors.push(`URL から武器が復元されない ${JSON.stringify(w4)}`);
-    console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; url ${w4.q}`);
+    // PBI-12c: 大剣の斬撃軌跡が大剣の先端（handleOffset + length）に沿う。剣より外へ出る
+    await wp.goto(`${pathToFileURL(html).href}?hitFeedback=1`);
+    await wp.waitForTimeout(300);
+    const trSword = await wp.evaluate(() => window.__gfl.trailOuter);
+    await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&hitFeedback=1`);
+    await wp.waitForTimeout(300);
+    await wp.keyboard.press('Space');
+    await wp.waitForTimeout(200);
+    const tr = await wp.evaluate(() => ({ outer: window.__gfl.trailOuter, n: window.__gfl.trail }));
+    await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-trail.png') });
+    if (!(tr.outer > trSword) || !(tr.n > 0)) errors.push(`大剣の軌跡が大剣の寸法にならない sword=${trSword} greatsword=${JSON.stringify(tr)}`);
+    console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; keep kb ${w5.kb}/${w6.kb}; trail ${trSword} -> ${tr.outer}; url ${w4.q}`);
     await wp.close();
   }
   // スマホ幅・タッチ: 調整値パネルを閉じた状態/開いた状態で、右下タップで攻撃が出る（パネルがタップを吸わない）
@@ -416,4 +438,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-mobile.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png');

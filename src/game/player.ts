@@ -15,6 +15,10 @@ export class Player {
   sword: THREE.Mesh;
   /** 今のメッシュの元になった見た目 */
   private model: WeaponModel;
+  /** 今表示している武器の見た目（切替は振り終わりまで遅れることがある） */
+  get weaponModel(): WeaponModel {
+    return this.model;
+  }
   /** 向き（ラジアン。0 = +X、反時計回り＝画面上方向が +π/2） */
   facing = PLAYER.initialFacing;
 

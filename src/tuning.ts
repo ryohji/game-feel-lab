@@ -97,6 +97,8 @@ export const WEAPON = {
   switchKeys: ['KeyQ'],
   /** URL 共有のキー（?weapon=greatsword） */
   urlKey: 'weapon',
+  /** 切替時「ユーザーが変えた値か」を判定する許容誤差（前の武器の既定値との差がこれ以下なら未変更とみなす） */
+  userValueEpsilon: 1e-6,
 };
 
 /** 大剣（仮）: 切替確認用の 2 本目。剣より長く重い（遅い・広い・強い） */
@@ -216,9 +218,11 @@ export const SWORD_TRAIL = {
   life: 0.16,
   /** サンプル間を角度で補間する分割数（フレーム間で剣が大きく回っても円弧が角ばらない） */
   subdivisions: 4,
-  /** リボンの外端・内端（剣の回転軸からの距離）。外端は剣先、内端との差が太さ */
-  outerRadius: SWORD.handleOffset + SWORD.length,
-  innerRadius: SWORD.handleOffset + SWORD.length * 0.45,
+  /**
+   * リボンの外端・内端（回転軸からの距離）は表示中の武器の model から取る（PBI-12c）:
+   * 外端 = handleOffset + length（武器の先端）、内端 = handleOffset + length × innerFraction。差が太さ
+   */
+  innerFraction: 0.45,
   /** 高さ（回転軸の高さからのオフセット）。床・剣とのちらつきを避けて少しだけ上げる */
   offsetY: 0.02,
   /** 色（先端側＝新しいほど明るい） */
