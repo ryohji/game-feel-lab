@@ -32,18 +32,30 @@ function weaponDefault(w: WeaponDef, d: (typeof TUNING_SLIDERS)[number]): number
   return v === undefined ? undefined : Math.min(d.max, Math.max(d.min, v));
 }
 
+/** ユーザーがスライダー/URL で触った調整値の id（PBI-33）。値が前の武器の既定値と同じでも「変更済み」として保つ */
+const touched = new Set<string>();
+
+/** スライダー/URL で値を設定したら呼ぶ。以後の武器切替でその値は上書きされない */
+export function markTouched(id: string): void {
+  touched.add(id);
+}
+
+/** 「既定に戻す」などで全値を未変更扱いに戻す */
+export function clearTouched(): void {
+  touched.clear();
+}
+
 /**
- * 武器の layerDefaults を調整値に適用する（PBI-12c）。
- * 今の値が前の武器の既定値のまま（＝ユーザーがスライダー/URL で触っていない）値だけを新しい武器の既定値にする。
- * ユーザーが変えた値（前の武器の既定値と違う値）はそのまま保つ。
+ * 武器の layerDefaults を調整値に適用する（PBI-12c / PBI-33）。
+ * ユーザーが触っていない値だけを新しい武器の既定値にし、触った値（touched）はそのまま保つ。
  */
 function applyLayerDefaults(prev: WeaponDef, next: WeaponDef): void {
   for (const d of TUNING_SLIDERS) {
-    const cur = d.target[d.key] as number;
+    if (touched.has(d.id)) continue;
     const was = weaponDefault(prev, d);
     const want = weaponDefault(next, d);
     if (was === undefined || want === undefined) continue;
-    if (Math.abs(cur - was) <= WEAPON.userValueEpsilon) d.target[d.key] = want;
+    d.target[d.key] = want;
   }
 }
 

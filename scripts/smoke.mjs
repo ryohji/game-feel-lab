@@ -281,6 +281,12 @@ try {
     await wp.waitForFunction(() => window.__gfl?.weaponLength > 0, null, { timeout: 3000 }).catch(() => {});
     const w4 = await W();
     if (w4.id !== 'greatsword' || w4.hs !== 2 || w4.kb !== 10 || !(w4.len > w0.len)) errors.push(`URL から武器が復元されない ${JSON.stringify(w4)}`);
+    // PBI-33: 前武器（大剣）の既定値と同じ値にスライダーで「変えた」値も、触った値として武器切替で残る
+    await wp.evaluate((v) => { const el = document.querySelector('input[data-tuning="knockbackSpeed"]'); el.value = String(v); el.dispatchEvent(new Event('input')); }, w4.kb);
+    await wp.keyboard.press('KeyQ'); // 大剣 → 槍（槍は knockbackSpeed の既定を持たない＝剣の初期値に戻る対象）
+    await wp.waitForTimeout(100);
+    const w7 = await W();
+    if (w7.id !== 'spear' || w7.kb !== w4.kb || w7.hs !== 2) errors.push(`既定と同値に変えた値が武器切替で上書きされた ${JSON.stringify(w7)}`);
     // PBI-12c: 大剣の斬撃軌跡が大剣の先端（handleOffset + length）に沿う。剣より外へ出る
     await wp.goto(`${pathToFileURL(html).href}?hitFeedback=1`);
     await wp.waitForTimeout(300);
@@ -430,10 +436,21 @@ try {
     const lay = await hp.evaluate(() => {
       const r = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; };
       const list = document.querySelector('[data-panel="layers"]');
-      return { list: r(list), scroll: list.scrollHeight > list.clientHeight, toggle: r(document.querySelector('button[data-option="tuningToggle"]')), vh: window.innerHeight };
+      return { list: r(list), scroll: list.scrollHeight > list.clientHeight, fade: list.dataset.fade, toggle: r(document.querySelector('button[data-option="tuningToggle"]')), vh: window.innerHeight };
     });
     if (lay.list.bottom > lay.vh || lay.toggle.bottom > lay.vh) errors.push(`960x540 で層列・調整値ボタンが下端からはみ出す ${JSON.stringify(lay)}`);
+    // PBI-33: はみ出す時は下端にフェード（スクロールの目印）。下端まで送るとフェードが上端に移る
+    if (lay.scroll && lay.fade !== 'bottom') errors.push(`960x540 で層列がはみ出すのにスクロールの目印がない fade=${lay.fade}`);
     await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-pc-540.png') });
+    if (lay.scroll) {
+      const endFade = await hp.evaluate(async () => {
+        const l = document.querySelector('[data-panel="layers"]'); l.scrollTop = l.scrollHeight;
+        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+        return l.dataset.fade;
+      });
+      if (endFade !== 'top') errors.push(`層列を下端まで送ってもフェードが top にならない fade=${endFade}`);
+      await hp.evaluate(() => { document.querySelector('[data-panel="layers"]').scrollTop = 0; });
+    }
     // 長いヒットストップ（12 step ≈ 0.2s）と短い猶予（0.2s）で多段ヒット
     await hp.evaluate(() => {
       const set = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = String(v); i.dispatchEvent(new Event('input')); };

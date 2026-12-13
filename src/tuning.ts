@@ -97,8 +97,6 @@ export const WEAPON = {
   switchKeys: ['KeyQ'],
   /** URL 共有のキー（?weapon=greatsword） */
   urlKey: 'weapon',
-  /** 切替時「ユーザーが変えた値か」を判定する許容誤差（前の武器の既定値との差がこれ以下なら未変更とみなす） */
-  userValueEpsilon: 1e-6,
 };
 
 /** 大剣（仮）: 切替確認用の 2 本目。剣より長く重い（遅い・広い・強い） */
@@ -342,6 +340,10 @@ export const LAYER_PANEL = {
   radius: '4px',
   /** 層・部品ボタン列の最大高さ。（上下マージン 16px + 調整値ボタン 32px + 間隔分を引く）。超えたら列だけスクロールし、下の調整値ボタンは常に画面内に残す。スマホ幅は層 ▼ ボタンの分だけ列が縮む */
   listMaxHeight: 'calc(100vh - 56px)',
+  /** 層列がスクロールできる時の目印（PBI-33）: 続きがある側の端をこの長さでフェードさせる（CSS mask） */
+  scrollFade: '40px',
+  /** 端まで何 px 以内なら「続きなし」としてフェードを消すか（小数スクロール位置の誤差よけ） */
+  scrollEndSlackPx: 2,
 };
 
 export const HUD = {

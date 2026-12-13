@@ -4,7 +4,7 @@
 import { LAYERS, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U } from '../tuning';
 import { layers } from '../engine/layers';
 import { applyState, captureDefaults, encodeState, shareUrl, type ShareableOption } from './urlState';
-import { onWeaponChange } from '../weapons';
+import { clearTouched, markTouched, onWeaponChange } from '../weapons';
 
 /** 層トグル以外の切替ボタン（例: ヒットストップの停止モード） */
 export interface PanelOption {
@@ -65,6 +65,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     const hide = tuningOpen || (mobile && !layersOpen);
     for (const b of buttons) b.style.display = hide ? 'none' : '';
     list.style.display = hide ? 'none' : 'flex';
+    paintFade();
   };
   layersToggle.addEventListener('click', () => { layersOpen = !layersOpen; paintButtons(); layersToggle.blur(); });
   mq.addEventListener('change', paintButtons);
@@ -107,10 +108,25 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     list.appendChild(btn);
   }
   box.appendChild(list);
+  // スクロールの目印（PBI-33）: 続きがある側の端をフェードさせる。スクロール・リサイズ・開閉で塗り直す
+  const paintFade = () => {
+    const more = list.scrollHeight - list.clientHeight;
+    const top = list.scrollTop > P.scrollEndSlackPx;
+    const bottom = more - list.scrollTop > P.scrollEndSlackPx;
+    list.dataset.fade = top && bottom ? 'both' : top ? 'top' : bottom ? 'bottom' : 'none';
+    const mask = top || bottom
+      ? `linear-gradient(to bottom, ${top ? 'transparent' : '#000'} 0, #000 ${top ? P.scrollFade : '0px'}, #000 calc(100% - ${bottom ? P.scrollFade : '0px'}), ${bottom ? 'transparent' : '#000'} 100%)`
+      : '';
+    list.style.maskImage = mask;
+    list.style.setProperty('-webkit-mask-image', mask);
+  };
+  list.addEventListener('scroll', paintFade, { passive: true });
+  window.addEventListener('resize', paintFade);
   // スライダー表示中は層・部品ボタンを隠し、パネルを右上に収める（右下の攻撃タップ領域を空ける）
   box.appendChild(createTuningSliders(defaults.sliders, currentQuery, (open) => { tuningOpen = open; paintButtons(); }));
   paintButtons();
   parent.appendChild(box);
+  paintFade(); // DOM に載ってから寸法が決まる
 }
 
 const btnStyle = (): Partial<CSSStyleDeclaration> => ({
@@ -177,7 +193,7 @@ function createTuningSliders(
       input.value = String(v);
       text.textContent = `${def.label}: ${Number.isInteger(def.step) ? v : v.toFixed(T.valueDigits)}`;
     };
-    input.addEventListener('input', () => { def.target[def.key] = Number(input.value); refresh(); });
+    input.addEventListener('input', () => { def.target[def.key] = Number(input.value); markTouched(def.id); refresh(); });
     refreshers.push(refresh);
     refresh();
     row.append(text, input);
@@ -191,6 +207,7 @@ function createTuningSliders(
   reset.textContent = T.resetLabel;
   reset.addEventListener('click', () => {
     for (const def of TUNING_SLIDERS) def.target[def.key] = defaults.get(def.id);
+    clearTouched();
     refreshers.forEach((r) => r());
     reset.blur();
   });

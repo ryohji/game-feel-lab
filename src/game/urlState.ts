@@ -3,6 +3,7 @@
 // 未知のキーや不正な値は黙って無視する。
 import { LAYERS, TUNING_SLIDERS, URL_SHARE as U, type LayerId } from '../tuning';
 import { layers } from '../engine/layers';
+import { markTouched } from '../weapons';
 
 /** 切替ボタンの状態（URL 用の値と、1 段進める操作） */
 export interface ShareableOption {
@@ -71,6 +72,7 @@ export function applyState(search: string, options: ShareableOption[]): number {
     const n = Number(raw);
     if (!Number.isFinite(n)) continue;
     d.target[d.key] = Math.min(d.max, Math.max(d.min, n));
+    markTouched(d.id);
     applied++;
   }
   return applied;
