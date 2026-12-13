@@ -44,6 +44,19 @@ export class Combat {
 
   constructor(private player: Player, private enemies: Enemy[]) {}
 
+  /** 今（または直前）の段の攻撃の向き（数学平面のラジアン。startOffset を除いた振り始めの向き） */
+  get attackFacing(): number {
+    return this.startAngle - (this.step?.motion.startOffset ?? 0);
+  }
+
+  /** 突き（line）の振りの途中なら、判定の今の長さ（伸び込み）と幅。それ以外は null（軌跡用。14c） */
+  get thrustReach(): { reach: number; width: number } | null {
+    const shape = this.step?.hitShape;
+    if (!this.swinging || !this.step || shape?.kind !== 'line') return null;
+    const progress = this.elapsed / this.step.motion.duration;
+    return { reach: shape.length * Math.min(1, progress / Math.max(shape.extendRatio, Number.EPSILON)), width: shape.width };
+  }
+
   /** 振りの途中か硬直中（武器の見た目の差し替えを待つ） */
   get isSwinging(): boolean {
     return this.swinging || this.recoveryLeft > 0;

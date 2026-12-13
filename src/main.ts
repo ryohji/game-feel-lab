@@ -70,18 +70,19 @@ const combat = new Combat(player, enemies);
 const hud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, weaponLength: 0, trailOuter: 0, freezeFx: false };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, weaponLength: 0, trailOuter: 0, trailReach: 0, freezeFx: false };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
 const sparks = new HitSparks(scene);
-const trail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel);
+const trail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel, () => combat.thrustReach);
 const sfx = new Sfx();
 (window as unknown as { __sfx: typeof sfx }).__sfx = sfx;
 
 // --- 層2: 被弾リアクション（hitReaction 層が ON のときだけ反応） ---
 // AI ON 中は敵の位置を AI が持つので、層2 OFF でも初期位置へ戻さない（ノックバックだけ止める）
-const reaction = new HitReaction(enemies, (id) => (id === player.id ? player.position : undefined), (): boolean => ai.enabled);
+const reaction = new HitReaction(enemies, (id) => (id === player.id ? player.position : undefined), (): boolean => ai.enabled,
+  (id) => (id === player.id ? combat.attackFacing : undefined));
 (window as unknown as { __reaction: typeof reaction }).__reaction = reaction;
 
 // --- 層0: 敵の簡易 AI（既定 OFF。ノックバック・よろめき中は動かさず、予兆/攻撃を中断する） ---
@@ -205,6 +206,7 @@ startLoop({
     trail.update(realDt, debug.freezeFx);
     debug.trail = trail.active;
     debug.trailOuter = trail.outerRadius;
+    debug.trailReach = trail.lineReach;
     reaction.updateFx(realDt, debug.freezeFx);
     debug.flashing = reaction.flashing;
     playerHitFlash.update(realDt, debug.freezeFx);

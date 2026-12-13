@@ -44,8 +44,10 @@ export class HitReaction {
    * keepPosition: true の間は OFF/リセットで位置を初期位置へ戻さない（ノックバックの速度だけ止める）。
    * 敵 AI が位置を動かしている間に層2 を OFF にしても、敵がスポーン位置へ瞬間移動しないようにする。
    */
+  /** attackerFacing: 攻撃の向き（数学平面のラジアン）。KNOCKBACK.forwardBias > 0 の時だけ使う（14c） */
   constructor(enemies: Enemy[], private attackerPos: (id: string) => THREE.Vector3 | undefined,
-    private keepPosition: () => boolean = () => false) {
+    private keepPosition: () => boolean = () => false,
+    private attackerFacing: (id: string) => number | undefined = () => undefined) {
     for (const e of enemies) {
       const mats: THREE.MeshStandardMaterial[] = [];
       e.root.traverse((o) => {
@@ -65,6 +67,14 @@ export class HitReaction {
       let dz = a ? p.z - a.z : 0;
       const len = Math.hypot(dx, dz);
       if (len > 0) { dx /= len; dz /= len; } else { dx = 1; dz = 0; }
+      const f = KNOCKBACK.forwardBias > 0 ? this.attackerFacing(attackerId) : undefined;
+      if (f !== undefined) {
+        // 放射状と攻撃の向き（数学平面 → ワールド x = cos, z = -sin）を混ぜる
+        const bx = dx * (1 - KNOCKBACK.forwardBias) + Math.cos(f) * KNOCKBACK.forwardBias;
+        const bz = dz * (1 - KNOCKBACK.forwardBias) - Math.sin(f) * KNOCKBACK.forwardBias;
+        const bl = Math.hypot(bx, bz);
+        if (bl > 0) { dx = bx / bl; dz = bz / bl; }
+      }
       if (this.squashOn) s.squashT = 0;
       if (this.staggerOn) { s.staggerT = 0; s.sdx = dx; s.sdz = dz; }
       if (this.knockbackOn) {

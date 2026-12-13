@@ -149,16 +149,19 @@ export const SPEAR_MOVES = {
   },
   sweep: {
     duration: 0.26,
-    /** 払う角度（ラジアン）。向きを中心に左右へ半分ずつ */
-    arc: (Math.PI * 2) / 3,
+    /** 払う角度（度。spear.ts でラジアンにする）。向きを中心に左右へ半分ずつ。スライダー spearSweepDeg */
+    arcDeg: 120,
     radius: 3.2,
     recovery: 0.2,
     damage: 1,
   },
   /** 硬直明け後も次の段を出せる猶予（秒） */
   linkWindow: 0.3,
-  /** 切替時に適用する調整値（TUNING_SLIDERS の id → 値）。空 = tuning.ts の初期値 */
-  layerDefaults: {} as Record<string, number>,
+  /**
+   * 切替時に適用する調整値（TUNING_SLIDERS の id → 値）。仮値（PBI-14c）:
+   * ヒットストップは短め（突きの速さを殺さない）、ノックバックは突いた向きへ寄せる
+   */
+  layerDefaults: { hitStopFirst: 2, hitStopMax: 3, knockbackForward: 0.7 } as Record<string, number>,
 };
 
 /**
@@ -290,6 +293,11 @@ export const SWORD_TRAIL = {
   innerAlphaScale: 0.15,
   /** 経過に対するフェードの曲がり（>1 で早めに薄くなる） */
   fadePower: 1.6,
+  /**
+   * 突きの軌跡（PBI-14c）: 判定（LineHitShape）の伸びた先を向きに沿って並べた直線の帯。
+   * 帯の先端 = 判定の長さ × 伸び、幅 = 判定の幅 × lineWidthFraction（判定より細く見せる）
+   */
+  lineWidthFraction: 0.45,
 };
 
 export const LAYER_PANEL = {
@@ -362,6 +370,8 @@ export const KNOCKBACK = {
   minSpeed: 0.05,
   /** 1 回のノックバックの最大総移動距離 (m)。既定 1.0 は現状の総移動（≈0.48m @60Hz）より大きいので挙動は変わらない */
   maxDistance: 1.0,
+  /** 押す向きの前方寄せ（PBI-14c）: 0 = 攻撃者から放射状（従来）、1 = 攻撃の向き（振り始めの向き）そのもの */
+  forwardBias: 0,
   /** パネルの個別切替ボタン表示 */
   labels: { on: '  ノックバック: ON', off: '  ノックバック: OFF' },
 };
@@ -572,6 +582,11 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'spearCancel', label: '槍 キャンセル猶予(s)', target: SPEAR_STEP, key: 'cancelWindow', min: 0, max: 0.3, step: 0.01 },
   { id: 'spearBuffer', label: '槍 入力バッファ(s)', target: SPEAR_STEP, key: 'inputBuffer', min: 0, max: 0.6, step: 0.01 },
   { id: 'spearBackDist', label: '槍 退く距離', target: SPEAR_STEP, key: 'backstepDistance', min: 0, max: 2.5, step: 0.05 },
+  { id: 'spearLength', label: '槍 突きの判定長さ', target: SPEAR_MOVES.thrust, key: 'length', min: 1.5, max: 7, step: 0.1 },
+  { id: 'spearSweepDeg', label: '槍 払いの扇角(度)', target: SPEAR_MOVES.sweep, key: 'arcDeg', min: 30, max: 360, step: 5 },
+  { id: 'spearThrustRecovery', label: '槍 突きの硬直(s)', target: SPEAR_MOVES.thrust, key: 'recovery', min: 0, max: 0.6, step: 0.01 },
+  { id: 'spearSweepRecovery', label: '槍 払いの硬直(s)', target: SPEAR_MOVES.sweep, key: 'recovery', min: 0, max: 0.8, step: 0.01 },
+  { id: 'knockbackForward', label: 'ノックバック 前方寄せ', target: KNOCKBACK, key: 'forwardBias', min: 0, max: 1, step: 0.05 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

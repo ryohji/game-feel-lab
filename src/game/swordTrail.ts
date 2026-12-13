@@ -3,6 +3,7 @@
 // 内端〜剣先の帯をリボン（頂点アルファ付き）で描く。実時間で古いものから消える。
 // 'hitFeedback' 層かつ個別切替 trail が ON のときだけサンプルし、OFF にすると即座に消す。
 // 帯の内端・外端は表示中の武器の model（柄の距離 + 長さ）から取る（大剣なら大剣の先端に沿う）。
+// 突き（PBI-14c）: 角度がほぼ変わらず帯が潰れるので、判定（LineHitShape）の伸びた先端を向きに沿って並べた直線の帯にする。
 import * as THREE from 'three';
 import { SWORD_TRAIL as T } from '../tuning';
 import type { WeaponModel } from '../weapons/types';
@@ -17,6 +18,10 @@ interface Sample {
   /** 剣の角度（連続化済み。rotation.y と同じ向き: 0 = +X、反時計回り） */
   angle: number;
   age: number;
+  /** 突きの判定の先端距離（回転軸から）。-1 = 振り（円弧の帯） */
+  reach: number;
+  /** 突きの帯の半幅 */
+  halfWidth: number;
 }
 
 const tmpPos = new THREE.Vector3();
@@ -32,7 +37,9 @@ export class SwordTrail {
   private wasVisible = false;
 
   /** model = 今表示している武器の見た目を返す（振りの途中の切替でも見た目と軌跡を揃える） */
-  constructor(scene: THREE.Scene, private pivot: THREE.Object3D, private model: () => WeaponModel) {
+  /** thrust = 突きの途中なら判定の今の長さと幅（それ以外 null）。省略 = 突きなし（従来の帯だけ） */
+  constructor(scene: THREE.Scene, private pivot: THREE.Object3D, private model: () => WeaponModel,
+    private thrust: () => { reach: number; width: number } | null = () => null) {
     const maxVerts = ((T.maxSamples - 1) * T.subdivisions + 1) * 2;
     this.pos = new Float32Array(maxVerts * 3);
     this.col = new Float32Array(maxVerts * 4);
@@ -66,6 +73,12 @@ export class SwordTrail {
     return m.handleOffset + m.length;
   }
 
+  /** 突きの帯の今の先端距離（0 = 突きの帯なし。デバッグ・スモーク用） */
+  get lineReach(): number {
+    const s = this.samples[this.samples.length - 1];
+    return s && s.reach >= 0 ? s.reach : 0;
+  }
+
   /** 実時間 dt（秒）で古いサンプルを進め、剣が見えていれば今の位置を足す。freeze 中は加齢しない */
   update(dt: number, freeze = false): void {
     if (!freeze) for (const s of this.samples) s.age += dt;
@@ -80,16 +93,20 @@ export class SwordTrail {
   private addSample(): void {
     this.pivot.getWorldPosition(tmpPos);
     let angle = this.pivot.rotation.y;
+    const t = this.thrust();
+    const reach = t ? t.reach : -1;
+    const halfWidth = t ? (t.width / 2) * T.lineWidthFraction : 0;
+    if (this.samples.length && (this.samples[this.samples.length - 1].reach < 0) !== (reach < 0)) this.samples.length = 0; // 突き⇔振りは繋げない
     const prev = this.samples[this.samples.length - 1];
     if (prev) {
       // 直前のサンプルから最短の向きで連続化（補間が逆回りしないように）
       const d = Math.atan2(Math.sin(angle - this.lastAngle), Math.cos(angle - this.lastAngle));
       angle = prev.angle + d;
-      if (d === 0 && prev.x === tmpPos.x && prev.z === tmpPos.z) { prev.age = 0; return; } // 停止中は重ねない
+      if (d === 0 && prev.x === tmpPos.x && prev.z === tmpPos.z && prev.reach === reach) { prev.age = 0; return; } // 停止中は重ねない
     }
     this.lastAngle = this.pivot.rotation.y;
     if (this.samples.length >= T.maxSamples) this.samples.shift();
-    this.samples.push({ x: tmpPos.x, y: tmpPos.y + T.offsetY, z: tmpPos.z, angle, age: 0 });
+    this.samples.push({ x: tmpPos.x, y: tmpPos.y + T.offsetY, z: tmpPos.z, angle, age: 0, reach, halfWidth });
   }
 
   private rebuild(): void {
@@ -104,6 +121,7 @@ export class SwordTrail {
     const outerRadius = m.handleOffset + m.length;
     const innerRadius = m.handleOffset + m.length * T.innerFraction;
     const r = this.base.r, g = this.base.g, b = this.base.b;
+    const line = this.samples[n - 1].reach >= 0;
     for (let i = 0; i < n - 1; i++) {
       const s0 = this.samples[i], s1 = this.samples[i + 1];
       const steps = i === n - 2 ? T.subdivisions + 1 : T.subdivisions;
@@ -116,6 +134,15 @@ export class SwordTrail {
         const age = s0.age + (s1.age - s0.age) * t;
         const alpha = T.headAlpha * Math.pow(Math.max(0, 1 - age / T.life), T.fadePower);
         const cx = Math.cos(a), cz = -Math.sin(a);
+        if (line) {
+          // 突き: 先端（判定の伸び）を中心に、向きと直角へ半幅ずつ広げる
+          const reach = s0.reach + (s1.reach - s0.reach) * t;
+          const hw = s0.halfWidth + (s1.halfWidth - s0.halfWidth) * t;
+          const px = x + cx * reach, pz = z + cz * reach;
+          this.writeVert(v++, px - cz * hw, y, pz + cx * hw, r, g, b, alpha);
+          this.writeVert(v++, px + cz * hw, y, pz - cx * hw, r, g, b, alpha);
+          continue;
+        }
         this.writeVert(v++, x + cx * innerRadius, y, z + cz * innerRadius, r, g, b, alpha * T.innerAlphaScale);
         this.writeVert(v++, x + cx * outerRadius, y, z + cz * outerRadius, r, g, b, alpha);
       }

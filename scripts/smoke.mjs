@@ -314,11 +314,48 @@ try {
     await wp.waitForTimeout(60);
     await wp.keyboard.press('Space'); // 突きの途中の入力 → 硬直明けに払い
     const thrustHit = await wp.waitForFunction((h) => window.__gfl.hits > h, sp1.hits, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
-    await wp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-thrust.png') });
     const swept = await wp.waitForFunction((s) => window.__gfl.swings >= s + 2 && window.__gfl.attackStep === 1, sp1.swings, { timeout: 1500, polling: 'raf' }).then(() => true, () => false);
     if (!thrustHit) errors.push(`槍の突きが遠い敵（${far.id} 距離 ${far.d.toFixed(2)}）に当たらない`);
     if (!swept) errors.push(`突きの後に続けて入力しても払いが出ない ${JSON.stringify(await wp.evaluate(() => ({ s: window.__gfl.swings, step: window.__gfl.attackStep })))}`);
     console.log(`smoke: spear thrust -> ${far.id} d=${far.d.toFixed(2)} hit=${thrustHit} chain=${swept}`);
+    // PBI-14c: 槍の layerDefaults（仮値）が効き、判定スライダーが URL で復元され、短くすると遠い敵に届かない
+    const spDef = await wp.evaluate(() => ({ hs: window.__tuning.get('hitStopFirst'), kf: window.__tuning.get('knockbackForward') }));
+    if (spDef.hs !== 2 || spDef.kf !== 0.7) errors.push(`槍の layerDefaults が適用されない ${JSON.stringify(spDef)}`);
+    // 突きの軌跡は判定の長さ（spearLength）まで伸びた直線の帯。伸び切ったら撮影用に軌跡を止めて撮る（突き 1 回だけ）
+    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&hitFeedback=1`);
+    await wp.waitForTimeout(300);
+    const wantLen = await wp.evaluate((fid) => {
+      if (window.__ai.enabled) window.__ai.toggle();
+      const p = window.__player.position;
+      const e = window.__enemies.find((x) => x.id === fid);
+      window.__player.facing = Math.atan2(-(e.root.position.z - p.z), e.root.position.x - p.x);
+      const L = window.__tuning.get('spearLength');
+      const f = () => { if (window.__gfl.trailReach > L * 0.9) window.__gfl.freezeFx = true; else requestAnimationFrame(f); };
+      f();
+      return L;
+    }, far.id);
+    await wp.keyboard.press('Space');
+    const trailLine = await wp.waitForFunction(() => window.__gfl.freezeFx, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+    if (!trailLine) errors.push(`突きの軌跡が判定の長さ ${wantLen} まで出ない（trailReach=${await wp.evaluate(() => window.__gfl.trailReach)}）`);
+    await wp.waitForTimeout(100);
+    await wp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-thrust.png') });
+    await wp.evaluate(() => { window.__gfl.freezeFx = false; });
+    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&spearLength=2&spearSweepDeg=60&spearThrustRecovery=0.3`);
+    await wp.waitForTimeout(300);
+    const spUrl = await wp.evaluate(() => ['spearLength', 'spearSweepDeg', 'spearThrustRecovery'].map((id) => window.__tuning.get(id)));
+    if (JSON.stringify(spUrl) !== JSON.stringify([2, 60, 0.3])) errors.push(`槍の判定スライダーが URL で復元されない ${JSON.stringify(spUrl)}`);
+    await wp.evaluate((fid) => {
+      if (window.__ai.enabled) window.__ai.toggle();
+      const p = window.__player.position;
+      const e = window.__enemies.find((x) => x.id === fid);
+      window.__player.facing = Math.atan2(-(e.root.position.z - p.z), e.root.position.x - p.x);
+    }, far.id);
+    const shortH = await wp.evaluate(() => window.__gfl.hits);
+    await wp.keyboard.press('Space');
+    await wp.waitForTimeout(400);
+    const shortHits = (await wp.evaluate(() => window.__gfl.hits)) - shortH;
+    if (shortHits !== 0) errors.push(`spearLength=2 でも遠い敵（距離 ${far.d.toFixed(2)}）に当たった`);
+    console.log(`smoke: spear 14c defaults=${JSON.stringify(spDef)} url=${JSON.stringify(spUrl)} trailLine=${trailLine} shortHits=${shortHits}`);
     // PBI-14b: 層 spearStep OFF では退かない（14a と同じ）。ON で突きの後に後方へ退き、突きの途中の入力で払いが出る
     const pos = () => wp.evaluate(() => ({ x: window.__player.position.x, z: window.__player.position.z, f: window.__player.facing }));
     const back = (a, b) => -((b.x - a.x) * Math.cos(a.f) - (b.z - a.z) * Math.sin(a.f)); // 向きと逆向きへの移動量
