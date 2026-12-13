@@ -107,6 +107,7 @@ export const ENEMIES = {
 export const LAYERS = [
   { id: 'hitFeedback', label: '層1 攻撃フィードバック', defaultOn: false },
   { id: 'hitReaction', label: '層2 被弾リアクション', defaultOn: false },
+  { id: 'cameraShake', label: '層3a カメラシェイク', defaultOn: false },
 ] as const;
 
 export type LayerId = (typeof LAYERS)[number]['id'];
@@ -291,4 +292,24 @@ export const STAGGER = {
   /** これを過ぎたら初期回転に戻して終了 (s) */
   duration: 0.45,
   labels: { on: '  よろめき: ON', off: '  よろめき: OFF' },
+};
+
+/** 層3a カメラシェイク（トラウマ方式: ヒットで加算→時間で線形減衰。揺れ量 = トラウマ^2 × 最大量） */
+export const CAMERA_SHAKE = {
+  /** ヒット 1 回あたりのトラウマ加算量（合計は maxTrauma で頭打ち） */
+  traumaPerHit: 0.35,
+  /** トラウマの上限 */
+  maxTrauma: 1,
+  /** トラウマの減衰速度 (1/s)。1.6 → 最大から約 0.6 秒で 0 */
+  decayPerSec: 1.6,
+  /** 揺れ量 = trauma^この指数 × 最大量 */
+  exponent: 2,
+  /** カメラのローカル右・上方向への最大オフセット（ワールド単位） */
+  maxOffset: 0.3,
+  /** 視線軸まわりの最大回転 (rad)。0.05 ≈ 2.9° */
+  maxAngle: 0.05,
+  /** 値ノイズの周波数 (Hz)。高いほど細かく揺れる */
+  noiseFrequency: 18,
+  /** 各軸のノイズ系列を分けるシード（x, y, 回転） */
+  seeds: [11, 37, 73],
 };

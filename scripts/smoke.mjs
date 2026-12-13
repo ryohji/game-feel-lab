@@ -95,6 +95,24 @@ try {
     await page.waitForTimeout(100);
     const g3 = await page.evaluate(() => window.__gfl);
     if (g3.displaced !== 0 || g3.flashing !== 0 || g3.deformed !== 0) errors.push(`層2 OFF で元に戻らない ${JSON.stringify(g3)}`);
+    // 層3a カメラシェイク: ON → ヒットで揺れる → 減衰して 0 → 揺れ中に OFF で即オフセット 0
+    if (g3.shake !== 0) errors.push(`層3a OFF なのにカメラが揺れた shake=${g3.shake}`);
+    await page.click('button[data-layer="cameraShake"]');
+    if (!(await L()).cameraShake) errors.push('トグルクリックで cameraShake が ON にならない');
+    await page.keyboard.press('Space');
+    const shook = await page.waitForFunction(() => window.__gfl.shake > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+    if (!shook) errors.push('層3a ON でヒットしてもカメラが揺れない');
+    else await page.screenshot({ path: resolve(root, 'screenshots/smoke-shake.png') });
+    const settled = await page.waitForFunction(() => window.__shake.trauma === 0 && window.__gfl.shake === 0 && window.__shake.deviation() < 1e-6, null, { timeout: 2000, polling: 'raf' }).then(() => true, () => false);
+    if (!settled) errors.push(`カメラシェイクが減衰して基準に戻らない trauma=${await page.evaluate(() => window.__shake.trauma)}`);
+    await page.waitForTimeout(300); // 斬撃完了を待つ
+    await page.keyboard.press('Space');
+    const shook2 = await page.waitForFunction(() => window.__gfl.shake > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+    await page.evaluate(() => window.__layers.set('cameraShake', false));
+    const off = await page.evaluate(() => ({ shake: window.__gfl.shake, trauma: window.__shake.trauma, dev: window.__shake.deviation() }));
+    if (!shook2) errors.push('OFF 確認用のヒットでカメラが揺れない');
+    if (off.shake !== 0 || off.trauma !== 0 || off.dev > 1e-6) errors.push(`層3a OFF でカメラが基準に戻らない ${JSON.stringify(off)}`);
+    console.log(`smoke: cameraShake shook=${shook} settled=${settled} offDev=${off.dev}`);
     console.log(`smoke: layers ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   }
 } finally {
@@ -106,4 +124,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png');

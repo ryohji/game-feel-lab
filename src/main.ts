@@ -13,6 +13,7 @@ import { hitFeedbackParts } from './game/hitFeedbackParts';
 import { SwordTrail } from './game/swordTrail';
 import { Sfx } from './game/sfx';
 import { HitReaction } from './game/hitReaction';
+import { CameraShake } from './game/cameraShake';
 
 const app = document.getElementById('app')!;
 
@@ -63,7 +64,7 @@ const combat = new Combat(player, enemies);
 const updateHud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, freezeFx: false };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, freezeFx: false };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -75,6 +76,10 @@ const sfx = new Sfx();
 // --- 層2: 被弾リアクション（hitReaction 層が ON のときだけ反応） ---
 const reaction = new HitReaction(enemies, (id) => (id === player.id ? player.position : undefined));
 (window as unknown as { __reaction: typeof reaction }).__reaction = reaction;
+
+// --- 層3a: カメラシェイク（cameraShake 層が ON のときだけ反応） ---
+const shake = new CameraShake(camera);
+(window as unknown as { __shake: typeof shake }).__shake = shake;
 let lastRender = performance.now();
 let pendingAttack = false;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
@@ -143,6 +148,8 @@ startLoop({
     debug.trail = trail.active;
     reaction.updateFx(realDt, debug.freezeFx);
     debug.flashing = reaction.flashing;
+    shake.update(realDt);
+    debug.shake = shake.amount;
     renderer.render(scene, camera);
   },
 });

@@ -1,0 +1,74 @@
+// 層3a カメラシェイク: トラウマ方式。基準の位置・回転は保持し、毎フレーム基準へ戻してからオフセットを足す。
+import * as THREE from 'three';
+import { CAMERA_SHAKE as S } from '../tuning';
+import { layers } from '../engine/layers';
+import { onHit } from '../engine/events';
+
+/** 整数格子のハッシュ → [-1, 1] */
+function hash(i: number, seed: number): number {
+  const x = Math.sin(i * 127.1 + seed * 311.7) * 43758.5453;
+  return (x - Math.floor(x)) * 2 - 1;
+}
+
+/** 1D 値ノイズ（smoothstep 補間）。[-1, 1] で滑らかに変化する */
+function valueNoise(t: number, seed: number): number {
+  const i = Math.floor(t);
+  const f = t - i;
+  const u = f * f * (3 - 2 * f);
+  return hash(i, seed) * (1 - u) + hash(i + 1, seed) * u;
+}
+
+export class CameraShake {
+  trauma = 0;
+  /** 直近フレームの揺れ量（オフセット長 + 回転角の絶対値）。0 なら基準どおり */
+  amount = 0;
+  private time = 0;
+  private readonly basePos = new THREE.Vector3();
+  private readonly baseQuat = new THREE.Quaternion();
+  private readonly right = new THREE.Vector3();
+  private readonly up = new THREE.Vector3();
+
+  constructor(private readonly camera: THREE.Camera) {
+    this.basePos.copy(camera.position);
+    this.baseQuat.copy(camera.quaternion);
+    onHit(() => {
+      if (layers.isOn('cameraShake')) this.trauma = Math.min(S.maxTrauma, this.trauma + S.traumaPerHit);
+    });
+    layers.subscribe((id, on) => {
+      if (id === 'cameraShake' && !on) this.reset();
+    });
+  }
+
+  /** 揺れを止め、カメラを基準へ即座に戻す */
+  reset(): void {
+    this.trauma = 0;
+    this.amount = 0;
+    this.camera.position.copy(this.basePos);
+    this.camera.quaternion.copy(this.baseQuat);
+  }
+
+  update(realDt: number): void {
+    if (!layers.isOn('cameraShake') || this.trauma <= 0) {
+      if (this.amount !== 0 || this.trauma !== 0) this.reset();
+      return;
+    }
+    this.time += realDt;
+    const k = Math.pow(this.trauma, S.exponent);
+    const t = this.time * S.noiseFrequency;
+    const ox = valueNoise(t, S.seeds[0]) * S.maxOffset * k;
+    const oy = valueNoise(t, S.seeds[1]) * S.maxOffset * k;
+    const roll = valueNoise(t, S.seeds[2]) * S.maxAngle * k;
+    this.right.set(1, 0, 0).applyQuaternion(this.baseQuat);
+    this.up.set(0, 1, 0).applyQuaternion(this.baseQuat);
+    this.camera.position.copy(this.basePos).addScaledVector(this.right, ox).addScaledVector(this.up, oy);
+    this.camera.quaternion.copy(this.baseQuat);
+    this.camera.rotateZ(roll);
+    this.amount = Math.hypot(ox, oy) + Math.abs(roll);
+    this.trauma = Math.max(0, this.trauma - S.decayPerSec * realDt);
+  }
+
+  /** カメラが基準からどれだけずれているか（スモーク確認用） */
+  deviation(): number {
+    return this.camera.position.distanceTo(this.basePos) + this.camera.quaternion.angleTo(this.baseQuat);
+  }
+}
