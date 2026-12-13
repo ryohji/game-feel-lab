@@ -1,5 +1,6 @@
-// 槍（PBI-14a）: 突き（細長い判定）→ 払い（扇）の 2 段連携。値はすべて tuning.ts の SPEAR / SPEAR_MOVES を参照する。
-import { SPEAR, SPEAR_MOVES as M } from '../tuning';
+// 槍（PBI-14a/14b）: 突き（細長い判定）→ 払い（扇）の 2 段連携。14b: 層 'spearStep' ON で突きの後に退き、キャンセル猶予・入力バッファが効く。
+// 値はすべて tuning.ts の SPEAR / SPEAR_MOVES / SPEAR_STEP を参照する。
+import { SPEAR, SPEAR_MOVES as M, SPEAR_STEP as S } from '../tuning';
 import type { AttackStep, WeaponDef } from './types';
 
 function thrust(): AttackStep {
@@ -8,6 +9,7 @@ function thrust(): AttackStep {
     motion: { duration: t.duration, arc: 0, thrust: t.reach, recovery: t.recovery },
     hitShape: { kind: 'line', length: t.length, width: t.width, extendRatio: t.extendRatio },
     damage: t.damage,
+    backstep: true,
   };
 }
 
@@ -35,6 +37,6 @@ export const spear: WeaponDef = {
   model: SPEAR,
   layerDefaults: M.layerDefaults,
   get chain() {
-    return { steps: [thrust(), sweep()], linkWindow: M.linkWindow };
+    return { steps: [thrust(), sweep()], linkWindow: M.linkWindow, step: { layer: 'spearStep' as const, ...S } };
   },
 };

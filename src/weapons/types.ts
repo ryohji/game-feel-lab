@@ -1,3 +1,5 @@
+import type { LayerId } from '../tuning';
+
 // 武器定義の型。数値の実体は src/tuning.ts に置き、定義はそれを参照する（マジックナンバー禁止）。
 
 /** モーション: 振りの時間と、その間に掃く角度（開始角 = 振り始めの向き） */
@@ -36,6 +38,17 @@ export interface AttackStep {
   motion: WeaponMotion;
   hitShape: WeaponHitShape;
   damage: number;
+  /** 振り終わりに後方へ退く段か（WeaponChain.step の層が ON の時だけ） */
+  backstep?: boolean;
+}
+
+/** 退き・キャンセル猶予・入力バッファ。layer が ON の時だけ効く（OFF なら連携は従来どおり） */
+export interface ChainStepFeel {
+  layer: LayerId;
+  backstepDistance: number;
+  backstepDuration: number;
+  cancelWindow: number;
+  inputBuffer: number;
 }
 
 /** 連携: 振りの途中/硬直中の攻撃入力で次の段へ。最後の段の後は最初に戻る */
@@ -43,6 +56,8 @@ export interface WeaponChain {
   steps: AttackStep[];
   /** 硬直が明けた後も、この秒数以内の入力なら次の段から出す（過ぎたら最初の段へ） */
   linkWindow: number;
+  /** 退き・キャンセル（省略 = なし） */
+  step?: ChainStepFeel;
 }
 
 /** 見た目（細長い箱）。回転軸からの柄の距離と高さ */

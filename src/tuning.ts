@@ -161,6 +161,21 @@ export const SPEAR_MOVES = {
   layerDefaults: {} as Record<string, number>,
 };
 
+/**
+ * 槍の退き・キャンセル（PBI-14b）。LAYERS の 'spearStep' が ON の時だけ効く（OFF = 14a と同じ挙動）。
+ * 突きの後に後方へ短く退き、硬直の終わり際（cancelWindow）に先行入力があれば次の段を前倒しで出す。
+ */
+export const SPEAR_STEP = {
+  /** 突きの後に退く距離 */
+  backstepDistance: 0.8,
+  /** 退く動きの所要時間（秒）。イーズアウトで減速する */
+  backstepDuration: 0.15,
+  /** 硬直の残りがこの秒数以下なら、先行入力で硬直をキャンセルして次の段を出す */
+  cancelWindow: 0.08,
+  /** 先行入力を覚えておく秒数（これより早い入力は捨てる。OFF 時は振り終わりまで無期限） */
+  inputBuffer: 0.2,
+};
+
 /** 武器切替ボタン（PC・スマホ共通）。スマホ幅でもコンボ表示（左上）・層パネル（右上）・ボトムシート・右端の攻撃タップ領域と重ならない位置 */
 export const WEAPON_UI = {
   /** 画面左からの位置と、上からの位置（コンボ表示の最大サイズ × ヒット時のポップ拡大でも重ならない高さ） */
@@ -194,6 +209,8 @@ export const LAYERS = [
   { id: 'cameraShake', label: '層3a カメラシェイク', defaultOn: false },
   { id: 'uiFeedback', label: '層3b UI フィードバック', defaultOn: false },
   { id: 'uiCombo', label: '層3b コンボ表示', defaultOn: false },
+  /** 槍の退き・キャンセル猶予・入力バッファ（PBI-14b）。剣・大剣には効かない */
+  { id: 'spearStep', label: '槍 退き・キャンセル', defaultOn: false },
 ] as const;
 
 export type LayerId = (typeof LAYERS)[number]['id'];
@@ -552,6 +569,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'dmgLife', label: 'ダメージ数字 寿命(s)', target: DAMAGE_NUMBERS, key: 'life', min: 0.2, max: 3, step: 0.05 },
   { id: 'comboGrace', label: 'コンボ 猶予(s)', target: COMBO, key: 'graceSec', min: 0.2, max: 5, step: 0.05 },
   { id: 'comboMinShow', label: 'コンボ 表示する最小ヒット数', target: COMBO, key: 'minShow', min: 1, max: 10, step: 1 },
+  { id: 'spearCancel', label: '槍 キャンセル猶予(s)', target: SPEAR_STEP, key: 'cancelWindow', min: 0, max: 0.3, step: 0.01 },
+  { id: 'spearBuffer', label: '槍 入力バッファ(s)', target: SPEAR_STEP, key: 'inputBuffer', min: 0, max: 0.6, step: 0.01 },
+  { id: 'spearBackDist', label: '槍 退く距離', target: SPEAR_STEP, key: 'backstepDistance', min: 0, max: 2.5, step: 0.05 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

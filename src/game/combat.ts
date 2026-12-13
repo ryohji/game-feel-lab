@@ -2,10 +2,14 @@
 // 判定形状: 'arc' = 掃いた角度範囲かつ半径内、'line' = 向きに沿った細長いカプセル（突き。伸びに合わせて長くなる）。
 // 連携（WeaponDef.chain）を持つ武器は、振りの途中/硬直中の攻撃入力を 1 回だけ先行入力として持ち、硬直明けに次の段を出す。
 // chain を持たない武器（剣・大剣）は従来どおり 1 段・硬直 0・振りの途中の入力は無視。
+// chain.step の層が ON（槍の 'spearStep'）なら: 先行入力は inputBuffer 秒で失効、硬直の残りが cancelWindow 以下で
+// 先行入力があれば硬直を切り上げて次の段へ、backstep の段は振り終わりに後方へ退く。層 OFF なら 14a と同じ。
 import { currentWeapon } from '../weapons';
 import type { WeaponDef } from '../weapons';
 import type { AttackStep } from '../weapons/types';
 import { events } from '../engine/events';
+import { layers } from '../engine/layers';
+import type { ChainStepFeel } from '../weapons/types';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
 
@@ -25,7 +29,14 @@ export class Combat {
   private startAngle = 0;
   private recoveryLeft = 0;
   private linkLeft = 0;
-  private buffered = false;
+  /** 先行入力の残り時間（0 = なし。層 OFF 時は Infinity = 振り終わりまで保持） */
+  private bufferLeft = 0;
+  /** 退き: 経過・所要時間・距離・方向（ワールド x/z） */
+  private backElapsed = 0;
+  private backDuration = 0;
+  private backDistance = 0;
+  private backDirX = 0;
+  private backDirZ = 0;
   private step: AttackStep | null = null;
   private hitThisSwing = new Set<string>();
   /** 振り始めの武器（振りの途中で切り替わっても最後まで同じ武器で振る） */
@@ -41,7 +52,7 @@ export class Combat {
   /** 攻撃入力。振りの途中/硬直中は、連携のある武器なら先行入力として持つ（ない武器は無視） */
   tryStart(): void {
     if (this.isSwinging) {
-      if (this.weapon.chain && stepsOf(this.weapon).length > 1) this.buffered = true;
+      if (this.weapon.chain && stepsOf(this.weapon).length > 1) this.bufferLeft = this.feel()?.inputBuffer ?? Infinity;
       return;
     }
     const w = currentWeapon();
@@ -55,7 +66,7 @@ export class Combat {
     this.stepIndex = index % steps.length;
     this.step = steps[this.stepIndex];
     this.swinging = true;
-    this.buffered = false;
+    this.bufferLeft = 0;
     this.linkLeft = 0;
     // 振りの途中で切り替えた場合はここで見た目が追いつく
     this.player.setWeaponModel(this.weapon.model);
@@ -70,7 +81,43 @@ export class Combat {
     events.emit('swing', { attackerId: this.player.id, origin: { x, y, z }, facing: this.startAngle });
   }
 
+  /** 退き・キャンセルの設定（層が ON の時だけ） */
+  private feel(): ChainStepFeel | null {
+    const f = this.weapon.chain?.step;
+    return f && layers.isOn(f.layer) ? f : null;
+  }
+
+  /** キャンセル猶予内で先行入力があるか（層 OFF なら常に false） */
+  private canCancel(): boolean {
+    const f = this.feel();
+    return !!f && this.bufferLeft > 0 && this.recoveryLeft <= f.cancelWindow;
+  }
+
+  private startBackstep(f: ChainStepFeel): void {
+    if (f.backstepDistance <= 0) return;
+    const a = this.startAngle - (this.step?.motion.startOffset ?? 0);
+    // 数学平面の向き (cos, sin) の逆 → ワールド x = -cos, z = +sin（画面上 = -z）
+    this.backDirX = -Math.cos(a);
+    this.backDirZ = Math.sin(a);
+    this.backDistance = f.backstepDistance;
+    this.backDuration = Math.max(f.backstepDuration, Number.EPSILON);
+    this.backElapsed = 0;
+  }
+
+  /** 退きを進める（イーズアウト）。次の段が始まっても最後まで退く */
+  private updateBackstep(dt: number): void {
+    if (this.backElapsed >= this.backDuration) return;
+    const ease = (t: number) => 1 - (1 - t) * (1 - t);
+    const t0 = this.backElapsed / this.backDuration;
+    this.backElapsed = Math.min(this.backElapsed + dt, this.backDuration);
+    const d = (ease(this.backElapsed / this.backDuration) - ease(t0)) * this.backDistance;
+    this.player.position.x += this.backDirX * d;
+    this.player.position.z += this.backDirZ * d;
+  }
+
   update(dt: number): void {
+    this.updateBackstep(dt);
+    if (this.bufferLeft > 0) this.bufferLeft = Math.max(0, this.bufferLeft - dt);
     if (this.swinging && this.step) {
       const { duration, arc, thrust = 0, recovery = 0 } = this.step.motion;
       this.elapsed = Math.min(this.elapsed + dt, duration);
@@ -86,13 +133,18 @@ export class Combat {
         this.player.swordPivot.visible = false;
         this.player.setThrust(0);
         this.recoveryLeft = recovery;
-        if (this.recoveryLeft <= 0) this.endRecovery();
+        const f = this.feel();
+        if (f && this.step.backstep) this.startBackstep(f);
+        if (this.recoveryLeft <= 0 || this.canCancel()) {
+          this.recoveryLeft = 0;
+          this.endRecovery();
+        }
       }
       return;
     }
     if (this.recoveryLeft > 0) {
       this.recoveryLeft -= dt;
-      if (this.recoveryLeft <= 0) {
+      if (this.recoveryLeft <= 0 || this.canCancel()) {
         this.recoveryLeft = 0;
         this.endRecovery();
       }
@@ -103,11 +155,11 @@ export class Combat {
 
   /** 硬直明け: 先行入力があれば次の段、なければ連携の猶予を開く */
   private endRecovery(): void {
-    if (this.buffered && this.weapon.chain) {
+    if (this.bufferLeft > 0 && this.weapon.chain) {
       this.startStep(this.stepIndex + 1);
       return;
     }
-    this.buffered = false;
+    this.bufferLeft = 0;
     this.linkLeft = this.weapon.chain?.linkWindow ?? 0;
   }
 

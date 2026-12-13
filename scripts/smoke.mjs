@@ -319,6 +319,30 @@ try {
     if (!thrustHit) errors.push(`槍の突きが遠い敵（${far.id} 距離 ${far.d.toFixed(2)}）に当たらない`);
     if (!swept) errors.push(`突きの後に続けて入力しても払いが出ない ${JSON.stringify(await wp.evaluate(() => ({ s: window.__gfl.swings, step: window.__gfl.attackStep })))}`);
     console.log(`smoke: spear thrust -> ${far.id} d=${far.d.toFixed(2)} hit=${thrustHit} chain=${swept}`);
+    // PBI-14b: 層 spearStep OFF では退かない（14a と同じ）。ON で突きの後に後方へ退き、突きの途中の入力で払いが出る
+    const pos = () => wp.evaluate(() => ({ x: window.__player.position.x, z: window.__player.position.z, f: window.__player.facing }));
+    const back = (a, b) => -((b.x - a.x) * Math.cos(a.f) - (b.z - a.z) * Math.sin(a.f)); // 向きと逆向きへの移動量
+    await wp.waitForTimeout(500);
+    const off0 = await pos();
+    await wp.keyboard.press('Space');
+    await wp.waitForTimeout(500);
+    const offBack = back(off0, await pos());
+    if (Math.abs(offBack) > 1e-6) errors.push(`spearStep OFF で突きの後に動いた ${offBack}`);
+    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&spearStep=1`);
+    await wp.waitForTimeout(300);
+    await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); });
+    const on0 = await pos();
+    const on0s = await wp.evaluate(() => window.__gfl.swings);
+    const wantBack = await wp.evaluate(() => window.__tuning.get('spearBackDist'));
+    await wp.keyboard.press('Space');
+    await wp.waitForTimeout(60);
+    await wp.keyboard.press('Space');
+    const onSwept = await wp.waitForFunction((s) => window.__gfl.swings >= s + 2 && window.__gfl.attackStep === 1, on0s, { timeout: 1500, polling: 'raf' }).then(() => true, () => false);
+    await wp.waitForTimeout(400);
+    const onBack = back(on0, await pos());
+    if (!(Math.abs(onBack - wantBack) < 0.05)) errors.push(`spearStep ON で突きの後に ${wantBack} 退かない（${onBack.toFixed(3)}）`);
+    if (!onSwept) errors.push('spearStep ON で突きの途中の入力から払いが出ない');
+    console.log(`smoke: spearStep off back=${offBack.toFixed(3)} on back=${onBack.toFixed(3)}/${wantBack} chain=${onSwept}`);
     console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; keep kb ${w5.kb}/${w6.kb}; trail ${trSword} -> ${tr.outer}; url ${w4.q}`);
     await wp.close();
   }
