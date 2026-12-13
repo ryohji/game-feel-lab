@@ -1,5 +1,5 @@
 status: in_progress
 sprint: 013
 last_run: 2026-12-13
-next: T4 QA まとめて 1 回（sprints/013.md）
+next: T5 PO レビュー（sprints/013.md）
 blocked: なし（オーナーへ Q-2: スマホで調整値を URL で返してほしい。新しい層 cameraAngle（ヒット時の寄り、V キー/ボタンで俯瞰⇔寄り）も試せる）
