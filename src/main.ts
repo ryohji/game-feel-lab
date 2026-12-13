@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, FLOOR, LIGHT, RENDER } from './tuning';
+import { CAMERA, FLOOR, LIGHT, LOOP, RENDER } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input } from './engine/input';
 import { Player } from './game/player';
@@ -8,6 +8,7 @@ import { Combat } from './game/combat';
 import { createHud } from './game/hud';
 import { layers } from './engine/layers';
 import { createLayerPanel } from './game/layerPanel';
+import { HitSparks, HitStop } from './game/hitFeedback';
 
 const app = document.getElementById('app')!;
 
@@ -57,7 +58,13 @@ const enemies = spawnEnemies(scene, player.position);
 const combat = new Combat(player, enemies);
 const updateHud = createHud(app);
 
-const debug = { hits: 0, swings: 0 };
+// freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
+const debug = { hits: 0, swings: 0, sparks: 0, stoppedSteps: 0, freezeFx: false };
+
+// --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
+const hitStop = new HitStop();
+const sparks = new HitSparks(scene);
+let lastRender = performance.now();
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
 
 // フィール層トグル（テスト用に window.__layers も公開）
@@ -66,6 +73,8 @@ createLayerPanel(app);
 
 startLoop({
   update: (dt) => {
+    // ヒットストップ中はシミュレーションを止める（入力も溜めたまま次の step へ）
+    if (hitStop.consume()) { debug.stoppedSteps++; return; }
     const state = input.poll();
     player.update(dt, state);
     if (state.attackPressed) combat.tryStart();
@@ -74,5 +83,12 @@ startLoop({
     debug.swings = combat.swings;
     updateHud(combat.hits);
   },
-  render: () => renderer.render(scene, camera),
+  render: () => {
+    const now = performance.now();
+    const realDt = Math.min((now - lastRender) / 1000, LOOP.fixedDt * LOOP.maxStepsPerFrame);
+    lastRender = now;
+    if (!debug.freezeFx) sparks.update(realDt);
+    debug.sparks = sparks.active;
+    renderer.render(scene, camera);
+  },
 });

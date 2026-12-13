@@ -110,6 +110,43 @@ export const LAYERS = [
 
 export type LayerId = (typeof LAYERS)[number]['id'];
 
+/** 層1 攻撃フィードバック: ヒットストップ */
+export const HIT_STOP = {
+  /** 最初のヒットで止めるシミュレーション step 数（LOOP.fixedDt 単位。4 ≈ 67ms） */
+  firstHitSteps: 4,
+  /** 同一スイングの 2 ヒット目以降に足す step 数 */
+  extraHitSteps: 2,
+  /** 1 スイングで止める合計 step 数の上限 */
+  maxStepsPerSwing: 8,
+};
+
+/** 層1 攻撃フィードバック: ヒットスパーク（プールした小片を放射状に飛ばす） */
+export const HIT_SPARK = {
+  /** 1 ヒットあたりの破片数 */
+  count: 8,
+  /** プールの総数（同時に出せる最大破片数） */
+  poolSize: 64,
+  /** 初速（ユニット/秒）の最小・最大 */
+  speedMin: 6,
+  speedMax: 11,
+  /** 上向き成分の最大（ユニット/秒）。水平方向の放射に少し上下のばらつきを足す */
+  upSpread: 3,
+  /** 寿命（秒）の最小・最大 */
+  lifeMin: 0.1,
+  lifeMax: 0.18,
+  /** 速度の減衰（1 秒あたりの残存率） */
+  dragPerSec: 0.02,
+  /** 破片の太さと長さ（長さ方向は速度方向に揃える） */
+  thickness: 0.08,
+  length: 0.5,
+  /** 発生位置の中心からの距離（敵カプセルの表面の少し外。めり込んで見えなくなるのを防ぐ） */
+  spawnRadius: 0.5,
+  /** 発生位置の高さオフセット（敵の中心あたり） */
+  offsetY: 0.6,
+  /** 色（明るい黄白） */
+  color: 0xfff3a0,
+};
+
 export const LAYER_PANEL = {
   font: '12px monospace',
   margin: '8px',
