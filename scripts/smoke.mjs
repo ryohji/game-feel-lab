@@ -676,14 +676,15 @@ try {
   await checkViews(() => browser.newPage({ viewport: { width: 960, height: 540 } }), 'pc', false);
   // URL 往復: 視点と角度・距離がクエリから復元され、同じクエリに書き戻される
   {
-    const uq = 'cameraAngle=1&cameraView=close&viewOverheadPitch=75&viewCloseDist=9.5';
+    // PBI-07a のズーム調整値も同じページで往復を確認（S012 QA）
+    const uq = 'cameraAngle=1&cameraView=close&viewOverheadPitch=75&viewCloseDist=9.5&zoomAmount=0.12&zoomOut=0.6';
     const up2 = await browser.newPage({ viewport: { width: 960, height: 540 } });
     up2.on('pageerror', (e) => errors.push(`pageerror(view url): ${e.message}`));
     await up2.goto(`${pathToFileURL(html).href}?${uq}`);
     await up2.waitForTimeout(400);
-    const r = await up2.evaluate(() => ({ mode: window.__cameraView.mode, q: window.__urlState.query(), label: document.querySelector('button[data-option="cameraView"]').textContent }));
+    const r = await up2.evaluate(() => ({ mode: window.__cameraView.mode, q: window.__urlState.query(), label: document.querySelector('button[data-option="cameraView"]').textContent, zoom: [window.__tuning.get('zoomAmount'), window.__tuning.get('zoomOut')] }));
     const sorted = (q) => [...new URLSearchParams(q)].map(([k, v]) => `${k}=${v}`).sort().join('&');
-    if (r.mode !== 'close' || sorted(r.q) !== sorted(uq) || !r.label.includes('寄り')) errors.push(`視点の URL 往復が合わない ${JSON.stringify(r)}`);
+    if (r.mode !== 'close' || sorted(r.q) !== sorted(uq) || !r.label.includes('寄り') || r.zoom[0] !== 0.12 || r.zoom[1] !== 0.6) errors.push(`視点の URL 往復が合わない ${JSON.stringify(r)}`);
     console.log(`smoke: view url ${JSON.stringify(r)}`);
     await up2.close();
   }
