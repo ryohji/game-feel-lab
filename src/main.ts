@@ -16,6 +16,7 @@ import { SwordTrail } from './game/swordTrail';
 import { Sfx } from './game/sfx';
 import { HitReaction } from './game/hitReaction';
 import { CameraShake } from './game/cameraShake';
+import { CameraZoom } from './game/cameraZoom';
 import { EnemyAI } from './game/enemyAI';
 import { PlayerHitFlash } from './game/playerHitFlash';
 import { DamageNumbers } from './game/damageNumbers';
@@ -71,7 +72,7 @@ const combat = new Combat(player, enemies);
 const hud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, weaponLength: 0, trailOuter: 0, trailReach: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0 };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, weaponLength: 0, trailOuter: 0, trailReach: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0 };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -101,6 +102,8 @@ Object.assign(window, { __player: player, __enemies: enemies });
 // --- 層3a: カメラシェイク（cameraShake 層が ON のときだけ反応） ---
 const shake = new CameraShake(camera);
 (window as unknown as { __shake: typeof shake }).__shake = shake;
+// --- 層4: カメラアングル（前半）ヒット時の微ズーム（cameraAngle 層が ON のときだけ） ---
+const zoom = new CameraZoom(camera);
 
 // --- ハンマー衝撃波（hammerShockwave 層が ON のときだけ。振り終わりの着弾から輪が広がり、届いた敵を押す） ---
 const shockwave = new Shockwave(scene, enemies, (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist));
@@ -225,6 +228,8 @@ startLoop({
     shake.update(realDt);
     debug.shake = shake.amount;
     shockwave.applyCamera(camera);
+    zoom.update(realDt, debug.freezeFx);
+    debug.zoom = zoom.amount;
     damageNumbers.update(realDt, debug.freezeFx);
     debug.damageNumbers = damageNumbers.active;
     combo.update(realDt, debug.freezeFx);

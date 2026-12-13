@@ -285,6 +285,8 @@ export const LAYERS = [
   { id: 'hammerShockwave', label: 'ハンマー 衝撃波', defaultOn: false },
   /** ハンマーの押し続け溜め・離して振る（PBI-15c/15d）。OFF = 入力から windup 秒で自動で振る（S009）。剣・大剣・槍には効かない */
   { id: 'hammerCharge', label: 'ハンマー 押し続け溜め', defaultOn: false },
+  /** 層4 カメラアングル（PBI-07a 前半）: ヒット時の微ズーム（寄って戻る）。OFF = ズームなし（S011） */
+  { id: 'cameraAngle', label: '層4 カメラアングル', defaultOn: false },
 ] as const;
 
 /**
@@ -526,6 +528,18 @@ export const CAMERA_SHAKE = {
   seeds: [11, 37, 73],
 };
 
+/** 層4 カメラアングル（前半）: ヒット時の微ズーム。camera.zoom = 1 + 寄り量。連続ヒットは今の寄りから寄り直す */
+export const CAMERA_ZOOM = {
+  /** 最大の寄り量（zoom の加算。0.06 → 画角が約 6% 狭まる） */
+  amount: 0.06,
+  /** 寄りきるまでの時間 (s, 実時間。ease-out) */
+  inTime: 0.06,
+  /** 寄ったまま保つ時間 (s) */
+  hold: 0.05,
+  /** 戻るまでの時間 (s, smoothstep) */
+  outTime: 0.3,
+};
+
 /** 層3b UI フィードバック: ダメージ数字（敵の頭上にポップ→浮き上がり→フェード。値は見た目用で体力処理なし） */
 export const DAMAGE_NUMBERS = {
   /** 同時に出せる最大数（DOM 要素のプール） */
@@ -701,6 +715,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'chargeShakeMin', label: '溜め倍率 シェイク min', target: CHARGE_FEEL.shake, key: 'min', min: 0, max: 2, step: 0.05 },
   { id: 'chargeShakeMax', label: '溜め倍率 シェイク max', target: CHARGE_FEEL.shake, key: 'max', min: 0, max: 2, step: 0.05 },
   { id: 'knockbackForward', label: 'ノックバック 前方寄せ', target: KNOCKBACK, key: 'forwardBias', min: 0, max: 1, step: 0.05 },
+  { id: 'zoomAmount', label: '層4 ヒット微ズーム量', target: CAMERA_ZOOM, key: 'amount', min: 0, max: 0.3, step: 0.01 },
+  { id: 'zoomIn', label: '層4 ズーム 寄る時間(s)', target: CAMERA_ZOOM, key: 'inTime', min: 0.01, max: 0.3, step: 0.01 },
+  { id: 'zoomHold', label: '層4 ズーム 保持(s)', target: CAMERA_ZOOM, key: 'hold', min: 0, max: 0.5, step: 0.01 },
+  { id: 'zoomOut', label: '層4 ズーム 戻る時間(s)', target: CAMERA_ZOOM, key: 'outTime', min: 0.05, max: 1.5, step: 0.05 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

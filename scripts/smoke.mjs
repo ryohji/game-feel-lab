@@ -135,6 +135,43 @@ try {
     if (!shook2) errors.push('OFF 確認用のヒットでカメラが揺れない');
     if (off.shake !== 0 || off.trauma !== 0 || off.dev > 1e-6) errors.push(`層3a OFF でカメラが基準に戻らない ${JSON.stringify(off)}`);
     console.log(`smoke: cameraShake shook=${shook} settled=${settled} offDev=${off.dev}`);
+    // 層4 カメラアングル（微ズーム）: OFF ならヒットしても zoom 1 のまま → ON で剣の一回転斬りのヒットで 0 から立ち上がり → 戻って 0 → 寄り中に OFF で即 0
+    await page.waitForTimeout(300);
+    const zoomSample = () => page.evaluate(() => new Promise((done) => {
+      const vals = []; const t0 = performance.now();
+      const tick = () => { vals.push(window.__gfl.zoom); if (performance.now() - t0 < 900) requestAnimationFrame(tick); else done(vals); };
+      tick();
+    }));
+    await page.keyboard.press('Space');
+    const zOffVals = await zoomSample();
+    if (zOffVals.some((v) => v !== 0)) errors.push(`層4 OFF なのにズームした max=${Math.max(...zOffVals)}`);
+    await page.click('button[data-layer="cameraAngle"]');
+    if (!(await L()).cameraAngle) errors.push('トグルクリックで cameraAngle が ON にならない');
+    const z0 = await page.evaluate(() => ({ zoom: window.__gfl.zoom }));
+    await page.keyboard.press('Space');
+    const zv = await page.evaluate(() => new Promise((done) => {
+      const vals = []; const t0 = performance.now();
+      const tick = () => { const v = window.__gfl.zoom; vals.push(v); if (performance.now() - t0 < 1000) requestAnimationFrame(tick); else done(vals); };
+      tick();
+    }));
+    const zPeak = Math.max(...zv);
+    const zPeakIdx = zv.indexOf(zPeak);
+    const zEnd = zv[zv.length - 1];
+    if (z0.zoom !== 0) errors.push(`層4 ON 直後（ヒット前）のズームが 0 でない ${z0.zoom}`);
+    if (!(zPeak > 0.02)) errors.push(`層4 ON でヒットしてもズームが立ち上がらない peak=${zPeak}`);
+    if (zEnd !== 0) errors.push(`層4 ズームが戻らない end=${zEnd}`);
+    if (!(zPeakIdx > 0 && zv[0] < zPeak)) errors.push(`層4 ズームが 0 から立ち上がっていない first=${zv[0]} peak=${zPeak}`);
+    // 寄りの頂点で撮る（凍結して保持）
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Space');
+    const zoomed = await page.waitForFunction(() => window.__gfl.zoom > 0.03, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
+    await page.evaluate(() => { window.__gfl.freezeFx = true; });
+    if (zoomed) await page.screenshot({ path: resolve(root, 'screenshots/smoke-camera-zoom.png') });
+    await page.evaluate(() => { window.__gfl.freezeFx = false; });
+    await page.evaluate(() => window.__layers.set('cameraAngle', false));
+    const zOff = await page.evaluate(() => window.__gfl.zoom);
+    if (zOff !== 0) errors.push(`層4 OFF でズームが即 0 に戻らない ${zOff}`);
+    console.log(`smoke: cameraAngle zoom peak=${zPeak.toFixed(3)} at frame ${zPeakIdx}/${zv.length} end=${zEnd} off=${zOff} shot=${zoomed}`);
     // 層3b UI（ダメージ数字）: ON → ヒットで数字が出る（撮影）→ 寿命で消える → 表示中に OFF で即消える
     await page.waitForTimeout(300);
     await page.click('button[data-layer="uiFeedback"]');
@@ -811,4 +848,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
