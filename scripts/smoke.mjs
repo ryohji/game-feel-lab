@@ -37,11 +37,12 @@ try {
   const gfl = await page.evaluate(() => window.__gfl);
   if (!gfl) errors.push('window.__gfl がない');
   else {
+    if (gfl.weapon !== 'sword') errors.push(`weapon=${gfl.weapon} (sword を期待)`);
     if (!(gfl.swings >= 1)) errors.push(`swings=${gfl.swings} (>=1 を期待)`);
     // 配置は剣の半径の内外が混在: 1 振りで一部だけ当たる（全員同時ヒットしない）
     if (gfl.stoppedSteps !== 0 || gfl.sparks !== 0 || gfl.trail !== 0 || gfl.flashing !== 0 || gfl.displaced !== 0 || gfl.deformed !== 0 || gfl.damageNumbers !== 0 || gfl.combo !== 0) errors.push(`層OFF なのにフィードバックが動いた ${JSON.stringify(gfl)}`);
     if (!(gfl.hits >= 1 && gfl.hits < TOTAL_ENEMIES)) errors.push(`hits=${gfl.hits} (1..${TOTAL_ENEMIES - 1} を期待)`);
-    console.log(`smoke: swings=${gfl.swings} hits=${gfl.hits}`);
+    console.log(`smoke: weapon=${gfl.weapon} swings=${gfl.swings} hits=${gfl.hits}`);
   }
   // 層トグル: 既定 OFF → ボタンクリックで ON → スクショ（層 ON）→ API で OFF に戻す
   const L = () => page.evaluate(() => window.__layers && Object.fromEntries(window.__layers.ids().map((id) => [id, window.__layers.isOn(id)])));

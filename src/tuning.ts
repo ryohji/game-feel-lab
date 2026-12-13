@@ -89,6 +89,12 @@ export const SWING = {
   damage: 1,
 };
 
+/** 武器（定義は src/weapons/。剣の数値は上の SWORD / SWING） */
+export const WEAPON = {
+  /** 起動時の武器 id */
+  defaultId: 'sword',
+};
+
 export const ENEMIES = {
   color: 0xf472b6,
   radius: 0.4,

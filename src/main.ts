@@ -5,6 +5,7 @@ import { Input } from './engine/input';
 import { Player } from './game/player';
 import { spawnEnemies } from './game/enemies';
 import { Combat } from './game/combat';
+import { currentWeapon } from './weapons';
 import { createHud } from './game/hud';
 import { layers } from './engine/layers';
 import { createLayerPanel } from './game/layerPanel';
@@ -68,7 +69,7 @@ const combat = new Combat(player, enemies);
 const updateHud = createHud(app);
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, freezeFx: false };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, weapon: currentWeapon().id, freezeFx: false };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -174,6 +175,7 @@ startLoop({
     debug.deformed = reaction.deformed;
     debug.hits = combat.hits;
     debug.swings = combat.swings;
+    debug.weapon = currentWeapon().id;
     updateHud(combat.hits);
   },
   render: () => {

@@ -1,5 +1,6 @@
-// 斬撃: 剣が一回転し、掃いた角度範囲かつ半径内の敵に 1 斬撃 1 回だけヒット。
-import { SWING } from '../tuning';
+// 攻撃: 現在の武器のモーションで回転し、判定形状（扇）の掃いた角度範囲かつ半径内の敵に 1 振り 1 回だけヒット。
+import { currentWeapon } from '../weapons';
+import type { WeaponDef } from '../weapons';
 import { events } from '../engine/events';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
@@ -13,6 +14,8 @@ export class Combat {
   private elapsed = 0;
   private startAngle = 0;
   private hitThisSwing = new Set<string>();
+  /** 振り始めの武器（振りの途中で切り替わっても最後まで同じ武器で振る） */
+  private weapon: WeaponDef = currentWeapon();
 
   constructor(private player: Player, private enemies: Enemy[]) {}
 
@@ -24,6 +27,7 @@ export class Combat {
   tryStart(): void {
     if (this.swinging) return;
     this.swinging = true;
+    this.weapon = currentWeapon();
     this.elapsed = 0;
     this.startAngle = this.player.facing;
     this.hitThisSwing.clear();
@@ -36,11 +40,12 @@ export class Combat {
 
   update(dt: number): void {
     if (!this.swinging) return;
-    this.elapsed = Math.min(this.elapsed + dt, SWING.duration);
-    const swept = (this.elapsed / SWING.duration) * SWING.arc;
+    const { duration, arc } = this.weapon.motion;
+    this.elapsed = Math.min(this.elapsed + dt, duration);
+    const swept = (this.elapsed / duration) * arc;
     this.player.swordPivot.rotation.y = this.startAngle + swept;
     this.checkHits(swept);
-    if (this.elapsed >= SWING.duration) {
+    if (this.elapsed >= duration) {
       this.swinging = false;
       this.player.swordPivot.visible = false;
     }
@@ -48,11 +53,12 @@ export class Combat {
 
   private checkHits(swept: number): void {
     const p = this.player.position;
+    const { radius } = this.weapon.hitShape;
     for (const e of this.enemies) {
       if (this.hitThisSwing.has(e.id)) continue;
       const dx = e.root.position.x - p.x;
       const dz = e.root.position.z - p.z;
-      if (Math.hypot(dx, dz) > SWING.radius) continue;
+      if (Math.hypot(dx, dz) > radius) continue;
       const a = Math.atan2(-dz, dx);
       const offset = (((a - this.startAngle) % TAU) + TAU) % TAU;
       if (offset > swept) continue;
@@ -63,7 +69,7 @@ export class Combat {
         attackerId: this.player.id,
         targetId: e.id,
         point: { x, y, z },
-        damage: SWING.damage,
+        damage: this.weapon.damage,
       });
     }
   }

@@ -1,6 +1,8 @@
-// プレイヤー: 移動と向き。剣のメッシュはここで持ち、回転は combat が決める。
+// プレイヤー: 移動と向き。武器のメッシュ（起動時の武器の model）はここで持ち、回転は combat が決める。
+// 12b で武器を切り替える時はメッシュの寸法・色を作り直す必要がある。
 import * as THREE from 'three';
-import { PLAYER, SWORD } from '../tuning';
+import { PLAYER } from '../tuning';
+import { currentWeapon } from '../weapons';
 import type { InputState } from '../engine/input';
 import { makeCapsule } from './capsule';
 
@@ -15,12 +17,13 @@ export class Player {
 
   constructor() {
     this.root = makeCapsule(PLAYER);
+    const m = currentWeapon().model;
     this.sword = new THREE.Mesh(
-      new THREE.BoxGeometry(SWORD.length, SWORD.thickness, SWORD.width),
-      new THREE.MeshStandardMaterial({ color: SWORD.color }),
+      new THREE.BoxGeometry(m.length, m.thickness, m.width),
+      new THREE.MeshStandardMaterial({ color: m.color }),
     );
-    this.sword.position.x = SWORD.handleOffset + SWORD.length / 2;
-    this.swordPivot.position.y = SWORD.height;
+    this.sword.position.x = m.handleOffset + m.length / 2;
+    this.swordPivot.position.y = m.height;
     this.swordPivot.add(this.sword);
     this.swordPivot.visible = false;
     this.root.add(this.swordPivot);
