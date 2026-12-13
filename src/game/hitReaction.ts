@@ -20,6 +20,8 @@ interface ReactState {
   traveled: number;
   /** 今のノックバックの倍率（溜めの強さ。初速と最大距離に掛ける。PBI-15d） */
   kbScale: number;
+  /** 外からの押し（衝撃波）の総移動上限 (m)。undefined = KNOCKBACK.maxDistance × kbScale（通常のノックバック） */
+  capDist?: number;
   flash: number;
   homeScale: THREE.Vector3;
   homeRot: THREE.Euler;
@@ -85,6 +87,7 @@ export class HitReaction {
         s.vx = dx * KNOCKBACK.speed * s.kbScale;
         s.vz = dz * KNOCKBACK.speed * s.kbScale;
         s.traveled = 0;
+        s.capDist = undefined;
       }
       if (this.flashOn) s.flash = HIT_FLASH.duration;
     });
@@ -94,8 +97,9 @@ export class HitReaction {
   /**
    * 外からの押し（衝撃波など。PBI-15b）。(dx, dz) の向きに speed で押す。層2 の ON/OFF に関係なく効く
    * （呼ぶ側の層が判定する）。層2 ON ならスクワッシュ・よろめき・フラッシュも出す。
+   * maxDistance を渡すと総移動の上限を KNOCKBACK.maxDistance の代わりにそれにする（PBI-15e: 衝撃波だけ 1m 超え）。
    */
-  push(targetId: string, dx: number, dz: number, speed: number): void {
+  push(targetId: string, dx: number, dz: number, speed: number, maxDistance?: number): void {
     const s = this.states.get(targetId);
     if (!s) return;
     const len = Math.hypot(dx, dz);
@@ -104,6 +108,7 @@ export class HitReaction {
     s.vz = dz * speed;
     s.traveled = 0;
     s.kbScale = 1;
+    s.capDist = maxDistance;
     if (!layers.isOn(LAYER)) return;
     if (this.squashOn) s.squashT = 0;
     if (this.staggerOn) { s.staggerT = 0; s.sdx = dx; s.sdz = dz; }
@@ -176,9 +181,9 @@ export class HitReaction {
     this.states.forEach((s) => {
       this.stepShape(s, dt);
       if (s.vx === 0 && s.vz === 0) return;
-      // 1 回のノックバックの総移動量を KNOCKBACK.maxDistance（× 溜めの倍率）で頭打ちにする
+      // 1 回のノックバックの総移動量を KNOCKBACK.maxDistance（× 溜めの倍率）で頭打ちにする（衝撃波は capDist）
       const step = Math.hypot(s.vx, s.vz) * dt;
-      const room = Math.max(0, KNOCKBACK.maxDistance * s.kbScale - s.traveled);
+      const room = Math.max(0, (s.capDist ?? KNOCKBACK.maxDistance * s.kbScale) - s.traveled);
       const k = step > room ? room / step : 1;
       s.enemy.root.position.x += s.vx * dt * k;
       s.enemy.root.position.z += s.vz * dt * k;

@@ -169,15 +169,17 @@ export const SHOCKWAVE = {
   strength: 9,
   /** 輪の縁での押す強さの割合（中心 1 → 縁でこの値） */
   strengthFalloff: 0.4,
+  /** 衝撃波 1 回の押しの総移動上限 (m)。KNOCKBACK.maxDistance（1m）とは別（PBI-15e）。スライダー shockwaveMaxPush */
+  maxPushDistance: 2.5,
   /** 溜め最小（power = 0 相当）での倍率。power 1 で 1 倍 */
   powerScaleMin: 0.5,
-  /** 輪の見た目: 太さ (m)・色・不透明度（広がるにつれ 0 へ）・床からの高さ・分割数 */
+  /** 輪の見た目: 太さ (m)・色・不透明度（広がるにつれ 0 へ）・床からの高さ・分割数。太さ/不透明度はスライダー shockwaveRingWidth / shockwaveRingOpacity */
   ringWidth: 0.35,
   ringColor: 0xffd27a,
   ringOpacity: 0.85,
   ringHeight: 0.03,
   ringSegments: 48,
-  /** カメラの沈み込み: 着弾で下へ dip (m) ずれ、減衰振動で戻る */
+  /** カメラの沈み込み: 着弾で下へ dip (m) ずれ、減衰振動で戻る。dip はスライダー shockwaveCameraDip */
   cameraDip: 0.22,
   cameraFreq: 6,
   cameraDecay: 7,
@@ -291,6 +293,7 @@ export const LAYERS = [
  * 強さは HAMMER_SWING.minPower（早離し）〜 1。max 1 なら溜め切りは S010 と同じ手応え。
  * hitStop はヒットストップの step 数と 1 振りの上限、knockback は初速と最大距離、shake はトラウマ加算に掛ける。
  */
+/** min/max はスライダー charge{HitStop,Knockback,Shake}{Min,Max}（PBI-15e） */
 export const CHARGE_FEEL = {
   hitStop: { min: 0.1, max: 1 },
   knockback: { min: 0.1, max: 1 },
@@ -686,7 +689,17 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'hammerDuration', label: 'ハンマー 振りの時間(s)', target: HAMMER_SWING, key: 'duration', min: 0.2, max: 1.5, step: 0.05 },
   { id: 'shockwaveRadius', label: '衝撃波 半径', target: SHOCKWAVE, key: 'radius', min: 0.5, max: 10, step: 0.1 },
   { id: 'shockwaveSpeed', label: '衝撃波 速さ(m/s)', target: SHOCKWAVE, key: 'speed', min: 1, max: 30, step: 0.5 },
-  { id: 'shockwaveStrength', label: '衝撃波 押す強さ', target: SHOCKWAVE, key: 'strength', min: 0, max: 20, step: 0.5 },
+  { id: 'shockwaveStrength', label: '衝撃波 押す強さ', target: SHOCKWAVE, key: 'strength', min: 0, max: 30, step: 0.5 },
+  { id: 'shockwaveMaxPush', label: '衝撃波 押し上限(m)', target: SHOCKWAVE, key: 'maxPushDistance', min: 0, max: 5, step: 0.05 },
+  { id: 'shockwaveRingWidth', label: '衝撃波 輪の太さ(m)', target: SHOCKWAVE, key: 'ringWidth', min: 0.05, max: 1.5, step: 0.05 },
+  { id: 'shockwaveRingOpacity', label: '衝撃波 輪の濃さ', target: SHOCKWAVE, key: 'ringOpacity', min: 0.1, max: 1, step: 0.05 },
+  { id: 'shockwaveCameraDip', label: '衝撃波 カメラの沈み(m)', target: SHOCKWAVE, key: 'cameraDip', min: 0, max: 1, step: 0.01 },
+  { id: 'chargeHitStopMin', label: '溜め倍率 ヒットストップ min', target: CHARGE_FEEL.hitStop, key: 'min', min: 0, max: 2, step: 0.05 },
+  { id: 'chargeHitStopMax', label: '溜め倍率 ヒットストップ max', target: CHARGE_FEEL.hitStop, key: 'max', min: 0, max: 2, step: 0.05 },
+  { id: 'chargeKnockbackMin', label: '溜め倍率 押し距離 min', target: CHARGE_FEEL.knockback, key: 'min', min: 0, max: 2, step: 0.05 },
+  { id: 'chargeKnockbackMax', label: '溜め倍率 押し距離 max', target: CHARGE_FEEL.knockback, key: 'max', min: 0, max: 2, step: 0.05 },
+  { id: 'chargeShakeMin', label: '溜め倍率 シェイク min', target: CHARGE_FEEL.shake, key: 'min', min: 0, max: 2, step: 0.05 },
+  { id: 'chargeShakeMax', label: '溜め倍率 シェイク max', target: CHARGE_FEEL.shake, key: 'max', min: 0, max: 2, step: 0.05 },
   { id: 'knockbackForward', label: 'ノックバック 前方寄せ', target: KNOCKBACK, key: 'forwardBias', min: 0, max: 1, step: 0.05 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];

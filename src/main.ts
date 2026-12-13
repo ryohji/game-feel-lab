@@ -103,7 +103,7 @@ const shake = new CameraShake(camera);
 (window as unknown as { __shake: typeof shake }).__shake = shake;
 
 // --- ハンマー衝撃波（hammerShockwave 層が ON のときだけ。振り終わりの着弾から輪が広がり、届いた敵を押す） ---
-const shockwave = new Shockwave(scene, enemies, (id, dx, dz, speed) => reaction.push(id, dx, dz, speed));
+const shockwave = new Shockwave(scene, enemies, (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist));
 (window as unknown as { __shockwave: typeof shockwave }).__shockwave = shockwave;
 
 // --- 層3b: UI フィードバック（uiFeedback 層が ON のときだけ。ダメージ数字は見た目用で体力処理なし） ---

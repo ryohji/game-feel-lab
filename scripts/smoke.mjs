@@ -452,7 +452,8 @@ try {
       // PBI-15b: 層 hammerShockwave OFF（既定）では輪も押しも出ない（上の 2 振りで確認）。ON で着弾点から輪が広がり、遠い敵ほど遅れて押される
       const swOff = await wp.evaluate(() => ({ pushes: window.__shockwave.pushes, active: window.__shockwave.active }));
       if (swOff.pushes !== 0 || swOff.active !== 0) errors.push(`hammerShockwave OFF なのに衝撃波が出た ${JSON.stringify(swOff)}`);
-      await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&hammerShockwave=1&shockwaveSpeed=4`);
+      // PBI-15e: 押し上限は KNOCKBACK.maxDistance（1m）と別（shockwaveMaxPush）。強さを上げると 1m を超えて押せる
+      await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&hammerShockwave=1&shockwaveSpeed=4&shockwaveStrength=20`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
       await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); });
       await wp.keyboard.down('Space');
@@ -464,6 +465,9 @@ try {
       await wp.evaluate(() => { window.__gfl.freezeFx = false; });
       await wp.waitForFunction(() => window.__shockwave.active === 0, null, { timeout: 4000 }).catch(() => {});
       const swLog = await wp.evaluate(() => window.__shockwave.log.slice());
+      const swPush = await wp.evaluate(() => ({ pushed: window.__gfl.pushed, kbMax: window.__tuning.get('knockbackMaxDist'), cap: window.__tuning.get('shockwaveMaxPush') }));
+      if (!(swPush.pushed > swPush.kbMax && swPush.pushed <= swPush.cap + 1e-6)) errors.push(`衝撃波が KNOCKBACK.maxDistance を超えて押せない ${JSON.stringify(swPush)}`);
+      console.log(`smoke: shockwave push ${swPush.pushed.toFixed(2)}m (kb cap ${swPush.kbMax}, shockwave cap ${swPush.cap})`);
       const near = swLog.reduce((a, b) => (b.dist < a.dist ? b : a), swLog[0]);
       const far = swLog.reduce((a, b) => (b.dist > a.dist ? b : a), swLog[0]);
       if (!ringSeen) errors.push('hammerShockwave ON で衝撃波の輪が出ない');
@@ -493,6 +497,12 @@ try {
       const fAuto = await feelRun('', wu);
       if (!fShort.hit || !fFull.hit || !(fShort.hs < fFull.hs && fShort.push < fFull.push)) errors.push(`早離しと溜め切りでヒットストップ/押し距離の差が出ない short=${JSON.stringify(fShort)} full=${JSON.stringify(fFull)}`);
       if (!fAuto.hit || fAuto.power !== 1 || fAuto.hs !== fFull.hs || Math.abs(fAuto.push - fFull.push) > 1e-6) errors.push(`hammerCharge OFF（自動 windup）の手応えが倍率 1 でない auto=${JSON.stringify(fAuto)} full=${JSON.stringify(fFull)}`);
+      // PBI-15e: CHARGE_FEEL の min を max と同じにすると早離しと溜め切りの差がなくなる（URL から復元）
+      const fFlat = await feelRun('&hammerCharge=1&chargeHitStopMin=1&chargeKnockbackMin=1&chargeShakeMin=1', 0);
+      const cf = await wp.evaluate(() => ['chargeHitStopMin', 'chargeKnockbackMin', 'chargeShakeMin'].map((k) => window.__tuning.get(k)));
+      if (cf.join() !== '1,1,1') errors.push(`URL から CHARGE_FEEL が復元されない ${cf}`);
+      if (!fFlat.hit || fFlat.hs !== fFull.hs || Math.abs(fFlat.push - fFull.push) > 1e-6) errors.push(`CHARGE_FEEL min=1 で早離しが溜め切りと同じ手応えにならない flat=${JSON.stringify(fFlat)} full=${JSON.stringify(fFull)}`);
+      console.log(`smoke: charge feel min=1 short hs=${fFlat.hs} push=${fFlat.push.toFixed(2)}`);
       console.log(`smoke: hammer charge feel short hs=${fShort.hs} push=${fShort.push.toFixed(2)} / full hs=${fFull.hs} push=${fFull.push.toFixed(2)} / auto hs=${fAuto.hs} push=${fAuto.push.toFixed(2)}`);
     }
     console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; keep kb ${w5.kb}/${w6.kb}; trail ${trSword} -> ${tr.outer}; url ${w4.q}`);
@@ -641,6 +651,22 @@ try {
     console.log(`smoke: hammer mobile hold charge=${held.charge} swung=${swung} power=${pw}`);
     await hp2.close();
   }
+  // PBI-15e: スマホ（390px）で衝撃波の輪が読める（太さ・濃さ・カメラの沈みは URL から復元）
+  {
+    const sw2 = await ctx.newPage();
+    sw2.on('pageerror', (e) => errors.push(`pageerror(shockwave-mobile): ${e.message}`));
+    await sw2.goto(`${pathToFileURL(html).href}?weapon=hammer&hammerShockwave=1&shockwaveSpeed=4&shockwaveRingWidth=0.6&shockwaveRingOpacity=0.95&shockwaveCameraDip=0.3`);
+    await sw2.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
+    const sv = await sw2.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); return ['shockwaveRingWidth', 'shockwaveRingOpacity', 'shockwaveCameraDip'].map((k) => window.__tuning.get(k)); });
+    if (sv.join() !== '0.6,0.95,0.3') errors.push(`URL から衝撃波の見た目が復元されない ${sv}`);
+    await sw2.keyboard.press('Space');
+    const ring = await sw2.waitForFunction(() => window.__shockwave.ringRadius > 1, null, { timeout: 3000, polling: 'raf' }).then(() => true, () => false);
+    await sw2.evaluate(() => { window.__gfl.freezeFx = true; });
+    await sw2.screenshot({ path: resolve(root, 'screenshots/smoke-hammer-shockwave-mobile.png') });
+    if (!ring) errors.push('スマホで衝撃波の輪が出ない');
+    console.log(`smoke: shockwave mobile ring=${ring} look=${sv}`);
+    await sw2.close();
+  }
   const up = await ctx.newPage();
   up.on('pageerror', (e) => errors.push(`pageerror(url): ${e.message}`));
   up.on('console', (m) => { if (m.type() === 'error') errors.push(`console(url): ${m.text()}`); });
@@ -773,4 +799,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');

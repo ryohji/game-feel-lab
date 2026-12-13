@@ -35,7 +35,7 @@ export class Shockwave {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly enemies: Enemy[],
-    private readonly push: (id: string, dx: number, dz: number, speed: number) => void,
+    private readonly push: (id: string, dx: number, dz: number, speed: number, maxDistance: number) => void,
   ) {
     onImpact(({ point, power }) => {
       if (!layers.isOn(LAYER)) return;
@@ -83,7 +83,7 @@ export class Shockwave {
         if (d > r) continue;
         w.pending.delete(e.id);
         const k = 1 - (1 - S.strengthFalloff) * (maxR > 0 ? d / maxR : 0);
-        this.push(e.id, dx, dz, S.strength * w.scale * k);
+        this.push(e.id, dx, dz, S.strength * w.scale * k, S.maxPushDistance);
         this.pushes++;
         this.log.push({ id: e.id, t: w.t, dist: d });
       }
