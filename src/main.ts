@@ -34,6 +34,7 @@ import { HitStreak } from './game/hitStreak';
 import { GuardFx } from './game/guardFx';
 import { SlamFx } from './game/slamFx';
 import { SpearCharge, GREATSWORD_MODE } from './game/spearCharge';
+import { SpearChargeFx } from './game/spearChargeFx';
 import { onHit } from './engine/events';
 
 const app = document.getElementById('app')!;
@@ -195,7 +196,9 @@ const spearCharge = new SpearCharge(scene, chargeDeps);
 // 層 greatswordCharge（PBI-47）: 槍の突撃と同じ入力・突進で、進路の敵を串刺しにして到達点まで運び、切り上げて打ち上げる。大剣だけ。OFF = S013
 const greatswordCharge = new SpearCharge(scene, chargeDeps, GREATSWORD_MODE);
 input.setGroundClaim((e) => spearCharge.claim(e) || greatswordCharge.claim(e));
-Object.assign(window, { __spearCharge: spearCharge, __greatswordCharge: greatswordCharge });
+// PBI-46b: 槍の突撃の見せ方（層 spearCharge の部品 chargeStance / chargeDust。大剣の突撃には付けない）
+const spearChargeFx = new SpearChargeFx(scene, player.root, spearCharge);
+Object.assign(window, { __spearCharge: spearCharge, __greatswordCharge: greatswordCharge, __spearChargeFx: spearChargeFx });
 // テスト用: 槍の突きが遠い敵に届くかを smoke で確かめる（向きと敵位置）
 Object.assign(window, { __player: player, __enemies: enemies });
 
@@ -257,6 +260,11 @@ createLayerPanel(app, [{
   label: () => slamFx.label(p),
   onClick: () => slamFx.toggle(p),
   value: () => onOff(slamFx.partOn(p)),
+})), ...spearChargeFx.ids().map((p) => ({
+  id: p,
+  label: () => spearChargeFx.label(p),
+  onClick: () => spearChargeFx.toggle(p),
+  value: () => onOff(spearChargeFx.partOn(p)),
 })), {
   id: 'hitStopMode',
   label: () => HIT_STOP.modeLabels[hitStop.mode],
@@ -428,6 +436,7 @@ const loop = startLoop({
     twinTrail.update(realDt, debug.freezeFx);
     debug.trailTwin = twinTrail.active;
     slamFx.update(realDt, debug.freezeFx);
+    spearChargeFx.update(realDt, debug.freezeFx);
     debug.trailOuter = trail.outerRadius;
     debug.trailReach = trail.lineReach;
     tapAttack.update(realDt, debug.freezeFx);

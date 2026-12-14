@@ -1261,6 +1261,60 @@ try {
     console.log(`smoke: PBI-46 spearCharge ON touch hold ${on.firedTick - START}t -> reach ${on.traveled}m (planned ${on.planned}m, moved ${on.moved}m) knocked ${on.knocked} sides ${JSON.stringify(on.sides)} lateral ${on.lat.join('/')}m | OFF same tick ${off.tick}: charges ${off.charges} moved ${off.moved}m swings ${off.swings} | mouse-right scDist=2 scKnock=12 reach ${ms.traveled}m knocked ${ms.knocked} lat ${ms.lat[0]}m | key K reach ${ky.traveled}m aimed=${ky.aimed} | ground tap swings ${tap.swings} charges ${tap.charges} -> screenshots/smoke-spear-charge.png, smoke-spear-charge-off.png`);
     await sp.close();
   });
+  // PBI-46b: 槍の突撃の見せ方（部品 chargeStance / chargeDust）。390px・tick 送りで、地面長押し → 突撃が出てから FX_TICKS 後の同 tick に止めて撮る。
+  // ON: 構え（穂先が下がり握りより低い・体の前）・足元の土煙・通り道の軌跡が見える。部品 OFF: 何も出ない（S026 と同じ見た目）で突撃は同じ。
+  // scFxStrength / scFxPitch の URL で強さ・角度が変わる。大剣の突撃（skewer）には出ない
+  T(async () => {
+    const fp = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    fp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(spearChargeFx): ${m.text()}`); });
+    fp.on('pageerror', (e) => errors.push(`pageerror(spearChargeFx): ${e.message}`));
+    const START = 10; const FX_TICKS = 8; const MAX_TICKS = 300;
+    const run = (q, gs = false) => fp.goto(`${pathToFileURL(html).href}?hitFeedback=1&hitReaction=1&fixedClock=1&smokeHold=1&${q}`).then(() => fp.evaluate(({ gs, START, FX_TICKS, MAX_TICKS }) => new Promise((res) => {
+      const g = window.__gfl; const sc = gs ? window.__greatswordCharge : window.__spearCharge; const fx = window.__spearChargeFx; const P = window.__player.position; const cam = window.__camera;
+      window.__enemies.forEach((e, i) => e.root.position.set(P.x - 30 - i * 4, e.root.position.y, P.z + 30));
+      const cv = document.querySelector('canvas'); const r = cv.getBoundingClientRect();
+      const cx = r.left + r.width * 0.78; const cy = r.top + r.height * 0.3;
+      const ptr = (type) => (type === 'pointerdown' ? cv : window).dispatchEvent(new PointerEvent(type, { pointerId: 9, pointerType: 'touch', button: 0, clientX: cx, clientY: cy, bubbles: true }));
+      const scr = (p) => { const v = p.clone().project(cam); return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)]; };
+      let pressed = false; let released = false; let firedTick = -1; let lastTick = -1;
+      const f = () => {
+        if (g.tick !== lastTick) {
+          lastTick = g.tick;
+          if (!pressed && g.tick >= START) { pressed = true; ptr('pointerdown'); }
+          if (pressed && firedTick < 0 && sc.charges > 0) firedTick = g.tick;
+          if (firedTick >= 0 && !released) { released = true; ptr('pointerup'); }
+          if (firedTick >= 0 && g.tick >= firedTick + FX_TICKS) {
+            g.simPaused = true; g.freezeFx = true;
+            const a = sc.angle; const t = fx.tipPos;
+            const fwd = (t.x - P.x) * Math.cos(a) - (t.z - P.z) * Math.sin(a);
+            return res({ tick: g.tick, firedTick, charging: sc.charging, traveled: +sc.traveled.toFixed(3), pos: [+P.x.toFixed(3), +P.z.toFixed(3)],
+              pitch: fx.stancePitch, tipY: +t.y.toFixed(3), tipFwd: +fwd.toFixed(3), tipScr: fx.stancePitch ? scr(t) : null, bodyScr: scr(P),
+              dust: fx.dustCount, dustA: +fx.dustMaxAlpha.toFixed(3), streak: +fx.streakLength.toFixed(3), streakA: +fx.streakAlpha.toFixed(3), any: fx.anyVisible });
+          }
+          if (g.tick > MAX_TICKS) return res({ timeout: true, charges: sc.charges });
+        }
+        window.__smokeRaf(f);
+      };
+      f();
+    }), { gs, START, FX_TICKS, MAX_TICKS }));
+    const str = (o) => `tick ${o.tick} 突撃 ${o.charging ? '中' : '外'} ${o.traveled}m | 構え 穂先の下げ ${o.pitch}° 穂先の高さ ${o.tipY}m 前 ${o.tipFwd}m | 土煙 ${o.dust} 個 (不透明度 ${o.dustA}) 軌跡 ${o.streak}m (${o.streakA})`;
+    const label = (title, o) => shotLabel(fp, `${title}\ntick ${o.tick}（突撃 +${o.tick - o.firedTick}t） 到達 ${o.traveled}m\n構え: 穂先の下げ ${o.pitch}° 穂先の高さ ${o.tipY}m 体の前 ${o.tipFwd}m\n土煙 ${o.dust} 個 不透明度 ${o.dustA}  軌跡 ${o.streak}m 不透明度 ${o.streakA}`);
+    const on = await run('weapon=spear&spearCharge=1');
+    if (!on.timeout) { await label('PBI-46b 槍突撃の見せ方 ON', on); await fp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-charge-fx-on-390.png') }); }
+    const shotOn = on.timeout ? null : await fp.screenshot();
+    const off = await run('weapon=spear&spearCharge=1&chargeStance=0&chargeDust=0');
+    if (!off.timeout) { await label('PBI-46b 部品 OFF（chargeStance=0 chargeDust=0）同 tick', off); await fp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-charge-fx-off-390.png') }); }
+    const shotOff = off.timeout ? null : await fp.screenshot();
+    const sl = await run('weapon=spear&spearCharge=1&scFxStrength=2&scFxPitch=20');
+    const gsr = await run('weapon=greatsword&greatswordCharge=1', true);
+    console.log(`smoke: PBI-46b 390px ON ${str(on)} / 部品 OFF ${str(off)} / scFxStrength=2 scFxPitch=20 ${str(sl)} / 大剣突撃 fx=${gsr.any} -> screenshots/smoke-spear-charge-fx-{on,off}-390.png`);
+    if (on.timeout || !on.charging || on.pitch !== 10 || !(on.tipY < 0.6 && on.tipY > 0) || !(on.tipFwd > 2) || !(on.dust >= 2) || !(on.dustA > 0) || !(Math.abs(on.streak - on.traveled) < 0.05) || !(on.streakA > 0)) errors.push(`PBI-46b 突撃中に構え・土煙・軌跡が見えない ${JSON.stringify(on)}`);
+    if (off.timeout || off.any || off.pitch !== 0 || off.dust !== 0 || off.streak !== 0 || off.tick !== on.tick || off.traveled !== on.traveled || String(off.pos) !== String(on.pos)) errors.push(`PBI-46b 部品 OFF で見せ方が残る/突撃が ON と違う on=${JSON.stringify(on)} off=${JSON.stringify(off)}`);
+    if (shotOn && shotOff && Buffer.compare(shotOn, shotOff) === 0) errors.push('PBI-46b ON と部品 OFF のスクショが同じ');
+    if (sl.timeout || !(sl.pitch > on.pitch) || !(sl.tipY < on.tipY && sl.tipY >= 0.049) || !(sl.dustA > on.dustA) || !(sl.streakA > on.streakA) || sl.traveled !== on.traveled) errors.push(`PBI-46b スライダー scFxStrength/scFxPitch が効かない on=${JSON.stringify(on)} sl=${JSON.stringify(sl)}`);
+    if (gsr.timeout || gsr.any) errors.push(`PBI-46b 大剣の突撃に槍の見せ方が出る ${JSON.stringify(gsr)}`);
+    await fp.close();
+  });
   // PBI-47: 層 greatswordCharge（tick 送り）。大剣で地面を長押し → その点へ突進し、進路の敵 2 体（横 0.4m と、槍の吸着幅 0.9m を超える 1.2m。押す点の近くは敵の拾い上げに取られるので 3m まで）を串刺しにして
   // 到達点まで運び、切り上げで打ち上げる。進路外（2.5m）の敵は動かない。OFF は同じ押下が従来どおり攻撃（同 tick）。空中で層 OFF → 1 tick 後に着地（y = 0）
   T(async () => {

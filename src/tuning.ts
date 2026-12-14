@@ -766,6 +766,55 @@ export const SPEAR_CHARGE = {
 };
 
 /**
+ * 槍の突撃の見せ方（PBI-46b。層 spearCharge ON 中の部品。槍の突撃（mode 'knock'）だけ。大剣の突撃 'skewer' には付けない）。見た目だけでシミュレーションには触らない。
+ * 部品 chargeStance: 突撃中だけ槍を体の前へ構える（握りを stanceHeight へ下げ・stanceBack だけ引き、穂先を stancePitchDeg 下げる）。S026 は突撃中に槍が見えない。
+ * 部品 chargeDust: 突撃中、足元の少し後ろに土煙（地面の円が広がりながら上がって薄れる。dustSpacing m 進むごとに 1 つ、左右交互）と、
+ *   突撃の始点〜今の位置の地面に軌跡の帯（突撃が終わると streakLife 秒で消える）。
+ * strength は土煙・軌跡の不透明度の倍率（0 = 見えない）。スライダー scFxStrength / scFxPitch
+ */
+export const SPEAR_CHARGE_FX = {
+  /** 土煙・軌跡の強さ（不透明度の倍率）。スライダー scFxStrength */
+  strength: 1,
+  /** 構え: 穂先を下げる角度（度）。スライダー scFxPitch */
+  stancePitchDeg: 10,
+  /** 構え: 握りの高さ (m。通常の振りは SPEAR.height)・握りを体の後ろへ引く量 (m) */
+  stanceHeight: 0.6,
+  stanceBack: 0.3,
+  /** 構え: 穂先がこの高さ (m) より下がらないよう下げ角を頭打ちにする（地面に刺さらない） */
+  tipMinHeight: 0.05,
+  /** 土煙: この距離 (m) 進むごとに 1 つ・寿命 (s)・半径 (m。出た時 → 消える時)・寿命の間に上がる高さ (m) */
+  dustSpacing: 0.35,
+  dustLife: 0.45,
+  dustRadiusStart: 0.18,
+  dustRadiusEnd: 0.6,
+  dustRise: 0.25,
+  /** 土煙: 足元から後ろへ (m)・左右交互のずらし (m) */
+  dustBack: 0.35,
+  dustSide: 0.22,
+  /** 土煙: 色・出た時の不透明度・フェードの指数・床からの高さ (m)・同時に出せる数・円の分割数 */
+  dustColor: 0xc9a979,
+  dustAlpha: 0.75,
+  dustFadePower: 1.5,
+  dustHeight: 0.03,
+  dustMax: 32,
+  dustSegments: 20,
+  /** 軌跡: 色・幅 (m)・不透明度・突撃後に消えるまで (s)・床からの高さ (m) */
+  streakColor: 0xe9dcc0,
+  streakWidth: 0.45,
+  streakAlpha: 0.5,
+  streakLife: 0.4,
+  streakHeight: 0.02,
+};
+
+/** PBI-46b の部品の切替（層 spearCharge ON 中のサブ切替。既定 ON） */
+export const SPEAR_CHARGE_FX_PARTS = {
+  chargeStance: { defaultOn: true, labels: { on: '  突撃の構え: ON', off: '  突撃の構え: OFF' } },
+  chargeDust: { defaultOn: true, labels: { on: '  突撃の土煙/軌跡: ON', off: '  突撃の土煙/軌跡: OFF' } },
+} as const;
+
+export type SpearChargeFxPart = keyof typeof SPEAR_CHARGE_FX_PARTS;
+
+/**
  * 大剣の突撃・串刺し切り上げ（PBI-47。層 greatswordCharge。大剣だけ）。入力・突進は SPEAR_CHARGE と同じ仕組み（src/game/spearCharge.ts を mode 'skewer' で流用）。
  * 進路の敵（前 hitFront / 後ろ hitBack・横 hitHalfWidth 以内。嘘: 吸着幅を槍より広く）を刃に串刺しにし、プレイヤーの前 carryFront の位置へ寄せて到達点まで運ぶ
  * （横ずれは carryLateralKeep 倍に縮める）。運ぶ間は carryHitInterval 秒ごとに短いヒットストップ carryHitStopSteps。
@@ -1587,6 +1636,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'scDist', label: '槍突撃 最大距離(m)', target: SPEAR_CHARGE, key: 'maxDistance', min: 1, max: 12, step: 0.1 },
   { id: 'scSpeed', label: '槍突撃 速さ(m/s)', target: SPEAR_CHARGE, key: 'speed', min: 2, max: 40, step: 0.5 },
   { id: 'scKnock', label: '槍突撃 弾く力(m/s)', target: SPEAR_CHARGE, key: 'knockSpeed', min: 0, max: 40, step: 0.5 },
+  { id: 'scFxStrength', label: '槍突撃 土煙/軌跡の強さ', target: SPEAR_CHARGE_FX, key: 'strength', min: 0, max: 2, step: 0.05 },
+  { id: 'scFxPitch', label: '槍突撃 構えの穂先の下げ(度)', target: SPEAR_CHARGE_FX, key: 'stancePitchDeg', min: 0, max: 30, step: 1 },
   { id: 'gcDist', label: '大剣突撃 最大距離(m)', target: GREATSWORD_CHARGE, key: 'maxDistance', min: 1, max: 12, step: 0.1 },
   { id: 'gcSpeed', label: '大剣突撃 速さ(m/s)', target: GREATSWORD_CHARGE, key: 'speed', min: 2, max: 40, step: 0.5 },
   { id: 'gcWidth', label: '大剣突撃 吸着幅(m)', target: GREATSWORD_CHARGE, key: 'hitHalfWidth', min: 0.3, max: 3, step: 0.05 },

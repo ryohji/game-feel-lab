@@ -1,0 +1,176 @@
+// 槍の突撃の見せ方（PBI-46b）。層 spearCharge の部品（chargeStance / chargeDust）。槍の突撃（SpearCharge mode 'knock'）だけ。見た目だけ。
+// chargeStance: 突撃中だけ、プレイヤーの子に置いた槍（SPEAR の寸法）を突撃の向きへ、握りを低く・後ろへ、穂先を stancePitchDeg 下げて構える（穂先は tipMinHeight より下げない）。
+//   通常の振りの槍（player.swordPivot）とは別のメッシュなので、剣の軌跡・叩きつけの見せ方には影響しない。
+// chargeDust: 突撃中、dustSpacing m 進むごとに足元の少し後ろへ土煙（地面の円が広がりながら上がって薄れる。左右交互）、
+//   始点〜今の位置の地面に軌跡の帯。突撃が終わると帯は streakLife 秒で消える。
+// 値はすべて tuning.ts の SPEAR_CHARGE_FX（毎回参照するのでスライダー/URL が即効く）。部品 OFF・層 OFF で即消す（S026 と同じ見た目）。
+import * as THREE from 'three';
+import { SPEAR, SPEAR_CHARGE_FX as F, SPEAR_CHARGE_FX_PARTS, type SpearChargeFxPart } from '../tuning';
+import { layers } from '../engine/layers';
+import type { SpearCharge } from './spearCharge';
+
+const LAYER = 'spearCharge';
+
+interface Puff { mesh: THREE.Mesh; age: number; alive: boolean }
+
+export class SpearChargeFx {
+  private readonly parts = new Map<SpearChargeFxPart, boolean>(
+    (Object.keys(SPEAR_CHARGE_FX_PARTS) as SpearChargeFxPart[]).map((k) => [k, SPEAR_CHARGE_FX_PARTS[k].defaultOn]),
+  );
+  private readonly stance = new THREE.Group();
+  private readonly spear: THREE.Mesh;
+  private readonly puffs: Puff[] = [];
+  private readonly streak: THREE.Mesh;
+  private streakAge = 0;
+  private wasCharging = false;
+  private distAcc = 0;
+  private side = 1;
+  private readonly last = new THREE.Vector3();
+  private readonly tip = new THREE.Vector3();
+  /** smoke 用: 直近の描画での構えの穂先の下げ（度。見えていなければ 0）・穂先のワールド位置・土煙の数と最大不透明度・軌跡の長さと不透明度 */
+  stancePitch = 0;
+  readonly tipPos = new THREE.Vector3();
+  dustCount = 0;
+  dustMaxAlpha = 0;
+  streakLength = 0;
+  streakAlpha = 0;
+
+  constructor(scene: THREE.Scene, private readonly playerRoot: THREE.Object3D, private readonly charge: SpearCharge) {
+    this.spear = new THREE.Mesh(new THREE.BoxGeometry(SPEAR.length, SPEAR.thickness, SPEAR.width), new THREE.MeshStandardMaterial({ color: SPEAR.color }));
+    this.spear.position.x = SPEAR.handleOffset + SPEAR.length / 2;
+    this.stance.rotation.order = 'YZX';
+    this.stance.add(this.spear);
+    this.stance.visible = false;
+    playerRoot.add(this.stance);
+
+    const dustGeo = new THREE.CircleGeometry(1, F.dustSegments);
+    dustGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < F.dustMax; i++) {
+      const mesh = new THREE.Mesh(dustGeo, new THREE.MeshBasicMaterial({ color: F.dustColor, transparent: true, opacity: 0, depthWrite: false }));
+      mesh.visible = false;
+      scene.add(mesh);
+      this.puffs.push({ mesh, age: 0, alive: false });
+    }
+    const streakGeo = new THREE.PlaneGeometry(1, 1);
+    streakGeo.rotateX(-Math.PI / 2);
+    streakGeo.translate(0.5, 0, 0); // 始点 = 原点、+X へ長さ 1
+    this.streak = new THREE.Mesh(streakGeo, new THREE.MeshBasicMaterial({ color: F.streakColor, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    this.streak.visible = false;
+    scene.add(this.streak);
+    layers.subscribe((id, on) => { if (id === LAYER && !on) this.clear(); });
+  }
+
+  ids(): SpearChargeFxPart[] { return [...this.parts.keys()]; }
+  /** 部品自体の切替状態（層の状態は含まない） */
+  partOn(p: SpearChargeFxPart): boolean { return this.parts.get(p) ?? false; }
+  /** 実効 ON（層 spearCharge ON かつ部品 ON） */
+  isOn(p: SpearChargeFxPart): boolean { return layers.isOn(LAYER) && this.partOn(p); }
+  toggle(p: SpearChargeFxPart): void {
+    this.parts.set(p, !this.partOn(p));
+    if (!this.partOn(p)) this.clear(p);
+  }
+  label(p: SpearChargeFxPart): string {
+    return this.partOn(p) ? SPEAR_CHARGE_FX_PARTS[p].labels.on : SPEAR_CHARGE_FX_PARTS[p].labels.off;
+  }
+
+  /** 実時間 dt（秒）で更新する。freeze 中は加齢しない */
+  update(dt: number, freeze = false): void {
+    const charging = this.charge.charging;
+    this.updateStance(charging);
+    this.updateDust(dt, freeze, charging);
+    this.wasCharging = charging;
+  }
+
+  private updateStance(charging: boolean): void {
+    const show = charging && this.isOn('chargeStance');
+    this.stance.visible = show;
+    this.stancePitch = 0;
+    if (!show) return;
+    const a = this.charge.angle;
+    const reach = SPEAR.handleOffset + SPEAR.length;
+    const maxPitch = Math.asin(THREE.MathUtils.clamp((F.stanceHeight - F.tipMinHeight) / reach, 0, 1));
+    const pitch = Math.min(THREE.MathUtils.degToRad(F.stancePitchDeg), maxPitch);
+    this.stance.rotation.set(0, a, -pitch);
+    this.stance.position.set(-Math.cos(a) * F.stanceBack, F.stanceHeight, Math.sin(a) * F.stanceBack);
+    this.stancePitch = +THREE.MathUtils.radToDeg(pitch).toFixed(1);
+    this.stance.updateMatrixWorld(true);
+    this.tip.set(reach, 0, 0);
+    this.tipPos.copy(this.stance.localToWorld(this.tip));
+  }
+
+  private updateDust(dt: number, freeze: boolean, charging: boolean): void {
+    if (!this.isOn('chargeDust')) { this.clear('chargeDust'); return; }
+    const pos = this.playerRoot.position;
+    const a = this.charge.angle;
+    const dx = Math.cos(a);
+    const dz = -Math.sin(a);
+    if (charging && !this.wasCharging) { this.last.copy(pos); this.distAcc = F.dustSpacing; this.streakAge = 0; }
+    if (charging) {
+      this.distAcc += Math.hypot(pos.x - this.last.x, pos.z - this.last.z);
+      this.last.copy(pos);
+      while (this.distAcc >= F.dustSpacing) { this.distAcc -= F.dustSpacing; this.spawn(pos, dx, dz); }
+    }
+    const age = freeze ? 0 : dt;
+    this.dustCount = 0;
+    this.dustMaxAlpha = 0;
+    for (const p of this.puffs) {
+      if (!p.alive) continue;
+      p.age += age;
+      const t = p.age / F.dustLife;
+      if (t >= 1) { p.alive = false; p.mesh.visible = false; continue; }
+      const r = F.dustRadiusStart + (F.dustRadiusEnd - F.dustRadiusStart) * t;
+      p.mesh.scale.set(r, 1, r);
+      p.mesh.position.y = F.dustHeight + F.dustRise * t;
+      const alpha = Math.min(1, F.dustAlpha * F.strength * Math.pow(1 - t, F.dustFadePower));
+      (p.mesh.material as THREE.MeshBasicMaterial).opacity = alpha;
+      p.mesh.visible = alpha > 0;
+      this.dustCount++;
+      this.dustMaxAlpha = Math.max(this.dustMaxAlpha, alpha);
+    }
+    // 軌跡: 突撃中は始点〜今の位置、終わったら streakLife で消える
+    if (!charging) this.streakAge += age;
+    const s = this.charge.start;
+    const len = Math.hypot(pos.x - s.x, pos.z - s.z);
+    const fade = charging ? 1 : Math.max(0, 1 - this.streakAge / F.streakLife);
+    const sa = Math.min(1, F.streakAlpha * F.strength * fade);
+    const show = (charging || this.charge.charges > 0) && fade > 0 && sa > 0 && len > 0;
+    this.streak.visible = show;
+    this.streakLength = show ? len : 0;
+    this.streakAlpha = show ? sa : 0;
+    if (!show) return;
+    this.streak.position.set(s.x, F.streakHeight, s.z);
+    this.streak.rotation.y = a;
+    this.streak.scale.set(len, 1, F.streakWidth);
+    (this.streak.material as THREE.MeshBasicMaterial).opacity = sa;
+  }
+
+  private spawn(pos: THREE.Vector3, dx: number, dz: number): void {
+    const p = this.puffs.find((q) => !q.alive) ?? this.puffs.reduce((o, q) => (q.age > o.age ? q : o));
+    // 左の法線 = (dz, -dx)。左右交互
+    p.mesh.position.set(pos.x - dx * F.dustBack + dz * F.dustSide * this.side, F.dustHeight, pos.z - dz * F.dustBack - dx * F.dustSide * this.side);
+    this.side = -this.side;
+    p.age = 0;
+    p.alive = true;
+    p.mesh.scale.set(F.dustRadiusStart, 1, F.dustRadiusStart);
+    (p.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, F.dustAlpha * F.strength);
+    p.mesh.visible = F.strength > 0;
+  }
+
+  clear(p?: SpearChargeFxPart): void {
+    if (!p || p === 'chargeStance') { this.stance.visible = false; this.stancePitch = 0; }
+    if (!p || p === 'chargeDust') {
+      for (const q of this.puffs) { q.alive = false; q.mesh.visible = false; }
+      this.streak.visible = false;
+      this.streakAge = F.streakLife;
+      this.dustCount = 0;
+      this.dustMaxAlpha = 0;
+      this.streakLength = 0;
+      this.streakAlpha = 0;
+    }
+  }
+
+  /** 見せ方の物が 1 つでも見えているか（smoke: 部品 OFF で S026 と同じ見た目か） */
+  get anyVisible(): boolean {
+    return this.stance.visible || this.streak.visible || this.puffs.some((q) => q.mesh.visible);
+  }
+}

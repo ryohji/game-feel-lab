@@ -102,6 +102,8 @@ export class SpearCharge {
   get active(): boolean { return layers.isOn(this.m.layer) && currentWeapon().id === this.C.weaponId; }
 
   get charging(): boolean { return this.remaining > 0; }
+  /** 直近の突撃の向き（数学平面の角度。PBI-46b の見せ方が使う） */
+  get angle(): number { return Math.atan2(-this.dirZ, this.dirX); }
 
   /** Input の押下を引き取るか（Input.setGroundClaim に渡す） */
   claim = (e: PointerEvent): boolean => {
