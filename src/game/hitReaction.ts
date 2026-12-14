@@ -64,7 +64,7 @@ export class HitReaction {
       this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, vx: 0, vz: 0, traveled: 0, kbScale: 1, flash: 0,
         homeScale: e.root.scale.clone(), homeRot: e.root.rotation.clone(), squashT: -1, staggerT: -1, sdx: 1, sdz: 0 });
     }
-    onHit(({ attackerId, targetId, power, momentum }) => {
+    onHit(({ attackerId, targetId, power, momentum, bind }) => {
       if (!layers.isOn(LAYER)) return;
       const s = this.states.get(targetId);
       if (!s) return;
@@ -84,7 +84,11 @@ export class HitReaction {
       }
       if (this.squashOn) s.squashT = 0;
       if (this.staggerOn) { s.staggerT = 0; s.sdx = dx; s.sdz = dz; }
-      if (this.knockbackOn) {
+      if (bind) {
+        // 鞭の拘束（PBI-17b1）: 引き寄せる側（combat）が動かすので押し返さず、残っているノックバックも止める
+        s.vx = 0;
+        s.vz = 0;
+      } else if (this.knockbackOn) {
         // 移動の勢いの上乗せ（PBI-36b。momentum は層 momentumLink ON の時だけ載る）
         s.kbScale = powerScale(CHARGE_FEEL.knockback, power) * (1 + MOMENTUM.knockbackCoef * (momentum ?? 0)) * this.knockbackScale(attackerId);
         s.vx = dx * KNOCKBACK.speed * s.kbScale;

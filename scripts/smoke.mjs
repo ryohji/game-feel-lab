@@ -3012,6 +3012,63 @@ try {
     if (off.timeout || off.on || off.active || !off.swordVis || off.ghosts !== 0 || off.tick !== on.tick || off.hits !== on.hits || !hudOk(off)) errors.push(`PBI-17a2 層 OFF で S028 の仮の見た目に戻らない/判定が変わる ${JSON.stringify(off)}`);
     console.log(`smoke: PBI-17a2 whip 390px tick ${on.tick} (k ${on.k}) lag ${on.lag}: root ${on.rootDeg}° tip ${on.tipDeg}° bend ${on.bend}° glow ${on.glow} ghosts ${on.ghosts} trail ${on.trail} hits ${on.hits} HUD "${on.hud}" scr ${JSON.stringify(on.scr)} | midway OFF+1f ${JSON.stringify(on.offNow)} | lag0 bend ${straight.bend}° hits ${straight.hits} | layer OFF tick ${off.tick} pivot ${off.pivotDeg}° swordVis ${off.swordVis} ghosts ${off.ghosts} hits ${off.hits} -> screenshots/smoke-whip-390.png, smoke-whip-390-lag0.png, smoke-whip-390-off.png`);
   });
+  // PBI-17b1: 鞭の拘束・引き寄せ（層 holdMoves。鞭では既定 ON）。長押し = 向きへ打ち出す線で一番近い 1 体だけを引き寄せる、短押し = 払い（引き寄せない）。
+  // 向きの線上に近・遠の 2 体と、払いの扇に入る横の 1 体を置き、プレイヤーからの距離を前後で出す。引き寄せ距離はスライダー whipPullDistance。holdMoves=0 は S028 の払いだけ
+  T(async () => {
+    const { wp } = await weaponPage(true);
+    try {
+      const setup = () => wp.evaluate(() => {
+        if (window.__ai.enabled) window.__ai.toggle();
+        window.__combat.cancel();
+        const p = window.__player.position;
+        window.__player.facing = 0;
+        const P = [[4.4, 0], [4.9, 0], [3.0, 60]]; // [距離 m, 向きからの角度 度]: 線上の近・遠、払いの扇の中の横
+        window.__enemies.forEach((e, i) => {
+          const q = P[i];
+          if (!q) e.root.position.set(p.x + 40 + i * 5, e.root.position.y, p.z + 40);
+          else { const a = (q[1] * Math.PI) / 180; e.root.position.set(p.x + Math.cos(a) * q[0], e.root.position.y, p.z - Math.sin(a) * q[0]); }
+        });
+        window.__whipBindIds = [0, 1, 2].map((i) => window.__enemies[i].id);
+        return { h0: window.__gfl.hits, b0: window.__combat.binds, s0: window.__gfl.swings };
+      });
+      const dists = () => wp.evaluate(() => {
+        const p = window.__player.position;
+        return window.__whipBindIds.map((id) => { const e = window.__enemies.find((x) => x.id === id).root.position; return Math.round(Math.hypot(e.x - p.x, e.z - p.z) * 100) / 100; });
+      });
+      const run = async (hold) => {
+        const st = await setup();
+        const before = await dists();
+        if (hold) { await wp.keyboard.down('Space'); await wp.waitForTimeout(400); await wp.keyboard.up('Space'); } else await wp.keyboard.press('Space');
+        await wp.waitForTimeout(1000);
+        const after = await dists();
+        const end = await wp.evaluate(() => ({ hits: window.__gfl.hits, binds: window.__combat.binds, swings: window.__gfl.swings, shape: window.__gfl.hitShape, bind: window.__combat.lastBind, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', holdMoves: window.__layers.isOn('holdMoves'), pull: window.__tuning.get('whipPullDistance') }));
+        const r2 = (x) => Math.round(x * 100) / 100;
+        return { before, after, hits: end.hits - st.h0, binds: end.binds - st.b0, swings: end.swings - st.s0, shape: end.shape, pulled: end.bind ? r2(end.bind.pulled) : -1, hudOk: end.hud === `hits: ${end.hits}`, holdMoves: end.holdMoves, pull: end.pull };
+      };
+      const fmt = (x) => `${x.shape} binds ${x.binds} hits ${x.hits} pulled ${x.pulled}m dist ${x.before.join('/')} -> ${x.after.join('/')}m`;
+      await wp.goto(`${pathToFileURL(html).href}?weapon=whip&hitFeedback=0&softAim=0`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
+      const hold = await run(true);
+      await wp.screenshot({ path: resolve(root, 'screenshots/smoke-whip-bind.png') });
+      const tap = await run(false);
+      await wp.evaluate(() => { const el = document.querySelector('input[data-tuning="whipPullDistance"]'); el.value = '1.5'; el.dispatchEvent(new Event('input')); });
+      const slider = await run(true);
+      const uq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
+      await wp.goto(`${pathToFileURL(html).href}?weapon=whip&hitFeedback=0&softAim=0&holdMoves=0`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
+      const off = await run(true);
+      const near = (a, b) => Math.abs(a - b) <= 0.05;
+      if (!hold.holdMoves || hold.binds !== 1 || hold.hits !== 1 || hold.shape !== 'line' || !near(hold.pulled, hold.pull) || !near(hold.before[0] - hold.after[0], hold.pull) || !near(hold.after[1], hold.before[1]) || !near(hold.after[2], hold.before[2]) || !hold.hudOk)
+        errors.push(`PBI-17b1 鞭の長押しで一番近い 1 体だけが引き寄せられない ${JSON.stringify(hold)}`);
+      if (tap.binds !== 0 || tap.shape !== 'whip' || tap.swings !== 1 || !(tap.hits >= 1) || tap.after.some((d, i) => d < tap.before[i] - 0.01) || !tap.hudOk) errors.push(`PBI-17b1 鞭の短押しで払いにならない/引き寄せが起きる ${JSON.stringify(tap)}`);
+      if (slider.pull !== 1.5 || slider.binds !== 1 || !near(slider.pulled, 1.5) || !near(slider.before[0] - slider.after[0], 1.5)) errors.push(`PBI-17b1 スライダーで引き寄せ距離が変わらない ${JSON.stringify(slider)}`);
+      if (uq.get('whipPullDistance') !== '1.5') errors.push(`PBI-17b1 引き寄せ距離が URL に載らない ${uq}`);
+      if (off.holdMoves || off.binds !== 0 || off.shape !== 'whip' || off.swings !== 1 || off.after.some((d, i) => d < off.before[i] - 0.01)) errors.push(`PBI-17b1 holdMoves=0 で S028 の払いに戻らない ${JSON.stringify(off)}`);
+      console.log(`smoke: PBI-17b1 whip bind hold ${fmt(hold)} | tap ${fmt(tap)} | slider pull=${slider.pull} ${fmt(slider)} | holdMoves=0 ${fmt(off)} -> screenshots/smoke-whip-bind.png`);
+    } finally {
+      await wp.close();
+    }
+  });
   T(async () => {
     const q = await qRes;
     if (!q) return;

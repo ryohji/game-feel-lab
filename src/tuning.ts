@@ -441,8 +441,31 @@ export const WHIP_SWING = {
   damage: 1,
   /** 切替時に適用する調整値（PBI-17a2 の仮値）: 軽く速い鞭。ヒットストップは短く、シェイクは軽く、ノックバックは弱め（先端で弾く程度） */
   layerDefaults: { hitStopFirst: 2, hitStopMax: 3, shakeTrauma: 0.15, knockbackSpeed: 4 } as Record<string, number>,
-  /** 鞭を持っている時の層の既定（PBI-16c と同じ仕組み）: しなりの見た目（PBI-17a2）は鞭では既定 ON */
-  layerOn: { whipVisual: true } as Partial<Record<LayerId, boolean>>,
+  /** 鞭を持っている時の層の既定（PBI-16c と同じ仕組み）: しなりの見た目（PBI-17a2）は鞭では既定 ON。PBI-17b1: 短押し=払い/長押し=拘束（holdMoves）も既定 ON */
+  layerOn: { whipVisual: true, holdMoves: true } as Partial<Record<LayerId, boolean>>,
+};
+
+/**
+ * 鞭の拘束・引き寄せ（PBI-17b1。層 holdMoves の鞭の長押し。短押し = WHIP_SWING の払い。しきい値は HOLD_MOVES.threshold と共用）。
+ * 向きへまっすぐ打ち出す細い線（hitShape 'line'）で、範囲に入った敵のうち一番近い 1 体だけを絡め取り、
+ * pullDuration 秒でプレイヤーの方へ pullDistance m 引き寄せる（stopDistance より近くへは引かない）。引き寄せ中はノックバックで押し返さない。
+ * スライダー whipPullDistance / whipBindLength（URL も同じ id）
+ */
+export const WHIP_BIND = {
+  /** 打ち出しの時間（秒） */
+  duration: 0.3,
+  recovery: 0.3,
+  /** 届く長さ（m。プレイヤー中心から）・判定の幅（m）・何割の時間で伸び切るか */
+  length: 5,
+  width: 0.9,
+  extendRatio: 0.6,
+  /** 打ち出しで鞭の見た目が前へ伸びる距離（m） */
+  thrust: 0.6,
+  damage: 1,
+  /** 引き寄せる距離（m）・かける時間（秒）・これより近くへは引かない距離（m。プレイヤー中心から） */
+  pullDistance: 3,
+  pullDuration: 0.25,
+  stopDistance: 1.2,
 };
 
 /**
@@ -657,7 +680,7 @@ export const LAYERS = [
   { id: 'comboChain', label: '剣・大剣 連続コンボ', defaultOn: false },
   /** 攻撃の向き固定（PBI-36）: 攻撃開始時の向きを、振り・連携の段・硬直・連携猶予のあいだ使い続ける（移動入力では回らない）。OFF = 段ごとに player.facing を読み直す（S013）。全武器 */
   { id: 'attackFacingLock', label: '攻撃の向き固定', defaultOn: true },
-  /** 短押し/長押しで技を変える（PBI-37）: 槍 短押し=突き/長押し=払い（連携の自動の払いはなし）、ハンマー 短押し=溜めなしの速い一撃/長押し=溜め振り（しきい値は chargeMin と共用）。PBI-37b: 剣 横薙ぎ/溜め回転斬り、大剣 縦斬り/溜め横薙ぎ、二刀 剣舞/突進斬り（HOLD_MOVES_WEAPONS）。OFF = S013。holdMoves を持つ武器だけ */
+  /** 短押し/長押しで技を変える（PBI-37）: 槍 短押し=突き/長押し=払い（連携の自動の払いはなし）、ハンマー 短押し=溜めなしの速い一撃/長押し=溜め振り（しきい値は chargeMin と共用）。PBI-37b: 剣 横薙ぎ/溜め回転斬り、大剣 縦斬り/溜め横薙ぎ、二刀 剣舞/突進斬り（HOLD_MOVES_WEAPONS）。PBI-17b1: 鞭 払い/拘束・引き寄せ（WHIP_BIND）。OFF = S013。holdMoves を持つ武器だけ */
   { id: 'holdMoves', label: '短押し/長押しの技', defaultOn: false },
   /** 敵タップで攻撃（PBI-39b）: スマホは敵をタップ、PC は敵をクリックすると、その敵の方向へ向き直って振る（攻撃の向き固定の開始値）。敵以外のタップ/クリックは従来どおり。OFF = S013（マウスは無視、タップは左右の領域どおり）。全武器 */
   { id: 'tapAttack', label: '敵タップで攻撃', defaultOn: true },
@@ -1817,6 +1840,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'whipRadius', label: '鞭 届く範囲(m)', target: WHIP_SWING, key: 'radius', min: 1.5, max: 8, step: 0.1 },
   { id: 'whipLag', label: '鞭 しなりの遅れ(割合)', target: WHIP_SWING, key: 'lag', min: 0, max: 0.9, step: 0.05 },
   { id: 'whipDuration', label: '鞭 払いの時間(s)', target: WHIP_SWING, key: 'duration', min: 0.15, max: 1.5, step: 0.05 },
+  { id: 'whipPullDistance', label: '鞭 引き寄せ距離(m)', target: WHIP_BIND, key: 'pullDistance', min: 0, max: 6, step: 0.1 },
+  { id: 'whipBindLength', label: '鞭 拘束の届く長さ(m)', target: WHIP_BIND, key: 'length', min: 2, max: 8, step: 0.1 },
   { id: 'whipTipGlow', label: '鞭 先端の光(不透明度)', target: WHIP_FX, key: 'tipAlpha', min: 0, max: 1, step: 0.05 },
   { id: 'whipTipSize', label: '鞭 先端の光の大きさ(m)', target: WHIP_FX, key: 'tipRadius', min: 0.05, max: 0.5, step: 0.01 },
   { id: 'whipTipTrailLife', label: '鞭 先端の残像(s)', target: WHIP_FX, key: 'trailLife', min: 0, max: 0.3, step: 0.01 },

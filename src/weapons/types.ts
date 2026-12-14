@@ -88,6 +88,11 @@ export interface AttackStep {
   power?: number;
   /** 突進（PBI-37b。二刀の突進斬り）: 振り始めから duration 秒で向きへ distance m 進む（移動の勢いの踏み込みに足す）。省略 = なし */
   dash?: { distance: number; duration: number };
+  /**
+   * 拘束・引き寄せ（PBI-17b1。鞭の長押し）: 範囲に入った敵のうち一番近い 1 体だけに当て、duration 秒でプレイヤーの方へ distance m 引き寄せる
+   * （プレイヤー中心から stop m より近くへは引かない）。その hit はノックバックしない（bind）。省略 = 通常の振り
+   */
+  bind?: { distance: number; duration: number; stop: number };
 }
 
 /** 短押し/長押しの技（PBI-37）。層 holdMoves ON の時だけ: 押した時間が threshold 秒未満で離せば tap、threshold に達したら hold */

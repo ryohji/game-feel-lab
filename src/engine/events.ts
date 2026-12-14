@@ -4,7 +4,7 @@ export type Vec3Like = { x: number; y: number; z: number };
 
 export interface GameEvents {
   swing: { attackerId: string; origin: Vec3Like; facing: number };
-  hit: { attackerId: string; targetId: string; point: Vec3Like; damage: number; /** 溜めの強さ（0..1）。押し続け溜めの振りだけ載る。省略 = 溜めなし（手応えの倍率 1） */ power?: number; /** 移動の勢い（0..1 = 攻撃方向の移動速度 / PLAYER.speed。層 momentumLink ON で前へ動いて振った時だけ。PBI-36b） */ momentum?: number; /** 突撃（PBI-58。槍の弾き・大剣の串刺し/切り上げ）のヒット。押し・ヒットストップは突撃側が持つので、振りのヒットストップ予算は使わない */ charge?: boolean };
+  hit: { attackerId: string; targetId: string; point: Vec3Like; damage: number; /** 溜めの強さ（0..1）。押し続け溜めの振りだけ載る。省略 = 溜めなし（手応えの倍率 1） */ power?: number; /** 移動の勢い（0..1 = 攻撃方向の移動速度 / PLAYER.speed。層 momentumLink ON で前へ動いて振った時だけ。PBI-36b） */ momentum?: number; /** 突撃（PBI-58。槍の弾き・大剣の串刺し/切り上げ）のヒット。押し・ヒットストップは突撃側が持つので、振りのヒットストップ予算は使わない */ charge?: boolean; /** 鞭の拘束（PBI-17b1）のヒット。引き寄せは combat が行うのでノックバックしない */ bind?: boolean };
   /** 地面への着弾（ハンマーの振り終わり。WeaponDef.groundImpact の武器だけ） */
   impact: { attackerId: string; point: Vec3Like; power: number };
   land: { entityId: string; speed: number };

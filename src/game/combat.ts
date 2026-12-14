@@ -23,6 +23,8 @@
 // 段の開始時の移動速度の攻撃方向成分を、振り始めの前への踏み込み（stepCoef）と hit の momentum（ノックバック倍率）に上乗せする。層 OFF = 36 のみ。
 // ソフトエイム（PBI-39。層 softAim）: 攻撃開始時（aim）に softAim.ts の重み付きスコアで狙う敵を選び（タップした敵 > 直前に当てた敵 > 当てやすさ）、
 // 向きを SOFT_AIM.strength の割合だけその敵へ回す（タップした敵なら真っすぐ）。選んだ敵は targetEnemy（間合い詰めの対象）。層 OFF = 39b/39c のまま（補正 0）。
+// 拘束（PBI-17b1。AttackStep.bind。鞭の長押し）: 判定に入った敵のうち一番近い 1 体だけに当て（1 振りで 1 体）、bind.duration 秒でプレイヤーの方へ
+// bind.distance m 引き寄せる（bind.stop より近くへは引かない）。hit は bind 付き（ノックバックしない）。引き寄せは振りが終わっても最後まで進める。
 // motion.multiHit（二刀。PBI-16a）: 振りを count 拍に等分し、拍ごとに半径内の各敵へ 1 回ずつ当てる（フレームが拍を飛ばしても取りこぼさない）。
 import { currentWeapon } from '../weapons';
 import type { WeaponDef } from '../weapons';
@@ -127,6 +129,14 @@ export class Combat {
   private surgeDirZ = 0;
   /** 直前の振りで上乗せした踏み込み距離（m。smoke 用） */
   lastMomentumStep = 0;
+  /** 拘束（PBI-17b1）: 引き寄せ中の敵・残りの距離(m)・速さ(m/s)・止める距離(m) */
+  private pullEnemy: Enemy | null = null;
+  private pullLeft = 0;
+  private pullSpeed = 0;
+  private pullStop = 0;
+  /** 拘束した回数と直前の拘束（smoke 用）: 敵・当てた時と今のプレイヤーからの距離(m)・引き寄せた距離(m) */
+  binds = 0;
+  lastBind: { id: string; before: number; after: number; pulled: number } | null = null;
 
   /** ゲーム時間（秒。直前に当てた敵の猶予用）・直前に当てた敵とその時刻 */
   private clock = 0;
@@ -669,6 +679,7 @@ export class Combat {
     this.clock += dt;
     this.updateBackstep(dt);
     this.updateSurge(dt);
+    this.updatePull(dt);
     this.updateBodyTurn(dt);
     if (this.bufferLeft > 0) this.bufferLeft = Math.max(0, this.bufferLeft - dt);
     if (this.pressing) {
@@ -814,6 +825,11 @@ export class Combat {
     const scale = this.rangeScale();
     const cos = Math.cos(this.startAngle);
     const sin = Math.sin(this.startAngle);
+    const bind = this.step.bind;
+    // 拘束（PBI-17b1）は 1 振りで 1 体だけ: 当てた後は判定しない。範囲に入った敵から一番近い 1 体を選ぶ
+    if (bind && this.hitThisSwing.size > 0) return;
+    let nearest: Enemy | null = null;
+    let nearestD = Infinity;
     for (const e of this.enemies) {
       if (this.hitThisSwing.has(e.id)) continue;
       // 数学平面（x 右, y = 画面上 = -z）での相対位置
@@ -845,20 +861,70 @@ export class Combat {
         const along = Math.min(len, Math.max(0, ux * cos + uy * sin));
         if (Math.hypot(ux - along * cos, uy - along * sin) > shape.width / 2) continue;
       }
-      this.hitThisSwing.add(e.id);
-      this.hits++;
-      this.lastHitEnemy = e;
-      this.lastHitAt = this.clock;
-      const { x, y, z } = e.root.position;
-      events.emit('hit', {
-        attackerId: this.player.id,
-        targetId: e.id,
-        point: { x, y, z },
-        damage: Math.max(1, Math.round(this.step.damage * this.power * this.damageScale(e.id))),
-        power: this.chargedSwing ? this.power : undefined,
-        momentum: this.momentumSpeed > 0 ? this.momentumSpeed / PLAYER.speed : undefined,
-      });
+      if (bind) {
+        const d = Math.hypot(ux, uy);
+        if (d < nearestD) {
+          nearest = e;
+          nearestD = d;
+        }
+        continue;
+      }
+      this.applyHit(e);
     }
+    if (bind && nearest) {
+      this.applyHit(nearest, true);
+      this.startPull(nearest, nearestD, bind);
+    }
+  }
+
+  /** 拘束した敵の引き寄せを始める（前の引き寄せは打ち切る） */
+  private startPull(e: Enemy, d: number, bind: NonNullable<AttackStep['bind']>): void {
+    this.binds++;
+    this.pullEnemy = e;
+    this.pullLeft = Math.max(0, bind.distance);
+    this.pullSpeed = this.pullLeft / Math.max(bind.duration, Number.EPSILON);
+    this.pullStop = bind.stop;
+    this.lastBind = { id: e.id, before: d, after: d, pulled: 0 };
+  }
+
+  /** 引き寄せを進める: 敵をプレイヤーの方へ動かす（止める距離を割らない） */
+  private updatePull(dt: number): void {
+    const e = this.pullEnemy;
+    if (!e) return;
+    const p = this.player.position;
+    const dx = p.x - e.root.position.x;
+    const dz = p.z - e.root.position.z;
+    const d = Math.hypot(dx, dz);
+    const m = Math.max(0, Math.min(this.pullSpeed * dt, this.pullLeft, d - this.pullStop));
+    if (m > 0 && d > Number.EPSILON) {
+      e.root.position.x += (dx / d) * m;
+      e.root.position.z += (dz / d) * m;
+      this.pullLeft -= m;
+    }
+    if (this.lastBind && this.lastBind.id === e.id) {
+      this.lastBind.pulled += m;
+      this.lastBind.after = d - m;
+    }
+    if (m <= 0 || this.pullLeft <= Number.EPSILON) this.pullEnemy = null;
+  }
+
+  /** 1 体に当てる（ヒット数・直前に当てた敵・hit イベント）。bind = 拘束のヒット（ノックバックしない） */
+  private applyHit(e: Enemy, bind = false): void {
+    if (!this.step) return;
+    this.hitThisSwing.add(e.id);
+    this.hits++;
+    this.lastHitEnemy = e;
+    this.lastHitAt = this.clock;
+    const { x, y, z } = e.root.position;
+    events.emit('hit', {
+      attackerId: this.player.id,
+      targetId: e.id,
+      point: { x, y, z },
+      damage: Math.max(1, Math.round(this.step.damage * this.power * this.damageScale(e.id))),
+      power: this.chargedSwing ? this.power : undefined,
+      momentum: this.momentumSpeed > 0 ? this.momentumSpeed / PLAYER.speed : undefined,
+      bind: bind || undefined,
+    });
   }
 
   /** 振り以外のヒット（PBI-58: 突撃の弾き・串刺し・切り上げ）を通常の攻撃と同じくヒット数・hit イベント（ダメージ・hitStreak など）に数える */
