@@ -299,6 +299,22 @@ export const HAMMER_SLAM_FX = {
   segments: 40,
 };
 
+/**
+ * 大剣の縦斬りの見せ方（PBI-53c）。層 holdMoves の大剣 短押し=縦斬り（slam）に HAMMER_SLAM_FX の軌跡・影・予兆円を付ける。
+ * 大剣を持っている間は層 hammerSlam の代わりに layer（holdMoves）で ON/OFF。部品の切替（slamTrail / slamShadow）・強さ・寿命・色・不透明度はハンマーと共用。
+ * ここは大剣の寸法だけ（意味は HAMMER_SLAM_FX の同名の値）。刀身が長く細いので、縦の帯は長く・横の帯は細く・影は小さく。横寄りカメラはハンマーだけ
+ */
+export const GREATSWORD_SLAM_FX: { weaponId: string; layer: LayerId; trailWidth: number; trailSideWidth: number; trailOuterExtend: number; trailSideShift: number; trailLift: number; shadowRadius: number } = {
+  weaponId: 'greatsword',
+  layer: 'holdMoves',
+  trailWidth: 1.2,
+  trailSideWidth: 0.3,
+  trailOuterExtend: 0.3,
+  trailSideShift: -0.45,
+  trailLift: 0.35,
+  shadowRadius: 0.25,
+};
+
 /** PBI-53 の部品の切替（層 hammerSlam ON 中のサブ切替。既定 ON） */
 export const HAMMER_SLAM_FX_PARTS = {
   slamTrail: { defaultOn: true, labels: { on: '  叩きつけの軌跡: ON', off: '  叩きつけの軌跡: OFF' } },

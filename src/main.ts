@@ -100,7 +100,7 @@ const trail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel,
 const twinTrail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel, () => null,
   THREE.MathUtils.degToRad(TWIN.twin.angleDeg), () => !!player.weaponModel.twin);
 // ハンマー縦叩きつけの見せ方（PBI-53。層 hammerSlam の部品: 縦の軌跡・影/予兆円）
-const slamFx = new SlamFx(scene, player.swordPivot, () => player.weaponModel, () => combat.slamPreview);
+const slamFx = new SlamFx(scene, player.swordPivot, () => player.weaponModel, () => combat.slamPreview, () => combat.weaponId);
 (window as unknown as { __slamFx: typeof slamFx }).__slamFx = slamFx;
 (window as unknown as { __camera: THREE.PerspectiveCamera }).__camera = camera; // PBI-53b smoke: 軌跡・影・予兆円の画面上の位置を出す
 const sfx = new Sfx();

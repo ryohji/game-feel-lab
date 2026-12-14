@@ -204,6 +204,11 @@ export class Combat {
     return this.step?.hitShape.kind ?? '';
   }
 
+  /** 今振っている（最後に振り始めた）武器の id（PBI-53c の見た目用） */
+  get weaponId(): string {
+    return this.weapon.id;
+  }
+
   /** 振りの途中か硬直中（武器の見た目の差し替えを待つ） */
   get isSwinging(): boolean {
     return this.pressing || this.lunging || this.charging || this.windupLeft > 0 || this.swinging || this.recoveryLeft > 0;
