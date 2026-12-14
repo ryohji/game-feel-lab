@@ -61,7 +61,8 @@ const tickify = (p) => {
   const goto0 = p.goto.bind(p);
   const ticks = (ms) => Math.round(ms * smokeTicks.ticksPerMs);
   p.goto = (url, o) => goto0(/[?&]fixedClock=1/.test(url) ? url : `${url}${url.includes('?') ? '&' : '?'}fixedClock=1&smokeHold=1`, o);
-  p.waitForTimeout = (ms) => p.evaluate((n) => new Promise((res) => { let k = 0; const f = () => (k++ < n ? (window.__smokeRaf || requestAnimationFrame)(f) : res()); f(); }), ticks(ms));
+  p.waitTicks = (n) => p.evaluate((n) => new Promise((res) => { let k = 0; const f = () => (k++ < n ? (window.__smokeRaf || requestAnimationFrame)(f) : res()); f(); }), n);
+  p.waitForTimeout = (ms) => p.waitTicks(ticks(ms));
   p.waitForFunction = (pred, arg, o = {}) => p.evaluate(([src, a, n]) => new Promise((res) => {
     const fn = (0, eval)(`(${src})`);
     let k = 0;
@@ -301,6 +302,7 @@ try {
     console.log(`smoke: tuning knockbackSpeed ${tv0} -> ${tv1} -> reset ${tv2}`);
     console.log(`smoke: layers ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   }
+  await page.close(); // PBI-55c: 開いたままだと描画が残りの節の CPU を食う
   });
   // 敵 AI（PBI-13b）: 新しいページで AI ON → 予兆→攻撃でプレイヤーに被弾表示 → 層2 ON で予兆中に斬ると攻撃が潰れる
   T(async () => {
@@ -476,6 +478,7 @@ try {
     // 攻撃中の防御入力: 段の開始から defCancel 秒より前は保留し、その時刻に攻撃をキャンセルして回避へ（同時に出ない）
     const c0 = await g();
     await dp.keyboard.press('Space');
+    await dp.waitForFunction((s) => window.__gfl.swings > s, c0.sw, { timeout: 1000 }).catch(() => {}); // PBI-55c: tick 送りでは振り始めを待ってから防御入力（同じ tick に入れない）
     await shiftTap();
     await dp.waitForFunction(() => window.__gfl.defState === 'evade', null, { timeout: 1500, polling: 'raf' }).catch(() => {});
     const cMid = await g();
@@ -626,7 +629,9 @@ try {
     if (m1.ev !== m0.ev + 1 || m1.gd !== m0.gd + 1 || mMid !== 'guard' || m1.sw !== m0.sw || m1.st !== 'idle') errors.push(`PBI-41b スマホの防御ボタンで回避/ガードが出ない ${JSON.stringify({ m0, m1, mMid })}`);
     // PBI-49 (3)(4): 防御ボタンの操作説明・押し続けの満ち表示、enemyAI ON で HP 表示が他の UI と重ならない
     // PBI-55a: ?fixedClock=1 で最初の被弾 tick に止めてから読む（並列実行でも HP 表示が同じ tick の値になる）
-    await mp.goto(`${pathToFileURL(html).href}?defense=1&enemyAI=1&playerHurt=1&fixedClock=1&${q}`);
+    // PBI-55c: ここから tick 送り（smokeHold）。並列の負荷で満ち表示の数 tick を取りこぼしたため、時間は同期フレームでだけ進める
+    tickify(mp);
+    await mp.goto(`${pathToFileURL(html).href}?defense=1&enemyAI=1&playerHurt=1&fixedClock=1&smokeHold=1&${q}`);
     await mp.waitForFunction(() => !!window.__smokeTicks && !!window.__gfl, null, { timeout: 5000 });
     const hurtAt = await mp.evaluate(() => new Promise((res) => {
       const g = window.__gfl;
@@ -661,13 +666,13 @@ try {
       window.__holdFill = { down: -1, first: -1 };
       const el = document.querySelector(s);
       el.addEventListener('pointerdown', () => { window.__holdFill.down = g.tick; }, { capture: true, once: true });
-      const tick = () => {
+      // PBI-55c: 毎フレーム（同期フレーム含む）の監視 __smokeEach で見る
+      window.__smokeEach(() => {
         const bg = el.style.background;
         if (bg.includes('conic-gradient')) { window.__holdFillSeen = bg; window.__holdFill.first = g.tick; }
-        else if (window.__holdFill.down >= 0 && g.tick >= window.__holdFill.down + window.__smokeTicks.holdFillWaitMax) return;
-        if (!window.__holdFillSeen) requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
+        else if (window.__holdFill.down >= 0 && g.tick >= window.__holdFill.down + window.__smokeTicks.holdFillWaitMax) return false;
+        return !window.__holdFillSeen;
+      });
     }, sel);
     await mp.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2); await mp.mouse.down();
     await mp.waitForFunction(() => !!window.__holdFillSeen || (window.__holdFill.down >= 0 && window.__gfl.tick >= window.__holdFill.down + window.__smokeTicks.holdFillWaitMax), null, { timeout: 30000, polling: 'raf' }).catch(() => {});
@@ -1614,10 +1619,10 @@ try {
         // 振り始めから同じ tick（振り下ろし途中）で止め、ON / 部品 OFF の 2 枚を保存。層 hammerSlam OFF も同 tick で見た目 0 を確かめる
         const fxShot = async (q, file) => {
           const fctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-          const fp = await fctx.newPage();
+          const fp = tickify(await fctx.newPage()); // PBI-55c: smokeHold で開いてから止める tick までを決定的に（並列で ON/部品 OFF の tick がずれない）
           fp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamFx${q}): ${m.text()}`); });
           fp.on('pageerror', (e) => errors.push(`pageerror(slamFx${q}): ${e.message}`));
-          await fp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0&hammerDuration=1.5&cameraAngle=1&fixedClock=1${q}`);
+          await fp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0&hammerDuration=1.5&cameraAngle=1&fixedClock=1&smokeHold=1${q}`);
           await fp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
           const r = await fp.evaluate(() => new Promise((res) => {
             const g = window.__gfl;
@@ -1729,6 +1734,7 @@ try {
         await wp.waitForTimeout(300);
         await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); window.__player.facing = 0; });
         await wp.keyboard.press('Space');
+        await wp.waitTicks(smokeTicks.inputLead); // PBI-55c: 振り始めを先に進めてから上を押す（同じ tick に入れない）
         await wp.keyboard.down('ArrowUp');
         await wp.waitForTimeout(150);
         const mid = await wp.evaluate(() => window.__gfl.attackFacing);
@@ -2405,6 +2411,8 @@ try {
       }
       const mode = await vp.evaluate(() => window.__cameraView.mode);
       if (mode !== want) errors.push(`${tag}: ${touch ? 'ボタン' : 'V キー'}で視点が ${want} にならない (${mode})`);
+      // PBI-55c: 目標（target）は描画フレームで計算し直すので、切替直後は古い目標との差が小さいまま。2 フレーム進めてから落ち着きを待つ（並列の負荷で即 true になり寄る前に測っていた）
+      await vp.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const settled = await vp.waitForFunction(() => window.__cameraView.settle < 0.005, null, { timeout: 3000, polling: 'raf' }).then(() => true, () => false);
       if (!settled) errors.push(`${tag}: 視点 ${want} が落ち着かない`);
       // PBI-07c: 縦長の寄りは「剣の一回転斬りの円（SWING.radius）+ 内側 3 体」を収める（外側 3 体は画面外でよい）

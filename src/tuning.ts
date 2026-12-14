@@ -41,12 +41,14 @@ export const SMOKE_TICKS = {
   ticksPerMs: 1 / (1000 * LOOP.fixedDt),
   /** PBI-55c: waitForFunction に timeout が無いときの tick 上限（Playwright 既定 30s 相当） */
   untilDefaultTicks: 1800,
+  /** PBI-55c: tick 送りで続けて押す 2 つの入力を同じ tick に入れないための間（先の入力を 1 step 進めてから次を押す。旧: 呼び出しの間に流れた数フレーム） */
+  inputLead: 1,
 };
 
 /** smoke の流し方（PBI-55b）。window.__smokeRun で smoke から読む。ゲームの挙動には使わない */
 export const SMOKE_RUN = {
   /**
-   * 独立した節を同時に流す本数。PBI-55c で壁時計の節（槍の連携・Q 切替・3b 数字・39b 目印・PBI-48/49 位置・防御・36b surge・ハンマー）を
+   * 独立した節を同時に流す本数。PBI-55c で壁時計の節（槍の連携・Q 切替・3b 数字・39b 目印・PBI-53 位置・48/49 撮影・防御・36b surge・ハンマー）を
    * ?fixedClock=1&smokeHold=1 の tick 送りにしたので 2。旧: 壁時計で測る節が
    * 描画の取り合い（2 コア）でフレームが半分になり落ちる（PBI-55b 計測）。環境変数 SMOKE_LANES で上書き可
    */
