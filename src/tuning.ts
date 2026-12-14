@@ -11,6 +11,11 @@ export const LOOP = {
    * 既定（キーなし）は従来どおり壁時計
    */
   fixedClockUrlKey: 'fixedClock',
+  /**
+   * PBI-55c: fixedClock と一緒に `smokeHold=1` があると、通常の描画フレームでは時間を進めず描画だけする（smoke の tick 送り専用）。
+   * 時間は window.__smokeRaf の同期フレームでだけ進むので、待ちの tick 数が壁時計や並列の負荷に左右されない
+   */
+  smokeHoldUrlKey: 'smokeHold',
 };
 
 /**
@@ -32,15 +37,20 @@ export const SMOKE_TICKS = {
   holdFillWaitMax: 120,
   /** PBI-55b: window.__smokeRaf が 1 回の呼び出しで同期で進めるフレーム数の上限（超えたら通常の rAF に戻す） */
   syncFrameMax: 20000,
+  /** PBI-55c: tick 送りにした節の壁時計の待ち（ms）を tick 数へ換算する係数（1 tick = LOOP.fixedDt 秒） */
+  ticksPerMs: 1 / (1000 * LOOP.fixedDt),
+  /** PBI-55c: waitForFunction に timeout が無いときの tick 上限（Playwright 既定 30s 相当） */
+  untilDefaultTicks: 1800,
 };
 
 /** smoke の流し方（PBI-55b）。window.__smokeRun で smoke から読む。ゲームの挙動には使わない */
 export const SMOKE_RUN = {
   /**
-   * 独立した節を同時に流す本数。2 だと 210s まで縮むが、壁時計で測る節（fixedClock でない 5 件: 槍の連携・Q 切替・3b 数字・39b 目印・PBI-53 位置）が
-   * 描画の取り合い（2 コア）でフレームが半分になり落ちる（PBI-55b 計測）。それらを tick 送りにするまで 1。環境変数 SMOKE_LANES で上書き可
+   * 独立した節を同時に流す本数。PBI-55c で壁時計の節（槍の連携・Q 切替・3b 数字・39b 目印・PBI-48/49 位置・防御・36b surge・ハンマー）を
+   * ?fixedClock=1&smokeHold=1 の tick 送りにしたので 2。旧: 壁時計で測る節が
+   * 描画の取り合い（2 コア）でフレームが半分になり落ちる（PBI-55b 計測）。環境変数 SMOKE_LANES で上書き可
    */
-  lanes: 1,
+  lanes: 2,
   /** 所要時間の目安（秒）。超えたら末尾の elapsed 行に「超過」と出す */
   budgetSec: 180,
 };

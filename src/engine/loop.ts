@@ -10,6 +10,10 @@ export interface LoopCallbacks {
   timeScale?: () => number;
   /** true: 壁時計を読まず 1 フレーム = dt として進める（固定クロック。PBI-52） */
   fixedClock?: boolean;
+  /** true の間、通常の rAF フレームでは時間を進めず draw だけ呼ぶ（smoke の tick 送り。PBI-55c）。stepFrame は進める */
+  hold?: boolean;
+  /** hold 中のフレームで呼ぶ描画（時間は進めない） */
+  draw?: () => void;
 }
 
 export interface LoopHandle {
@@ -35,7 +39,8 @@ export function startLoop(cb: LoopCallbacks): LoopHandle {
     cb.render(acc / dt, draw);
   };
   const frame = (now: number) => {
-    advance(now, true);
+    if (cb.hold) { last = now; cb.draw?.(); }
+    else advance(now, true);
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);

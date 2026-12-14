@@ -209,6 +209,10 @@ onWeaponChange((w) => { if (!combat.isSwinging) player.setWeaponModel(w.model); 
 let lastRender = performance.now();
 /** 固定クロック（PBI-52。smoke の計測用）: 1 フレーム = fixedDt。演出の realDt も fixedDt */
 const fixedClock = new URLSearchParams(window.location.search).get(LOOP.fixedClockUrlKey) === '1';
+/** PBI-55c: smoke の tick 送り専用。fixedClock と併用時だけ、通常フレームでは時間を進めない（__smokeRaf でだけ進む） */
+const smokeHold = fixedClock && new URLSearchParams(window.location.search).get(LOOP.smokeHoldUrlKey) === '1';
+/** PBI-55c: smoke の毎フレーム監視（__smokeEach）。同期フレーム送りでも取りこぼさないよう render の最後で呼ぶ */
+const smokeEach = new Set<() => void>();
 /** のけぞりの傾きの最大値（被弾ごとに測り直す。描画で拾うので smoke が後から読んでも同じ値） */
 let leanPeakCount = 0;
 let pendingAttack = false;
@@ -436,13 +440,21 @@ const loop = startLoop({
     debug.comboBreaks = combo.breaks;
     if (draw) renderer.render(scene, camera);
     else { scene.updateMatrixWorld(); camera.updateMatrixWorld(); } // 描画を省くフレームでも行列は render と同じく更新する
+    smokeEach.forEach((f) => f());
   },
   timeScale: () => Math.min(justEvade.timeScale(hitStop.active), parry.timeScale(hitStop.active)),
   fixedClock,
+  hold: smokeHold,
+  draw: () => renderer.render(scene, camera),
 });
 // PBI-55b: smoke の tick 送り。固定クロック時だけ window.__smokeRaf(fn) を出す。requestAnimationFrame の代わりに呼ぶと、
 // 1 フレーム（描画なし）を同期で進めてから fn を呼ぶ。rAF 1 回 = 1 フレームの順序（ゲーム → fn）は同じで、壁時計を待たない
 if (fixedClock) {
+  // PBI-55c: fn をフレーム（通常・同期とも）ごとに呼ぶ。fn が false を返したら外す
+  (window as unknown as { __smokeEach: (fn: () => boolean | void) => void }).__smokeEach = (fn) => {
+    const w = () => { if (fn() === false) smokeEach.delete(w); };
+    smokeEach.add(w);
+  };
   let queue: FrameRequestCallback[] = [];
   let driving = false;
   (window as unknown as { __smokeRaf: (fn: FrameRequestCallback) => void }).__smokeRaf = (fn) => {
