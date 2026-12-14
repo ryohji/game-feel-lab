@@ -1054,9 +1054,10 @@ try {
     const sp = await browser.newPage({ viewport: { width: 960, height: 540 } });
     sp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(hitStreak): ${m.text()}`); });
     sp.on('pageerror', (e) => errors.push(`pageerror(hitStreak): ${e.message}`));
-    const PRESS_EVERY = 20; const MAX_TICKS = 1500; const SHOT_AFTER = 12;
-    // mode 'on': 締め技の振りの SHOT_AFTER tick 後で止めて返す / 'off': 締め技の振り数と同じだけ振って返す
-    const press = (mode, maxSwings) => sp.evaluate(({ mode, maxSwings, PRESS_EVERY, MAX_TICKS, SHOT_AFTER }) => new Promise((res) => {
+    // PBI-40c: KB_TICKS = ノックバック実距離を読む tick（振りの最初のヒットから。段階ごとに同じ tick で比べる）
+    const PRESS_EVERY = 20; const MAX_TICKS = 1500; const SHOT_AFTER = 12; const KB_TICKS = 18;
+    // mode 'on': 締め技の振りの SHOT_AFTER tick 後で止めて返す / 'off': 締め技の振り数と同じだけ振って返す / 'offShot': tick stopTick で止めて返す（ON と同 tick の撮影）
+    const press = (mode, maxSwings, stopTick = -1) => sp.evaluate(({ mode, maxSwings, stopTick, PRESS_EVERY, MAX_TICKS, SHOT_AFTER, KB_TICKS }) => new Promise((res) => {
       const g = window.__gfl; const hs = window.__hitStreak; const cb = window.__combat; const tr = window.__trail;
       const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space' }));
       const swings = []; let lastSw = cb.swings; let cur = null; let lastTick = -1; let finAt = -1;
@@ -1066,11 +1067,13 @@ try {
           if (g.tick % PRESS_EVERY === 0) key('keydown'); else if (g.tick % PRESS_EVERY === 1) key('keyup');
           if (cb.swings !== lastSw) {
             lastSw = cb.swings;
-            cur = { stage: hs.swingStage, count: hs.swingCount, trail: hs.trailWidthMul, kb: hs.knockbackMul, dmg: hs.damageMul, range: hs.rangeMul, band: 0, hits: 0, dmgSeen: 0, base: g.lastHitBase, h0: g.hits };
+            cur = { stage: hs.swingStage, count: hs.swingCount, trail: hs.trailWidthMul, kb: hs.knockbackMul, dmg: hs.damageMul, range: hs.rangeMul, band: 0, hits: 0, dmgSeen: 0, base: g.lastHitBase, h0: g.hits,
+              arc: Math.round((Math.abs(cb.stepArc) * 180) / Math.PI), dur: cb.motionOverridden };
             swings.push(cur);
             if (mode === 'on' && cur.stage === 2 && finAt < 0) finAt = g.tick;
           }
           if (cur) { cur.band = Math.max(cur.band, +tr.bandWidth.toFixed(3)); cur.hits = g.hits - cur.h0; if (cur.hits > 0) { cur.dmgSeen = g.lastHitDamage; cur.base = g.lastHitBase; } }
+          if (mode === 'offShot' && g.tick >= stopTick) { key('keyup'); g.simPaused = true; g.freezeFx = true; return res({ swings, tick: g.tick }); }
           if (mode === 'on' && finAt >= 0 && g.tick >= finAt + SHOT_AFTER) { key('keyup'); g.simPaused = true; g.freezeFx = true; return res({ swings, finishers: hs.finishers, tick: g.tick }); }
           if (mode === 'off' && swings.length >= maxSwings && !cb.isSwinging) { key('keyup'); return res({ swings, finishers: hs.finishers, tick: g.tick }); }
           if (g.tick > MAX_TICKS) { key('keyup'); return res({ swings, timeout: true, tick: g.tick }); }
@@ -1078,11 +1081,37 @@ try {
         (window.__smokeRaf || requestAnimationFrame)(f);
       };
       f();
-    }), { mode, maxSwings, PRESS_EVERY, MAX_TICKS, SHOT_AFTER });
+    }), { mode, maxSwings, stopTick, PRESS_EVERY, MAX_TICKS, SHOT_AFTER });
+    // PBI-40c: ノックバック実距離（層 hitReaction ON）。連打の本走では敵が押し出され続けて届かなくなるので、段階ごとに読み込み直し、
+    // count を段階のしきい値に置いて 1 回振る。最初のヒットの相手が、そのヒットから KB_TICKS tick 後（段階どうし同じ tick）に押された距離 = HitReaction.traveledOf
+    const kbProbe = async (on, count) => {
+      await sp.goto(`${pathToFileURL(html).href}?hitStreak=${on ? 1 : 0}&hitReaction=1&hitFeedback=1&fixedClock=1`);
+      return sp.evaluate(({ count, KB_TICKS }) => new Promise((res) => {
+        const g = window.__gfl; const hs = window.__hitStreak; const cb = window.__combat; const rx = window.__reaction;
+        const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space' }));
+        if (count > 0) hs.count = count;
+        const t0 = g.tick; const h0 = g.hits; let target = ''; let hitTick = -1; let lastTick = -1;
+        key('keydown');
+        const f = () => {
+          if (g.tick !== lastTick) {
+            lastTick = g.tick;
+            if (g.tick === t0 + 1) key('keyup');
+            if (hitTick < 0 && g.hits !== h0) { target = g.lastHitTarget; hitTick = g.tick; }
+            if (hitTick >= 0 && g.tick >= hitTick + KB_TICKS) return res({ stage: hs.swingStage, kbMul: hs.knockbackMul, arc: Math.round((Math.abs(cb.stepArc) * 180) / Math.PI), dist: +rx.traveledOf(target).toFixed(3), hitTick: hitTick - t0, readTick: g.tick - t0 });
+            if (g.tick > t0 + 300) return res({ timeout: true, stage: hs.swingStage });
+          }
+          (window.__smokeRaf || requestAnimationFrame)(f);
+        };
+        f();
+      }), { count, KB_TICKS });
+    };
+    const kb = [await kbProbe(true, 0), await kbProbe(true, 5), await kbProbe(true, 10), await kbProbe(false, 10)];
     await sp.goto(`${pathToFileURL(html).href}?hitStreak=1&hitFeedback=1&uiCombo=1&fixedClock=1`);
     const lay = await sp.evaluate(() => ({ on: window.__layers.isOn('hitStreak'), inGroup: !!document.querySelector('[data-panel="layersWeapon"] [data-layer="hitStreak"]') }));
     const on = await press('on', 0);
-    await shotLabel(sp, `hitStreak ON 締め技の振り（段階 2）\n軌跡 x${on.swings.at(-1)?.trail}  ノックバック x${on.swings.at(-1)?.kb}  ダメージ x${on.swings.at(-1)?.dmg}`);
+    const firstOn = (st) => on.swings.find((s) => s.stage === st);
+    const fin = on.swings.at(-1);
+    await shotLabel(sp, `hitStreak ON 締め技の振り（段階 2・tick ${on.tick}）\n回転 ${fin?.arc}°（通常 ${firstOn(0)?.arc}°）  軌跡 x${fin?.trail} 色付き  ノックバック x${fin?.kb}  ダメージ x${fin?.dmg}\nノックバック実距離（ヒット+${KB_TICKS}t） 段0 ${kb[0].dist}m / 段1 ${kb[1].dist}m / 段2 ${kb[2].dist}m`);
     await sp.screenshot({ path: resolve(root, 'screenshots/smoke-hit-streak.png') });
     // 再開して連打をやめる → 猶予切れで途切れて段階 0
     const brk = await sp.evaluate(() => new Promise((res) => {
@@ -1091,6 +1120,7 @@ try {
       g.simPaused = false; g.freezeFx = false;
       const f = () => {
         if (g.hits !== h) { h = g.hits; lastHitTick = g.tick; }
+        if (hs.breaks > b0) return res({ breaks: hs.breaks - b0, ticksAfterLastHit: g.tick - lastHitTick, stage: hs.stage, count: hs.count });
         if (hs.breaks > b0) return res({ breaks: hs.breaks - b0, ticksAfterLastHit: g.tick - lastHitTick, stage: hs.stage, count: hs.count });
         if (g.tick > t0 + 600) return res({ timeout: true, count: hs.count, stage: hs.stage });
         (window.__smokeRaf || requestAnimationFrame)(f);
@@ -1110,13 +1140,28 @@ try {
       for (let i = 1; i < stages.length; i++) if (stages[i] < stages[i - 1] && stages[i - 1] !== 2) errors.push(`PBI-40b 連打中に段階が下がった ${JSON.stringify(stages)}`);
     }
     if (brk.timeout || brk.breaks !== 1 || brk.stage !== 0 || brk.count !== 0) errors.push(`PBI-40b 連打をやめても途切れて段階 0 に戻らない ${JSON.stringify(brk)}`);
+    // PBI-40c: 段階ごとのノックバック実距離（同じ KB_TICKS で比べる）が段階とともに伸び、締め技は剣の大振り回転（HIT_STREAK.finisherMotion.sword）
+    const [k0, k1, k2, kOff] = kb.map((r) => r.dist);
+    if (kb.some((r) => r.timeout) || kb.map((r) => r.stage).join('') !== '0120' || [kb[1], kb[3]].some((r) => r.hitTick !== kb[0].hitTick)) errors.push(`PBI-40c ノックバック計測の段階か最初のヒットの tick が揃わない ${JSON.stringify(kb)}`);
+    if (Math.abs(kOff - k0) > 0.001) errors.push(`PBI-40c hitStreak OFF のノックバック実距離が段階 0 と違う OFF ${kOff} 段0 ${k0}`);
+    const FM = { arc: 540, normal: 360 };
+    if (!(k0 > 0 && k1 > k0 * 1.2 && k2 > k1 * 1.2)) errors.push(`PBI-40c 段階でノックバックの実距離が伸びない 段0 ${k0} 段1 ${k1} 段2 ${k2}`);
+    if (fin?.arc !== FM.arc || !fin?.dur || on.swings.some((s) => s.stage < 2 && (s.arc !== FM.normal || s.dur))) errors.push(`PBI-40c 締め技だけが大振り回転になっていない ${JSON.stringify(on.swings.map((s) => [s.stage, s.arc, s.dur]))}`);
+    // OFF の同 tick 撮影: 同じ連打で ON の撮影と同じ tick に止める（OFF は通常の振り・倍率 1）
+    await sp.goto(`${pathToFileURL(html).href}?hitStreak=0&hitFeedback=1&uiCombo=1&fixedClock=1`);
+    const offShot = await press('offShot', 0, on.tick);
+    const oc = offShot.swings.at(-1);
+    await shotLabel(sp, `hitStreak OFF 同 tick（tick ${offShot.tick}）通常の振り\n回転 ${oc?.arc}°  軌跡 x${oc?.trail}  ノックバック x${oc?.kb}  ダメージ x${oc?.dmg}\nノックバック実距離（ヒット+${KB_TICKS}t） ${kOff}m`);
+    await sp.screenshot({ path: resolve(root, 'screenshots/smoke-hit-streak-off.png') });
+    if (offShot.tick !== on.tick || offShot.swings.some((s) => s.arc !== FM.normal || s.dur)) errors.push(`PBI-40c OFF の同 tick 撮影がずれたか振りが通常でない ${offShot.tick}/${on.tick} ${JSON.stringify(offShot.swings.map((s) => s.arc))}`);
     // OFF: 同じ連打で段階 0・倍率 1・帯の幅は ON の段階 0 と同じ・ダメージは素のまま
     await sp.goto(`${pathToFileURL(html).href}?hitStreak=0&hitFeedback=1&uiCombo=1&fixedClock=1`);
     const off = await press('off', on.swings.length);
-    const offBad = off.swings.filter((s) => s.stage !== 0 || s.trail !== 1 || s.kb !== 1 || s.dmg !== 1 || s.range !== 1 || (s.band > 0 && s.band !== s0?.band) || (s.hits > 0 && s.dmgSeen !== s.base));
+    const offBad = off.swings.filter((s) => s.arc !== FM.normal || s.dur || s.stage !== 0 || s.trail !== 1 || s.kb !== 1 || s.dmg !== 1 || s.range !== 1 || (s.band > 0 && s.band !== s0?.band) || (s.hits > 0 && s.dmgSeen !== s.base));
     if (off.timeout || off.finishers !== 0 || offBad.length) errors.push(`PBI-40b hitStreak OFF で以前と違う ${JSON.stringify({ timeout: off.timeout, finishers: off.finishers, bad: offBad.slice(0, 2) })}`);
     const fmt = (s) => (s ? `count=${s.count} trail x${s.trail} band=${s.band}m kb x${s.kb} dmg x${s.dmg} (${s.dmgSeen}/${s.base}) range x${s.range}` : 'none');
     console.log(`smoke: PBI-40b hitStreak ON stages ${stages.join('')} | stage0 ${fmt(s0)} | stage1 ${fmt(s1)} | stage2(finisher) ${fmt(s2)} | break after ${brk.ticksAfterLastHit} ticks -> stage ${brk.stage} | OFF ${off.swings.length} swings stage max ${Math.max(...off.swings.map((s) => s.stage))} band ${off.swings.map((s) => s.band).filter((b) => b > 0)[0]}m -> screenshots/smoke-hit-streak.png`);
+    console.log(`smoke: PBI-40c hitStreak knockback distance (+${KB_TICKS} ticks after hit) stage0 ${k0}m stage1 ${k1}m (x${(k1 / k0).toFixed(2)}) stage2 ${k2}m (x${(k2 / k0).toFixed(2)}) | finisher arc ${fin?.arc}deg (normal ${firstOn(0)?.arc}deg) override=${fin?.dur} | OFF same tick ${offShot.tick}: arc ${oc?.arc}deg kb ${kOff}m (hit tick ${kb.map((r) => r.hitTick).join('/')} +${KB_TICKS}) -> screenshots/smoke-hit-streak.png, smoke-hit-streak-off.png`);
     await sp.close();
   });
   // PBI-52 (4)(5): パリィの窓（正直な窓 + 嘘の手前上乗せ）を URL とスライダーで変えると窓の tick 数が変わる。
