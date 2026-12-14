@@ -301,20 +301,15 @@ try {
     if (!offHit) errors.push('PBI-41a playerHurt OFF で敵の攻撃が届かない（S016 と違う）');
     if (off.hurtCount !== 0 || off.hurtPushed !== 0 || off.hurtLean !== 0 || off.hpShown || Math.hypot(p1.x - p0.x, p1.z - p0.z) > 1e-9) errors.push(`PBI-41a playerHurt OFF なのに被弾リアクションが出た ${JSON.stringify({ off: { c: off.hurtCount, p: off.hurtPushed, l: off.hurtLean, hp: off.hpShown }, p0, p1 })}`);
     // ON: 被弾 tick を記録し、のけぞり（押し出し + 傾き）・操作不能（Space で振れない）・HP 減少
-    await hp.goto(`${pathToFileURL(html).href}?enemyAI=1&playerHurt=1`);
+    await hp.goto(`${pathToFileURL(html).href}?enemyAI=1&playerHurt=1&fixedClock=1`); // PBI-52: 固定クロック（1 フレーム = 1 tick）で tick ごとの値を決定的に
     await hp.waitForFunction(() => window.__gfl.hurtCount > 0, null, { timeout: 6000, polling: 'raf' }).catch(() => {});
     const h1 = await hp.evaluate(() => ({ ...window.__gfl, threat: window.__ai.threats().find((t) => t.phase === 'attack') ?? null, hpText: document.querySelector('[data-ui="hp"]').textContent }));
     const q0 = await pos();
     const sw0 = h1.swings;
-    // 傾きは時間で戻るので、壁時計 80ms 後の 1 点ではなく操作不能中の最大値を毎フレーム拾う（負荷で揺れないように）
-    await hp.evaluate(() => {
-      window.__leanMax = window.__gfl.hurtLean;
-      const tick = () => { window.__leanMax = Math.max(window.__leanMax, window.__gfl.hurtLean); if (window.__gfl.hurtStunned === 1) requestAnimationFrame(tick); };
-      requestAnimationFrame(tick);
-    });
+    // 傾きの最大値はゲーム側が被弾ごとに描画で拾う（hurtLeanPeak。PBI-52: 固定クロックなので読む時刻によらず同じ値）
     await hp.keyboard.press('Space');
-    await hp.waitForTimeout(80);
-    const lean = await hp.evaluate(() => Math.max(window.__leanMax, window.__gfl.hurtLean));
+    await hp.waitForFunction((t) => window.__gfl.tick >= t, h1.hurtTick + 5, { timeout: 2000, polling: 'raf' }).catch(() => {});
+    const lean = await hp.evaluate(() => window.__gfl.hurtLeanPeak);
     await hp.screenshot({ path: resolve(root, 'screenshots/smoke-player-hurt.png') });
     const stunSw = await hp.evaluate(() => window.__gfl.swings);
     // 操作不能と傾きが戻るのを待つ（別の敵の 2 回目が先に来たら打ち切り）
@@ -369,7 +364,7 @@ try {
     const tryRun = async (q) => {
       let r = null;
       for (let i = 0; i < 3; i++) {
-        await ip.goto(`${pathToFileURL(html).href}?enemyAI=1&${q}`);
+        await ip.goto(`${pathToFileURL(html).href}?enemyAI=1&fixedClock=1&${q}`);
         r = await run(0.05);
         // 被弾が振り始めと同じ tick（振りの前に被弾）だった回はやり直す（PBI-50 で見つけた揺れ。ON は hurtTick で厳密に比べる）
         if (r.fired && !r.timeout && r.start >= 0 && (r.hurtTick >= 0 ? r.start < r.hurtTick : r.start <= r.hitTick)) return r;
@@ -484,7 +479,27 @@ try {
     if (e1.sw !== e0.sw || e1.bf !== d1.bf) errors.push(`PBI-41b バッファ寿命を過ぎた攻撃が出た ${JSON.stringify({ sw: [e0.sw, e1.sw], bf: e1.bf })}`);
     const trans = (l) => l.map((e) => `${e.tick}:${e.from}>${e.to}`).join(' ');
     console.log(`smoke: defense OFF shift+attack swings+${o1.sw - o0.sw} | ON evade moved=${evMoved.toFixed(2)} ticks=${evIn && evOut ? evOut.tick - evIn.tick : '-'} | guard after ${holdTicks} ticks | attack->evade cancel ${cancelTicks} ticks after swing start (defCancel=${DEF.cancel}s) | guard+attack buffered=${d1.sw - d0.sw} expired=${e1.sw - e0.sw}`);
-    console.log(`smoke: defense transitions ${trans(c1.log.filter((e) => e.tick > a0.tick))}`);
+    // PBI-52 (2): 防御遷移の tick を壁時計に頼らず固定する。固定クロック + 1 step ずつ（stepBudget）で
+    // タップ（回避）→ 押し続け（ガード）→ 攻撃直後の防御（キャンセルして回避）を決まった step で入れ、遷移を開始からの tick で出す
+    {
+      await dp.goto(`${pathToFileURL(html).href}?defense=1&${q}&fixedClock=1`);
+      await dp.waitForFunction(() => window.__gfl.tick > 2, null, { timeout: 3000, polling: 'raf' }).catch(() => {});
+      const seq = await dp.evaluate(async () => {
+        const g = window.__gfl;
+        const key = (type, shiftKey) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space', shiftKey }));
+        const steps = (n) => new Promise((res) => { g.stepBudget = n; const f = () => (g.stepBudget === 0 ? res() : requestAnimationFrame(f)); f(); });
+        await steps(0);
+        const s0 = g.tick;
+        key('keydown', true); await steps(1); key('keyup', true); await steps(40); // タップ → 回避
+        key('keydown', true); await steps(30); key('keyup', true); await steps(20); // 押し続け → ガード → 離す
+        key('keydown', false); key('keyup', false); await steps(1); key('keydown', true); await steps(1); key('keyup', true); await steps(40); // 攻撃 → 防御（キャンセル）
+        g.stepBudget = -1;
+        return { s0, log: window.__defense.log.filter((e) => e.tick > s0).map((e) => ({ t: e.tick - s0, from: e.from, to: e.to })) };
+      });
+      const tr = seq.log.map((e) => `${e.t}:${e.from}>${e.to}`).join(' ');
+      if (!seq.log.some((e) => e.to === 'evade') || !seq.log.some((e) => e.to === 'guard') || !seq.log.some((e) => e.from === 'attack' && e.to === 'evade')) errors.push(`PBI-52 防御遷移の固定シナリオで回避/ガード/キャンセルが揃わない ${tr}`);
+      console.log(`smoke: defense transitions (fixed, ticks from start) ${tr}`);
+    }
     // PBI-50 (3): holdThreshold を tick 整数で比べる。0.2s（60Hz で 12 tick ちょうど = 浮動小数の積み上げで 13 にぶれやすい値）で
     // 1 step ずつ進め（__gfl.stepBudget）、長押し = holdTicks step 押し続けでガード、短押し = holdTicks-1 step で離して回避。10 回とも判定 tick が同じ
     {
@@ -636,7 +651,7 @@ try {
     const tryRun = async (q) => {
       let r = null;
       for (let i = 0; i < 3; i++) {
-        await jp.goto(`${pathToFileURL(html).href}?enemyAI=1&defense=1&${q}`);
+        await jp.goto(`${pathToFileURL(html).href}?enemyAI=1&defense=1&fixedClock=1&${q}`);
         r = await run(0.12);
         if (r.fired && !r.timeout) return r;
       }
@@ -919,7 +934,7 @@ try {
     const tryRun = async (q, mode, ok) => {
       let r = null;
       for (let i = 0; i < 3; i++) {
-        await cp.goto(`${pathToFileURL(html).href}?weapon=hammer&enemyAI=1&playerHurt=1&hammerCharge=1&${q}`);
+        await cp.goto(`${pathToFileURL(html).href}?weapon=hammer&enemyAI=1&playerHurt=1&hammerCharge=1&fixedClock=1&${q}`);
         r = await run(mode);
         if (!r.timeout && ok(r)) return r;
       }
@@ -934,7 +949,55 @@ try {
     const off = await tryRun('chargeCounter=0', 'plain', (r) => r.hits >= 1);
     if (!off || off.timeout || off.absorbs !== 0 || !(off.hits >= 1) || off.charging) errors.push(`PBI-45 chargeCounter OFF で 37 の溜め（被弾で溜めが切れる）と違う ${JSON.stringify(off)}`);
     console.log(`smoke: PBI-45 chargeCounter ON absorb=${shot?.absorbs} hits=${shot?.hits} stage ${shot?.before}->${shot?.after} (ratio ${shot?.ratio}) | counter swings=${ctr?.counterSwings} hits=${ctr?.counterHits} reach=${ctr?.reach?.toFixed(2)}m (base ${ctr?.baseReach?.toFixed(2)}m) dmg=${ctr?.dmg} (base ${ctr?.base}) | OFF absorb=${off?.absorbs} hits=${off?.hits} charging=${off?.charging} -> screenshots/smoke-charge-counter.png`);
+    // PBI-52 (4): スライダー ccBoost（段階の進み）・ccRangeMul（返し技の範囲倍率）を URL で変えると、吸収の段階差・返し技の範囲が変わる
+    const ccs = await tryRun('chargeCounter=1&ccBoost=1&ccRangeMul=2.5', 'counter', (r) => r.counterHits > 0);
+    const dStage = (r) => (r ? r.after - r.before : -1);
+    const rMul = (r) => (r && r.baseReach ? +(r.reach / r.baseReach).toFixed(2) : -1);
+    if (!ccs || ccs.timeout || dStage(ccs) !== 1 || dStage(ctr) !== 2 || rMul(ccs) !== 2.5 || rMul(ctr) !== 1.5) errors.push(`PBI-52 ccBoost/ccRangeMul で段階の進み・返し技の範囲が変わらない ${JSON.stringify({ def: { d: dStage(ctr), m: rMul(ctr) }, set: { d: dStage(ccs), m: rMul(ccs) }, ccs })}`);
+    console.log(`smoke: PBI-52 chargeCounter sliders default boost=2 -> stage +${dStage(ctr)} rangeMul x${rMul(ctr)} | ccBoost=1 ccRangeMul=2.5 -> stage ${ccs?.before}->${ccs?.after} (+${dStage(ccs)}) reach=${ccs?.reach?.toFixed(2)}m (x${rMul(ccs)})`);
     await cp.close();
+  }
+  // PBI-52 (4)(5): パリィの窓（正直な窓 + 嘘の手前上乗せ）を URL とスライダーで変えると窓の tick 数が変わる。
+  // 実被弾のヒットストップ step 数（gfHurtHitStop。層 guardFx）を URL で変えると、敵の攻撃が当たった時の停止 step 数が変わる（固定クロック・tick 固定）
+  {
+    const sp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    sp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(sliders52): ${m.text()}`); });
+    sp.on('pageerror', (e) => errors.push(`pageerror(sliders52): ${e.message}`));
+    const win = async (q) => {
+      await sp.goto(`${pathToFileURL(html).href}?defense=1&parry=1&fixedClock=1${q}`);
+      await sp.waitForFunction(() => window.__gfl.tick > 2, null, { timeout: 3000, polling: 'raf' }).catch(() => {});
+      return sp.evaluate(() => window.__gfl.parryWindow);
+    };
+    const wDef = await win('');
+    const wUrl = await win('&pyWindow=0.2&pyEarly=0.1');
+    const wSl = await sp.evaluate(async () => {
+      const i = document.querySelector('input[data-tuning="pyEarly"]'); i.value = '0.3'; i.dispatchEvent(new Event('input'));
+      const t = window.__gfl.tick;
+      await new Promise((res) => { const f = () => (window.__gfl.tick > t + 1 ? res() : requestAnimationFrame(f)); f(); });
+      return { w: window.__gfl.parryWindow, q: window.__urlState.query() };
+    });
+    const wantT = (sec) => Math.ceil(sec * 60 - 1e-6);
+    if (wDef !== wantT(0.2) || wUrl !== wantT(0.3) || wSl.w !== wantT(0.5) || !wSl.q.includes('pyEarly=0.3')) errors.push(`PBI-52 パリィの窓がスライダー/URL で変わらない ${JSON.stringify({ wDef, wUrl, wSl })}`);
+    const hs = async (q) => {
+      await sp.goto(`${pathToFileURL(html).href}?enemyAI=1&playerHurt=1&guardFx=1&fixedClock=1${q}`);
+      return sp.evaluate(() => new Promise((res) => {
+        const t0 = performance.now(); let at = -1; let s0 = 0;
+        const f = () => {
+          const g = window.__gfl;
+          if (at < 0 && g.hurtCount > 0) { at = g.hurtTick; s0 = g.stoppedSteps; }
+          if (at >= 0 && g.tick >= at + 20) return res({ hurtTick: at, stopped: g.stoppedSteps, first: s0 });
+          if (performance.now() - t0 > 10000) return res({ timeout: true });
+          requestAnimationFrame(f);
+        };
+        f();
+      }));
+    };
+    const hDef = await hs('');
+    const h8 = await hs('&gfHurtHitStop=8');
+    const h0 = await hs('&gfHurtHitStop=0');
+    if (hDef.timeout || h8.timeout || h0.timeout || hDef.stopped !== 4 || h8.stopped !== 8 || h0.stopped !== 0) errors.push(`PBI-52 実被弾のヒットストップがスライダー gfHurtHitStop で変わらない ${JSON.stringify({ hDef, h8, h0 })}`);
+    console.log(`smoke: PBI-52 parry window ticks default=${wDef} | URL pyWindow=0.2 pyEarly=0.1 -> ${wUrl} | slider pyEarly=0.3 -> ${wSl.w} (query ${wSl.q}) | hurt hitStop steps default=${hDef.stopped} gfHurtHitStop=8 -> ${h8.stopped} =0 -> ${h0.stopped} (hurtTick ${hDef.hurtTick}/${h8.hurtTick}/${h0.hurtTick})`);
+    await sp.close();
   }
   // PBI-51: 層 guardFx（受けの手応え）。4 種（弾き・ジャスト回避・パリィ・吸収）を実戦で起こし、受けた tick + FXT で止めて
   // 発音要求数・火花数・表示中の火花・閃光を測る（tick 固定）。ON = 各 1 回・火花 = GUARD_FX の数、OFF = 0（受けの結果は同じ）。
@@ -1211,11 +1274,21 @@ try {
     await wp.goto(`${pathToFileURL(html).href}?hitFeedback=1`);
     await wp.waitForTimeout(300);
     const trSword = await wp.evaluate(() => window.__gfl.trailOuter);
-    await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&hitFeedback=1`);
-    await wp.waitForTimeout(300);
-    await wp.keyboard.press('Space');
-    await wp.waitForTimeout(450); // PBI-38a: 予備動作（greatswordWindup）の後に振る
-    const tr = await wp.evaluate(() => ({ outer: window.__gfl.trailOuter, n: window.__gfl.trail }));
+    // PBI-52 (2): 壁時計の待ち（450ms）ではなく、振り始め（予備動作 greatswordWindup の後）から TRAIL_TICKS tick で止めて測る（固定クロック）
+    await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&hitFeedback=1&fixedClock=1`);
+    const TRAIL_TICKS = 24;
+    const tr = await wp.evaluate((n) => new Promise((res) => {
+      const g = window.__gfl; const t0 = performance.now();
+      g.pauseSwingTicks = n;
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
+      const f = () => {
+        if (g.simPaused) { g.freezeFx = true; return res({ outer: g.trailOuter, n: g.trail, start: g.swingStartTick, tick: g.tick }); }
+        if (performance.now() - t0 > 5000) return res({ outer: 0, n: 0, timeout: true });
+        requestAnimationFrame(f);
+      };
+      f();
+    }), TRAIL_TICKS);
+    console.log(`smoke: PBI-52 greatsword trail @swing+${tr.tick - tr.start} tick (start ${tr.start}) outer=${tr.outer?.toFixed(3)} segments=${tr.n}`);
     await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-trail.png') });
     if (!(tr.outer > trSword) || !(tr.n > 0)) errors.push(`大剣の軌跡が大剣の寸法にならない sword=${trSword} greatsword=${JSON.stringify(tr)}`);
     // PBI-38a: 大剣の振り始めの重さ。tick 固定（1/60 s）で combat.update を直接回して決定的に測る:
@@ -1888,7 +1961,24 @@ try {
     if (lay.list.bottom > lay.vh || lay.toggle.bottom > lay.vh) errors.push(`960x540 で層列・調整値ボタンが下端からはみ出す ${JSON.stringify(lay)}`);
     // PBI-33: はみ出す時は下端にフェード（スクロールの目印）。下端まで送るとフェードが上端に移る
     if (lay.scroll && lay.fade !== 'bottom') errors.push(`960x540 で層列がはみ出すのにスクロールの目印がない fade=${lay.fade}`);
+    // PBI-52 (3): 960x540 で防御系グループ（2 列目。既定は閉じる）を開くと、防御系の層が列のスクロールなしで全部見える。層ボタンごとに、画面内かつ自分の列の表示範囲内か
+    const grp0 = await hp.evaluate(() => { const b = document.querySelector('button[data-option="defenseGroup"]'); return { text: b.textContent, parryShown: document.querySelector('button[data-layer="parry"]').style.display !== 'none' }; });
+    await hp.click('button[data-option="defenseGroup"]');
+    const cols = await hp.evaluate(() => {
+      const vis = [...document.querySelectorAll('button[data-layer]')].map((b) => {
+        const r = b.getBoundingClientRect(); const pr = b.parentElement.getBoundingClientRect();
+        return { id: b.dataset.layer, col: b.parentElement.dataset.panel, ok: r.top >= pr.top - 1 && r.bottom <= pr.bottom + 1 && r.bottom <= innerHeight && r.left >= 0 };
+      });
+      const d = document.querySelector('[data-panel="layersDefense"]').getBoundingClientRect();
+      return { vis, def: { left: Math.round(d.left), right: Math.round(d.right), bottom: Math.round(d.bottom) } };
+    });
+    const hidden = cols.vis.filter((v) => !v.ok).map((v) => v.id);
+    const defIds = ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx'];
+    const defBad = defIds.filter((id) => { const v = cols.vis.find((x) => x.id === id); return !v || !v.ok || v.col !== 'layersDefense'; });
+    if (defBad.length || grp0.parryShown) errors.push(`PBI-52 960x540 で防御系グループを開いても防御系の層が 2 列目に見えない/閉じていても出ている ${JSON.stringify({ grp0, defBad, cols })}`);
+    console.log(`smoke: PBI-52 960x540 defense group "${grp0.text}" closed (parry shown=${grp0.parryShown}) -> opened column=${JSON.stringify(cols.def)} visible ${cols.vis.length - hidden.length}/${cols.vis.length} (scroll-hidden: ${hidden.join(',') || 'none'}) -> screenshots/smoke-layers-pc-540.png`);
     await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-pc-540.png') });
+    await hp.click('button[data-option="defenseGroup"]'); // 閉じて元の配置に戻す（以降の計測は従来どおり）
     if (lay.scroll) {
       const endFade = await hp.evaluate(async () => {
         const l = document.querySelector('[data-panel="layers"]'); l.scrollTop = l.scrollHeight;

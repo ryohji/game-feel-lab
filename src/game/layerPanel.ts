@@ -49,6 +49,35 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     maxHeight: P.listMaxHeight, minHeight: '0', flex: '0 1 auto', overflowY: 'auto',
     touchAction: 'pan-y', pointerEvents: 'none',
   });
+  // PBI-52: PC 幅では防御系の層を左の 2 列目へ（960x540 で列の 13 件目以降が隠れないように）。スマホ幅は 1 列（従来の順）
+  const list2 = document.createElement('div');
+  list2.dataset.panel = 'layersDefense';
+  Object.assign(list2.style, {
+    display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end',
+    maxHeight: P.listMaxHeight, minHeight: '0', flex: '0 1 auto', overflowY: 'auto',
+    touchAction: 'pan-y', pointerEvents: 'none',
+  });
+  const cols = document.createElement('div');
+  Object.assign(cols.style, {
+    display: 'flex', flexDirection: 'row', gap: P.gap, alignItems: 'flex-start',
+    minHeight: '0', flex: '0 1 auto', pointerEvents: 'none',
+  });
+  const defenseBtns: HTMLButtonElement[] = [];
+  let groupOpen = P.defenseGroupDefaultOpen;
+  const groupToggle = document.createElement('button');
+  groupToggle.type = 'button';
+  groupToggle.dataset.option = 'defenseGroup';
+  Object.assign(groupToggle.style, btnStyle(), { flexShrink: '0' });
+  list2.appendChild(groupToggle);
+  let firstOption: HTMLButtonElement | null = null;
+  /** 防御系の層ボタンを幅に合わせて置き直す（PC: 2 列目、スマホ: 層列の最後の層の後 = 部品ボタンの前） */
+  const placeColumns = () => {
+    const mobile = mq.matches;
+    for (const b of defenseBtns) {
+      if (mobile) list.insertBefore(b, firstOption);
+      else list2.appendChild(b);
+    }
+  };
   // スマホ幅だけ出す「層 ▲/▼」: 層・部品ボタン列を 1 タップで折りたたむ
   const mq = mobileQuery();
   let layersOpen = M.layersDefaultOpen;
@@ -65,10 +94,15 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     const hide = tuningOpen || (mobile && !layersOpen);
     for (const b of buttons) b.style.display = hide ? 'none' : '';
     list.style.display = hide ? 'none' : 'flex';
+    list2.style.display = hide || mobile ? 'none' : 'flex';
+    groupToggle.textContent = groupOpen ? P.defenseGroupLabels.open : P.defenseGroupLabels.closed;
+    groupToggle.setAttribute('aria-expanded', String(groupOpen));
+    if (!mobile && !groupOpen) for (const b of defenseBtns) b.style.display = 'none';
     paintFade();
   };
+  groupToggle.addEventListener('click', () => { groupOpen = !groupOpen; paintButtons(); groupToggle.blur(); });
   layersToggle.addEventListener('click', () => { layersOpen = !layersOpen; paintButtons(); layersToggle.blur(); });
-  mq.addEventListener('change', paintButtons);
+  mq.addEventListener('change', () => { placeColumns(); paintButtons(); });
   box.appendChild(layersToggle);
   for (const def of LAYERS) {
     const btn = document.createElement('button');
@@ -91,6 +125,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     paint();
     buttons.push(btn);
     list.appendChild(btn);
+    if (P.defenseColumn.includes(def.id)) defenseBtns.push(btn);
   }
   for (const opt of options) {
     const btn = document.createElement('button');
@@ -106,8 +141,12 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     btn.addEventListener('click', () => { opt.onClick(); btn.textContent = opt.label(); btn.blur(); });
     buttons.push(btn);
     list.appendChild(btn);
+    firstOption ??= btn;
   }
-  box.appendChild(list);
+  cols.appendChild(list2);
+  cols.appendChild(list);
+  box.appendChild(cols);
+  placeColumns();
   // スクロールの目印（PBI-33）: 続きがある側の端をフェードさせる。スクロール・リサイズ・開閉で塗り直す
   const paintFade = () => {
     const more = list.scrollHeight - list.clientHeight;

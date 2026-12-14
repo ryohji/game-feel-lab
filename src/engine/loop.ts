@@ -8,6 +8,8 @@ export interface LoopCallbacks {
   render: (alpha: number) => void;
   /** 時間の倍率（省略 = 1）。1 未満で step の頻度を落とす（ジャスト回避のスロー。PBI-42）。dt は固定のまま */
   timeScale?: () => number;
+  /** true: 壁時計を読まず 1 フレーム = dt として進める（固定クロック。PBI-52） */
+  fixedClock?: boolean;
 }
 
 export function startLoop(cb: LoopCallbacks): () => void {
@@ -17,7 +19,8 @@ export function startLoop(cb: LoopCallbacks): () => void {
   let raf = 0;
 
   const frame = (now: number) => {
-    acc += Math.min((now - last) / 1000, dt * LOOP.maxStepsPerFrame) * (cb.timeScale?.() ?? 1);
+    const elapsed = cb.fixedClock ? dt : Math.min((now - last) / 1000, dt * LOOP.maxStepsPerFrame);
+    acc += elapsed * (cb.timeScale?.() ?? 1);
     last = now;
     while (acc >= dt) {
       cb.update(dt);

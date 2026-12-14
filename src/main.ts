@@ -88,7 +88,7 @@ const enemyById = (id: string | null) => (id === null ? null : enemies.find((e) 
 Object.assign(window, { __tapAttack: tapAttack, __combat: combat });
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, attackFacing: 0, hitShape: '', weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0, bodyFacing: 0, turnTicks: -1, momentumSpeed: 0, momentumStep: 0, tick: 0, hurtCount: 0, hurtTick: -1, hurtStunned: 0, hurtInvuln: 0, hurtPushed: 0, hurtLean: 0, hp: 0, defState: 'idle', evades: 0, guards: 0, defCancels: 0, defBuffered: 0, defCancelTicks: -1, swingStartTick: -1, swingEndTick: -1, hurtCancels: 0, pauseSwingTicks: 0, simPaused: false, justEvades: 0, justTick: -1, justLead: -1, evadeInvulnTicks: 0, evadeInvuln: 0, evadeDodged: 0, slowSteps: 0, timeScale: 1, ghosts: 0, bounces: 0, bounceAngle: -1, bounceEnemy: '', guardBlocked: 0, stepBudget: -1, pauseAtTick: -1, defJudgeTicks: -1, defJudge: '', evadeTick: -1, bounceTick: -1, playerHitTick: -1, slowHitStopSteps: 0, parries: 0, parryTick: -1, parryLead: -1, parryWindow: 0, counterSwings: 0, counterHits: 0, parrySlowSteps: 0, lastHitDamage: 0, lastHitBase: 0 };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, attackFacing: 0, hitShape: '', weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0, bodyFacing: 0, turnTicks: -1, momentumSpeed: 0, momentumStep: 0, tick: 0, hurtCount: 0, hurtTick: -1, hurtStunned: 0, hurtInvuln: 0, hurtPushed: 0, hurtLean: 0, hurtLeanPeak: 0, hp: 0, defState: 'idle', evades: 0, guards: 0, defCancels: 0, defBuffered: 0, defCancelTicks: -1, swingStartTick: -1, swingEndTick: -1, hurtCancels: 0, pauseSwingTicks: 0, simPaused: false, justEvades: 0, justTick: -1, justLead: -1, evadeInvulnTicks: 0, evadeInvuln: 0, evadeDodged: 0, slowSteps: 0, timeScale: 1, ghosts: 0, bounces: 0, bounceAngle: -1, bounceEnemy: '', guardBlocked: 0, stepBudget: -1, pauseAtTick: -1, defJudgeTicks: -1, defJudge: '', evadeTick: -1, bounceTick: -1, playerHitTick: -1, slowHitStopSteps: 0, parries: 0, parryTick: -1, parryLead: -1, parryWindow: 0, counterSwings: 0, counterHits: 0, parrySlowSteps: 0, lastHitDamage: 0, lastHitBase: 0 };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -197,6 +197,10 @@ const defenseButton = createDefenseButton(app);
 input.bindDefenseButton(defenseButton.el);
 onWeaponChange((w) => { if (!combat.isSwinging) player.setWeaponModel(w.model); });
 let lastRender = performance.now();
+/** 固定クロック（PBI-52。smoke の計測用）: 1 フレーム = fixedDt。演出の realDt も fixedDt */
+const fixedClock = new URLSearchParams(window.location.search).get(LOOP.fixedClockUrlKey) === '1';
+/** のけぞりの傾きの最大値（被弾ごとに測り直す。描画で拾うので smoke が後から読んでも同じ値） */
+let leanPeakCount = 0;
 let pendingAttack = false;
 /** ヒットストップ中に溜めた攻撃入力の狙い（敵タップ） */
 let pendingTarget: string | null = null;
@@ -370,7 +374,7 @@ startLoop({
   },
   render: () => {
     const now = performance.now();
-    const realDt = Math.min((now - lastRender) / 1000, LOOP.fixedDt * LOOP.maxStepsPerFrame);
+    const realDt = fixedClock ? LOOP.fixedDt : Math.min((now - lastRender) / 1000, LOOP.fixedDt * LOOP.maxStepsPerFrame);
     lastRender = now;
     if (!debug.freezeFx) sparks.update(realDt);
     debug.sparks = sparks.active;
@@ -395,6 +399,8 @@ startLoop({
     debug.ghosts = justEvade.ghostCount;
     defenseButton.update(defense.on, defense.state, defense.holdProgress);
     debug.hurtLean = hurt.lean;
+    if (hurt.count !== leanPeakCount) { leanPeakCount = hurt.count; debug.hurtLeanPeak = 0; }
+    debug.hurtLeanPeak = Math.max(debug.hurtLeanPeak, hurt.lean);
     shockwave.removeCamera(camera);
     view.update(realDt);
     shake.update(realDt);
@@ -410,4 +416,5 @@ startLoop({
     renderer.render(scene, camera);
   },
   timeScale: () => Math.min(justEvade.timeScale(hitStop.active), parry.timeScale(hitStop.active)),
+  fixedClock,
 });

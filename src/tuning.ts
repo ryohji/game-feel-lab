@@ -5,6 +5,12 @@ export const LOOP = {
   fixedDt: 1 / 60,
   /** 1 フレームで処理する最大ステップ数（スパイラル・オブ・デス防止） */
   maxStepsPerFrame: 5,
+  /**
+   * 固定クロック（PBI-52。smoke の計測用）: URL に `fixedClock=1` があると、1 描画フレーム = fixedDt 秒として進める
+   * （壁時計を読まない。描画側の演出 realDt も fixedDt）。負荷でフレームが落ちてもゲーム時間が遅れるだけで tick ごとの値は同じになる。
+   * 既定（キーなし）は従来どおり壁時計
+   */
+  fixedClockUrlKey: 'fixedClock',
 };
 
 export const CAMERA = {
@@ -662,6 +668,14 @@ export const LAYER_PANEL = {
   scrollFade: '40px',
   /** 端まで何 px 以内なら「続きなし」としてフェードを消すか（小数スクロール位置の誤差よけ） */
   scrollEndSlackPx: 2,
+  /**
+   * 防御系の層の 2 列目（PBI-52）: PC 幅（MOBILE_PANEL.maxWidth より広い）では、これらの層ボタンを層列の左にもう 1 列（開閉式のグループ）で並べる
+   * （960x540 で層列 13 件目以降の防御系が隠れないように）。スマホ幅は 1 列のまま（層 ▼ の中、従来の順）
+   */
+  defenseColumn: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx'] as readonly string[],
+  /** 2 列目の開閉ボタン（2 列目の先頭）。既定は閉じる（画面右上の敵・タップ攻撃の領域を空ける）。開くと防御系の層が縦に並ぶ */
+  defenseGroupLabels: { open: '防御系 ▲', closed: '防御系 ▼' },
+  defenseGroupDefaultOpen: false,
 };
 
 export const HUD = {
@@ -1163,11 +1177,11 @@ export const PARRY = {
 export const CHARGE_COUNTER = {
   /** 溜め段階の数（溜め上限を等分）。スライダーなし */
   stages: 3,
-  /** 受けるたびに進める段数（溜め上限 × boostStages / stages 秒を足す） */
+  /** 受けるたびに進める段数（溜め上限 × boostStages / stages 秒を足す）。スライダー ccBoost */
   boostStages: 2,
   /** 吸収のヒットストップ (step) */
   absorbHitStopSteps: 4,
-  /** 返し技の判定範囲の倍率・ダメージ倍率・必ず当たる距離 (m) */
+  /** 返し技の判定範囲の倍率（スライダー ccRangeMul）・ダメージ倍率・必ず当たる距離 (m) */
   rangeMul: 1.5,
   damageMul: 1.8,
   magnetRange: 4.0,
@@ -1179,7 +1193,7 @@ export const CHARGE_COUNTER = {
  * 実被弾（敵の攻撃がプレイヤーに当たった）にもヒットストップ hurtHitStopSteps を出す（スローとの重なりは JUST_EVADE の規則どおり）。
  */
 export const GUARD_FX = {
-  /** 実被弾のヒットストップ (step)。0 で出さない */
+  /** 実被弾のヒットストップ (step)。0 で出さない。スライダー gfHurtHitStop */
   hurtHitStopSteps: 4,
   /** 火花の発生位置: プレイヤー→敵の線上の割合（0 = プレイヤー、1 = 敵）と高さ (m。HIT_SPARK.offsetY に足す) */
   sparkAlong: 0.5,
@@ -1237,6 +1251,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'pyEarly', label: 'パリィ 窓の手前上乗せ(s)', target: PARRY, key: 'earlyExtra', min: 0, max: 0.4, step: 0.02 },
   { id: 'pyHitStop', label: 'パリィ ヒットストップ(step)', target: PARRY, key: 'hitStopSteps', min: 0, max: 20, step: 1 },
   { id: 'pySlowScale', label: 'パリィ スロー倍率', target: PARRY, key: 'slowScale', min: 0.1, max: 1, step: 0.05 },
+  { id: 'ccBoost', label: '溜め返し 段階の進み(段)', target: CHARGE_COUNTER, key: 'boostStages', min: 0, max: 3, step: 1 },
+  { id: 'ccRangeMul', label: '溜め返し 範囲倍率', target: CHARGE_COUNTER, key: 'rangeMul', min: 1, max: 3, step: 0.1 },
+  { id: 'gfHurtHitStop', label: '実被弾 ヒットストップ(step)', target: GUARD_FX, key: 'hurtHitStopSteps', min: 0, max: 12, step: 1 },
   { id: 'pyCounterTime', label: 'パリィ 反撃猶予(s)', target: PARRY, key: 'counterTime', min: 0, max: 2, step: 0.05 },
   { id: 'pyDamageMul', label: 'パリィ 反撃ダメージ倍率', target: PARRY, key: 'damageMul', min: 1, max: 5, step: 0.1 },
   { id: 'gbKnockDist', label: '弾き 敵ノックバック距離(m)', target: GUARD_BOUNCE, key: 'knockbackDistance', min: 0, max: 4, step: 0.1 },
