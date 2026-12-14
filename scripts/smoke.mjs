@@ -659,7 +659,8 @@ try {
     // 揺れ止め（S020 QA）: 押している間は毎フレーム背景を見て満ち表示を 1 度でも出したかで判定する。
     // PBI-55a: 待ちを tick で数え（fixedClock）、押下中の被弾で途切れないよう敵 AI を止め、押してから満ちるまでの tick と % を出す
     await mp.evaluate(() => { window.__gfl.simPaused = false; if (window.__ai.enabled) window.__ai.toggle(); });
-    await mp.evaluate(() => new Promise((res) => { const g = window.__gfl; const t0 = g.tick; const f = () => (g.defState === 'idle' || g.tick >= t0 + window.__smokeTicks.holdFillWaitMax ? res() : (window.__smokeRaf || requestAnimationFrame)(f)); f(); }));
+    // S024 QA: tick 送り後は被弾直後（操作不能中）に押してしまい、押下が捨てられて満ちない。操作不能が明けるまで tick を進めてから押す
+    await mp.evaluate(() => new Promise((res) => { const g = window.__gfl; const t0 = g.tick; const f = () => ((g.defState === 'idle' && !g.hurtStunned) || g.tick >= t0 + window.__smokeTicks.holdFillWaitMax ? res() : (window.__smokeRaf || requestAnimationFrame)(f)); f(); }));
     await mp.evaluate((s) => {
       const g = window.__gfl;
       window.__holdFillSeen = '';
