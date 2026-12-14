@@ -3043,7 +3043,7 @@ try {
         const after = await dists();
         const end = await wp.evaluate(() => ({ hits: window.__gfl.hits, binds: window.__combat.binds, swings: window.__gfl.swings, shape: window.__gfl.hitShape, bind: window.__combat.lastBind, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', holdMoves: window.__layers.isOn('holdMoves'), pull: window.__tuning.get('whipPullDistance') }));
         const r2 = (x) => Math.round(x * 100) / 100;
-        return { before, after, hits: end.hits - st.h0, binds: end.binds - st.b0, swings: end.swings - st.s0, shape: end.shape, pulled: end.bind ? r2(end.bind.pulled) : -1, hudOk: end.hud === `hits: ${end.hits}`, holdMoves: end.holdMoves, pull: end.pull };
+        return { before, after, hits: end.hits - st.h0, binds: end.binds - st.b0, swings: end.swings - st.s0, shape: end.shape, pulled: end.bind && end.binds > st.b0 ? r2(end.bind.pulled) : -1, hudOk: end.hud === `hits: ${end.hits}`, holdMoves: end.holdMoves, pull: end.pull };
       };
       const fmt = (x) => `${x.shape} binds ${x.binds} hits ${x.hits} pulled ${x.pulled}m dist ${x.before.join('/')} -> ${x.after.join('/')}m`;
       await wp.goto(`${pathToFileURL(html).href}?weapon=whip&hitFeedback=0&softAim=0`);
