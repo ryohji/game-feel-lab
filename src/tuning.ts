@@ -43,6 +43,12 @@ export const SMOKE_TICKS = {
   untilDefaultTicks: 1800,
   /** PBI-55c: tick 送りで続けて押す 2 つの入力を同じ tick に入れないための間（先の入力を 1 step 進めてから次を押す。旧: 呼び出しの間に流れた数フレーム） */
   inputLead: 1,
+  /** PBI-55d: 層4 ズーム節で OFF のヒット後にズームを採る tick 数（旧 壁時計 900ms 分の rAF） */
+  zoomOffSample: 54,
+  /** PBI-55d: 層4 ズーム節で ON のヒット後にズームを採る tick 数（旧 壁時計 1000ms 分の rAF）。寄り→保持→戻りが収まる長さ */
+  zoomOnSample: 60,
+  /** PBI-55d: 層を OFF にしてから __gfl を読むまでの tick 数（tick 送りでは __gfl の写しが step でだけ更新される。旧: 呼び出しの間に流れた数フレーム） */
+  offRead: 1,
 };
 
 /** smoke の流し方（PBI-55b）。window.__smokeRun で smoke から読む。ゲームの挙動には使わない */

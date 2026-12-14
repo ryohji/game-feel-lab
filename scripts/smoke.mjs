@@ -94,7 +94,8 @@ try {
     await p.close();
   }
   T(async () => {
-  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  // PBI-55d: 層4 ズーム・ダメージ数字・コンボ表示の壁時計の待ち/採取を tick 送りに（並列でも同じ tick で採る）
+  const page = tickify(await browser.newPage({ viewport: { width: 960, height: 540 } }));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(pathToFileURL(html).href);
@@ -201,29 +202,27 @@ try {
     await page.keyboard.press('Space');
     const shook2 = await page.waitForFunction(() => window.__gfl.shake > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
     await page.evaluate(() => window.__layers.set('cameraShake', false));
+    await page.waitTicks(smokeTicks.offRead); // PBI-55d: tick 送り中の __gfl の写しは step でだけ更新される。OFF の次の 1 tick で読む
     const off = await page.evaluate(() => ({ shake: window.__gfl.shake, trauma: window.__shake.trauma, dev: window.__shake.deviation() }));
     if (!shook2) errors.push('OFF 確認用のヒットでカメラが揺れない');
     if (off.shake !== 0 || off.trauma !== 0 || off.dev > 1e-6) errors.push(`層3a OFF でカメラが基準に戻らない ${JSON.stringify(off)}`);
     console.log(`smoke: cameraShake shook=${shook} settled=${settled} offDev=${off.dev}`);
     // 層4 カメラアングル（微ズーム）: OFF ならヒットしても zoom 1 のまま → ON で剣の一回転斬りのヒットで 0 から立ち上がり → 戻って 0 → 寄り中に OFF で即 0
     await page.waitForTimeout(300);
-    const zoomSample = () => page.evaluate(() => new Promise((done) => {
-      const vals = []; const t0 = performance.now();
-      const tick = () => { vals.push(window.__gfl.zoom); if (performance.now() - t0 < 900) requestAnimationFrame(tick); else done(vals); };
+    // PBI-55d: 押した直後（未 step）から n tick 分、1 tick ごとに zoom を採る（旧: 壁時計 900/1000ms の rAF。並列で 1 本目が既に寄っていて落ちた）
+    const zoomSample = (n) => page.evaluate((n) => new Promise((done) => {
+      const vals = []; let k = 0;
+      const tick = () => { vals.push(window.__gfl.zoom); if (k++ < n) window.__smokeRaf(tick); else done(vals); };
       tick();
-    }));
+    }), n);
     await page.keyboard.press('Space');
-    const zOffVals = await zoomSample();
+    const zOffVals = await zoomSample(smokeTicks.zoomOffSample);
     if (zOffVals.some((v) => v !== 0)) errors.push(`層4 OFF なのにズームした max=${Math.max(...zOffVals)}`);
     await page.click('button[data-layer="cameraAngle"]');
     if (!(await L()).cameraAngle) errors.push('トグルクリックで cameraAngle が ON にならない');
     const z0 = await page.evaluate(() => ({ zoom: window.__gfl.zoom }));
     await page.keyboard.press('Space');
-    const zv = await page.evaluate(() => new Promise((done) => {
-      const vals = []; const t0 = performance.now();
-      const tick = () => { const v = window.__gfl.zoom; vals.push(v); if (performance.now() - t0 < 1000) requestAnimationFrame(tick); else done(vals); };
-      tick();
-    }));
+    const zv = await zoomSample(smokeTicks.zoomOnSample);
     const zPeak = Math.max(...zv);
     const zPeakIdx = zv.indexOf(zPeak);
     const zEnd = zv[zv.length - 1];
@@ -239,6 +238,7 @@ try {
     if (zoomed) await page.screenshot({ path: resolve(root, 'screenshots/smoke-camera-zoom.png') });
     await page.evaluate(() => { window.__gfl.freezeFx = false; });
     await page.evaluate(() => window.__layers.set('cameraAngle', false));
+    await page.waitTicks(smokeTicks.offRead); // PBI-55d: tick 送り中の __gfl の写しは step でだけ更新される。OFF の次の 1 tick で読む
     const zOff = await page.evaluate(() => window.__gfl.zoom);
     if (zOff !== 0) errors.push(`層4 OFF でズームが即 0 に戻らない ${zOff}`);
     console.log(`smoke: cameraAngle zoom peak=${zPeak.toFixed(3)} at frame ${zPeakIdx}/${zv.length} end=${zEnd} off=${zOff} shot=${zoomed}`);
@@ -259,6 +259,7 @@ try {
     await page.keyboard.press('Space');
     const popped2 = await page.waitForFunction(() => window.__gfl.damageNumbers > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
     await page.evaluate(() => window.__layers.set('uiFeedback', false));
+    await page.waitTicks(smokeTicks.offRead); // PBI-55d: tick 送り中の __gfl の写しは step でだけ更新される。OFF の次の 1 tick で読む
     const dnOff = await page.evaluate(() => window.__gfl.damageNumbers);
     if (!popped2) errors.push('OFF 確認用のヒットでダメージ数字が出ない');
     if (dnOff !== 0) errors.push(`層3b OFF でダメージ数字が消えない n=${dnOff}`);
@@ -279,6 +280,7 @@ try {
     await page.keyboard.press('Space');
     const comboShown2 = await page.waitForFunction(() => window.__gfl.combo > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
     await page.evaluate(() => window.__layers.set('uiCombo', false));
+    await page.waitTicks(smokeTicks.offRead); // PBI-55d: tick 送り中の __gfl の写しは step でだけ更新される。OFF の次の 1 tick で読む
     const comboOff = await page.evaluate(() => ({ n: window.__gfl.combo, disp: document.querySelector('[data-ui="combo"]').style.display }));
     if (!comboShown2) errors.push('OFF 確認用のヒットでコンボが出ない');
     if (comboOff.n !== 0 || comboOff.disp !== 'none') errors.push(`層3b コンボ OFF で消えない ${JSON.stringify(comboOff)}`);
@@ -742,8 +744,12 @@ try {
     // opt.inject > 0: ジャストの直後（スロー中）にヒットストップ inject step を足し、スローとヒットストップの重なりの step 数を測る
     const jeRun = (opt) => jp.evaluate((opt) => new Promise((res) => {
       let fired = false; let injected = false; let tInj = 0; let hsMs = -1; let s0 = 0; let stop0 = 0; let slowStart = -1; let slowMs = -1; let maxGhosts = 0;
-      const t0 = performance.now();
+      // PBI-55d: 時刻はフレーム数（?fixedClock=1 の __smokeRaf 1 回 = 1 フレーム = LOOP.fixedDt 秒）から ms に換算（旧: performance.now の壁時計）
+      let frames = -1;
+      const now = () => frames / window.__smokeTicks.ticksPerMs;
+      const t0 = now();
       const f = () => {
+        frames++;
         const g = window.__gfl; const p = window.__player.position;
         if (!fired) {
           const t = window.__ai.threats().find((x) => x.phase === 'telegraph' && x.startsIn <= 0.12 && Math.hypot(p.x - x.x, p.z - x.z) <= x.reach);
@@ -760,15 +766,15 @@ try {
           } else {
             const slowing = window.__justEvade.slowing;
             maxGhosts = Math.max(maxGhosts, g.ghosts);
-            if (slowing && slowStart < 0) slowStart = performance.now();
-            if (opt.inject > 0 && slowing && !injected) { injected = true; window.__hitStop.add(opt.inject); tInj = performance.now(); }
-            if (injected && hsMs < 0 && !window.__hitStop.active) hsMs = performance.now() - tInj;
-            if (slowStart >= 0 && !slowing && slowMs < 0) slowMs = performance.now() - slowStart;
+            if (slowing && slowStart < 0) slowStart = now();
+            if (opt.inject > 0 && slowing && !injected) { injected = true; window.__hitStop.add(opt.inject); tInj = now(); }
+            if (injected && hsMs < 0 && !window.__hitStop.active) hsMs = now() - tInj;
+            if (slowStart >= 0 && !slowing && slowMs < 0) slowMs = now() - slowStart;
             if (g.justEvades > 0 && slowMs >= 0 && (opt.inject === 0 || hsMs >= 0)) return res({ fired, justs: g.justEvades, slowSteps: g.slowSteps - s0, slowHitStop: g.slowHitStopSteps, stopped: g.stoppedSteps - stop0, hsMs, slowMs, maxGhosts });
           }
         }
-        if (performance.now() - t0 > 10000) return res({ fired, timeout: true });
-        (window.__smokeRaf || requestAnimationFrame)(f);
+        if (now() - t0 > 10000) return res({ fired, timeout: true });
+        window.__smokeRaf(f);
       };
       f();
     }), opt);
@@ -795,8 +801,8 @@ try {
     // (4) スロー中にヒットストップ INJ step（被弾/ヒットのヒットストップ相当）を重ねる。規則: 止まる step は通常速度、その間スロー時計は止まる
     //     = スローの step 数は重ならない時と同じ（±1）、止めた step はすべてスロー中に数えられ、止まっていた実時間は INJ/60 s 前後（スロー倍率で伸びない）
     const INJ = 6;
-    const base = await jeTry('justEvade=1', { shotAt: 0, inject: 0 }, (r) => r.justs === 1);
-    const ovl = await jeTry('justEvade=1', { shotAt: 0, inject: INJ }, (r) => r.justs === 1);
+    const base = await jeTry('justEvade=1&fixedClock=1', { shotAt: 0, inject: 0 }, (r) => r.justs === 1);
+    const ovl = await jeTry('justEvade=1&fixedClock=1', { shotAt: 0, inject: INJ }, (r) => r.justs === 1);
     const slowedMs = (INJ / 60 / 0.35) * 1000;
     const wantSlow = Math.ceil((0.35 * 0.35) / (1 / 60) - 1e-6); // JUST_EVADE.slowTime * slowScale を step に切り上げ = 8
     if (!base || base.timeout || !ovl || ovl.timeout || base.slowSteps !== wantSlow || ovl.slowSteps !== wantSlow || ovl.stopped !== INJ || ovl.slowHitStop !== INJ || !(ovl.hsMs < slowedMs * 0.8)) errors.push(`PBI-50 スローとヒットストップの重なりが規則どおりでない ${JSON.stringify({ base, ovl, wantSlow, slowedMs })}`);
@@ -2126,7 +2132,7 @@ try {
     }
   });
   T(async () => {
-    const { wp, W } = await weaponPage(false);
+    const { wp, W } = await weaponPage(true); // PBI-55d: 二刀の span/trails・剣舞の間を tick 送りに（旧: 壁時計）
     const q = await qRes;
     if (!q) return;
     const { w0, w1 } = q;
@@ -2159,9 +2165,10 @@ try {
             const log = [];
             window.__twinLog = log; // 前の計測の tick は自分の log にだけ書く（混ざらない）
             const h0 = window.__gfl.hits;
-            const t0 = performance.now();
-            const tick = () => { if (window.__gfl.hits !== h0 + log.length) log.push(performance.now() - t0); if (window.__twinLog === log && performance.now() - t0 < 3000) requestAnimationFrame(tick); };
-            requestAnimationFrame(tick);
+            // PBI-55d: 拍の時刻は __gfl.tick を ms に換算（1 tick = LOOP.fixedDt 秒）。同期フレームでも取りこぼさないよう __smokeEach で毎フレーム見る
+            const t0 = window.__gfl.tick;
+            const ms = () => (window.__gfl.tick - t0) / window.__smokeTicks.ticksPerMs;
+            window.__smokeEach(() => { if (window.__twinLog !== log) return false; if (window.__gfl.hits !== h0 + log.length) log.push(ms()); return ms() < 3000; });
             return { h0, s0: window.__gfl.swings, inR, n: window.__tuning.get('twinHitCount'), dt: window.__tuning.get('twinHitInterval') };
           });
           await wp.keyboard.press('Space');
@@ -2208,9 +2215,9 @@ try {
             const log = [];
             window.__comboLog = log;
             let s0 = window.__gfl.swings;
-            const t0 = performance.now();
-            const tick = () => { if (window.__gfl.swings !== s0) { s0 = window.__gfl.swings; log.push(window.__gfl.attackStep); } if (window.__comboLog === log && performance.now() - t0 < 6000) requestAnimationFrame(tick); };
-            requestAnimationFrame(tick);
+            // PBI-55d: tick 送りでも振りの切り替わりを取りこぼさないよう __smokeEach で毎フレーム見る（上限は tick を ms に換算）
+            const t0 = window.__gfl.tick;
+            window.__smokeEach(() => { if (window.__comboLog !== log) return false; if (window.__gfl.swings !== s0) { s0 = window.__gfl.swings; log.push(window.__gfl.attackStep); } return (window.__gfl.tick - t0) / window.__smokeTicks.ticksPerMs < 6000; });
             return { h0: window.__gfl.hits, stop0: window.__gfl.stoppedSteps, t0 };
           });
           await wp.keyboard.press('Space');
