@@ -5,6 +5,7 @@
 // motion.charge のある武器（ハンマー）は押している間だけ溜まり（上限 windup）、離すと振る。最小溜め未満で離したら最小溜めまで待つ。
 // 強さ（power）= minPower〜1 をダメージに掛け、hit イベントに載せる。charge.layer（'hammerCharge'）が OFF なら自動 windup（強さ 1・hit に載せない）。
 // 層 attackFacingLock（PBI-36）ON なら攻撃の向きは 1 段目の開始時に固定し、連携の段もその向き（移動入力では回らない）。
+// 剣・大剣は層 comboChain ON の時だけ chain を持つ（PBI-40a。weapons/combo.ts）。
 // chain を持たない武器（剣・大剣・ハンマー）は従来どおり 1 段・硬直 0・振りの途中の入力は無視。
 // chain.step の層が ON（槍の 'spearStep'）なら: 先行入力は inputBuffer 秒で失効、硬直の残りが cancelWindow 以下で
 // 先行入力があれば硬直を切り上げて次の段へ、backstep の段は振り終わりに後方へ退く。層 OFF なら 14a と同じ。
@@ -191,6 +192,11 @@ export class Combat {
   }
 
   /** 今（または直前）の段の判定形状（'line' | 'arc'。まだ振っていなければ ''） */
+  /** 今の段の掃く角度（ラジアン。負 = 逆向き。PBI-40a の smoke 用） */
+  get stepArc(): number {
+    return this.step?.motion.arc ?? 0;
+  }
+
   get hitShapeKind(): string {
     return this.step?.hitShape.kind ?? '';
   }
@@ -732,7 +738,7 @@ export class Combat {
     this.checkHits(local, 1, this.startAngle + this.beat * perBeat, period);
   }
 
-  /** base から反時計回りに swept 掃いた範囲（period ごとに繰り返す）と判定形状に入る敵に当てる */
+  /** base から反時計回りに swept 掃いた範囲（負なら時計回り）（period ごとに繰り返す）と判定形状に入る敵に当てる */
   private checkHits(swept: number, extend: number, base = this.startAngle, period = TAU): void {
     if (!this.step) return;
     const p = this.player.position;
@@ -753,8 +759,10 @@ export class Combat {
       } else if (shape.kind === 'arc') {
         if (Math.hypot(ux, uy) > shape.radius * scale) continue;
         const a = Math.atan2(uy, ux);
-        const offset = (((a - base) % period) + period) % period;
-        if (offset > swept) continue;
+        // 逆向きの振り（arc < 0。剣のコンボの返し PBI-40a）は掃き終えた側を起点に正の範囲として見る
+        const from = swept < 0 ? base + swept : base;
+        const offset = (((a - from) % period) + period) % period;
+        if (offset > Math.abs(swept)) continue;
       } else {
         const len = shape.length * scale * extend;
         const along = Math.min(len, Math.max(0, ux * cos + uy * sin));

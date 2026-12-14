@@ -411,6 +411,38 @@ export const TWIN_COMBO = {
   backstepDuration: 0.1,
 };
 
+/**
+ * 剣・大剣の連続入力コンボ（PBI-40a）。LAYERS の 'comboChain' が ON の時だけ（OFF = S013 の 1 入力 1 回転）。
+ * 段・猶予・先行入力の仕組みは二刀の剣舞（TWIN_COMBO）と共通（src/weapons/combo.ts）。猶予・先行入力・キャンセル猶予は剣・大剣で共用。
+ * 段の値: arcDeg = 掃く角度（度。負 = 逆向き＝返し）、startOffsetDeg = 向きからの開始角（度。-arc/2 で向きを中心に掃く）、
+ * duration = 振りの秒数、recovery = 硬直（秒）、radiusScale / damageScale = 武器の半径・ダメージの倍率、
+ * windup / windupBackDeg / easeIn = 予備動作（秒）・引く角度（度）・加速カーブ（大剣 2 段目の重さ。0/0/1 で軽い振り）
+ */
+export const COMBO_CHAIN = {
+  /** 硬直明け後、この秒数以内の入力なら次の段（過ぎたら 1 段目へ）。スライダー comboLink */
+  linkWindow: 0.25,
+  /** 振りの途中の入力（先行入力）を覚えておく秒数。スライダー comboBuffer */
+  inputBuffer: 0.3,
+  /** 硬直の残りがこの秒数以下なら、先行入力で硬直を切り上げて次の段へ */
+  cancelWindow: 0.03,
+  /** 退きはしない（chain.step の形を満たすため） */
+  backstepDistance: 0,
+  backstepDuration: 0.1,
+  /** 剣: 横薙ぎ → 返し（逆向き）→ 回転斬り（締め） */
+  sword: [
+    { arcDeg: 150, startOffsetDeg: -75, duration: 0.2, recovery: 0.05, radiusScale: 1, damageScale: 1, windup: 0, windupBackDeg: 0, easeIn: 1 },
+    { arcDeg: -150, startOffsetDeg: 75, duration: 0.2, recovery: 0.05, radiusScale: 1, damageScale: 1, windup: 0, windupBackDeg: 0, easeIn: 1 },
+    /** 締め: 1 回転・少し広く・硬直長め。duration はスライダー swordFinishDuration */
+    { arcDeg: 360, startOffsetDeg: 0, duration: 0.35, recovery: 0.2, radiusScale: 1.1, damageScale: 2, windup: 0, windupBackDeg: 0, easeIn: 1 },
+  ],
+  /** 大剣: 横薙ぎ（軽め）→ 重い回転斬り（予備動作 + 加速カーブ + 大ダメージ） */
+  greatsword: [
+    { arcDeg: 180, startOffsetDeg: -90, duration: 0.4, recovery: 0.08, radiusScale: 1, damageScale: 1, windup: 0, windupBackDeg: 0, easeIn: 1 },
+    /** 2 段目（重い）: windup はスライダー greatswordHeavyWindup、damageScale はスライダー greatswordHeavyDamage */
+    { arcDeg: 360, startOffsetDeg: 0, duration: 0.6, recovery: 0.35, radiusScale: 1.15, damageScale: 2, windup: 0.3, windupBackDeg: 45, easeIn: 2.2 },
+  ],
+};
+
 /** 武器切替ボタン（PC・スマホ共通）。スマホ幅でもコンボ表示（左上）・層パネル（右上）・ボトムシート・右端の攻撃タップ領域と重ならない位置 */
 export const WEAPON_UI = {
   /** 画面左からの位置と、上からの位置（コンボ表示の最大サイズ × ヒット時のポップ拡大でも重ならない高さ） */
@@ -458,6 +490,8 @@ export const LAYERS = [
   { id: 'greatswordWeight', label: '大剣 振り始めの重さ', defaultOn: false },
   /** 二刀の剣舞コンボ（PBI-16b）: 連打で 3 段につながる。OFF = 16a と同じ 1 入力 1 回の多段。他武器には効かない。全体の既定は OFF、二刀に切り替えると ON（TWIN_MOVES.layerOn。PBI-16c） */
   { id: 'twinCombo', label: '二刀 剣舞コンボ', defaultOn: false },
+  /** 剣・大剣の連続入力コンボ（PBI-40a）: 連打で段ごとに motion が変わる（剣 横→返し→回転、大剣 横→重い回転）。OFF = S013 の 1 入力 1 回転。二刀は twinCombo、槍・ハンマーには効かない */
+  { id: 'comboChain', label: '剣・大剣 連続コンボ', defaultOn: false },
   /** 攻撃の向き固定（PBI-36）: 攻撃開始時の向きを、振り・連携の段・硬直・連携猶予のあいだ使い続ける（移動入力では回らない）。OFF = 段ごとに player.facing を読み直す（S013）。全武器 */
   { id: 'attackFacingLock', label: '攻撃の向き固定', defaultOn: true },
   /** 短押し/長押しで技を変える（PBI-37）: 槍 短押し=突き/長押し=払い（連携の自動の払いはなし）、ハンマー 短押し=溜めなしの速い一撃/長押し=溜め振り（しきい値は chargeMin と共用）。OFF = S013。holdMoves を持つ武器だけ */
@@ -1380,6 +1414,12 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'twinBeats3', label: '二刀 剣舞 締めの拍数', target: TWIN_COMBO.steps[2], key: 'beats', min: 1, max: 16, step: 1 },
   { id: 'twinFinishSpeed', label: '二刀 締めの拍間隔(倍)', target: TWIN_COMBO.steps[2], key: 'intervalScale', min: 0.3, max: 2, step: 0.05 },
   { id: 'twinFinishRadius', label: '二刀 締めの半径(倍)', target: TWIN_COMBO.steps[2], key: 'radiusScale', min: 0.5, max: 2, step: 0.05 },
+  // PBI-40a: 剣・大剣の連続コンボ（層 comboChain）
+  { id: 'comboLink', label: '剣・大剣 コンボ猶予(s)', target: COMBO_CHAIN, key: 'linkWindow', min: 0, max: 1, step: 0.01 },
+  { id: 'comboBuffer', label: '剣・大剣 入力バッファ(s)', target: COMBO_CHAIN, key: 'inputBuffer', min: 0, max: 0.6, step: 0.01 },
+  { id: 'swordFinishDuration', label: '剣 コンボ締めの時間(s)', target: COMBO_CHAIN.sword[2], key: 'duration', min: 0.15, max: 1, step: 0.01 },
+  { id: 'greatswordHeavyWindup', label: '大剣 コンボ 2段の溜め(s)', target: COMBO_CHAIN.greatsword[1], key: 'windup', min: 0, max: 0.8, step: 0.01 },
+  { id: 'greatswordHeavyDamage', label: '大剣 コンボ 2段のダメージ(倍)', target: COMBO_CHAIN.greatsword[1], key: 'damageScale', min: 1, max: 4, step: 0.1 },
   { id: 'twinBladeLength', label: '二刀 刃の長さ', target: TWIN, key: 'length', min: 0.5, max: 1.6, step: 0.05 },
   { id: 'twinBladeWidth', label: '二刀 刃の幅', target: TWIN, key: 'width', min: 0.04, max: 0.4, step: 0.01 },
   { id: 'twinBladeHue', label: '二刀 刃の色相(度)', target: TWIN, key: 'hue', min: 0, max: 360, step: 5 },

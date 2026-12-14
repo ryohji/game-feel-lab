@@ -1963,6 +1963,59 @@ try {
       console.log(`smoke: twin combo steps on=${cOn.steps} off=${cOff.steps} gap650(link0.25)=${cGap.steps} gap650(link0.6)=${cLong.steps}`);
       console.log(`smoke: feel sword 1 input hits=${sw.hits} hitstop=${sw.stop}step (${per(sw).toFixed(2)}/hit) | twin 3-step combo hits=${cOn.hits} hitstop=${cOn.stop}step (${per(cOn).toFixed(2)}/hit)`);
     }
+    // PBI-40a: 剣・大剣の連続コンボ（層 comboChain）。tick 固定で連打（6 tick ごとに Space、n 段出たら止める）/間を空けた 2 回入力を流し、
+    // 段番号と掃く角度（度）を振りの開始ごとに記録する。OFF = 1 入力 1 回転（段 0・360 度）、二刀は twinCombo のまま
+    {
+      const chainRun = async (q, n, gapTicks = 0) => {
+        await wp.goto(`${pathToFileURL(html).href}?fixedClock=1&${q}`);
+        await wp.waitForFunction(() => !!window.__gfl && !!window.__enemies && window.__gfl.tick > 2, null, { timeout: 3000, polling: 'raf' }).catch(() => {});
+        return wp.evaluate(({ n, gapTicks }) => new Promise((res) => {
+          if (window.__ai.enabled) window.__ai.toggle();
+          const g = window.__gfl;
+          const e = window.__enemies[0].root.position;
+          const p = window.__player.position;
+          p.x = e.x - 1; p.z = e.z;
+          window.__player.facing = 0;
+          const press = () => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' })); };
+          const t0 = g.tick; const h0 = g.hits; let s0 = g.swings; const log = [];
+          let presses = 0; let last = -1;
+          const f = () => {
+            const t = g.tick - t0;
+            if (g.swings !== s0) { s0 = g.swings; log.push({ step: g.attackStep, arc: Math.round((g.attackArc * 180) / Math.PI), t }); }
+            if (t !== last) {
+              last = t;
+              if (gapTicks > 0) { if ((t === 0 || t === gapTicks) && presses < 2) { press(); presses++; } }
+              else if (log.length < n && t % 6 === 0) press();
+            }
+            if (t > Math.max(gapTicks, 60 * n) + 90) return res({ steps: log.map((x) => x.step), arcs: log.map((x) => x.arc), ticks: log.map((x) => x.t), hits: g.hits - h0, weapon: g.weapon });
+            requestAnimationFrame(f);
+          };
+          f();
+        }), { n, gapTicks });
+      };
+      const sOn = await chainRun('comboChain=1&hitFeedback=1', 3);
+      await wp.screenshot({ path: resolve(root, 'screenshots/smoke-combo-chain-sword.png') });
+      if (sOn.steps.join() !== '0,1,2' || sOn.arcs.join() !== '150,-150,360' || !(sOn.hits > 0)) errors.push(`剣の連打で 横→返し→回転 にならない ${JSON.stringify(sOn)}`);
+      const sOff = await chainRun('hitFeedback=1', 3);
+      if (!(sOff.steps.length > 0 && sOff.steps.every((x) => x === 0) && sOff.arcs.every((x) => x === 360))) errors.push(`comboChain OFF の剣が S013（段 0・1 回転）でない ${JSON.stringify(sOff)}`);
+      const gOn = await chainRun('weapon=greatsword&comboChain=1&hitFeedback=1', 2);
+      if (gOn.steps.join() !== '0,1' || gOn.arcs.join() !== '180,360' || !(gOn.hits > 0)) errors.push(`大剣の連打で 横→重い回転 にならない ${JSON.stringify(gOn)}`);
+      const gOff = await chainRun('weapon=greatsword&hitFeedback=1', 2);
+      if (!(gOff.steps.length > 0 && gOff.steps.every((x) => x === 0) && gOff.arcs.every((x) => x === 360))) errors.push(`comboChain OFF の大剣が S013 でない ${JSON.stringify(gOff)}`);
+      const sGap = await chainRun('comboChain=1', 0, 90);
+      if (sGap.steps.join() !== '0,0') errors.push(`剣で間が空いても 1 段目に戻らない ${JSON.stringify(sGap)}`);
+      const sLong = await chainRun('comboChain=1&comboLink=1', 0, 40);
+      const lv = await wp.evaluate(() => window.__tuning.get('comboLink'));
+      if (lv !== 1 || sLong.steps.join() !== '0,1') errors.push(`comboLink=1 で間を空けても 2 段目につながらない（URL 復元 ${lv}） ${JSON.stringify(sLong)}`);
+      const cq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
+      if (cq.get('comboChain') !== '1' || cq.get('comboLink') !== '1') errors.push(`comboChain の設定が URL に載らない ${cq}`);
+      const tOn = await chainRun('weapon=twin&comboChain=1', 3);
+      if (tOn.steps.join() !== '0,1,2') errors.push(`comboChain ON で二刀の剣舞が変わった ${JSON.stringify(tOn)}`);
+      const tOff = await chainRun('weapon=twin&twinCombo=0&comboChain=1', 3);
+      if (!tOff.steps.every((x) => x === 0)) errors.push(`twinCombo OFF の二刀が comboChain でつながった ${JSON.stringify(tOff)}`);
+      console.log(`smoke: PBI-40a sword steps=${sOn.steps} arcs=${sOn.arcs} ticks=${sOn.ticks} hits=${sOn.hits} | off steps=${sOff.steps} arcs=${sOff.arcs} hits=${sOff.hits}`);
+      console.log(`smoke: PBI-40a greatsword steps=${gOn.steps} arcs=${gOn.arcs} ticks=${gOn.ticks} hits=${gOn.hits} | off steps=${gOff.steps} hits=${gOff.hits}; gap90 ${sGap.steps} link1+gap40 ${sLong.steps}; twin ${tOn.steps} / twinCombo=0 ${tOff.steps}`);
+    }
     console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; keep kb ${w5.kb}/${w6.kb}; trail ${trSword} -> ${tr.outer}; url ${w4.q}`);
     await wp.close();
   }

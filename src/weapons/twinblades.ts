@@ -1,9 +1,10 @@
 // 小剣二刀（PBI-16a/16b）: 短い刃 2 本で回転斬り。1 入力で hitCount 拍の多段（左右の刃が交互に前を通る）。
 // 16b: 層 'twinCombo' ON で連打が 3 段の剣舞につながる（入力猶予・先行入力。間が空くと 1 段目へ）。OFF = 16a と同じ 1 段。
 // 16c: 剣舞の拍数（3/3/6）・締めの倍率・刃の長さ/幅/色相・軌跡の幅をスライダー+URL に。二刀に切り替えると twinCombo が ON（layerOn）。
+// PBI-40a: 段・猶予・先行入力は combo.ts の comboChain（剣・大剣の comboChain と共通）。
 // 値はすべて tuning.ts の TWIN / TWIN_MOVES / TWIN_COMBO を参照する（毎回読むのでスライダー/URL の値が次の振りから効く）。
 import { TWIN, TWIN_COMBO as C, TWIN_MOVES as M, LUNGE } from '../tuning';
-import { layers } from '../engine/layers';
+import { comboChain } from './combo';
 import type { AttackStep, WeaponModel, WeaponMotion } from './types';
 import type { WeaponDef } from './types';
 
@@ -75,7 +76,6 @@ export const twinblades: WeaponDef = {
   layerOn: M.layerOn,
   lunge: LUNGE.twin,
   get chain() {
-    if (!layers.isOn('twinCombo')) return undefined;
-    return { steps: C.steps.map((_, i) => comboStep(i)), linkWindow: C.linkWindow, step: { layer: 'twinCombo' as const, ...C } };
+    return comboChain('twinCombo', C, () => C.steps.map((_, i) => comboStep(i)));
   },
 };

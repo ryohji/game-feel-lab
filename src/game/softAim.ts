@@ -49,9 +49,11 @@ function inShape(step: AttackStep, facing: number, ux: number, uy: number): bool
   const shape = step.hitShape;
   if (shape.kind === 'arc') {
     if (Math.hypot(ux, uy) > shape.radius) return false;
-    const base = facing + (step.motion.startOffset ?? 0);
+    const arc = step.motion.arc;
+    // 逆向きの段（arc < 0。PBI-40a の返し）は掃き終えた側を起点にする
+    const base = facing + (step.motion.startOffset ?? 0) + Math.min(arc, 0);
     const offset = (((Math.atan2(uy, ux) - base) % TAU) + TAU) % TAU;
-    return offset <= Math.max(step.motion.arc, 0);
+    return offset <= Math.abs(arc);
   }
   const cos = Math.cos(facing);
   const sin = Math.sin(facing);
