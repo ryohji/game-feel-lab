@@ -1983,7 +1983,7 @@ try {
         const nTap = weapon === 'twin' ? 2 : 1;
         if (on.tap.length !== nTap || on.hold.length !== 1 || on.tap.includes(on.hold[0])) errors.push(`PBI-37b ${weapon} 短押しと長押しが別の motion にならない ${JSON.stringify(on)}`);
         if (weapon === 'twin' && (on.tap[0] === on.tap[1] || !/dash/.test(on.hold[0]) || !(on.holdMove > 1))) errors.push(`PBI-37b 二刀の剣舞が進まない/突進斬りで進まない ${JSON.stringify(on)}`);
-        if (weapon === 'greatsword' && !/^circle\/slam/.test(on.tap[0] ?? '')) errors.push(`PBI-37b 大剣の短押しが縦斬りでない ${on.tap}`);
+        if (weapon === 'greatsword' && !/:circle\/slam/.test(on.tap[0] ?? '')) errors.push(`PBI-37b 大剣の短押しが縦斬りでない ${on.tap}`);
         if (off.hold.length !== 1 || off.hold[0] !== off.tap[0] || off.hold.some((x) => /dash/.test(x))) errors.push(`PBI-37b ${weapon} 層 holdMoves OFF で押した長さで技が変わる ${JSON.stringify(off)}`);
         out.push(`${weapon} ON tap=${on.tap.join('+')} hold=${on.hold.join('+')} holdMove=${on.holdMove.toFixed(2)} | OFF tap=${off.tap.join('+')} hold=${off.hold.join('+')}`);
       }
