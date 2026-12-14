@@ -2976,7 +2976,10 @@ try {
                   scr[key] = [Math.round((w.x + 1) / 2 * innerWidth), Math.round((1 - w.y) / 2 * innerHeight)];
                 }
                 const r2 = (x) => Math.round(x * 100) / 100;
+                const tp = fx.debugPoints().tip;
+                const pp = window.__player.position;
                 res({ tick: g.tick, k, on: window.__layers.isOn('whipVisual'), active: fx.active, swordVis: window.__player.sword.visible,
+                  tipDist: tp ? r2(Math.hypot(tp[0] - pp.x, tp[2] - pp.z)) : -1, radius: window.__tuning.get('whipRadius'), curve: window.__tuning.get('whipCurveVisual'),
                   bend: r2(fx.bendDeg), rootDeg: r2(fx.rootDeg), tipDeg: r2(fx.tipDeg), glow: r2(fx.tipGlow), ghosts: fx.ghostCount, trail: g.trail,
                   pivotDeg: r2(window.__player.swordPivot.rotation.y * 180 / Math.PI), lag: window.__tuning.get('whipLag'),
                   hits: g.hits - h0, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', scr });
@@ -3004,13 +3007,94 @@ try {
     const on = await shot('', 'smoke-whip-390.png');
     const straight = await shot('&whipLag=0', 'smoke-whip-390-lag0.png');
     const off = await shot('&whipVisual=0', 'smoke-whip-390-off.png');
+    const half = await shot('&whipCurveVisual=0.5', 'smoke-whip-390-curve05.png');
     const hudOk = (o) => o.hud === `hits: ${o.hits}`;
+    // PBI-17b3: 曲がりの見た目の係数 0.5 で角度差がおよそ半分。判定（tick・hits・判定半径）と先端の届く距離は変わらない
+    if (half.timeout || half.curve !== 0.5 || !half.active || !(Math.abs(half.bend - on.bend * 0.5) <= 1) || half.tick !== on.tick || half.hits !== on.hits || half.radius !== on.radius || Math.abs(half.tipDist - on.tipDist) > 0.02 || !hudOk(half))
+      errors.push(`PBI-17b3 curveVisualMul 0.5 で角度差が半分にならない/判定が変わる ${JSON.stringify({ on: { bend: on.bend, tick: on.tick, hits: on.hits, tipDist: on.tipDist }, half })}`);
+    console.log(`smoke: PBI-17b3 whip curve 1.0 bend ${on.bend}° tip ${on.tipDist}m hits ${on.hits} | 0.5 bend ${half.bend}° (ratio ${Math.round((half.bend / on.bend) * 100) / 100}) tip ${half.tipDist}m radius ${half.radius} hits ${half.hits} HUD "${half.hud}" tick ${half.tick} -> screenshots/smoke-whip-390-curve05.png`);
     if (on.timeout || !on.on || !on.active || on.swordVis || !(on.bend >= 30) || !(on.glow > 0) || !(on.ghosts >= 1) || on.trail !== 0 || !(on.hits >= 1) || !hudOk(on))
       errors.push(`PBI-17a2 鞭の見た目 ON で曲がり・先端の光・残像・hits/HUD が出ない ${JSON.stringify(on)}`);
     if (!on.offNow || on.offNow.active || !on.offNow.swordVis || on.offNow.ghosts !== 0) errors.push(`PBI-17a2 振りの途中で層 OFF にしても仮の見た目に戻らない ${JSON.stringify(on.offNow)}`);
     if (straight.timeout || !straight.active || !(Math.abs(straight.bend) <= 0.5) || !(straight.hits >= 1)) errors.push(`PBI-17a2 whipLag=0 で鞭がまっすぐにならない ${JSON.stringify(straight)}`);
     if (off.timeout || off.on || off.active || !off.swordVis || off.ghosts !== 0 || off.tick !== on.tick || off.hits !== on.hits || !hudOk(off)) errors.push(`PBI-17a2 層 OFF で S028 の仮の見た目に戻らない/判定が変わる ${JSON.stringify(off)}`);
     console.log(`smoke: PBI-17a2 whip 390px tick ${on.tick} (k ${on.k}) lag ${on.lag}: root ${on.rootDeg}° tip ${on.tipDeg}° bend ${on.bend}° glow ${on.glow} ghosts ${on.ghosts} trail ${on.trail} hits ${on.hits} HUD "${on.hud}" scr ${JSON.stringify(on.scr)} | midway OFF+1f ${JSON.stringify(on.offNow)} | lag0 bend ${straight.bend}° hits ${straight.hits} | layer OFF tick ${off.tick} pivot ${off.pivotDeg}° swordVis ${off.swordVis} ghosts ${off.ghosts} hits ${off.hits} -> screenshots/smoke-whip-390.png, smoke-whip-390-lag0.png, smoke-whip-390-off.png`);
+  });
+  // PBI-17b3: 鞭の絡む線と巻き付きの輪（層 whipVisual）。390px・固定クロックで長押し → 拘束した tick + 6 で止め、同じ tick でスクショと数値:
+  // 線の端（敵側）と対象の敵の x/z の差・輪の数・手元側の端と武器の回転軸の差。層 OFF なら線なし・引き寄せ/ヒット数/HUD は同じ
+  T(async () => {
+    const shot = async (q, file) => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      const pg = tickify(await ctx.newPage());
+      pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(tether390${q}): ${m.text()}`); });
+      pg.on('pageerror', (e) => errors.push(`pageerror(tether390${q}): ${e.message}`));
+      try {
+        await pg.goto(`${pathToFileURL(html).href}?weapon=whip&softAim=0&cameraAngle=1${q}`);
+        await pg.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
+        const h0 = await pg.evaluate(() => {
+          if (window.__ai?.enabled) window.__ai.toggle();
+          window.__combat.cancel();
+          const p = window.__player.position;
+          window.__player.facing = Math.PI / 2; // 画面の上向き（縦長の画面に収まる）
+          window.__enemies.forEach((e, i) => {
+            if (i === 0) e.root.position.set(p.x, e.root.position.y, p.z - 4.4);
+            else e.root.position.set(p.x + 40 + i * 5, e.root.position.y, p.z + 40);
+          });
+          return { hits: window.__gfl.hits, binds: window.__combat.binds };
+        });
+        await pg.keyboard.down('Space');
+        const r = await pg.evaluate((h0) => new Promise((res) => {
+          const g = window.__gfl;
+          const c = window.__combat;
+          let armed = false;
+          let n = 0;
+          const f = () => {
+            if (!armed && c.binds > h0.binds) { armed = true; g.pauseAtTick = g.tick + 6; }
+            if (armed && g.simPaused) {
+              (window.__smokeRaf || requestAnimationFrame)(() => (window.__smokeRaf || requestAnimationFrame)(() => {
+                const t = window.__whipTether;
+                const tgt = c.bindTarget?.root.position ?? window.__enemies[0].root.position;
+                const ends = t.debugEnds();
+                const piv = window.__player.swordPivot.getWorldPosition(window.__player.position.clone());
+                const r2 = (x) => Math.round(x * 1000) / 1000;
+                const cam = window.__camera;
+                const scr = (v) => { if (!v) return null; const w = cam.position.clone().set(v[0], v[1], v[2]).project(cam); return [Math.round((w.x + 1) / 2 * innerWidth), Math.round((1 - w.y) / 2 * innerHeight)]; };
+                res({ tick: g.tick, on: window.__layers.isOn('whipVisual'), active: t.active, rings: t.ringCount, pulling: !!c.bindTarget,
+                  endErr: ends ? r2(Math.hypot(ends.to[0] - tgt.x, ends.to[2] - tgt.z)) : -1, handErr: ends ? r2(Math.hypot(ends.from[0] - piv.x, ends.from[1] - piv.y, ends.from[2] - piv.z)) : -1,
+                  end: ends ? ends.to.map(r2) : null, enemy: [r2(tgt.x), r2(tgt.z)], scr: ends ? { hand: scr(ends.from), end: scr(ends.to) } : null,
+                  dist: r2(Math.hypot(tgt.x - window.__player.position.x, tgt.z - window.__player.position.z)),
+                  hits: g.hits - h0.hits, binds: c.binds - h0.binds, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '' });
+              }));
+              return;
+            }
+            if (n++ > 600) return res({ timeout: true });
+            (window.__smokeRaf || requestAnimationFrame)(f);
+          };
+          f();
+        }), h0);
+        if (file) await pg.screenshot({ path: resolve(root, `screenshots/${file}`) });
+        if (r.active) {
+          // 止めたまま層を OFF → 1 フレーム進めてから読む: 線と輪が消える
+          r.offNow = await pg.evaluate(() => new Promise((res) => {
+            window.__layers.set('whipVisual', false);
+            (window.__smokeRaf || requestAnimationFrame)(() => res({ active: window.__whipTether.active, rings: window.__whipTether.ringCount }));
+          }));
+        }
+        await pg.keyboard.up('Space');
+        return r;
+      } finally {
+        await ctx.close();
+      }
+    };
+    const on = await shot('', 'smoke-whip-tether-390.png');
+    const off = await shot('&whipVisual=0', 'smoke-whip-tether-390-off.png');
+    const hudOk = (o) => o.hud === `hits: ${o.hits}`;
+    if (on.timeout || !on.on || !on.active || !on.pulling || on.rings < 1 || !(on.endErr >= 0 && on.endErr <= 0.01) || !(on.handErr >= 0 && on.handErr <= 0.01) || on.binds !== 1 || on.hits !== 1 || !hudOk(on))
+      errors.push(`PBI-17b3 引き寄せ中に線と巻き付きが出ない/線の端が敵とずれる ${JSON.stringify(on)}`);
+    if (!on.offNow || on.offNow.active || on.offNow.rings !== 0) errors.push(`PBI-17b3 引き寄せ中に層 OFF にしても線が消えない ${JSON.stringify(on.offNow)}`);
+    if (off.timeout || off.on || off.active || off.rings !== 0 || off.tick !== on.tick || off.binds !== on.binds || off.hits !== on.hits || off.dist !== on.dist || !hudOk(off))
+      errors.push(`PBI-17b3 層 OFF で線が出る/引き寄せ・判定が変わる ${JSON.stringify(off)}`);
+    console.log(`smoke: PBI-17b3 whip tether 390px tick ${on.tick}: active ${on.active} rings ${on.rings} end ${JSON.stringify(on.end)} enemy ${JSON.stringify(on.enemy)} endErr ${on.endErr}m handErr ${on.handErr}m dist ${on.dist}m scr ${JSON.stringify(on.scr)} binds ${on.binds} hits ${on.hits} HUD "${on.hud}" | midway OFF+1f ${JSON.stringify(on.offNow)} | layer OFF tick ${off.tick} active ${off.active} dist ${off.dist}m binds ${off.binds} hits ${off.hits} -> screenshots/smoke-whip-tether-390.png, smoke-whip-tether-390-off.png`);
   });
   // PBI-17b1: 鞭の拘束・引き寄せ（層 holdMoves。鞭では既定 ON）。長押し = 向きへ打ち出す線で一番近い 1 体だけを引き寄せる、短押し = 払い（引き寄せない）。
   // 向きの線上に近・遠の 2 体と、払いの扇に入る横の 1 体を置き、プレイヤーからの距離を前後で出す。引き寄せ距離はスライダー whipPullDistance。holdMoves=0 は S028 の払いだけ
