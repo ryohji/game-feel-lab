@@ -267,10 +267,10 @@ export const HAMMER_SLAM_FX = {
   /** 横の帯（頭の幅方向。俯瞰で通り道が帯に見える）の幅 (m) と不透明度の倍率。スライダー hammerSlamTrailSide */
   trailSideWidth: 0.6,
   trailSideAlphaScale: 0.8,
-  /** PBI-53b 俯瞰で頭に隠れない工夫: 軌跡の外端を柄先よりさらに外へ伸ばす (m)・横の帯を頭の幅方向へずらす (m)・軌跡全体を上（俯瞰のカメラ側）へ持ち上げる (m)。
+  /** PBI-53b 俯瞰で頭に隠れない工夫: 軌跡の外端を柄先よりさらに外へ伸ばす (m)・横の帯を頭の幅方向へずらす (m。負 = 俯瞰で画面の奥側、体と重ならない)・軌跡全体を上（俯瞰のカメラ側）へ持ち上げる (m)。
    * 0/0/0 で S021 の位置。スライダー hammerSlamTrailExtend / hammerSlamTrailShift / hammerSlamTrailLift */
-  trailOuterExtend: 0.3,
-  trailSideShift: 0.45,
+  trailOuterExtend: 0.5,
+  trailSideShift: -0.7,
   trailLift: 0.35,
   trailMaxSamples: 64,
   /** 影: 色・頭が床にある時の半径 (m)・高さ 1m あたりの半径の伸び・床にある時の不透明度・この高さ (m) で不透明度が minAlphaRatio まで落ちる */
@@ -1510,7 +1510,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'hammerSlamTrailSide', label: 'ハンマー 叩きつけの軌跡の横幅(m)', target: HAMMER_SLAM_FX, key: 'trailSideWidth', min: 0, max: 1.5, step: 0.05 },
   { id: 'hammerSlamTrailWidth', label: 'ハンマー 叩きつけの軌跡の幅(m)', target: HAMMER_SLAM_FX, key: 'trailWidth', min: 0.1, max: 1.5, step: 0.05 },
   { id: 'hammerSlamTrailExtend', label: 'ハンマー 叩きつけの軌跡の外への伸び(m)', target: HAMMER_SLAM_FX, key: 'trailOuterExtend', min: 0, max: 1, step: 0.05 },
-  { id: 'hammerSlamTrailShift', label: 'ハンマー 叩きつけの軌跡の横ずらし(m)', target: HAMMER_SLAM_FX, key: 'trailSideShift', min: 0, max: 1.5, step: 0.05 },
+  { id: 'hammerSlamTrailShift', label: 'ハンマー 叩きつけの軌跡の横ずらし(m)', target: HAMMER_SLAM_FX, key: 'trailSideShift', min: -1.5, max: 1.5, step: 0.05 },
   { id: 'hammerSlamTrailLift', label: 'ハンマー 叩きつけの軌跡の持ち上げ(m)', target: HAMMER_SLAM_FX, key: 'trailLift', min: 0, max: 1.5, step: 0.05 },
   { id: 'hammerSlamSideCam', label: 'ハンマー 叩きつけの横寄りカメラ量(m)', target: HAMMER_SLAM_FX, key: 'sideCamOffset', min: -4, max: 4, step: 0.1 },
   { id: 'hammerSlamSideCamIn', label: 'ハンマー 横寄りカメラの寄る時間(s)', target: HAMMER_SLAM_FX, key: 'sideCamInTime', min: 0.01, max: 1, step: 0.01 },

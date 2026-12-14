@@ -1658,7 +1658,19 @@ try {
                   const pv = c.slamPreview;
                   res({ tick: g.tick, k, pitch: Math.round(window.__player.swordPivot.rotation.z * 180 / Math.PI), progress: pv ? Math.round(pv.progress * 100) / 100 : -1,
                     samples: fx.trailSamples, shadow: fx.shadowVisible, shadowR: Math.round(fx.shadowRadius * 100) / 100, fill: Math.round(fx.fillRatio * 100) / 100,
-                    px: Math.round(window.__player.position.x * 1000) / 1000, pz: Math.round(window.__player.position.z * 1000) / 1000 });
+                    px: Math.round(window.__player.position.x * 1000) / 1000, pz: Math.round(window.__player.position.z * 1000) / 1000,
+                    // PBI-53b: 頭・軌跡（横の帯の中心）・影・予兆円の中心を画面 px に投影。カメラ位置と横寄り量も
+                    scr: (() => {
+                      const cam = window.__camera;
+                      const out = {};
+                      for (const [key, p] of Object.entries(fx.debugPoints())) {
+                        if (!p) { out[key] = null; continue; }
+                        const v = cam.position.clone().set(p[0], p[1], p[2]).project(cam);
+                        out[key] = [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight)];
+                      }
+                      return out;
+                    })(),
+                    cam: window.__camera.position.toArray().map((v) => Math.round(v * 1000) / 1000), side: Math.round(fx.sideCamAmount * 1000) / 1000 });
                 }));
                 return;
               }
@@ -1667,7 +1679,10 @@ try {
             };
             f();
           }));
-          if (file && !r.timeout) await shotLabel(fp, `PBI-53 ${q ? '部品 OFF' : 'ON'}  tick+${r.k}  仰角 ${r.pitch}°`);
+          const d = (a, b) => (a && b ? Math.round(Math.hypot(a[0] - b[0], a[1] - b[1])) : -1);
+          if (!r.timeout) Object.assign(r, { dTrailHead: d(r.scr.trailSide, r.scr.head), dTipHead: d(r.scr.trailTip, r.scr.head), dShadowRing: d(r.scr.shadow, r.scr.ring) });
+          const pt = (a) => (a ? `(${a[0]},${a[1]})` : '-');
+          if (file && !r.timeout) await shotLabel(fp, `PBI-53b ${q.replace(/&(\w+)=\d/g, '$1 ').trim() || 'ON'}  tick+${r.k}  仰角 ${r.pitch}°\n横寄り ${r.side}m  頭 ${pt(r.scr.head)} 軌跡 ${pt(r.scr.trailSide)} 外端 ${pt(r.scr.trailTip)}\n影 ${pt(r.scr.shadow)} 予兆円 ${pt(r.scr.ring)}\n軌跡-頭 ${r.dTrailHead}px 外端-頭 ${r.dTipHead}px 影-予兆円 ${r.dShadowRing}px`);
           const shot = file ? await fp.screenshot({ path: resolve(root, file) }) : null;
           await fctx.close();
           return { ...r, shot };
@@ -1675,6 +1690,7 @@ try {
         const fxOn = await fxShot('', 'screenshots/smoke-hammer-slamfx-on-390.png');
         const fxParts = await fxShot('&slamTrail=0&slamShadow=0', 'screenshots/smoke-hammer-slamfx-off-390.png');
         const fxLayer = await fxShot('&hammerSlam=0', null);
+        const fxSide = await fxShot('&slamSideCam=1', 'screenshots/smoke-hammer-slamfx-sidecam-390.png');
         const fxStr = (r) => `tick+${r.k} 仰角 ${r.pitch}° 進み ${r.progress} 軌跡 ${r.samples} 影 ${r.shadow}(r ${r.shadowR}) 予兆の満ち ${r.fill}`;
         console.log(`smoke: PBI-53 ON ${fxStr(fxOn)} / 部品 OFF ${fxStr(fxParts)} / 層 OFF ${fxStr(fxLayer)} -> screenshots/smoke-hammer-slamfx-{on,off}-390.png`);
         if (fxOn.timeout || !(fxOn.samples >= 3) || !fxOn.shadow || !(fxOn.shadowR > 0) || !(fxOn.fill > 0 && fxOn.fill < 1)) errors.push(`PBI-53 振り下ろし途中に軌跡・影・予兆円が見えない ${JSON.stringify({ ...fxOn, shot: undefined })}`);
@@ -1682,6 +1698,12 @@ try {
         if (fxParts.tick !== fxOn.tick || fxParts.pitch !== fxOn.pitch || fxParts.progress !== fxOn.progress || fxParts.px !== fxOn.px || fxParts.pz !== fxOn.pz) errors.push(`PBI-53 部品 OFF で同 tick の振りが ON と違う on=${fxStr(fxOn)} off=${fxStr(fxParts)}`);
         if (fxLayer.samples !== 0 || fxLayer.shadow || fxLayer.progress !== -1 || fxLayer.pitch !== 0) errors.push(`PBI-53 層 hammerSlam OFF で見せ方が出る/横扇でない ${JSON.stringify({ ...fxLayer, shot: undefined })}`);
         if (fxOn.shot && fxParts.shot && Buffer.compare(fxOn.shot, fxParts.shot) === 0) errors.push('PBI-53 ON と部品 OFF のスクショが同じ');
+        // PBI-53b: 俯瞰の同 tick で軌跡が頭から、影が予兆円から画面上で離れている（見分けられる）。横寄りカメラは既定 OFF で S021 と同じカメラ、ON で同 tick の振りのままカメラだけ寄る
+        const SEP_PX = 10;
+        console.log(`smoke: PBI-53b 俯瞰 390px 軌跡-頭 ${fxOn.dTrailHead}px 外端-頭 ${fxOn.dTipHead}px 影-予兆円 ${fxOn.dShadowRing}px / 横寄り OFF ${fxOn.side}m cam ${fxOn.cam} ・ON ${fxSide.side}m cam ${fxSide.cam} -> screenshots/smoke-hammer-slamfx-{on,sidecam}-390.png`);
+        if (!(fxOn.dTrailHead >= SEP_PX) || !(fxOn.dTipHead >= SEP_PX) || !(fxOn.dShadowRing >= SEP_PX)) errors.push(`PBI-53b 俯瞰で軌跡・影・予兆円が頭/互いに重なる ${JSON.stringify(fxOn.scr)}`);
+        if (fxOn.side !== 0 || fxParts.side !== 0 || fxLayer.side !== 0 || String(fxOn.cam) !== String(fxParts.cam)) errors.push(`PBI-53b 横寄り OFF/層 OFF でカメラが違う on=${fxOn.cam}(${fxOn.side}) parts=${fxParts.cam} layer=${fxLayer.cam}(${fxLayer.side})`);
+        if (fxSide.timeout || !(fxSide.side > 0) || String(fxSide.cam) === String(fxOn.cam) || fxSide.tick !== fxOn.tick || fxSide.pitch !== fxOn.pitch || fxSide.progress !== fxOn.progress) errors.push(`PBI-53b 横寄り ON でカメラが寄らない/振りが変わる ${JSON.stringify({ ...fxSide, shot: undefined })}`);
       }
     } finally {
       await wp.close();
