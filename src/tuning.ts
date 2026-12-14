@@ -267,20 +267,32 @@ export const HAMMER_SLAM_FX = {
   /** 横の帯（頭の幅方向。俯瞰で通り道が帯に見える）の幅 (m) と不透明度の倍率。スライダー hammerSlamTrailSide */
   trailSideWidth: 0.6,
   trailSideAlphaScale: 0.8,
+  /** PBI-53b 俯瞰で頭に隠れない工夫: 軌跡の外端を柄先よりさらに外へ伸ばす (m)・横の帯を頭の幅方向へずらす (m)・軌跡全体を上（俯瞰のカメラ側）へ持ち上げる (m)。
+   * 0/0/0 で S021 の位置。スライダー hammerSlamTrailExtend / hammerSlamTrailShift / hammerSlamTrailLift */
+  trailOuterExtend: 0.3,
+  trailSideShift: 0.45,
+  trailLift: 0.35,
   trailMaxSamples: 64,
   /** 影: 色・頭が床にある時の半径 (m)・高さ 1m あたりの半径の伸び・床にある時の不透明度・この高さ (m) で不透明度が minAlphaRatio まで落ちる */
   shadowColor: 0x000000,
   shadowRadius: 0.35,
   shadowGrowPerMeter: 0.25,
-  shadowAlpha: 0.55,
+  /** PBI-53b: 俯瞰で見分けやすいよう濃く（S021: 0.55 / 0.25） */
+  shadowAlpha: 0.75,
   shadowFadeHeight: 3,
-  shadowMinAlphaRatio: 0.25,
+  shadowMinAlphaRatio: 0.5,
   /** 予兆円: 色・縁の太さ (m)・縁の不透明度（溜め中 → 着弾直前）・中の円の不透明度（振り下ろした割合で半径が満ちる） */
   ringColor: 0xff8a50,
-  ringWidth: 0.08,
-  ringAlphaStart: 0.35,
-  ringAlphaEnd: 0.9,
+  /** PBI-53b: 俯瞰で見分けやすいよう縁を太く・溜め中から濃く（S021: 0.08 / 0.35 / 0.9 / 0.3） */
+  ringWidth: 0.12,
+  ringAlphaStart: 0.55,
+  ringAlphaEnd: 0.95,
   fillAlpha: 0.3,
+  /** PBI-53b 部品 slamSideCam: 振り下ろし中だけカメラを画面の横（カメラの右方向、負で左）へ寄せる量 (m)・寄る時間 (s)・戻る時間 (s)。
+   * 寄せてもプレイヤーが画面の同じ位置に残るよう向きを足元へ向け直す。スライダー hammerSlamSideCam / hammerSlamSideCamIn / hammerSlamSideCamOut */
+  sideCamOffset: 1.6,
+  sideCamInTime: 0.12,
+  sideCamOutTime: 0.3,
   /** 床からの高さ (m。影 < 予兆円の順に重ねる)・円の分割数 */
   shadowHeight: 0.012,
   ringHeight: 0.018,
@@ -291,6 +303,8 @@ export const HAMMER_SLAM_FX = {
 export const HAMMER_SLAM_FX_PARTS = {
   slamTrail: { defaultOn: true, labels: { on: '  叩きつけの軌跡: ON', off: '  叩きつけの軌跡: OFF' } },
   slamShadow: { defaultOn: true, labels: { on: '  叩きつけの影/予兆円: ON', off: '  叩きつけの影/予兆円: OFF' } },
+  /** PBI-53b: 振り中だけ横へ寄るカメラ（既定 OFF） */
+  slamSideCam: { defaultOn: false, labels: { on: '  叩きつけの横寄りカメラ: ON', off: '  叩きつけの横寄りカメラ: OFF' } },
 } as const;
 
 export type HammerSlamFxPart = keyof typeof HAMMER_SLAM_FX_PARTS;
@@ -1495,6 +1509,12 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'hammerSlamTrailLife', label: 'ハンマー 叩きつけの軌跡の寿命(s)', target: HAMMER_SLAM_FX, key: 'trailLife', min: 0.05, max: 1.5, step: 0.05 },
   { id: 'hammerSlamTrailSide', label: 'ハンマー 叩きつけの軌跡の横幅(m)', target: HAMMER_SLAM_FX, key: 'trailSideWidth', min: 0, max: 1.5, step: 0.05 },
   { id: 'hammerSlamTrailWidth', label: 'ハンマー 叩きつけの軌跡の幅(m)', target: HAMMER_SLAM_FX, key: 'trailWidth', min: 0.1, max: 1.5, step: 0.05 },
+  { id: 'hammerSlamTrailExtend', label: 'ハンマー 叩きつけの軌跡の外への伸び(m)', target: HAMMER_SLAM_FX, key: 'trailOuterExtend', min: 0, max: 1, step: 0.05 },
+  { id: 'hammerSlamTrailShift', label: 'ハンマー 叩きつけの軌跡の横ずらし(m)', target: HAMMER_SLAM_FX, key: 'trailSideShift', min: 0, max: 1.5, step: 0.05 },
+  { id: 'hammerSlamTrailLift', label: 'ハンマー 叩きつけの軌跡の持ち上げ(m)', target: HAMMER_SLAM_FX, key: 'trailLift', min: 0, max: 1.5, step: 0.05 },
+  { id: 'hammerSlamSideCam', label: 'ハンマー 叩きつけの横寄りカメラ量(m)', target: HAMMER_SLAM_FX, key: 'sideCamOffset', min: -4, max: 4, step: 0.1 },
+  { id: 'hammerSlamSideCamIn', label: 'ハンマー 横寄りカメラの寄る時間(s)', target: HAMMER_SLAM_FX, key: 'sideCamInTime', min: 0.01, max: 1, step: 0.01 },
+  { id: 'hammerSlamSideCamOut', label: 'ハンマー 横寄りカメラの戻る時間(s)', target: HAMMER_SLAM_FX, key: 'sideCamOutTime', min: 0.01, max: 1.5, step: 0.01 },
   { id: 'hammerDuration', label: 'ハンマー 振りの時間(s)', target: HAMMER_SWING, key: 'duration', min: 0.2, max: 1.5, step: 0.05 },
   { id: 'shockwaveRadius', label: '衝撃波 半径', target: SHOCKWAVE, key: 'radius', min: 0.5, max: 10, step: 0.1 },
   { id: 'shockwaveSpeed', label: '衝撃波 速さ(m/s)', target: SHOCKWAVE, key: 'speed', min: 1, max: 30, step: 0.5 },
