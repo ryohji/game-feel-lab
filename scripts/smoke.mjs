@@ -2638,10 +2638,10 @@ try {
     if (lay.scroll && lay.fade !== 'bottom') errors.push(`960x540 で層列がはみ出すのにスクロールの目印がない fade=${lay.fade}`);
     // PBI-52 (3) / PBI-54: 960x540 で武器系・防御系グループ（既定は閉じる）のどちらを開いても、開いたグループの層と右の層列の層が列のスクロールなしで全部見える
     const grp0 = await hp.evaluate(() => ({ parryShown: document.querySelector('button[data-layer="parry"]').style.display !== 'none', comboShown: document.querySelector('button[data-layer="comboChain"]').style.display !== 'none' }));
-    // PBI-56: 層リストは tuning の LAYER_PANEL.layerGroups（window.__layerGroups）から取る（武器系は hitStreak を含め 8 件）
+    // PBI-56: 層リストは tuning の LAYER_PANEL.layerGroups（window.__layerGroups）から取る（武器系は hitStreak・spearCharge を含め 9 件。PBI-46）
     const groupDefs = await hp.evaluate(() => (window.__layerGroups ?? []).map((g) => [g.option, g.panel, [...g.layers]]));
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
-    if (!wg || wg[2].length !== 8 || !wg[2].includes('hitStreak')) errors.push(`PBI-56 武器系グループの層リストが tuning から 8 件（hitStreak 含む）取れない ${JSON.stringify(groupDefs)}`);
+    if (!wg || wg[2].length !== 9 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 9 件（hitStreak・spearCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {
       await hp.click(`button[data-option="${opt}"]`);
       const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {
