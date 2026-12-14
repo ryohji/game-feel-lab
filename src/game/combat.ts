@@ -136,6 +136,10 @@ export class Combat {
   forceHit: (enemyId: string) => boolean = () => false;
   /** 溜めて返す（PBI-45。層 chargeCounter）: 判定範囲の倍率（今の振りに掛ける）と、振り始めに向き直る敵。既定 = 1・なし */
   rangeScale: () => number = () => 1;
+  /** 連続ヒットの締め技（PBI-40c。層 hitStreak）: 振り始めに段の掃く角度（度）・長さの倍率を置き換えるか。既定 = null（置き換えない） */
+  swingMotion: (weaponId: string, step: AttackStep) => { arcDeg: number; durationMul: number } | null = () => null;
+  /** 今（または直前）の振りが専用モーションに置き換わったか（smoke 用。PBI-40c） */
+  motionOverridden = false;
   swingAim: () => Enemy | null = () => null;
 
   constructor(private player: Player, private enemies: Enemy[]) {}
@@ -587,6 +591,13 @@ export class Combat {
     this.startSurge();
     const { x, y, z } = this.player.position;
     events.emit('swing', { attackerId: this.player.id, origin: { x, y, z }, facing: this.startAngle });
+    // PBI-40c: swing イベントで段階が決まった後に、締め技なら段のモーションを置き換える（この振りの間だけ。次の段は武器定義から読み直す）
+    const fm = this.step ? this.swingMotion(this.weapon.id, this.step) : null;
+    this.motionOverridden = !!fm;
+    if (fm && this.step) {
+      const m = this.step.motion;
+      this.step = { ...this.step, motion: { ...m, arc: (m.arc < 0 ? -1 : 1) * (fm.arcDeg * Math.PI) / 180, duration: m.duration * fm.durationMul } };
+    }
   }
 
   private setChargeRatio(r: number): void {

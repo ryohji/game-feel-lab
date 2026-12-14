@@ -1415,6 +1415,13 @@ export const HIT_STREAK = {
   /** ダメージ・判定範囲の倍率（締め技だけ上げる） */
   damageMul: [1, 1, 1.5],
   rangeMul: [1, 1, 1.3],
+  /**
+   * 締め技の専用モーション（PBI-40c）。武器 id ごとに、締め技の振りの掃く角度 arcDeg（度。向きは元の段の向き）と長さの倍率 durationMul で置き換える。
+   * 掃く払い（判定 arc・多段でない段）だけに効く。載っていない武器は倍率（上の damageMul / rangeMul 等）だけ
+   */
+  finisherMotion: {
+    sword: { arcDeg: 540, durationMul: 1.4 },
+  } as Record<string, { arcDeg: number; durationMul: number }>,
 };
 
 /**

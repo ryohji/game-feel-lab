@@ -55,6 +55,15 @@ export class HitStreak {
   get damageMul(): number { return H.damageMul[this.active]; }
   get rangeMul(): number { return H.rangeMul[this.active]; }
 
+  /**
+   * 締め技の専用モーション（PBI-40c）。振り始め（swing イベントの直後）に Combat から呼ばれ、今の振りが締め技で、
+   * 武器が HIT_STREAK.finisherMotion に載っていて、段が掃く払い（arc・多段でない）なら置き換え値を返す。それ以外 null
+   */
+  finisherMotion(weaponId: string, step: { hitShape: { kind: string }; motion: { multiHit?: unknown } }): { arcDeg: number; durationMul: number } | null {
+    if (this.active < 2 || step.hitShape.kind !== 'arc' || step.motion.multiHit) return null;
+    return H.finisherMotion[weaponId] ?? null;
+  }
+
   /** シミュレーション step ごと（ヒットストップで止まった step では呼ばない）。猶予切れで途切れる */
   tickGame(dt: number, freeze = false): void {
     if (freeze || this.count === 0) return;

@@ -178,6 +178,11 @@ export class HitReaction {
     return m;
   }
 
+  /** その敵の直近のノックバックで押された距離 (m)（スモーク確認用。PBI-40c） */
+  traveledOf(id: string): number {
+    return this.states.get(id)?.traveled ?? 0;
+  }
+
   /** シミュレーション step（ヒットストップ中は呼ばれない = ノックバックも止まる） */
   updateSim(dt: number): void {
     const decay = Math.exp(-KNOCKBACK.damping * dt);
