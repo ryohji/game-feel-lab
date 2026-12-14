@@ -3,7 +3,7 @@
 // 未知のキーや不正な値は黙って無視する。
 import { LAYERS, TUNING_SLIDERS, URL_SHARE as U, type LayerId } from '../tuning';
 import { layers } from '../engine/layers';
-import { currentWeapon, markLayerTouched, markTouched, weaponLayerDefault } from '../weapons';
+import { currentWeapon, markLayerTouched, markTouched, weaponDefault, weaponLayerDefault } from '../weapons';
 
 /** 切替ボタンの状態（URL 用の値と、1 段進める操作） */
 export interface ShareableOption {
@@ -41,9 +41,12 @@ export function encodeState(options: ShareableOption[], defaults: Defaults): str
     const v = o.value();
     if (v !== defaults.options.get(o.id)) q.set(o.id, v);
   }
+  // スライダーは今の武器の既定（layerDefaults か tuning.ts の初期値）と比べる（PBI-33c）。
+  // デコード側は武器（options）を先に反映して武器既定を敷き、その上に URL の値を重ねるので、これで往復が一致する
   for (const d of TUNING_SLIDERS) {
     const v = d.target[d.key] as number;
-    if (fmt(v) !== fmt(defaults.sliders.get(d.id) ?? v)) q.set(d.id, fmt(v));
+    const def = weaponDefault(currentWeapon(), d) ?? defaults.sliders.get(d.id) ?? v;
+    if (fmt(v) !== fmt(def)) q.set(d.id, fmt(v));
   }
   return q.toString();
 }

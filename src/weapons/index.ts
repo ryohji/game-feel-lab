@@ -28,8 +28,8 @@ export function onWeaponChange(fn: (w: WeaponDef) => void): void {
   listeners.push(fn);
 }
 
-/** 武器 w を持っている時の、スライダー id の「既定値」（layerDefaults か tuning.ts の初期値。範囲内に丸める） */
-function weaponDefault(w: WeaponDef, d: (typeof TUNING_SLIDERS)[number]): number | undefined {
+/** 武器 w を持っている時の、スライダー id の「既定値」（layerDefaults か tuning.ts の初期値。範囲内に丸める）。URL の差分の基準（PBI-33c） */
+export function weaponDefault(w: WeaponDef, d: (typeof TUNING_SLIDERS)[number]): number | undefined {
   const v = w.layerDefaults[d.id] ?? baseSliderValues.get(d.id);
   return v === undefined ? undefined : Math.min(d.max, Math.max(d.min, v));
 }

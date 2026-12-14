@@ -266,6 +266,54 @@ try {
     console.log(`smoke: enemyAI attacked=${attacked} playerFlash=${pflash} interrupted=${interrupted.map((e) => e.id)}`);
     await ap.close();
   }
+  // PBI-33c: URL のスライダー差分は今の武器の既定（layerDefaults）基準。何も触らなければ weapon だけ、1 本変えればその 1 本だけ。開き直すと同値で復元
+  {
+    const up = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    up.on('console', (m) => { if (m.type() === 'error') errors.push(`console(url33c): ${m.text()}`); });
+    up.on('pageerror', (e) => errors.push(`pageerror(url33c): ${e.message}`));
+    const S = () => up.evaluate(() => ({ w: window.__gfl.weapon, q: window.__urlState.query(), v: Object.fromEntries([...document.querySelectorAll('input[data-tuning]')].map((el) => [el.dataset.tuning, window.__tuning.get(el.dataset.tuning)])) }));
+    await up.goto(pathToFileURL(html).href);
+    await up.waitForTimeout(300);
+    const s0 = await S();
+    if (s0.w !== 'sword' || s0.q !== '') errors.push(`剣の既定 URL が空でない q=${s0.q}`);
+    const out = [];
+    for (let i = 0; i < 4; i++) {
+      const prevW = (await S()).w;
+      await up.keyboard.press('KeyQ');
+      await up.waitForFunction((x) => window.__gfl?.weapon !== x, prevW, { timeout: 3000 }).catch(() => {});
+      const s = await S();
+      out.push(`${s.w}:?${s.q}`);
+      if (s.q !== `weapon=${s.w}`) errors.push(`武器既定のままなのに URL にスライダー値が出る ${s.w} q=${s.q}`);
+    }
+    console.log(`smoke: url33c untouched ${out.join(' ')}`);
+    const changed = [];
+    for (const w of ['greatsword', 'spear', 'hammer', 'twin']) {
+      await up.goto(`${pathToFileURL(html).href}?weapon=${w}`);
+      await up.waitForFunction((x) => window.__gfl?.weapon === x, w, { timeout: 3000 }).catch(() => {});
+      const a = await S();
+      if (a.w !== w || a.q !== `weapon=${w}`) errors.push(`?weapon=${w} を開いて URL がそのまま戻らない ${JSON.stringify({ w: a.w, q: a.q })}`);
+      // 1 本だけ 1 刻み動かす（武器の layerDefaults を持つ値を優先: hitStopFirst）
+      const id = await up.evaluate(() => {
+        const el = document.querySelector('input[data-tuning="hitStopFirst"]') ?? document.querySelector('input[data-tuning]');
+        const step = Number(el.step) || 1;
+        const v = Number(el.value);
+        el.value = String(v + step <= Number(el.max) ? v + step : v - step);
+        el.dispatchEvent(new Event('input'));
+        return el.dataset.tuning;
+      });
+      const b = await S();
+      const keys = [...new URLSearchParams(b.q).keys()].sort().join(',');
+      if (keys !== ['weapon', id].sort().join(',')) errors.push(`${w} で 1 本変えたのに URL がその 1 本だけでない q=${b.q}`);
+      await up.goto(`${pathToFileURL(html).href}?${b.q}`);
+      await up.waitForFunction((x) => window.__gfl?.weapon === x, w, { timeout: 3000 }).catch(() => {});
+      const c = await S();
+      const diff = Object.keys(b.v).filter((k) => b.v[k] !== c.v[k]);
+      if (c.w !== w || c.q !== b.q || diff.length) errors.push(`${w} の URL を開き直すと復元されない q=${c.q} diff=${diff.map((k) => `${k}:${b.v[k]}->${c.v[k]}`)}`);
+      changed.push(`${w}:?${b.q}${diff.length ? ' NG' : ' ok'}`);
+    }
+    console.log(`smoke: url33c one-change ${changed.join(' ')}`);
+    await up.close();
+  }
   // 武器切替（PBI-12b）PC: Q キーで大剣（仮）→ メッシュ作り直し・layerDefaults 適用・URL に載る。もう一度 Q で剣に戻り値も戻る
   {
     const wp = await browser.newPage({ viewport: { width: 960, height: 540 } });
