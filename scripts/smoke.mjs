@@ -39,8 +39,18 @@ const uiOverlaps = (page, sel) => page.evaluate((sel) => {
 /** PBI-50: スクショに数値ラベルを重ねる（smoke の撮影用。ゲームには足さない） */
 const shotLabel = (page, text) => page.evaluate((text) => {
   let el = document.getElementById('smoke-label');
-  if (!el) { el = document.createElement('div'); el.id = 'smoke-label'; Object.assign(el.style, { position: 'fixed', left: '50%', top: '40px', transform: 'translateX(-50%)', font: 'bold 15px sans-serif', color: '#fff', background: 'rgba(0,0,0,0.7)', padding: '6px 10px', borderRadius: '6px', zIndex: '99', whiteSpace: 'pre', pointerEvents: 'none' }); document.body.appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.id = 'smoke-label'; Object.assign(el.style, { position: 'fixed', left: '50%', top: '40px', transform: 'translateX(-50%)', font: 'bold 15px sans-serif', color: '#fff', background: 'rgba(0,0,0,0.7)', padding: '6px 10px', borderRadius: '6px', zIndex: '99', whiteSpace: 'pre-wrap', pointerEvents: 'none', maxWidth: 'calc(100vw - 16px)', boxSizing: 'border-box' }); document.body.appendChild(el); }
   el.textContent = text;
+  el.style.fontSize = innerWidth < 600 ? '12px' : '15px'; // 狭い画面で左右が切れない
+  // PBI-53c（S025 QA 指摘）: 右上「調整値」などのボタンに重なるなら、重なるボタンの下端の下へずらす
+  el.style.top = '40px';
+  const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  for (let i = 0; i < 4; i++) {
+    const r = el.getBoundingClientRect();
+    const over = [...document.querySelectorAll('button, [data-ui], [data-option]')].map((b) => b.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0 && b.width * b.height < innerWidth * innerHeight * 0.5 && hit(r, b));
+    if (!over.length) break;
+    el.style.top = `${Math.ceil(Math.max(...over.map((b) => b.bottom))) + 4}px`;
+  }
 }, text);
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 // PBI-55b: 独立した節（ページを開く単位）を T() で登録し、SMOKE_RUN.lanes 本ずつ並行に流す。console.log は節ごとに溜めて登録順に出す（出力の順は従来どおり）
@@ -1683,9 +1693,10 @@ try {
           if (!r.timeout) Object.assign(r, { dTrailHead: d(r.scr.trailSide, r.scr.head), dTipHead: d(r.scr.trailTip, r.scr.head), dShadowRing: d(r.scr.shadow, r.scr.ring) });
           const pt = (a) => (a ? `(${a[0]},${a[1]})` : '-');
           if (file && !r.timeout) await shotLabel(fp, `PBI-53b ${q.replace(/&(\w+)=\d/g, '$1 ').trim() || 'ON'}  tick+${r.k}  仰角 ${r.pitch}°\n横寄り ${r.side}m  頭 ${pt(r.scr.head)} 軌跡 ${pt(r.scr.trailSide)} 外端 ${pt(r.scr.trailTip)}\n影 ${pt(r.scr.shadow)} 予兆円 ${pt(r.scr.ring)}\n軌跡-頭 ${r.dTrailHead}px 外端-頭 ${r.dTipHead}px 影-予兆円 ${r.dShadowRing}px`);
+          const over = file && !r.timeout ? (await uiOverlaps(fp, '#smoke-label')).over : [];
           const shot = file ? await fp.screenshot({ path: resolve(root, file) }) : null;
           await fctx.close();
-          return { ...r, shot };
+          return { ...r, shot, over };
         };
         const fxOn = await fxShot('', 'screenshots/smoke-hammer-slamfx-on-390.png');
         const fxParts = await fxShot('&slamTrail=0&slamShadow=0', 'screenshots/smoke-hammer-slamfx-off-390.png');
@@ -1701,9 +1712,105 @@ try {
         // PBI-53b: 俯瞰の同 tick で軌跡が頭から、影が予兆円から画面上で離れている（見分けられる）。横寄りカメラは既定 OFF で S021 と同じカメラ、ON で同 tick の振りのままカメラだけ寄る
         const SEP_PX = 10;
         console.log(`smoke: PBI-53b 俯瞰 390px 軌跡-頭 ${fxOn.dTrailHead}px 外端-頭 ${fxOn.dTipHead}px 影-予兆円 ${fxOn.dShadowRing}px / 横寄り OFF ${fxOn.side}m cam ${fxOn.cam} ・ON ${fxSide.side}m cam ${fxSide.cam} -> screenshots/smoke-hammer-slamfx-{on,sidecam}-390.png`);
+        if (fxOn.over?.length || fxParts.over?.length || fxSide.over?.length) errors.push(`PBI-53b スクショの数値ラベルがボタンに重なる ${fxOn.over} ${fxParts.over} ${fxSide.over}`);
         if (!(fxOn.dTrailHead >= SEP_PX) || !(fxOn.dTipHead >= SEP_PX) || !(fxOn.dShadowRing >= SEP_PX)) errors.push(`PBI-53b 俯瞰で軌跡・影・予兆円が頭/互いに重なる ${JSON.stringify(fxOn.scr)}`);
         if (fxOn.side !== 0 || fxParts.side !== 0 || fxLayer.side !== 0 || String(fxOn.cam) !== String(fxParts.cam)) errors.push(`PBI-53b 横寄り OFF/層 OFF でカメラが違う on=${fxOn.cam}(${fxOn.side}) parts=${fxParts.cam} layer=${fxLayer.cam}(${fxLayer.side})`);
         if (fxSide.timeout || !(fxSide.side > 0) || String(fxSide.cam) === String(fxOn.cam) || fxSide.tick !== fxOn.tick || fxSide.pitch !== fxOn.pitch || fxSide.progress !== fxOn.progress) errors.push(`PBI-53b 横寄り ON でカメラが寄らない/振りが変わる ${JSON.stringify({ ...fxSide, shot: undefined })}`);
+        // PBI-53c: 大剣の短押し=縦斬り（層 holdMoves の slam）に同じ軌跡・影・予兆円。390px 俯瞰・固定クロックで振り下ろしの 55% の tick に止めて撮る。
+        // 層 holdMoves OFF（URL）は同じ手順で見せ方 0。ON のページで止めたまま層を OFF → 1 tick 進めて消えるのも確かめる。数値ラベルは調整値ボタンに重ならない
+        const gsShot = async (q, file, toggle = false) => {
+          const gctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+          const gp = tickify(await gctx.newPage());
+          gp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(gsSlamFx${q}): ${m.text()}`); });
+          gp.on('pageerror', (e) => errors.push(`pageerror(gsSlamFx${q}): ${e.message}`));
+          await gp.goto(`${pathToFileURL(html).href}?weapon=greatsword&softAim=0&lunge=0&cameraAngle=1&fixedClock=1&smokeHold=1${q}`);
+          await gp.waitForFunction(() => window.__gfl?.weapon === 'greatsword', null, { timeout: 3000 }).catch(() => {});
+          const r = await gp.evaluate(() => new Promise((res) => {
+            const g = window.__gfl;
+            const c = window.__combat;
+            const raf = window.__smokeRaf || requestAnimationFrame;
+            if (window.__ai?.enabled) window.__ai.toggle();
+            c.cancel();
+            window.__player.facing = 0;
+            c.tryStart(null);
+            // 1 段目: 押下の判定（離している = 短押し）が済む tick で止め、その段の溜め + 振り下ろしの 55% 先で止め直す
+            let phase = 1;
+            let k = 2;
+            g.pauseAtTick = g.tick + k;
+            const t0 = performance.now();
+            const f = () => {
+              if (g.simPaused) {
+                if (phase === 1) {
+                  phase = 2;
+                  const m = c.step?.motion;
+                  const k2 = Math.round(c.windupLeft * 60) + Math.round((m?.duration ?? 0) * 60 * 0.55);
+                  k += k2;
+                  g.pauseAtTick = g.tick + k2;
+                  g.simPaused = false;
+                  g.freezeFx = false;
+                  raf(f);
+                  return;
+                }
+                raf(() => raf(() => {
+                  const fx = window.__slamFx;
+                  const pv = c.slamPreview;
+                  const cam = window.__camera;
+                  const scr = {};
+                  for (const [key, p] of Object.entries(fx.debugPoints())) {
+                    if (!p) { scr[key] = null; continue; }
+                    const v = cam.position.clone().set(p[0], p[1], p[2]).project(cam);
+                    scr[key] = [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight)];
+                  }
+                  res({ tick: g.tick, k, kind: c.step?.motion.kind ?? 'sweep', pitch: Math.round(window.__player.swordPivot.rotation.z * 180 / Math.PI), progress: pv ? Math.round(pv.progress * 100) / 100 : -1,
+                    samples: fx.trailSamples, shadow: fx.shadowVisible, shadowR: Math.round(fx.shadowRadius * 100) / 100, fill: Math.round(fx.fillRatio * 100) / 100, scr, side: fx.sideCamAmount });
+                }));
+                return;
+              }
+              if (performance.now() - t0 > 15000) return res({ timeout: true });
+              raf(f);
+            };
+            f();
+          }));
+          const d = (a, b) => (a && b ? Math.round(Math.hypot(a[0] - b[0], a[1] - b[1])) : -1);
+          if (!r.timeout) Object.assign(r, { dTrailHead: d(r.scr.trailSide, r.scr.head), dTipHead: d(r.scr.trailTip, r.scr.head), dShadowRing: d(r.scr.shadow, r.scr.ring) });
+          const pt = (a) => (a ? `(${a[0]},${a[1]})` : '-');
+          let over = [];
+          if (file && !r.timeout) {
+            await shotLabel(gp, `PBI-53c 大剣 縦斬り ${q.replace(/&(\w+)=\d/g, '$1 ').trim() || 'ON'}  tick+${r.k}  仰角 ${r.pitch}°  進み ${r.progress}\n軌跡 ${r.samples}  影 r ${r.shadowR}m  予兆の満ち ${r.fill}\n先端 ${pt(r.scr.head)} 軌跡 ${pt(r.scr.trailSide)} 影 ${pt(r.scr.shadow)} 予兆円 ${pt(r.scr.ring)}\n軌跡-先端 ${r.dTrailHead}px 影-予兆円 ${r.dShadowRing}px`);
+            const u = await uiOverlaps(gp, '#smoke-label');
+            over = u.inView ? u.over : [...u.over, '画面外にはみ出す'];
+          }
+          const shot = file ? await gp.screenshot({ path: resolve(root, file) }) : null;
+          // ON のページ: 止めたまま層 holdMoves を OFF → 1 tick 進めてから読む（OFF 直後の値は 1 tick 古い）
+          let toggled = null;
+          if (toggle && !r.timeout) {
+            toggled = await gp.evaluate(() => new Promise((res) => {
+              const g = window.__gfl;
+              const raf = window.__smokeRaf || requestAnimationFrame;
+              window.__layers.toggle('holdMoves');
+              g.pauseAtTick = g.tick + 1;
+              g.simPaused = false;
+              g.freezeFx = false;
+              const f = () => (g.simPaused ? raf(() => res({ samples: window.__slamFx.trailSamples, shadow: window.__slamFx.shadowVisible })) : raf(f));
+              raf(f);
+            }));
+          }
+          await gctx.close();
+          return { ...r, shot, over, toggled };
+        };
+        const gsOn = await gsShot('&holdMoves=1', 'screenshots/smoke-greatsword-slamfx-on-390.png', true);
+        const gsParts = await gsShot('&holdMoves=1&slamTrail=0&slamShadow=0', 'screenshots/smoke-greatsword-slamfx-off-390.png');
+        const gsLayer = await gsShot('&holdMoves=0', null);
+        const gsStr = (r) => `${r.kind} tick+${r.k} 仰角 ${r.pitch}° 進み ${r.progress} 軌跡 ${r.samples} 影 ${r.shadow}(r ${r.shadowR}) 予兆の満ち ${r.fill}`;
+        console.log(`smoke: PBI-53c 大剣 ON ${gsStr(gsOn)} 軌跡-先端 ${gsOn.dTrailHead}px 影-予兆円 ${gsOn.dShadowRing}px ラベル重なり [${gsOn.over}] / 部品 OFF ${gsStr(gsParts)} / 層 holdMoves OFF ${gsStr(gsLayer)} / 振り中に層 OFF+1tick ${JSON.stringify(gsOn.toggled)} -> screenshots/smoke-greatsword-slamfx-{on,off}-390.png`);
+        if (gsOn.timeout || gsOn.kind !== 'slam' || !(gsOn.samples >= 3) || !gsOn.shadow || !(gsOn.shadowR > 0) || !(gsOn.fill > 0 && gsOn.fill < 1)) errors.push(`PBI-53c 大剣の縦斬りで軌跡・影・予兆円が見えない ${JSON.stringify({ ...gsOn, shot: undefined })}`);
+        if (!(gsOn.dTrailHead >= SEP_PX) || !(gsOn.dShadowRing >= SEP_PX)) errors.push(`PBI-53c 俯瞰で軌跡・影・予兆円が先端/互いに重なる ${JSON.stringify(gsOn.scr)}`);
+        if (gsOn.side !== 0) errors.push(`PBI-53c 大剣で横寄りカメラが掛かる ${gsOn.side}`);
+        if (gsParts.samples !== 0 || gsParts.shadow || gsParts.tick !== gsOn.tick || gsParts.pitch !== gsOn.pitch || gsParts.progress !== gsOn.progress) errors.push(`PBI-53c 部品 OFF で見せ方が残る/同 tick の振りが違う on=${gsStr(gsOn)} off=${gsStr(gsParts)}`);
+        if (gsOn.shot && gsParts.shot && Buffer.compare(gsOn.shot, gsParts.shot) === 0) errors.push('PBI-53c ON と部品 OFF のスクショが同じ');
+        if (gsLayer.timeout || gsLayer.kind === 'slam' || gsLayer.samples !== 0 || gsLayer.shadow || gsLayer.progress !== -1) errors.push(`PBI-53c 層 holdMoves OFF で縦斬り/見せ方が出る ${JSON.stringify({ ...gsLayer, shot: undefined })}`);
+        if (!gsOn.toggled || gsOn.toggled.samples !== 0 || gsOn.toggled.shadow) errors.push(`PBI-53c 振り中に層 holdMoves OFF で見せ方が消えない ${JSON.stringify(gsOn.toggled)}`);
+        if (gsOn.over.length || gsParts.over.length) errors.push(`PBI-53c スクショの数値ラベルがボタンに重なる ${gsOn.over} ${gsParts.over}`);
       }
     } finally {
       await wp.close();
