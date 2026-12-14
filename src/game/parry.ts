@@ -36,7 +36,7 @@ export class Parry {
   constructor(scene: THREE.Scene, private playerPos: () => THREE.Vector3, private pressTick: () => number, private tickOf: () => number,
     private swings: () => number, private push: (id: string, dx: number, dz: number, speed: number, maxDist: number) => void,
     private addHitStop: (steps: number) => void) {
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, P.ring.segments),
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(P.ring.innerRatio, 1, P.ring.segments),
       new THREE.MeshBasicMaterial({ color: P.ring.color, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.visible = false;
@@ -137,7 +137,7 @@ export class Parry {
     const p = this.playerPos();
     this.ring.visible = true;
     this.ring.position.set(p.x, P.ring.y, p.z);
-    this.ring.scale.setScalar(Math.max(Number.EPSILON, P.ring.radius * (0.3 + 0.7 * k)));
+    this.ring.scale.setScalar(Math.max(Number.EPSILON, P.ring.radius * (P.ring.startScale + (1 - P.ring.startScale) * k)));
     (this.ring.material as THREE.MeshBasicMaterial).opacity = P.ring.opacity * (1 - k);
   }
 

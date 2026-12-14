@@ -1099,8 +1099,8 @@ export const PARRY = {
   counterTime: 0.8,
   damageMul: 2.5,
   magnetRange: 3.0,
-  /** 成功の輪（足元に広がる）: 色・不透明度・最大半径 (m)・寿命 (s)・高さ・分割数 */
-  ring: { color: 0xfde047, opacity: 0.9, radius: 1.8, life: 0.25, y: 0.04, segments: 32 },
+  /** 成功の輪（足元に広がる）: 色・不透明度・最大半径 (m)・寿命 (s)・高さ・分割数・内径比・広がり始めの大きさ比 */
+  ring: { color: 0xfde047, opacity: 0.9, radius: 1.8, life: 0.25, y: 0.04, segments: 32, innerRatio: 0.85, startScale: 0.3 },
 };
 
 /**

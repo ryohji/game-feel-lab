@@ -306,9 +306,15 @@ try {
     const h1 = await hp.evaluate(() => ({ ...window.__gfl, threat: window.__ai.threats().find((t) => t.phase === 'attack') ?? null, hpText: document.querySelector('[data-ui="hp"]').textContent }));
     const q0 = await pos();
     const sw0 = h1.swings;
+    // 傾きは時間で戻るので、壁時計 80ms 後の 1 点ではなく操作不能中の最大値を毎フレーム拾う（負荷で揺れないように）
+    await hp.evaluate(() => {
+      window.__leanMax = window.__gfl.hurtLean;
+      const tick = () => { window.__leanMax = Math.max(window.__leanMax, window.__gfl.hurtLean); if (window.__gfl.hurtStunned === 1) requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
     await hp.keyboard.press('Space');
     await hp.waitForTimeout(80);
-    const lean = await hp.evaluate(() => window.__gfl.hurtLean);
+    const lean = await hp.evaluate(() => Math.max(window.__leanMax, window.__gfl.hurtLean));
     await hp.screenshot({ path: resolve(root, 'screenshots/smoke-player-hurt.png') });
     const stunSw = await hp.evaluate(() => window.__gfl.swings);
     // 操作不能と傾きが戻るのを待つ（別の敵の 2 回目が先に来たら打ち切り）
