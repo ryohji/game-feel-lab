@@ -394,6 +394,22 @@ try {
     if (!(Math.abs(lockOn.body - Math.PI / 2) < 1e-6)) errors.push(`PBI-36 上移動で体の向きが上にならない body=${lockOn.body}`);
     if (lockOn.diff !== 0) errors.push(`PBI-36 層 ON で攻撃の向きが変わった start=${lockOn.start} end=${lockOn.end}`);
     if (!(Math.abs(lockOff.end - Math.PI / 2) < 1e-6)) errors.push(`PBI-36 層 OFF で S013 と同じ（払いが上向き）にならない ${JSON.stringify(lockOff)}`);
+    // QA S014: 剣（連携なし）は attackFacingLock の既定 ON でも S013 と同挙動。振りの途中で上へ動いても攻撃の向きは ON/OFF で同じ
+    const swordFacing = async (lock) => {
+      await wp.goto(`${pathToFileURL(html).href}?attackFacingLock=${lock ? 1 : 0}`);
+      await wp.waitForTimeout(300);
+      await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); window.__player.facing = 0; });
+      await wp.keyboard.press('Space');
+      await wp.keyboard.down('ArrowUp');
+      await wp.waitForTimeout(150);
+      const mid = await wp.evaluate(() => window.__gfl.attackFacing);
+      await wp.keyboard.up('ArrowUp');
+      return mid;
+    };
+    const swOn = await swordFacing(true);
+    const swOff = await swordFacing(false);
+    if (swOn !== swOff) errors.push(`剣の攻撃の向きが attackFacingLock ON/OFF で違う on=${swOn} off=${swOff}`);
+    console.log(`smoke: sword attackFacing lock on=${swOn} off=${swOff}`);
     console.log(`smoke: attackFacingLock ON start=${lockOn.start.toFixed(4)} end=${lockOn.end.toFixed(4)} diff=${lockOn.diff.toFixed(4)} body=${lockOn.body.toFixed(4)} | OFF start=${lockOff.start.toFixed(4)} end=${lockOff.end.toFixed(4)} diff=${lockOff.diff.toFixed(4)}`);
     // PBI-37: 層 holdMoves ON で槍の短押し=突き（line）だけ、長押し=払い（arc）だけ。しきい値 holdThreshold は URL で復元
     {
@@ -596,6 +612,12 @@ try {
       const hHold = await feelRun('&hammerCharge=1&holdMoves=1', wu);
       if (!hTap.hit || !hHold.hit || hTap.hs !== fShort.hs || hHold.hs !== fFull.hs || Math.abs(hTap.push - fShort.push) > 1e-6 || Math.abs(hHold.push - fFull.push) > 1e-6 || hTap.power !== fShort.power || hHold.power !== fFull.power) errors.push(`PBI-37 ハンマーの短押し/長押しが S013 の早離し/溜め切りと違う tap=${JSON.stringify(hTap)} hold=${JSON.stringify(hHold)}`);
       console.log(`smoke: holdMoves hammer tap hs=${hTap.hs} push=${hTap.push.toFixed(2)} power=${hTap.power} / hold hs=${hHold.hs} push=${hHold.push.toFixed(2)} power=${hHold.power}`);
+      // QA S014: holdMoves ON・hammerCharge OFF の組み合わせ。短押し=速い一撃（minPower）、長押し=自動 windup の振り（強さ 1、S013 の hammerCharge OFF と同じ手応え）
+      const xTap = await feelRun('&holdMoves=1', 0);
+      const xHold = await feelRun('&holdMoves=1', wu);
+      if (!xTap.hit || xTap.power !== fShort.power || xTap.hs !== fShort.hs) errors.push(`holdMoves ON・hammerCharge OFF の短押しが速い一撃にならない tap=${JSON.stringify(xTap)}`);
+      if (!xHold.hit || xHold.power !== 1 || xHold.hs !== fAuto.hs || Math.abs(xHold.push - fAuto.push) > 1e-6) errors.push(`holdMoves ON・hammerCharge OFF の長押しが自動 windup（強さ 1）と違う hold=${JSON.stringify(xHold)} auto=${JSON.stringify(fAuto)}`);
+      console.log(`smoke: holdMoves+hammerCharge OFF tap hs=${xTap.hs} power=${xTap.power} / hold hs=${xHold.hs} power=${xHold.power} push=${xHold.push.toFixed(2)}`);
       // PBI-15e: CHARGE_FEEL の min を max と同じにすると早離しと溜め切りの差がなくなる（URL から復元）
       const fFlat = await feelRun('&hammerCharge=1&chargeHitStopMin=1&chargeKnockbackMin=1&chargeShakeMin=1', 0);
       const cf = await wp.evaluate(() => ['chargeHitStopMin', 'chargeKnockbackMin', 'chargeShakeMin'].map((k) => window.__tuning.get(k)));
