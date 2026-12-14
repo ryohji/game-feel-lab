@@ -35,6 +35,11 @@ export class HitStop {
     this.mode = this.mode === 'all' ? 'keepMove' : 'all';
   }
 
+  /** 外から止める step を足す（弾きなど。呼ぶ側の層が判定する。振りの上限には数えない） */
+  add(steps: number): void {
+    if (steps > 0) this.remaining += Math.round(steps);
+  }
+
   /** この step を止めるなら true（残りを 1 消費する） */
   consume(): boolean {
     if (this.remaining <= 0) return false;

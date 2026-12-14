@@ -570,6 +570,60 @@ try {
     console.log(`smoke: PBI-42 justEvade ON evadeTick=${on?.evTick} justTick=${on?.justTick} lead=${on?.lead?.toFixed(3)}s invulnTicks=${on?.invTicks} (want ${wantInv}) dodgedTicks=${on?.dodged} hits=${on?.hits} through=${on?.through} slowSteps=${on?.slowSteps} timeScale=${on?.minTs} ghosts=${on?.maxGhosts} | OFF hits=${off?.hits} justs=${off?.justs} invulnTicks=${off?.invTicks} timeScale=${off?.minTs} -> screenshots/smoke-just-evade.png`);
     await jp.close();
   }
+  // PBI-44: 層 guardBounce。予兆中の敵へ向きを off 度ずらしてガード → ON（有効角内）は被弾せず敵が大きく押される、OFF（41b のみ）は被弾
+  {
+    const gp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    gp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(guardBounce): ${m.text()}`); });
+    gp.on('pageerror', (e) => errors.push(`pageerror(guardBounce): ${e.message}`));
+    const run = (off) => gp.evaluate((off) => new Promise((res) => {
+      let t = null; let h0 = 0; let st = null; let maxD = 0; let guarded = false; let endAt = -1;
+      const t0 = performance.now(); const pl = window.__player;
+      const f = () => {
+        const g = window.__gfl; const p = pl.position;
+        if (!t) {
+          t = window.__ai.threats().find((x) => x.phase === 'telegraph' && x.startsIn <= 0.45 && x.startsIn >= 0.3 && Math.hypot(p.x - x.x, p.z - x.z) <= x.reach) || null;
+          if (t) {
+            h0 = g.playerHits; st = { x: t.x, z: t.z };
+            // 狙った敵だけを残す（他の敵は遠くへ。複数の攻撃が混ざらないように）
+            window.__enemies.forEach((x, i) => { if (x.id !== t.enemyId) x.root.position.set(p.x + 40 + i * 5, x.root.position.y, p.z + 40); });
+            window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', shiftKey: true }));
+          }
+        } else {
+          const e = window.__enemies.find((x) => x.id === t.enemyId).root.position;
+          if (g.bounces === 0) pl.facing = Math.atan2(-(e.z - p.z), e.x - p.x) + off * Math.PI / 180; // 敵から off 度ずらして構える
+          if (g.defState === 'guard') guarded = true;
+          maxD = Math.max(maxD, Math.hypot(e.x - st.x, e.z - st.z));
+          if (endAt < 0 && (g.bounces > 0 || g.playerHits > h0)) endAt = g.tick + 50;
+          if (endAt >= 0 && g.tick >= endAt) {
+            window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', shiftKey: true }));
+            return res({ id: t.enemyId, guarded, hits: g.playerHits - h0, bounces: g.bounces, ang: g.bounceAngle, blocked: g.guardBlocked, knock: maxD, eff: window.__guardBounce.effectiveHalfDeg, vis: window.__guardBounce.visualHalfDeg, stopped: g.stoppedSteps });
+          }
+        }
+        if (performance.now() - t0 > 10000) { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', shiftKey: true })); return res({ fired: !!t, timeout: true }); }
+        requestAnimationFrame(f);
+      };
+      f();
+    }), off);
+    const tryRun = async (q, off) => {
+      let r = null;
+      for (let i = 0; i < 3; i++) {
+        await gp.goto(`${pathToFileURL(html).href}?enemyAI=1&defense=1&${q}`);
+        r = await run(off);
+        if (!r.timeout && r.guarded) return r;
+      }
+      return r;
+    };
+    // 見た目の扇（55 度）の外・有効角（90 度）の内 = 70 度ずらしても弾ける
+    const on = await tryRun('guardBounce=1', 70);
+    await gp.screenshot({ path: resolve(root, 'screenshots/smoke-guard-bounce.png') });
+    if (!on || on.timeout || !on.guarded || on.hits !== 0 || on.bounces !== 1 || !(on.ang > on.vis && on.ang <= on.eff) || !(on.knock >= 1.5) || !(on.blocked > 0)) errors.push(`PBI-44 ガードで受けても弾かない/被弾した ${JSON.stringify(on)}`);
+    const side = await tryRun('guardBounce=1', 130);
+    if (!side || side.timeout || !(side.hits >= 1) || side.bounces !== 0) errors.push(`PBI-44 有効角の外（130 度）でも弾いた ${JSON.stringify(side)}`);
+    const off = await tryRun('guardBounce=0', 0);
+    if (!off || off.timeout || !off.guarded || !(off.hits >= 1) || off.bounces !== 0) errors.push(`PBI-44 guardBounce OFF で 41b のガードと違う（被弾しない/弾いた） ${JSON.stringify(off)}`);
+    console.log(`smoke: PBI-44 guardBounce ON off=70deg angle=${on?.ang?.toFixed(1)}deg (visual ${on?.vis} / effective ${on?.eff}) hits=${on?.hits} bounces=${on?.bounces} blockedTicks=${on?.blocked} enemyKnock=${on?.knock?.toFixed(2)}m stoppedSteps=${on?.stopped} | side130 hits=${side?.hits} bounces=${side?.bounces} | OFF hits=${off?.hits} bounces=${off?.bounces} knock=${off?.knock?.toFixed(2)}m -> screenshots/smoke-guard-bounce.png`);
+    await gp.close();
+  }
   // PBI-33c: URL のスライダー差分は今の武器の既定（layerDefaults）基準。何も触らなければ weapon だけ、1 本変えればその 1 本だけ。開き直すと同値で復元
   {
     const up = await browser.newPage({ viewport: { width: 960, height: 540 } });

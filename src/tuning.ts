@@ -383,6 +383,8 @@ export const LAYERS = [
   { id: 'defense', label: '防御（回避/ガード）', defaultOn: false },
   /** 気持ちよく躱す（PBI-42）: 回避中の無敵（見た目より長い）・敵のすり抜け・ジャスト回避（予兆の終わり際の回避で短いスロー + 残像）。層 defense ON の時だけ効く。OFF = 41b の回避のみ（無敵なし） */
   { id: 'justEvade', label: 'ジャスト回避', defaultOn: false },
+  /** 受けて弾く（PBI-44）: ガード中に正面（見た目より広い有効角）から受けると被弾せず（削りなし）、敵が大きくのけぞる（ノックバック + 硬直）+ 弾きのヒットストップ。層 defense ON の時だけ効く。OFF = 41b のガードのみ（ガード中も被弾） */
+  { id: 'guardBounce', label: '受けて弾く', defaultOn: false },
 ] as const;
 
 /**
@@ -1025,6 +1027,28 @@ export const JUST_EVADE = {
   ghostMax: 8,
 };
 
+/**
+ * 受けて弾く（PBI-44。層 guardBounce。層 defense のガードに乗せる）。嘘はすべてここ:
+ * - 有効角は見た目（足元の扇 = visualHalfAngleDeg）より angleExtraDeg 広い（向きから ±(visual + extra) 度以内の敵の攻撃を受ける）。
+ * - 削りダメージなし（受けたら被弾処理を一切呼ばない）。
+ * - 弾き: 敵を knockbackSpeed / knockbackDistance で大きく押し、enemyStun 秒は AI を止める（のけぞり）。ヒットストップ hitStopSteps（通常ヒットより長め）。
+ */
+export const GUARD_BOUNCE = {
+  /** 見た目の扇の半角（度） */
+  visualHalfAngleDeg: 55,
+  /** 有効角の上乗せ（度）。スライダー gbAngleExtra */
+  angleExtraDeg: 35,
+  /** 弾きのヒットストップ (step)。スライダー gbHitStop */
+  hitStopSteps: 7,
+  /** 敵ノックバックの初速 (m/s) と総移動の上限 (m)。スライダー gbKnockSpeed / gbKnockDist */
+  knockbackSpeed: 24,
+  knockbackDistance: 2.0,
+  /** 弾いた敵の AI を止める秒数（のけぞり） */
+  enemyStun: 0.6,
+  /** 足元の扇（ガード中だけ表示）: 内外半径 (m)・高さ・色・不透明度・弾いた瞬間の不透明度と戻る時間 (s)・分割数 */
+  arc: { inner: 0.55, outer: 1.05, y: 0.03, color: 0x93c5fd, opacity: 0.28, flashOpacity: 0.85, flashTime: 0.18, segments: 24 },
+};
+
 /** 調整値スライダー（フィール層パネルの折りたたみ内）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
 export interface TuningSliderDef {
   id: string;
@@ -1058,6 +1082,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'jeWindow', label: 'ジャスト回避 窓(s)', target: JUST_EVADE, key: 'window', min: 0, max: 0.8, step: 0.01 },
   { id: 'jeSlowScale', label: 'ジャスト回避 スロー倍率', target: JUST_EVADE, key: 'slowScale', min: 0.05, max: 1, step: 0.05 },
   { id: 'jeSlowTime', label: 'ジャスト回避 スロー(s)', target: JUST_EVADE, key: 'slowTime', min: 0, max: 1, step: 0.05 },
+  { id: 'gbAngleExtra', label: '弾き 有効角の上乗せ(度)', target: GUARD_BOUNCE, key: 'angleExtraDeg', min: 0, max: 90, step: 5 },
+  { id: 'gbHitStop', label: '弾き ヒットストップ(step)', target: GUARD_BOUNCE, key: 'hitStopSteps', min: 0, max: 16, step: 1 },
+  { id: 'gbKnockSpeed', label: '弾き 敵ノックバック速度', target: GUARD_BOUNCE, key: 'knockbackSpeed', min: 0, max: 40, step: 1 },
+  { id: 'gbKnockDist', label: '弾き 敵ノックバック距離(m)', target: GUARD_BOUNCE, key: 'knockbackDistance', min: 0, max: 4, step: 0.1 },
   { id: 'hurtLeanAngle', label: '被弾 傾き(rad)', target: PLAYER_HURT, key: 'leanAngle', min: 0, max: 1.2, step: 0.05 },
   { id: 'squashAmount', label: 'スクワッシュ量', target: SQUASH, key: 'amount', min: 0, max: 0.8, step: 0.02 },
   { id: 'staggerAngle', label: 'よろめき角度(rad)', target: STAGGER, key: 'angle', min: 0, max: 1, step: 0.01 },
