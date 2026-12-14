@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE } from './tuning';
+import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
 import { Player } from './game/player';
@@ -216,6 +216,7 @@ let pendingAttack = false;
 let pendingTarget: string | null = null;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
 (window as unknown as { __smokeTicks: typeof SMOKE_TICKS }).__smokeTicks = SMOKE_TICKS; // PBI-55a: smoke の tick 送り
+(window as unknown as { __smokeRun: typeof SMOKE_RUN }).__smokeRun = SMOKE_RUN; // PBI-55b: smoke の並行本数・所要時間の目安
 (window as unknown as { __layerGroups: typeof LAYER_PANEL.layerGroups }).__layerGroups = LAYER_PANEL.layerGroups; // PBI-56: smoke のグループ検査が層リストを読む
 
 // フィール層トグル（テスト用に window.__layers も公開）。value は URL 共有用
@@ -277,7 +278,7 @@ if (sheet) hud.avoid(sheet);
 /** 被弾の操作不能中（層 playerHurt）: 移動と新しい攻撃入力を捨てる。押し続け（attackHeld）は通す（溜めの離しで暴発させない） */
 const stunFilter = (s: InputState): InputState => (hurt.stunned ? { ...s, moveX: 0, moveY: 0, attackPressed: false, attackTarget: null } : s);
 
-startLoop({
+const loop = startLoop({
   update: (dt) => {
     // ヒットストップ中: 'all' はシミュレーション全体を止める（入力も溜めたまま次の step へ）。
     // 'keepMove' はプレイヤー移動だけ進め、攻撃（斬撃）と敵は止める。攻撃入力は停止明けまで保留する。
@@ -391,7 +392,7 @@ startLoop({
     debug.weaponLength = (player.sword.geometry as THREE.BoxGeometry).parameters.width;
     hud.update(combat.hits);
   },
-  render: () => {
+  render: (_alpha, draw) => {
     const now = performance.now();
     const realDt = fixedClock ? LOOP.fixedDt : Math.min((now - lastRender) / 1000, LOOP.fixedDt * LOOP.maxStepsPerFrame);
     lastRender = now;
@@ -433,8 +434,34 @@ startLoop({
     combo.update(realDt, debug.freezeFx);
     debug.combo = combo.visible;
     debug.comboBreaks = combo.breaks;
-    renderer.render(scene, camera);
+    if (draw) renderer.render(scene, camera);
+    else { scene.updateMatrixWorld(); camera.updateMatrixWorld(); } // 描画を省くフレームでも行列は render と同じく更新する
   },
   timeScale: () => Math.min(justEvade.timeScale(hitStop.active), parry.timeScale(hitStop.active)),
   fixedClock,
 });
+// PBI-55b: smoke の tick 送り。固定クロック時だけ window.__smokeRaf(fn) を出す。requestAnimationFrame の代わりに呼ぶと、
+// 1 フレーム（描画なし）を同期で進めてから fn を呼ぶ。rAF 1 回 = 1 フレームの順序（ゲーム → fn）は同じで、壁時計を待たない
+if (fixedClock) {
+  let queue: FrameRequestCallback[] = [];
+  let driving = false;
+  (window as unknown as { __smokeRaf: (fn: FrameRequestCallback) => void }).__smokeRaf = (fn) => {
+    queue.push(fn);
+    if (driving) return;
+    driving = true;
+    try {
+      for (let n = 0; queue.length && n < SMOKE_TICKS.syncFrameMax; n++) {
+        const fns = queue;
+        queue = [];
+        loop.stepFrame();
+        const now = performance.now();
+        fns.forEach((f) => f(now));
+      }
+      // 上限に達した残りは通常の rAF へ戻す（止まらないループで固まらないように）
+      queue.forEach((f) => requestAnimationFrame(f));
+      queue = [];
+    } finally {
+      driving = false;
+    }
+  };
+}

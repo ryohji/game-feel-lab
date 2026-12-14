@@ -30,6 +30,19 @@ export const SMOKE_TICKS = {
   hurtWaitMax: 480,
   /** 49 満ち表示: 押してから満ち表示を待つ上限（旧 2s） */
   holdFillWaitMax: 120,
+  /** PBI-55b: window.__smokeRaf が 1 回の呼び出しで同期で進めるフレーム数の上限（超えたら通常の rAF に戻す） */
+  syncFrameMax: 20000,
+};
+
+/** smoke の流し方（PBI-55b）。window.__smokeRun で smoke から読む。ゲームの挙動には使わない */
+export const SMOKE_RUN = {
+  /**
+   * 独立した節を同時に流す本数。2 だと 210s まで縮むが、壁時計で測る節（fixedClock でない 5 件: 槍の連携・Q 切替・3b 数字・39b 目印・PBI-53 位置）が
+   * 描画の取り合い（2 コア）でフレームが半分になり落ちる（PBI-55b 計測）。それらを tick 送りにするまで 1。環境変数 SMOKE_LANES で上書き可
+   */
+  lanes: 1,
+  /** 所要時間の目安（秒）。超えたら末尾の elapsed 行に「超過」と出す */
+  budgetSec: 180,
 };
 
 export const CAMERA = {
