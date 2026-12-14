@@ -709,10 +709,11 @@ try {
     };
     // (2) QA-18b: 回避から同じ tick（SHOT）で ON/OFF を撮り、残像数・スロー倍率をラベルに
     const SHOT = 5;
-    const sOn = await jeTry('justEvade=1', { shotAt: SHOT, inject: 0 }, (r) => r.justs === 1);
+    // QA-21: 撮影 tick の残像数が壁時計で 3〜5 に揺れたので固定クロックで撮る
+    const sOn = await jeTry('justEvade=1&fixedClock=1', { shotAt: SHOT, inject: 0 }, (r) => r.justs === 1);
     await shotLabel(jp, `justEvade ON  回避+${sOn?.tick - sOn?.evadeTick} tick\n残像 ${sOn?.ghosts}  スロー ×${sOn?.ts}`);
     await jp.screenshot({ path: resolve(root, 'screenshots/smoke-just-evade-on.png') });
-    const sOff = await jeTry('justEvade=0', { shotAt: SHOT, inject: 0 }, () => true);
+    const sOff = await jeTry('justEvade=0&fixedClock=1', { shotAt: SHOT, inject: 0 }, () => true);
     await shotLabel(jp, `justEvade OFF  回避+${sOff?.tick - sOff?.evadeTick} tick\n残像 ${sOff?.ghosts}  スロー ×${sOff?.ts}`);
     await jp.screenshot({ path: resolve(root, 'screenshots/smoke-just-evade-off.png') });
     if (!sOn || sOn.timeout || sOn.tick - sOn.evadeTick !== SHOT || !(sOn.ghosts > 0) || !(sOn.ts < 1) || !sOff || sOff.timeout || sOff.tick - sOff.evadeTick !== SHOT || sOff.ghosts !== 0 || sOff.ts !== 1) errors.push(`PBI-50 justEvade の同 tick ON/OFF スクショで差が出ない ${JSON.stringify({ sOn, sOff })}`);
@@ -870,7 +871,7 @@ try {
     const tryRun = async (q, arg, ok) => {
       let r = null;
       for (let i = 0; i < 3; i++) {
-        await pp.goto(`${pathToFileURL(html).href}?enemyAI=1&defense=1&${q}`);
+        await pp.goto(`${pathToFileURL(html).href}?enemyAI=1&defense=1&fixedClock=1&${q}`);
         r = await run(arg);
         if (!r.timeout && ok(r)) return r;
       }
