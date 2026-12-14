@@ -13,6 +13,10 @@ export interface InputState {
   attackHeld: boolean;
   /** 攻撃が敵のタップ/クリックで出たなら、その敵の id（PBI-39b）。キー/領域タップの攻撃は null */
   attackTarget: string | null;
+  /** このフレームで防御が押されたか（PBI-41b。層 defense ON の時だけ。PC: Shift+攻撃キー、スマホ: 防御ボタン） */
+  defensePressed: boolean;
+  /** 防御を押し続けているか（タップ=回避 / 押し続け=ガードの判定） */
+  defenseHeld: boolean;
 }
 
 /** 画面座標（clientX/Y）から狙う敵の id を返す。なければ null（層 OFF も null） */
@@ -30,6 +34,13 @@ export class Input {
   private attackQueued = false;
   private queuedTarget: string | null = null;
   private picker: TargetPicker | null = null;
+  /** 防御入力を受け付けるか（層 defense。false なら Shift+攻撃も通常の攻撃） */
+  private defenseOn: () => boolean = () => false;
+  private defenseQueued = false;
+  /** Shift と一緒に押した攻撃キー（防御として扱い、attackHeld に数えない） */
+  private defenseKeys = new Set<string>();
+  /** 防御ボタンを押している pointerId */
+  private defensePointers = new Set<number>();
   private stickId: number | null = null;
   /** 押している攻撃タッチの pointerId */
   private attackPointers = new Set<number>();
@@ -48,6 +59,21 @@ export class Input {
 
   /** 敵の拾い上げを設定する（PBI-39b） */
   setPicker(fn: TargetPicker | null): void { this.picker = fn; }
+
+  /** 防御入力の有効/無効を設定する（PBI-41b。層 defense） */
+  setDefenseEnabled(fn: () => boolean): void { this.defenseOn = fn; }
+
+  /** スマホの防御ボタンを繋ぐ（押下=防御、押している間=押し続け） */
+  bindDefenseButton(el: HTMLElement): void {
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!this.defenseOn()) return;
+      this.defenseQueued = true;
+      this.defensePointers.add(e.pointerId);
+    });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
 
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
@@ -75,18 +101,30 @@ export class Input {
     this.attackQueued = false;
     this.queuedTarget = null;
     const attackHeld = this.attackPointers.size > 0 || INPUT.attackKeys.some((k) => this.keys.has(k));
-    return { moveX: x, moveY: y, attackPressed, attackHeld, attackTarget };
+    const defenseOn = this.defenseOn();
+    const defensePressed = this.defenseQueued && defenseOn;
+    this.defenseQueued = false;
+    if (!defenseOn) { this.defenseKeys.clear(); this.defensePointers.clear(); }
+    const defenseHeld = defenseOn && (this.defenseKeys.size > 0 || this.defensePointers.size > 0);
+    return { moveX: x, moveY: y, attackPressed, attackHeld, attackTarget, defensePressed, defenseHeld };
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
+    // PBI-41b: 層 defense ON なら Shift+攻撃キー = 防御（攻撃は出さず、attackHeld にも数えない）
+    if (INPUT.attackKeys.includes(e.code) && e.shiftKey && this.defenseOn()) {
+      e.preventDefault();
+      if (!e.repeat) this.defenseQueued = true;
+      this.defenseKeys.add(e.code);
+      return;
+    }
     if (INPUT.attackKeys.includes(e.code) && !e.repeat) { this.attackQueued = true; this.queuedTarget = null; }
     if (KEY_DIRS[e.code] || INPUT.attackKeys.includes(e.code)) e.preventDefault();
     this.keys.add(e.code);
   };
 
-  private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
+  private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); this.defenseKeys.delete(e.code); };
 
-  private onBlur = () => { this.keys.clear(); this.stickId = null; this.attackPointers.clear(); };
+  private onBlur = () => { this.keys.clear(); this.stickId = null; this.attackPointers.clear(); this.defenseKeys.clear(); this.defensePointers.clear(); };
 
   private onPointerDown = (e: PointerEvent) => {
     const target = this.picker?.(e.clientX, e.clientY) ?? null;
@@ -122,6 +160,7 @@ export class Input {
 
   private onPointerUp = (e: PointerEvent) => {
     this.attackPointers.delete(e.pointerId);
+    this.defensePointers.delete(e.pointerId);
     if (e.pointerId !== this.stickId) return;
     this.stickId = null;
     this.stick = { x: 0, y: 0 };

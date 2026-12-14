@@ -166,6 +166,25 @@ export class Combat {
     this.startStep(chained ? this.stepIndex + 1 : 0);
   }
 
+  /** 攻撃を途中で打ち切る（PBI-41b。防御へのキャンセル）。溜め・間合い詰め・振り・硬直・先行入力・連携の猶予・踏み込みをすべて止める */
+  cancel(): void {
+    this.pressing = false;
+    this.lunging = false;
+    this.charging = false;
+    this.windupLeft = 0;
+    this.swinging = false;
+    this.recoveryLeft = 0;
+    this.bufferLeft = 0;
+    this.linkLeft = 0;
+    this.pendingTarget = null;
+    this.backElapsed = this.backDuration;
+    this.surgeElapsed = this.surgeDuration;
+    this.endBodyTurn();
+    this.player.swordPivot.visible = false;
+    this.player.setThrust(0);
+    if (this.chargeRatio > 0) this.setChargeRatio(0);
+  }
+
   /**
    * 狙った敵の方向へ体と攻撃の向きを合わせる（敵タップ。PBI-39b）。target null なら狙いなし（向きはそのまま）。
    * player.facing と lockedFacing の両方を書くので、段の開始で facing を読み直しても固定のままでも敵の方向になる。

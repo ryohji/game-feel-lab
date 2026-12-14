@@ -317,6 +317,119 @@ try {
     console.log(`smoke: playerHurt OFF hits=${off.playerHits} moved=0 | ON hurtTick=${h1.hurtTick} attack@tick threat=${h1.threat ? `${h1.threat.enemyId} reach=${h1.threat.reach} endsIn=${h1.threat.endsIn.toFixed(3)}` : 'none'} pushed=${h2.hurtPushed.toFixed(3)} moved=${moved.toFixed(3)} lean=${lean.toFixed(3)} stunSwings=${stunSw - sw0} hp="${h1.hpText}" 2nd hurtTick=${h3.t} (count=${h3.c}) | threat telegraph startsIn=${th ? th.startsIn.toFixed(3) : '-'}`);
     await hp.close();
   }
+  // PBI-41b: 層 defense。OFF = 41a のみ（Shift+攻撃も通常の攻撃、ボタン非表示）。ON で回避/ガード・攻撃との排他（キャンセル可能時刻・攻撃バッファ）を状態遷移で出力
+  {
+    const DEF = { hold: 0.18, cancel: 0.15, buffer: 0.25, evade: 0.28 }; // URL で明示（src/tuning.ts DEFENSE の既定と同じ考え方）
+    const q = `defHold=${DEF.hold}&defCancel=${DEF.cancel}&defBuffer=${DEF.buffer}`;
+    const dp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    dp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(defense): ${m.text()}`); });
+    dp.on('pageerror', (e) => errors.push(`pageerror(defense): ${e.message}`));
+    const g = () => dp.evaluate(() => ({ st: window.__gfl.defState, sw: window.__gfl.swings, ev: window.__gfl.evades, gd: window.__gfl.guards, cx: window.__gfl.defCancels, bf: window.__gfl.defBuffered, tick: window.__gfl.tick, x: window.__player.position.x, z: window.__player.position.z, swinging: window.__combat.isSwinging, log: window.__defense.log.slice() }));
+    const shiftTap = async (ms = 0) => { await dp.keyboard.down('Shift'); await dp.keyboard.down('Space'); if (ms) await dp.waitForTimeout(ms); await dp.keyboard.up('Space'); await dp.keyboard.up('Shift'); };
+    const idle = () => dp.waitForFunction(() => window.__gfl.defState === 'idle' && !window.__combat.isSwinging, null, { timeout: 3000, polling: 'raf' }).catch(() => {});
+    // OFF: Shift+Space は通常の攻撃、状態は idle/attack だけ、ボタン非表示
+    await dp.goto(`${pathToFileURL(html).href}?${q}`);
+    const o0 = await g();
+    await shiftTap();
+    await dp.waitForTimeout(500);
+    const o1 = await g();
+    const btnOff = await dp.evaluate(() => document.querySelector('button[data-option="defense"]').style.display);
+    if (o1.sw !== o0.sw + 1 || o1.ev !== 0 || o1.gd !== 0 || o1.log.some((e) => e.to === 'evade' || e.to === 'guard') || btnOff !== 'none') errors.push(`PBI-41b defense OFF で 41a と違う ${JSON.stringify({ sw: [o0.sw, o1.sw], ev: o1.ev, gd: o1.gd, btnOff })}`);
+    // ON: タップ = 回避（動く、攻撃は出ない）、押し続け = ガード（離すまで）
+    await dp.goto(`${pathToFileURL(html).href}?defense=1&${q}`);
+    await dp.waitForTimeout(200);
+    const a0 = await g();
+    await shiftTap();
+    await dp.waitForFunction(() => window.__gfl.defState === 'evade', null, { timeout: 1000, polling: 'raf' }).catch(() => {});
+    await idle();
+    const a1 = await g();
+    const evMoved = Math.hypot(a1.x - a0.x, a1.z - a0.z);
+    const evLog = a1.log.filter((e) => e.tick > a0.tick);
+    const evIn = evLog.find((e) => e.to === 'evade');
+    const evOut = evLog.find((e) => e.from === 'evade');
+    if (a1.ev !== 1 || a1.sw !== a0.sw || !(evMoved > 1) || !evIn || !evOut) errors.push(`PBI-41b タップで回避が出ない ${JSON.stringify({ ev: a1.ev, sw: [a0.sw, a1.sw], evMoved, evLog })}`);
+    else if (Math.abs(evOut.tick - evIn.tick - DEF.evade * 60) > 2) errors.push(`PBI-41b 回避の時間が evadeTime と違う ${evOut.tick - evIn.tick} ticks`);
+    const b0 = await g();
+    await dp.keyboard.down('Shift'); await dp.keyboard.down('Space');
+    await dp.waitForTimeout(400);
+    const bMid = await g();
+    await dp.keyboard.up('Space'); await dp.keyboard.up('Shift');
+    await idle();
+    const b1 = await g();
+    const gLog = b1.log.filter((e) => e.tick > b0.tick);
+    const gIn = gLog.find((e) => e.to === 'guard');
+    if (bMid.st !== 'guard' || b1.gd !== 1 || b1.ev !== a1.ev || b1.sw !== b0.sw || !gIn) errors.push(`PBI-41b 押し続けでガードにならない ${JSON.stringify({ mid: bMid.st, gd: b1.gd, ev: b1.ev, gLog })}`);
+    const holdTicks = gIn ? gIn.tick - b0.tick : -1;
+    // 攻撃中の防御入力: 段の開始から defCancel 秒より前は保留し、その時刻に攻撃をキャンセルして回避へ（同時に出ない）
+    const c0 = await g();
+    await dp.keyboard.press('Space');
+    await shiftTap();
+    await dp.waitForFunction(() => window.__gfl.defState === 'evade', null, { timeout: 1500, polling: 'raf' }).catch(() => {});
+    const cMid = await g();
+    await idle();
+    const c1 = await g();
+    const cLog = c1.log.filter((e) => e.tick > c0.tick);
+    const atk = cLog.find((e) => e.to === 'attack');
+    const ev2 = cLog.find((e) => e.to === 'evade');
+    // 状態 attack は振り始めの次の step で記録されるので +1 で「振り始めからの step 数」
+    const cancelTicks = atk && ev2 ? ev2.tick - atk.tick + 1 : -1;
+    if (!atk || !ev2 || c1.sw !== c0.sw + 1 || c1.cx !== 1 || cMid.swinging) errors.push(`PBI-41b 攻撃中の防御入力でキャンセルされない ${JSON.stringify({ sw: [c0.sw, c1.sw], cx: c1.cx, swinging: cMid.swinging, cLog })}`);
+    else if (cancelTicks < Math.round(DEF.cancel * 60) - 1) errors.push(`PBI-41b キャンセル可能時刻より前に防御へ移った ${cancelTicks} ticks < ${DEF.cancel * 60}`);
+    // 防御中の攻撃入力: ガード中に Space → 出さずにバッファ、離した直後に出す。バッファ寿命を過ぎたら出さない
+    const d0 = await g();
+    await dp.keyboard.down('Shift'); await dp.keyboard.down('Space');
+    await dp.waitForFunction(() => window.__gfl.defState === 'guard', null, { timeout: 1000, polling: 'raf' }).catch(() => {});
+    await dp.keyboard.up('Shift'); // Space は防御として押したまま（Shift を離してもガード継続。Shift+J だと防御入力になる）
+    await dp.keyboard.press('KeyJ'); // ガード中の攻撃
+    await dp.waitForTimeout(60);
+    const dMid = await g();
+    await dp.keyboard.up('Space');
+    await dp.waitForTimeout(150);
+    const d1 = await g();
+    if (dMid.st !== 'guard' || dMid.sw !== d0.sw || d1.sw !== d0.sw + 1 || d1.bf !== 1) errors.push(`PBI-41b ガード中の攻撃がバッファされない/同時に出た ${JSON.stringify({ mid: dMid.st, sw: [d0.sw, dMid.sw, d1.sw], bf: d1.bf })}`);
+    await idle();
+    const e0 = await g();
+    await dp.keyboard.down('Shift'); await dp.keyboard.down('Space');
+    await dp.waitForFunction(() => window.__gfl.defState === 'guard', null, { timeout: 1000, polling: 'raf' }).catch(() => {});
+    await dp.keyboard.up('Shift');
+    await dp.keyboard.press('KeyJ');
+    await dp.waitForTimeout((DEF.buffer + 0.25) * 1000);
+    await dp.keyboard.up('Space');
+    await dp.waitForTimeout(150);
+    const e1 = await g();
+    if (e1.sw !== e0.sw || e1.bf !== d1.bf) errors.push(`PBI-41b バッファ寿命を過ぎた攻撃が出た ${JSON.stringify({ sw: [e0.sw, e1.sw], bf: e1.bf })}`);
+    const trans = (l) => l.map((e) => `${e.tick}:${e.from}>${e.to}`).join(' ');
+    console.log(`smoke: defense OFF shift+attack swings+${o1.sw - o0.sw} | ON evade moved=${evMoved.toFixed(2)} ticks=${evIn && evOut ? evOut.tick - evIn.tick : '-'} | guard after ${holdTicks} ticks | attack->evade cancel ${cancelTicks} ticks after swing start (defCancel=${DEF.cancel}s) | guard+attack buffered=${d1.sw - d0.sw} expired=${e1.sw - e0.sw}`);
+    console.log(`smoke: defense transitions ${trans(c1.log.filter((e) => e.tick > a0.tick))}`);
+    await dp.close();
+    // 390px（スマホ）: 右下の防御ボタンが親指で届く位置。タップ = 回避、押し続け = ガード
+    const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const mp = await mctx.newPage();
+    mp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(defense390): ${m.text()}`); });
+    mp.on('pageerror', (e) => errors.push(`pageerror(defense390): ${e.message}`));
+    await mp.goto(`${pathToFileURL(html).href}?defense=1&${q}`);
+    await mp.waitForTimeout(200);
+    const sel = 'button[data-option="defense"]';
+    const box = await mp.locator(sel).boundingBox();
+    // 親指の届く範囲: 右端から 80px 以内・下から 30% 以内、画面内、44px 以上
+    if (!box || box.x + box.width > 390 || box.x + box.width < 390 - 80 || box.y + box.height > 844 || box.y < 844 * 0.7 || box.width < 44 || box.height < 44) errors.push(`PBI-41b 防御ボタンが親指で届く位置にない ${JSON.stringify(box)}`);
+    const m0 = await mp.evaluate(() => ({ sw: window.__gfl.swings, ev: window.__gfl.evades, gd: window.__gfl.guards }));
+    await mp.tap(sel);
+    await mp.waitForFunction(() => window.__gfl.defState === 'evade', null, { timeout: 1000, polling: 'raf' }).catch(() => {});
+    await mp.screenshot({ path: resolve(root, 'screenshots/smoke-defense-390.png') });
+    await mp.waitForTimeout(400);
+    const cx = box ? box.x + box.width / 2 : 0;
+    const cy = box ? box.y + box.height / 2 : 0;
+    await mp.mouse.move(cx, cy); await mp.mouse.down();
+    await mp.waitForTimeout(350);
+    const mMid = await mp.evaluate(() => window.__gfl.defState);
+    await mp.mouse.up();
+    await mp.waitForTimeout(100);
+    const m1 = await mp.evaluate(() => ({ sw: window.__gfl.swings, ev: window.__gfl.evades, gd: window.__gfl.guards, st: window.__gfl.defState }));
+    if (m1.ev !== m0.ev + 1 || m1.gd !== m0.gd + 1 || mMid !== 'guard' || m1.sw !== m0.sw || m1.st !== 'idle') errors.push(`PBI-41b スマホの防御ボタンで回避/ガードが出ない ${JSON.stringify({ m0, m1, mMid })}`);
+    console.log(`smoke: defense 390 btn=${JSON.stringify(box)} tap->evade=${m1.ev - m0.ev} hold->guard=${m1.gd - m0.gd} (${mMid}) swings+${m1.sw - m0.sw} -> screenshots/smoke-defense-390.png`);
+    await mctx.close();
+  }
   // PBI-33c: URL のスライダー差分は今の武器の既定（layerDefaults）基準。何も触らなければ weapon だけ、1 本変えればその 1 本だけ。開き直すと同値で復元
   {
     const up = await browser.newPage({ viewport: { width: 960, height: 540 } });
@@ -1626,4 +1739,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');

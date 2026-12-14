@@ -379,6 +379,8 @@ export const LAYERS = [
   { id: 'softAim', label: 'ソフトエイム', defaultOn: false },
   /** プレイヤーの被弾（PBI-41a）: 敵 AI の攻撃が当たるとのけぞり・点滅・短い操作不能・HP 表示（体力処理なし）。OFF = S016（発光だけで当たらない）。敵 AI ON の時だけ意味がある */
   { id: 'playerHurt', label: 'プレイヤー被弾', defaultOn: false },
+  /** 防御派生の共通土台（PBI-41b）: プレイヤー状態 idle/attack/evade/guard/hurt と防御入力（スマホ: 右下の防御ボタン、PC: Shift+攻撃。タップ=回避、押し続け=ガード）。攻撃と防御は排他（DEFENSE.attackCancelAfter / attackBuffer）。OFF = 41a のみ（Shift+攻撃も通常の攻撃、ボタン非表示） */
+  { id: 'defense', label: '防御（回避/ガード）', defaultOn: false },
 ] as const;
 
 /**
@@ -941,6 +943,39 @@ export const PLAYER_HURT = {
   hpTop: '8px',
 };
 
+/** 防御派生の共通土台（PBI-41b。層 defense）。パリィ判定・回避の無敵などは PBI-42〜45 でこの状態に乗せる */
+export const DEFENSE = {
+  /** 押し続けがこの秒数に達したらガード、それより前に離したら回避（タップ）。スライダー defHold */
+  holdThreshold: 0.18,
+  /** 攻撃（段）の開始からこの秒数以降なら、防御入力で攻撃をキャンセルして防御へ移る。前なら防御入力を保留してこの時刻に移る。スライダー defCancel */
+  attackCancelAfter: 0.12,
+  /** 攻撃中に保留した防御入力の寿命 (s)。キャンセル可能になる前に切れたら捨てる */
+  defenseBuffer: 0.4,
+  /** 防御中（回避/ガード/判定待ち）の攻撃入力を保持する秒数。防御が明けた時に残っていれば攻撃を出す。0 = 捨てる。スライダー defBuffer */
+  attackBuffer: 0.25,
+  /** 回避: 所要時間 (s) と移動距離 (m)。向きは移動入力（なければ向きの逆 = 後ろへ）。無敵は後続 PBI */
+  evadeTime: 0.28,
+  evadeDistance: 2.2,
+  /** ガード中の移動速度の倍率 */
+  guardMoveScale: 0.35,
+  /** 状態遷移ログ（smoke 用）の最大件数 */
+  logMax: 32,
+  /** スマホの防御ボタン（右下。親指で届く位置。ボトムシートの右の攻撃余白 MOBILE_PANEL.attackGap 内に収める） */
+  button: {
+    size: '56px',
+    right: '4px',
+    bottom: '40px',
+    font: 'bold 13px sans-serif',
+    color: '#e5e7eb',
+    bg: 'rgba(30,41,59,0.72)',
+    bgActive: 'rgba(56,189,248,0.85)',
+    border: '2px solid rgba(148,163,184,0.8)',
+    radius: '50%',
+    zIndex: '5',
+    labels: { idle: '防御', evade: '回避', guard: 'ガード' },
+  },
+};
+
 /** 調整値スライダー（フィール層パネルの折りたたみ内）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
 export interface TuningSliderDef {
   id: string;
@@ -967,6 +1002,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'hurtInvuln', label: '被弾 無敵(s)', target: PLAYER_HURT, key: 'invulnTime', min: 0, max: 3, step: 0.05 },
   { id: 'hurtKnockSpeed', label: '被弾 のけぞり初速', target: PLAYER_HURT, key: 'knockbackSpeed', min: 0, max: 20, step: 0.5 },
   { id: 'hurtKnockDist', label: '被弾 のけぞり距離(m)', target: PLAYER_HURT, key: 'knockbackDistance', min: 0, max: 3, step: 0.05 },
+  { id: 'defHold', label: '防御 ガード判定(s)', target: DEFENSE, key: 'holdThreshold', min: 0.05, max: 0.6, step: 0.01 },
+  { id: 'defCancel', label: '防御 攻撃キャンセル可(s)', target: DEFENSE, key: 'attackCancelAfter', min: 0, max: 1, step: 0.01 },
+  { id: 'defBuffer', label: '防御 攻撃バッファ(s)', target: DEFENSE, key: 'attackBuffer', min: 0, max: 1, step: 0.01 },
   { id: 'hurtLeanAngle', label: '被弾 傾き(rad)', target: PLAYER_HURT, key: 'leanAngle', min: 0, max: 1.2, step: 0.05 },
   { id: 'squashAmount', label: 'スクワッシュ量', target: SQUASH, key: 'amount', min: 0, max: 0.8, step: 0.02 },
   { id: 'staggerAngle', label: 'よろめき角度(rad)', target: STAGGER, key: 'angle', min: 0, max: 1, step: 0.01 },

@@ -25,6 +25,7 @@ import { DamageNumbers } from './game/damageNumbers';
 import { ComboCounter } from './game/comboCounter';
 import { Shockwave } from './game/shockwave';
 import { TapAttack } from './game/tapAttack';
+import { Defense, createDefenseButton } from './game/defense';
 
 const app = document.getElementById('app')!;
 
@@ -81,7 +82,7 @@ const enemyById = (id: string | null) => (id === null ? null : enemies.find((e) 
 Object.assign(window, { __tapAttack: tapAttack, __combat: combat });
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, attackFacing: 0, hitShape: '', weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0, bodyFacing: 0, turnTicks: -1, momentumSpeed: 0, momentumStep: 0, tick: 0, hurtCount: 0, hurtTick: -1, hurtStunned: 0, hurtInvuln: 0, hurtPushed: 0, hurtLean: 0, hp: 0 };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, attackFacing: 0, hitShape: '', weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0, bodyFacing: 0, turnTicks: -1, momentumSpeed: 0, momentumStep: 0, tick: 0, hurtCount: 0, hurtTick: -1, hurtStunned: 0, hurtInvuln: 0, hurtPushed: 0, hurtLean: 0, hp: 0, defState: 'idle', evades: 0, guards: 0, defCancels: 0, defBuffered: 0 };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -114,6 +115,10 @@ const ai = new EnemyAI(enemies, () => player.position, {
 });
 (window as unknown as { __ai: typeof ai }).__ai = ai;
 Object.assign(window, { __hurt: hurt });
+// 層 defense（PBI-41b）: プレイヤー状態 idle/attack/evade/guard/hurt と防御入力（PC: Shift+攻撃、スマホ: 右下の防御ボタン）。OFF = 41a のみ
+const defense = new Defense(player, combat, () => hurt.stunned, () => tick);
+input.setDefenseEnabled(() => layers.isOn('defense'));
+Object.assign(window, { __defense: defense });
 // テスト用: 槍の突きが遠い敵に届くかを smoke で確かめる（向きと敵位置）
 Object.assign(window, { __player: player, __enemies: enemies });
 
@@ -138,6 +143,8 @@ const combo = new ComboCounter(app);
 // 武器切替（PC: Q キー、スマホ: 左上のボタン）。振っていなければ即メッシュを作り直す（振り中は次の振り始めで追いつく）
 createWeaponSwitcher(app);
 createViewSwitcher(app, view);
+const defenseButton = createDefenseButton(app);
+input.bindDefenseButton(defenseButton.el);
 onWeaponChange((w) => { if (!combat.isSwinging) player.setWeaponModel(w.model); });
 let lastRender = performance.now();
 let pendingAttack = false;
@@ -209,15 +216,18 @@ startLoop({
       // ヒットストップ中はコンボ猶予（ゲーム時間）を進めない
       debug.stoppedSteps++;
       if (hitStop.mode === 'all') return;
-      const s = stunFilter(input.poll());
+      const s = defense.capture(stunFilter(input.poll()));
       player.update(dt, s);
       pendingAttack ||= s.attackPressed;
       if (s.attackPressed) pendingTarget = s.attackTarget;
       return;
     }
     combo.tickGame(dt, debug.freezeFx);
-    const state = stunFilter(input.poll());
+    const raw = stunFilter(input.poll());
     if (hurt.stunned) { pendingAttack = false; pendingTarget = null; }
+    // 防御中/判定待ちはヒットストップ中に溜めた攻撃入力も防御のバッファへ回す（攻撃と防御は排他）
+    const state = defense.update(dt, defense.on && pendingAttack ? { ...raw, attackPressed: true, attackTarget: raw.attackPressed ? raw.attackTarget : pendingTarget } : raw);
+    if (defense.on) { pendingAttack = false; pendingTarget = null; }
     player.update(dt, state);
     if (state.attackPressed || pendingAttack) {
       const target = enemyById(state.attackPressed ? state.attackTarget : pendingTarget);
@@ -237,6 +247,11 @@ startLoop({
     debug.hurtInvuln = hurt.invulnerable ? 1 : 0;
     debug.hurtPushed = hurt.maxTraveled;
     debug.hp = hurt.on ? hurt.hp : 0;
+    debug.defState = defense.state;
+    debug.evades = defense.evades;
+    debug.guards = defense.guards;
+    debug.defCancels = defense.cancels;
+    debug.defBuffered = defense.bufferedAttacks;
     debug.aiApproach = ai.count('approach');
     debug.aiTelegraph = ai.count('telegraph');
     debug.aiAttack = ai.count('attack');
@@ -279,6 +294,7 @@ startLoop({
     playerHitFlash.update(realDt, debug.freezeFx);
     debug.playerFlashing = playerHitFlash.active ? 1 : 0;
     hurt.updateFx(realDt, debug.freezeFx);
+    defenseButton.update(defense.on, defense.state);
     debug.hurtLean = hurt.lean;
     shockwave.removeCamera(camera);
     view.update(realDt);

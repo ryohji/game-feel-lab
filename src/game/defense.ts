@@ -1,0 +1,221 @@
+// 防御派生の共通土台（PBI-41b。層 defense）: プレイヤー状態 idle/attack/evade/guard/hurt と防御入力。
+// 防御入力（PC: Shift+攻撃キー、スマホ: 右下の防御ボタン）は、押し続けが DEFENSE.holdThreshold に達したらガード（離すまで）、
+// それより前に離したら回避（DEFENSE.evadeTime で evadeDistance 動く）。攻撃と防御は排他:
+// - 攻撃中の防御入力: 段の開始から attackCancelAfter 秒以降なら攻撃をキャンセルして防御へ。前なら保留（defenseBuffer 秒まで）して、その時刻に移る。
+// - 防御中（判定待ち含む）の攻撃入力: attackBuffer 秒だけ保持し、防御が明けた時に残っていれば出す。
+// 被弾の操作不能（playerHurt.stunned）中は hurt。防御を打ち切り、保留・バッファを捨てる。パリィ・回避の無敵は PBI-42〜45 でこの状態に乗せる。
+// 層 OFF では入力をそのまま通す（41a のみと同じ）。状態（idle/attack/hurt）だけは smoke 用に出す。
+import { DEFENSE as D, PLAYER } from '../tuning';
+import { layers } from '../engine/layers';
+import type { InputState } from '../engine/input';
+import type { Combat } from './combat';
+import type { Player } from './player';
+
+export type PlayerState = 'idle' | 'attack' | 'evade' | 'guard' | 'hurt';
+
+export interface StateChange {
+  tick: number;
+  from: PlayerState;
+  to: PlayerState;
+}
+
+export class Defense {
+  state: PlayerState = 'idle';
+  /** 状態遷移のログ（smoke 用。最大 DEFENSE.logMax 件） */
+  log: StateChange[] = [];
+  /** 回避/ガードに入った回数・防御で攻撃をキャンセルした回数・防御明けにバッファから出した攻撃の回数（smoke 用） */
+  evades = 0;
+  guards = 0;
+  cancels = 0;
+  bufferedAttacks = 0;
+  /** 防御入力の判定待ち（押してからの秒数。-1 = なし）と、判定待ち中に離したか */
+  private reqAge = -1;
+  private reqReleased = false;
+  /** 段の開始からの秒数（攻撃中だけ進む） */
+  private attackAge = 0;
+  private lastSwings = 0;
+  /** 防御中の攻撃入力の残り寿命と狙い */
+  private bufLeft = 0;
+  private bufTarget: string | null = null;
+  /** 回避の経過と方向（ワールド x/z の単位ベクトル） */
+  private evadeT = 0;
+  private evDx = 0;
+  private evDz = 0;
+
+  constructor(private player: Player, private combat: Combat, private isStunned: () => boolean, private tickOf: () => number) {}
+
+  get on(): boolean {
+    return layers.isOn('defense');
+  }
+
+  /** 防御の最中か（回避/ガード） */
+  get defending(): boolean {
+    return this.state === 'evade' || this.state === 'guard';
+  }
+
+  /** ヒットストップ中（keepMove）: 押した防御入力だけ覚え、回避中なら移動を止める */
+  capture(s: InputState): InputState {
+    if (!this.on) return s;
+    if (s.defensePressed && this.reqAge < 0) { this.reqAge = 0; this.reqReleased = !s.defenseHeld; }
+    if (this.reqAge >= 0 && !s.defenseHeld) this.reqReleased = true;
+    return this.state === 'evade' ? { ...s, moveX: 0, moveY: 0 } : s;
+  }
+
+  /** 1 step: 入力を状態に通し、combat/player へ渡す入力を返す（攻撃と防御が同時に出ないように書き換える） */
+  update(dt: number, s: InputState): InputState {
+    if (!this.on) {
+      if (this.defending || this.reqAge >= 0 || this.bufLeft > 0) this.reset();
+      this.set(this.isStunned() ? 'hurt' : this.combat.isSwinging ? 'attack' : 'idle');
+      return s;
+    }
+    // 段の開始からの時間（連携の次の段でも数え直す）
+    if (this.combat.swings !== this.lastSwings) { this.lastSwings = this.combat.swings; this.attackAge = 0; }
+    this.attackAge = this.combat.isSwinging ? this.attackAge + dt : 0;
+
+    if (s.defensePressed && this.reqAge < 0 && !this.defending) { this.reqAge = 0; this.reqReleased = false; }
+    if (this.reqAge >= 0) {
+      this.reqAge += dt;
+      if (!s.defenseHeld) this.reqReleased = true;
+    }
+
+    if (this.isStunned()) {
+      this.reqAge = -1;
+      this.bufLeft = 0;
+      this.set('hurt');
+      return s;
+    }
+
+    let out = s;
+    if (this.bufLeft > 0) this.bufLeft = Math.max(0, this.bufLeft - dt);
+
+    if (this.state === 'evade') {
+      this.evadeT += dt;
+      const t0 = Math.max(0, this.evadeT - dt) / D.evadeTime;
+      const t1 = Math.min(1, this.evadeT / Math.max(D.evadeTime, Number.EPSILON));
+      const ease = (t: number): number => 1 - (1 - t) * (1 - t);
+      const d = (ease(t1) - ease(Math.min(1, t0))) * D.evadeDistance;
+      this.player.position.x += this.evDx * d;
+      this.player.position.z += this.evDz * d;
+      out = this.holdAttack({ ...out, moveX: 0, moveY: 0 });
+      if (t1 >= 1) out = this.endDefense(out);
+      return out;
+    }
+    if (this.state === 'guard') {
+      if (!s.defenseHeld) return this.endDefense(this.holdAttack(out));
+      return this.holdAttack({ ...out, moveX: out.moveX * D.guardMoveScale, moveY: out.moveY * D.guardMoveScale });
+    }
+
+    // 防御入力の保留・判定待ち
+    if (this.reqAge >= 0) {
+      if (this.combat.isSwinging && this.attackAge < D.attackCancelAfter) {
+        // まだキャンセルできない: 保留（寿命切れなら捨てる）。攻撃はそのまま続く
+        if (this.reqAge > D.defenseBuffer) this.reqAge = -1;
+        this.set('attack');
+        return out;
+      }
+      const guard = !this.reqReleased && this.reqAge >= D.holdThreshold;
+      if (this.reqReleased || guard) {
+        if (this.combat.isSwinging) { this.combat.cancel(); this.cancels++; }
+        this.reqAge = -1;
+        if (guard) this.startGuard();
+        else this.startEvade(s);
+        return this.holdAttack({ ...out, moveX: 0, moveY: 0, attackHeld: false });
+      }
+      // 判定待ち（タップか押し続けか）: 攻撃入力はバッファへ
+      out = this.holdAttack(out);
+    }
+    this.set(this.combat.isSwinging ? 'attack' : 'idle');
+    return out;
+  }
+
+  /** 防御中/判定待ちの攻撃入力をバッファへ移し、combat には渡さない */
+  private holdAttack(s: InputState): InputState {
+    if (s.attackPressed) {
+      if (D.attackBuffer > 0) { this.bufLeft = D.attackBuffer; this.bufTarget = s.attackTarget; }
+    }
+    return { ...s, attackPressed: false, attackTarget: null, attackHeld: false };
+  }
+
+  /** 防御明け: バッファに攻撃が残っていれば出す */
+  private endDefense(s: InputState): InputState {
+    this.set('idle');
+    if (this.bufLeft > 0) {
+      this.bufLeft = 0;
+      this.bufferedAttacks++;
+      const target = this.bufTarget;
+      this.bufTarget = null;
+      return { ...s, attackPressed: true, attackTarget: target };
+    }
+    return s;
+  }
+
+  private startEvade(s: InputState): void {
+    let dx: number;
+    let dz: number;
+    if (Math.hypot(s.moveX, s.moveY) >= PLAYER.facingThreshold) {
+      // 画面上 (+moveY) = ワールド -z
+      const l = Math.hypot(s.moveX, s.moveY);
+      dx = s.moveX / l;
+      dz = -s.moveY / l;
+    } else {
+      // 入力なし: 向きの逆（後ろへ）
+      const f = this.player.facing;
+      dx = -Math.cos(f);
+      dz = Math.sin(f);
+    }
+    this.evDx = dx;
+    this.evDz = dz;
+    this.evadeT = 0;
+    this.evades++;
+    this.set('evade');
+  }
+
+  private startGuard(): void {
+    this.guards++;
+    this.set('guard');
+  }
+
+  private set(to: PlayerState): void {
+    if (to === this.state) return;
+    this.log.push({ tick: this.tickOf(), from: this.state, to });
+    if (this.log.length > D.logMax) this.log.shift();
+    this.state = to;
+  }
+
+  /** 層 OFF / 敵 AI OFF: 途中の防御・保留・バッファを捨てる */
+  reset(): void {
+    this.reqAge = -1;
+    this.reqReleased = false;
+    this.bufLeft = 0;
+    this.bufTarget = null;
+    this.evadeT = 0;
+    if (this.defending) this.set(this.combat.isSwinging ? 'attack' : 'idle');
+  }
+}
+
+/** スマホの防御ボタン（右下）。層 defense ON の時だけ表示。ラベルは状態（防御/回避/ガード） */
+export function createDefenseButton(parent: HTMLElement): { el: HTMLButtonElement; update: (on: boolean, state: PlayerState) => void } {
+  const b = D.button;
+  const el = document.createElement('button');
+  el.dataset.option = 'defense';
+  el.textContent = b.labels.idle;
+  Object.assign(el.style, {
+    position: 'absolute', right: b.right, bottom: b.bottom, width: b.size, height: b.size, borderRadius: b.radius,
+    font: b.font, color: b.color, background: b.bg, border: b.border, display: 'none',
+    touchAction: 'none', userSelect: 'none', webkitUserSelect: 'none', padding: '0', zIndex: b.zIndex,
+  });
+  parent.appendChild(el);
+  let last = '';
+  return {
+    el,
+    update: (on, state) => {
+      const key = `${on}:${state}`;
+      if (key === last) return;
+      last = key;
+      el.style.display = on ? 'block' : 'none';
+      const active = state === 'evade' || state === 'guard';
+      el.textContent = state === 'evade' ? b.labels.evade : state === 'guard' ? b.labels.guard : b.labels.idle;
+      el.style.background = active ? b.bgActive : b.bg;
+    },
+  };
+}
