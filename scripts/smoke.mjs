@@ -1941,6 +1941,57 @@ try {
       await wp.close();
     }
   }, true);
+  // PBI-37b: 層 holdMoves ON で剣・大剣・二刀の短押しと長押しが別の motion（tick 送り）。OFF は押した長さで技が変わらない（S013）
+  T(async () => {
+    const { wp } = await weaponPage(true);
+    try {
+      const sig = () => {
+        const c = window.__combat; const st = c.step; const m = st.motion; const D = 180 / Math.PI;
+        return `#${c.stepIndex}:${st.hitShape.kind}/${m.kind ?? 'sweep'}/arc${Math.round(m.arc * D)}/wu${+(m.windup ?? 0).toFixed(3)}${st.dash ? `/dash${st.dash.distance}` : ''}`;
+      };
+      const run = async (weapon, hm) => {
+        await wp.goto(`${pathToFileURL(html).href}?weapon=${weapon}&holdMoves=${hm}&holdThreshold=0.25&softAim=0&lunge=0`);
+        await wp.waitForTimeout(300);
+        await wp.evaluate((src) => {
+          if (window.__ai.enabled) window.__ai.toggle();
+          const sigOf = (0, eval)(`(${src})`);
+          const log = [];
+          window.__hm37b = log;
+          let s = window.__gfl.swings;
+          window.__smokeEach(() => { if (window.__hm37b !== log) return false; if (window.__gfl.swings !== s) { s = window.__gfl.swings; log.push(sigOf()); } return true; });
+        }, sig.toString());
+        const p0 = await wp.evaluate(() => ({ x: window.__player.position.x, z: window.__player.position.z }));
+        await wp.keyboard.press('Space');
+        await wp.waitForTimeout(80);
+        if (weapon === 'twin') await wp.keyboard.press('Space'); // 剣舞の途中の短押し → 次の段（自動の突進斬りは出ない）
+        await wp.waitForTimeout(1500);
+        const tap = await wp.evaluate(() => window.__hm37b.slice());
+        const p1 = await wp.evaluate(() => ({ x: window.__player.position.x, z: window.__player.position.z, idx: window.__combat.stepIndex }));
+        await wp.keyboard.down('Space');
+        await wp.waitForTimeout(450);
+        await wp.keyboard.up('Space');
+        await wp.waitForTimeout(1500);
+        const hold = (await wp.evaluate(() => { const l = window.__hm37b.slice(); window.__hm37b = null; return l; })).slice(tap.length);
+        const p2 = await wp.evaluate(() => ({ x: window.__player.position.x, z: window.__player.position.z }));
+        const moved = (a, b) => Math.hypot(b.x - a.x, b.z - a.z);
+        return { tap, hold, tapMove: moved(p0, p1), holdMove: moved(p1, p2) };
+      };
+      const out = [];
+      for (const weapon of ['sword', 'greatsword', 'twin']) {
+        const on = await run(weapon, 1);
+        const off = await run(weapon, 0);
+        const nTap = weapon === 'twin' ? 2 : 1;
+        if (on.tap.length !== nTap || on.hold.length !== 1 || on.tap.includes(on.hold[0])) errors.push(`PBI-37b ${weapon} 短押しと長押しが別の motion にならない ${JSON.stringify(on)}`);
+        if (weapon === 'twin' && (on.tap[0] === on.tap[1] || !/dash/.test(on.hold[0]) || !(on.holdMove > 1))) errors.push(`PBI-37b 二刀の剣舞が進まない/突進斬りで進まない ${JSON.stringify(on)}`);
+        if (weapon === 'greatsword' && !/^circle\/slam/.test(on.tap[0] ?? '')) errors.push(`PBI-37b 大剣の短押しが縦斬りでない ${on.tap}`);
+        if (off.hold.length !== 1 || off.hold[0] !== off.tap[0] || off.hold.some((x) => /dash/.test(x))) errors.push(`PBI-37b ${weapon} 層 holdMoves OFF で押した長さで技が変わる ${JSON.stringify(off)}`);
+        out.push(`${weapon} ON tap=${on.tap.join('+')} hold=${on.hold.join('+')} holdMove=${on.holdMove.toFixed(2)} | OFF tap=${off.tap.join('+')} hold=${off.hold.join('+')}`);
+      }
+      for (const l of out) console.log(`smoke: holdMoves 37b ${l}`);
+    } finally {
+      await wp.close();
+    }
+  });
   T(async () => {
     const { wp, W } = await weaponPage(true);
     const q = await qRes;
