@@ -99,6 +99,10 @@ export interface WeaponModel {
   charge?: { chargeColor: number; fullColor: number; emissiveMax: number; grow: number };
   /** 2 本目の刃（二刀）: 回転軸を挟んで angleDeg（度）回した位置に同じ刃を置く。省略 = 1 本 */
   twin?: { angleDeg: number };
+  /** 発光の強さ（0..1。色そのものを光らせる。PBI-16c 二刀）。省略 = 0 */
+  emissive?: number;
+  /** 軌跡の見た目（PBI-16c 二刀）: width = 帯が刃の長さの何割を覆うか、color = 帯の色。省略 = SWORD_TRAIL の値 */
+  trail?: { width: number; color: number };
 }
 
 export interface WeaponDef {
@@ -115,6 +119,8 @@ export interface WeaponDef {
    * 空なら tuning.ts の初期値そのまま。
    */
   layerDefaults: Partial<Record<string, number>>;
+  /** 切り替えた時に ON/OFF する層（PBI-16c）。ユーザーが URL/トグルで触った層は上書きしない。離れたら LAYERS の既定へ戻す */
+  layerOn?: Partial<Record<LayerId, boolean>>;
   /** true なら振り終わりに地面へ着弾し 'impact' イベントを出す（ハンマー。PBI-15b） */
   groundImpact?: boolean;
   /** 連携（省略 = motion/hitShape/damage の 1 段だけ。剣・大剣はこれ） */

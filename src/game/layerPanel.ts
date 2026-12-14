@@ -4,7 +4,7 @@
 import { LAYERS, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U } from '../tuning';
 import { layers } from '../engine/layers';
 import { applyState, captureDefaults, encodeState, shareUrl, type ShareableOption } from './urlState';
-import { markTouched, onWeaponChange, resetToWeaponDefaults } from '../weapons';
+import { markLayerTouched, markTouched, onWeaponChange, resetToWeaponDefaults } from '../weapons';
 
 /** 層トグル以外の切替ボタン（例: ヒットストップの停止モード） */
 export interface PanelOption {
@@ -86,7 +86,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
       btn.style.background = on ? P.bgOn : P.bgOff;
       btn.setAttribute('aria-pressed', String(on));
     };
-    btn.addEventListener('click', () => { layers.toggle(def.id); btn.blur(); });
+    btn.addEventListener('click', () => { layers.toggle(def.id); markLayerTouched(def.id); btn.blur(); });
     layers.subscribe((id) => { if (id === def.id) paint(); });
     paint();
     buttons.push(btn);

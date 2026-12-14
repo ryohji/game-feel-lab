@@ -248,14 +248,28 @@ export const SPEAR_STEP = {
   inputBuffer: 0.2,
 };
 
-/** 小剣二刀（PBI-16a）: 短い刃 2 本。twin.angleDeg = 回転軸を挟んだ 2 本目の向き（180 = 反対側） */
+/**
+ * 小剣二刀（PBI-16a / 16c）: 短い刃 2 本。twin.angleDeg = 回転軸を挟んだ 2 本目の向き（180 = 反対側）。
+ * 16c: 剣（長さ 1.8・幅 0.12・灰白）と見分けられるよう、短いが幅広・厚めで、色相をずらした発光色にする。
+ * 色 = HSL(hue, saturation, lightness)（スライダー twinBladeHue）、emissive = 発光の強さ（色そのものを光らせる）。
+ * 軌跡: trailWidth = 帯が刃の長さの何割を覆うか（剣は 1 - SWORD_TRAIL.innerFraction = 0.55）。帯の色は刃の色
+ */
 export const TWIN = {
-  color: 0xc9e4ff,
-  length: 1.0,
-  width: 0.09,
-  thickness: 0.05,
+  /** 刃の長さ（スライダー twinBladeLength）。剣より短く保つ */
+  length: 1.2,
+  /** 刃の幅（太さ。スライダー twinBladeWidth） */
+  width: 0.18,
+  thickness: 0.08,
   handleOffset: 0.25,
   height: 0.8,
+  /** 色相（度。スライダー twinBladeHue）。190 = 水色（剣の灰白・敵の色と別） */
+  hue: 190,
+  saturation: 0.9,
+  lightness: 0.58,
+  /** 発光の強さ（0 = なし。暗い床の上でも刃が浮いて見える） */
+  emissive: 0.45,
+  /** 軌跡の幅（刃の長さに対する割合、0..1。スライダー twinTrailWidth） */
+  trailWidth: 0.85,
   twin: { angleDeg: 180 },
 };
 
@@ -279,19 +293,21 @@ export const TWIN_MOVES = {
    * 初回・上限とも 1 step（剣は初回 3・上限 5）。シェイクは 1 ヒットを軽く、ノックバックは弱く（多段の間に半径の外へ押し出さない）
    */
   layerDefaults: { hitStopFirst: 1, hitStopMax: 1, shakeTrauma: 0.08, knockbackSpeed: 1.5 } as Record<string, number>,
+  /** 切替時に ON/OFF する層（PBI-16c）: 剣舞コンボはオーナー好評につき二刀では既定 ON。ユーザーが URL/トグルで触った層は保つ */
+  layerOn: { twinCombo: true } as Partial<Record<LayerId, boolean>>,
 };
 
 /**
  * 二刀の剣舞コンボ（PBI-16b）。LAYERS の 'twinCombo' が ON の時だけ（OFF = 16a と同じ 1 入力 1 回の多段）。
- * 連打で 3 段がつながる。段 i の拍の数 = round(TWIN_MOVES.hitCount × beatScale)、拍の間隔 = hitInterval × intervalScale、
+ * 連打で 3 段がつながる。段 i の拍の数 = beats（16c: 3/3/6 をスライダー twinBeats1〜3 に）、拍の間隔 = hitInterval × intervalScale、
  * 半径 = radius × radiusScale。3 段目は締め（拍が多く、少し広く速い・硬直長め）。最後の段の後は 1 段目に戻る。
  */
 export const TWIN_COMBO = {
   steps: [
-    { beatScale: 0.5, intervalScale: 1, radiusScale: 1, recovery: 0.03 },
-    { beatScale: 0.5, intervalScale: 1, radiusScale: 1, recovery: 0.03 },
-    /** 締め: recovery はスライダー twinFinishRecovery */
-    { beatScale: 1, intervalScale: 0.8, radiusScale: 1.2, recovery: 0.2 },
+    { beats: 3, intervalScale: 1, radiusScale: 1, recovery: 0.03 },
+    { beats: 3, intervalScale: 1, radiusScale: 1, recovery: 0.03 },
+    /** 締め: 拍間隔の倍率 intervalScale（< 1 で速い。スライダー twinFinishSpeed）・半径の倍率 radiusScale（スライダー twinFinishRadius）・recovery（スライダー twinFinishRecovery） */
+    { beats: 6, intervalScale: 0.8, radiusScale: 1.2, recovery: 0.2 },
   ],
   /** 硬直明け後、この秒数以内の入力なら次の段（過ぎたら 1 段目へ）。スライダー twinLink */
   linkWindow: 0.25,
@@ -345,7 +361,7 @@ export const LAYERS = [
   { id: 'hammerCharge', label: 'ハンマー 押し続け溜め', defaultOn: false },
   /** 層4 カメラアングル（PBI-07a/07b）: ヒット時の微ズーム + 俯瞰/寄りの視点切替。OFF = ズームなし・S011 の視点 */
   { id: 'cameraAngle', label: '層4 カメラアングル', defaultOn: false },
-  /** 二刀の剣舞コンボ（PBI-16b）: 連打で 3 段につながる。OFF = 16a と同じ 1 入力 1 回の多段。他武器には効かない */
+  /** 二刀の剣舞コンボ（PBI-16b）: 連打で 3 段につながる。OFF = 16a と同じ 1 入力 1 回の多段。他武器には効かない。全体の既定は OFF、二刀に切り替えると ON（TWIN_MOVES.layerOn。PBI-16c） */
   { id: 'twinCombo', label: '二刀 剣舞コンボ', defaultOn: false },
   /** 攻撃の向き固定（PBI-36）: 攻撃開始時の向きを、振り・連携の段・硬直・連携猶予のあいだ使い続ける（移動入力では回らない）。OFF = 段ごとに player.facing を読み直す（S013）。全武器 */
   { id: 'attackFacingLock', label: '攻撃の向き固定', defaultOn: true },
@@ -860,6 +876,16 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'twinLink', label: '二刀 コンボ猶予(s)', target: TWIN_COMBO, key: 'linkWindow', min: 0, max: 1, step: 0.01 },
   { id: 'twinBuffer', label: '二刀 入力バッファ(s)', target: TWIN_COMBO, key: 'inputBuffer', min: 0, max: 0.6, step: 0.01 },
   { id: 'twinFinishRecovery', label: '二刀 締めの硬直(s)', target: TWIN_COMBO.steps[2], key: 'recovery', min: 0, max: 0.6, step: 0.01 },
+  // PBI-16c: 剣舞 3 段の拍数と締めの倍率、刃と軌跡の見た目（見た目は次の振りから）
+  { id: 'twinBeats1', label: '二刀 剣舞 1段の拍数', target: TWIN_COMBO.steps[0], key: 'beats', min: 1, max: 12, step: 1 },
+  { id: 'twinBeats2', label: '二刀 剣舞 2段の拍数', target: TWIN_COMBO.steps[1], key: 'beats', min: 1, max: 12, step: 1 },
+  { id: 'twinBeats3', label: '二刀 剣舞 締めの拍数', target: TWIN_COMBO.steps[2], key: 'beats', min: 1, max: 16, step: 1 },
+  { id: 'twinFinishSpeed', label: '二刀 締めの拍間隔(倍)', target: TWIN_COMBO.steps[2], key: 'intervalScale', min: 0.3, max: 2, step: 0.05 },
+  { id: 'twinFinishRadius', label: '二刀 締めの半径(倍)', target: TWIN_COMBO.steps[2], key: 'radiusScale', min: 0.5, max: 2, step: 0.05 },
+  { id: 'twinBladeLength', label: '二刀 刃の長さ', target: TWIN, key: 'length', min: 0.5, max: 1.6, step: 0.05 },
+  { id: 'twinBladeWidth', label: '二刀 刃の幅', target: TWIN, key: 'width', min: 0.04, max: 0.4, step: 0.01 },
+  { id: 'twinBladeHue', label: '二刀 刃の色相(度)', target: TWIN, key: 'hue', min: 0, max: 360, step: 5 },
+  { id: 'twinTrailWidth', label: '二刀 軌跡の幅(刃比)', target: TWIN, key: 'trailWidth', min: 0.1, max: 1, step: 0.05 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

@@ -38,6 +38,7 @@ export class SwordTrail {
   private readonly pos: Float32Array;
   private readonly col: Float32Array;
   private readonly base = new THREE.Color(T.color);
+  private readonly tint = new THREE.Color();
   private lastAngle = 0;
   private wasVisible = false;
 
@@ -125,8 +126,10 @@ export class SwordTrail {
     let v = 0;
     const m = this.model();
     const outerRadius = m.handleOffset + m.length;
-    const innerRadius = m.handleOffset + m.length * T.innerFraction;
-    const r = this.base.r, g = this.base.g, b = this.base.b;
+    // 帯の幅・色は武器の model.trail（二刀。PBI-16c）、なければ SWORD_TRAIL
+    const innerRadius = m.handleOffset + m.length * (m.trail ? 1 - m.trail.width : T.innerFraction);
+    if (m.trail) this.tint.setHex(m.trail.color); else this.tint.copy(this.base);
+    const r = this.tint.r, g = this.tint.g, b = this.tint.b;
     const line = this.samples[n - 1].reach >= 0;
     for (let i = 0; i < n - 1; i++) {
       const s0 = this.samples[i], s1 = this.samples[i + 1];

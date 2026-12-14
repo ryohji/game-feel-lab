@@ -34,10 +34,9 @@ export class Player {
 
   /** 柄（または刀身）の箱。model.head があれば柄の先端に頭の箱を子として付ける（T 字。PBI-15c） */
   private static makeWeaponMesh(m: WeaponModel): THREE.Mesh {
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(m.length, m.thickness, m.width),
-      new THREE.MeshStandardMaterial({ color: m.color }),
-    );
+    // emissive（PBI-16c）: 色そのものを光らせる（省略 = 0 で従来の見た目）
+    const mat = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: m.color, emissive: m.color, emissiveIntensity: m.emissive ?? 0 });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(m.length, m.thickness, m.width), mat());
     mesh.position.x = m.handleOffset + m.length / 2;
     if (m.head) {
       const head = new THREE.Mesh(
@@ -52,7 +51,7 @@ export class Player {
       // 2 本目の刃: 回転軸を挟んで angleDeg 回した位置（親メッシュからの相対で置く）
       const a = THREE.MathUtils.degToRad(m.twin.angleDeg);
       const c = mesh.position.x;
-      const twin = new THREE.Mesh(mesh.geometry.clone(), new THREE.MeshStandardMaterial({ color: m.color }));
+      const twin = new THREE.Mesh(mesh.geometry.clone(), mat());
       twin.name = 'twin';
       twin.position.set(c * Math.cos(a) - c, 0, -c * Math.sin(a));
       twin.rotation.y = a;

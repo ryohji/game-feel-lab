@@ -613,6 +613,12 @@ try {
       const tw = await W();
       if (tw.id !== 'twin' || !tw.label.includes('二刀')) errors.push(`Q 4 回で二刀にならない ${JSON.stringify(tw)}`);
       if (!(tw.len < w0.len)) errors.push(`二刀の刃が剣より短くない len=${tw.len}`);
+      // PBI-16c: 二刀に切り替えると twinCombo が ON で始まる。トグルで OFF にでき、以下の 16a の計測は OFF（1 段）で行う
+      const tcOn = await wp.evaluate(() => window.__layers.isOn('twinCombo'));
+      if (!tcOn) errors.push('二刀に切り替えても twinCombo が ON にならない');
+      await wp.evaluate(() => document.querySelector('button[data-layer="twinCombo"]').click());
+      const tcOff = await wp.evaluate(() => window.__layers.isOn('twinCombo'));
+      if (tcOff) errors.push('twinCombo をトグルで OFF にできない');
       // 敵 1 体の隣に立つ（他の敵は半径の外）。1 入力 → hits が拍の数だけ増える。拍の時刻を記録して間隔を測る
       const twinRun = async (shot) => {
         const st = await wp.evaluate(() => {
@@ -651,8 +657,8 @@ try {
       if (t2.n !== 9 || t2.hits !== 9 * t2.inR) errors.push(`二刀の多段の数がスライダーで変わらない ${JSON.stringify(t2)}`);
       if (!(t2.span > t1.span * 1.5)) errors.push(`二刀の多段の間隔がスライダーで伸びない span ${t1.span.toFixed(0)} -> ${t2.span.toFixed(0)}ms`);
       const tq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
-      if (tq.get('weapon') !== 'twin' || tq.get('twinHitCount') !== '9' || tq.get('twinHitInterval') !== '0.12') errors.push(`二刀の設定が URL に載らない ${tq}`);
-      await wp.goto(`${pathToFileURL(html).href}?weapon=twin&twinHitCount=3&twinHitInterval=0.05&twinRadius=2.2`);
+      if (tq.get('weapon') !== 'twin' || tq.get('twinHitCount') !== '9' || tq.get('twinHitInterval') !== '0.12' || tq.get('twinCombo') !== '0') errors.push(`二刀の設定が URL に載らない ${tq}`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=twin&twinCombo=0&twinHitCount=3&twinHitInterval=0.05&twinRadius=2.2`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'twin', null, { timeout: 3000 }).catch(() => {});
       const tu = await wp.evaluate(() => ({ id: window.__gfl.weapon, v: ['twinHitCount', 'twinHitInterval', 'twinRadius'].map((id) => window.__tuning.get(id)) }));
       if (tu.id !== 'twin' || tu.v.join() !== '3,0.05,2.2') errors.push(`URL から二刀の調整値が復元されない ${JSON.stringify(tu)}`);
@@ -688,9 +694,12 @@ try {
         return { steps: end.log, hits: end.hits - st.h0, stop: end.stop - st.stop0, weapon: end.weapon };
       };
       const mash = [120, 200];
-      const cOn = await comboRun('weapon=twin&twinCombo=1&hitFeedback=1', mash, 'smoke-twin-combo-on');
-      if (cOn.steps.join() !== '0,1,2') errors.push(`二刀の連打で 3 段がつながらない steps=${cOn.steps}`);
-      const cOff = await comboRun('weapon=twin&hitFeedback=1', mash, 'smoke-twin-combo-off');
+      // PBI-16c: weapon=twin だけで twinCombo は既定 ON（URL に twinCombo を書かない）
+      const cOn = await comboRun('weapon=twin&hitFeedback=1', mash, 'smoke-twin-combo-on');
+      if (cOn.steps.join() !== '0,1,2') errors.push(`二刀の連打で 3 段がつながらない（既定 ON） steps=${cOn.steps}`);
+      const dq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
+      if (dq.get('twinCombo') !== null) errors.push(`二刀の既定 ON の twinCombo が URL に載る ${dq}`);
+      const cOff = await comboRun('weapon=twin&twinCombo=0&hitFeedback=1', mash, 'smoke-twin-combo-off');
       if (!(cOff.steps.length > 0 && cOff.steps.every((x) => x === 0))) errors.push(`twinCombo OFF で 1 段目以外が出た steps=${cOff.steps}`);
       const cGap = await comboRun('weapon=twin&twinCombo=1', [650]);
       if (cGap.steps.join() !== '0,0') errors.push(`二刀で間が空いても 1 段目に戻らない steps=${cGap.steps}`);
@@ -699,7 +708,39 @@ try {
       if (lv !== 0.6) errors.push(`URL から twinLink が復元されない ${lv}`);
       if (cLong.steps.join() !== '0,1') errors.push(`twinLink=0.6 で同じ間でも 2 段目につながらない steps=${cLong.steps}`);
       const cq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
-      if (cq.get('twinCombo') !== '1' || cq.get('twinLink') !== '0.6') errors.push(`二刀コンボの設定が URL に載らない ${cq}`);
+      if (cq.get('twinCombo') !== null || cq.get('twinLink') !== '0.6') errors.push(`二刀コンボの設定が URL に載らない ${cq}`);
+      // PBI-16c: 3 段の拍数（既定 3/3/6）と締めの倍率をスライダー/URL で変えると hits が変わり、URL で復元される
+      const bq = 'twinBeats1=2&twinBeats2=4&twinBeats3=9&twinFinishSpeed=0.6&twinFinishRadius=1.5';
+      const cBeat = await comboRun(`weapon=twin&hitFeedback=1&${bq}`, mash);
+      const bv = await wp.evaluate(() => ['twinBeats1', 'twinBeats2', 'twinBeats3', 'twinFinishSpeed', 'twinFinishRadius'].map((k) => window.__tuning.get(k)));
+      if (bv.join() !== '2,4,9,0.6,1.5') errors.push(`URL から拍数・締め倍率が復元されない ${bv}`);
+      const bq2 = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
+      if (bq2.get('twinBeats3') !== '9' || bq2.get('twinFinishSpeed') !== '0.6') errors.push(`拍数・締め倍率が URL に載らない ${bq2}`);
+      // 半径内の敵数は段の半径で変わる（締めは半径 ×radiusScale）ので、拍の合計 15 以上かつ既定と違うことを見る
+      if (cBeat.steps.join() !== '0,1,2' || cBeat.hits < 15 || cBeat.hits === cOn.hits) errors.push(`拍数 2/4/9 で hits が変わらない steps=${cBeat.steps} hits=${cBeat.hits}（既定 ${cOn.hits}）`);
+      console.log(`smoke: twin combo beats 3/3/6 hits=${cOn.hits} -> 2/4/9 (finish x0.6 interval, x1.5 radius) hits=${cBeat.hits}`);
+      // PBI-16c: 刃の見分け（960x540 と 390px で 2 本の刃と軌跡を撮る）。刃の寸法・色を出す
+      for (const [w, h, name] of [[960, 540, 'smoke-twin-blades-960'], [390, 844, 'smoke-twin-blades-390']]) {
+        await wp.setViewportSize({ width: w, height: h });
+        // 撮影の遅れで振り終わらないよう 1 段目を長く・ゆっくりにする（見た目の値は既定のまま）
+        await wp.goto(`${pathToFileURL(html).href}?weapon=twin&hitFeedback=1&twinBeats1=12&twinHitInterval=0.2`);
+        await wp.waitForFunction(() => !!window.__gfl && !!window.__enemies, null, { timeout: 3000 }).catch(() => {});
+        await wp.waitForTimeout(200);
+        await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); });
+        await wp.keyboard.press('Space');
+        await wp.waitForTimeout(450);
+        await wp.screenshot({ path: resolve(root, `screenshots/${name}.png`) });
+      }
+      await wp.setViewportSize({ width: 960, height: 540 });
+      const bl = await wp.evaluate(() => ({ len: window.__gfl.weaponLength, ...['twinBladeLength', 'twinBladeWidth', 'twinBladeHue', 'twinTrailWidth'].reduce((o, k) => ({ ...o, [k]: window.__tuning.get(k) }), {}) }));
+      console.log(`smoke: twin blades ${JSON.stringify(bl)}`);
+      // 剣など他武器は twinCombo の影響なし: 剣に戻すと twinCombo は全体の既定（OFF）に戻る
+      await wp.goto(`${pathToFileURL(html).href}?weapon=twin`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'twin', null, { timeout: 3000 }).catch(() => {});
+      await wp.keyboard.press('KeyQ');
+      await wp.waitForTimeout(100);
+      const back = await wp.evaluate(() => ({ w: window.__gfl.weapon, on: window.__layers.isOn('twinCombo'), q: window.__urlState.query() }));
+      if (back.w !== 'sword' || back.on || back.q !== '') errors.push(`二刀から剣に戻すと twinCombo/URL が S013 に戻らない ${JSON.stringify(back)}`);
       const sw = await comboRun('hitFeedback=1', []);
       const per = (r) => (r.hits ? r.stop / r.hits : 0);
       if (sw.weapon !== 'sword' || !(sw.hits > 0 && cOn.hits > sw.hits)) errors.push(`剣/二刀の比較が取れない sword=${JSON.stringify(sw)} twin=${JSON.stringify(cOn)}`);

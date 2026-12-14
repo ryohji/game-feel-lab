@@ -1,5 +1,6 @@
 // 武器の登録簿。切替 UI（12b）は setWeapon / cycleWeapon / onWeaponChange を使う。
-import { TUNING_SLIDERS, WEAPON } from '../tuning';
+import { LAYERS, TUNING_SLIDERS, WEAPON, type LayerId } from '../tuning';
+import { layers } from '../engine/layers';
 import { sword } from './sword';
 import { greatsword } from './greatsword';
 import { spear } from './spear';
@@ -72,6 +73,26 @@ function applyLayerDefaults(prev: WeaponDef, next: WeaponDef): void {
   }
 }
 
+/** URL/トグルで触った層の id（PBI-16c）。武器の layerOn はこれを上書きしない */
+const touchedLayers = new Set<LayerId>();
+
+/** 層を URL/トグルで設定したら呼ぶ */
+export function markLayerTouched(id: LayerId): void {
+  touchedLayers.add(id);
+}
+
+/** 武器 w を持っている時の層の既定（w.layerOn か LAYERS の defaultOn）。URL は これと違う時だけ書き出す */
+export function weaponLayerDefault(w: WeaponDef, id: LayerId): boolean {
+  return w.layerOn?.[id] ?? LAYERS.find((l) => l.id === id)?.defaultOn ?? false;
+}
+
+/** 武器の layerOn を層に適用する（PBI-16c）: 前の武器か次の武器が持つ層だけ、触られていなければ次の武器の既定にする */
+function applyLayerOn(prev: WeaponDef | undefined, next: WeaponDef): void {
+  const ids = new Set([...Object.keys(prev?.layerOn ?? {}), ...Object.keys(next.layerOn ?? {})] as LayerId[]);
+  for (const id of ids) if (!touchedLayers.has(id)) layers.set(id, weaponLayerDefault(next, id));
+}
+applyLayerOn(undefined, current);
+
 /** 武器を切り替える。未知の id は無視して false。同じ武器なら何もしない（true） */
 export function setWeapon(id: string): boolean {
   const w = WEAPONS[id];
@@ -80,6 +101,7 @@ export function setWeapon(id: string): boolean {
   const prev = current;
   current = w;
   applyLayerDefaults(prev, w);
+  applyLayerOn(prev, w);
   for (const fn of listeners) fn(w);
   return true;
 }

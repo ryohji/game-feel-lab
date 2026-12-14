@@ -3,7 +3,7 @@
 // 未知のキーや不正な値は黙って無視する。
 import { LAYERS, TUNING_SLIDERS, URL_SHARE as U, type LayerId } from '../tuning';
 import { layers } from '../engine/layers';
-import { markTouched } from '../weapons';
+import { currentWeapon, markLayerTouched, markTouched, weaponLayerDefault } from '../weapons';
 
 /** 切替ボタンの状態（URL 用の値と、1 段進める操作） */
 export interface ShareableOption {
@@ -33,7 +33,9 @@ export function encodeState(options: ShareableOption[], defaults: Defaults): str
   const q = new URLSearchParams();
   for (const l of LAYERS) {
     const on = layers.isOn(l.id);
-    if (on !== defaults.layers.get(l.id)) q.set(l.id, on ? U.on : U.off);
+    // 武器が層の既定を持つ時（二刀の twinCombo。PBI-16c）はその既定と比べる（URL の武器で既定が復元されるので）
+    const def = currentWeapon().layerOn?.[l.id] !== undefined ? weaponLayerDefault(currentWeapon(), l.id) : defaults.layers.get(l.id);
+    if (on !== def) q.set(l.id, on ? U.on : U.off);
   }
   for (const o of options) {
     const v = o.value();
@@ -53,7 +55,7 @@ export function applyState(search: string, options: ShareableOption[]): number {
   let applied = 0;
   for (const l of LAYERS) {
     const raw = q.get(l.id);
-    if (raw === U.on || raw === U.off) { layers.set(l.id, raw === U.on); applied++; }
+    if (raw === U.on || raw === U.off) { layers.set(l.id, raw === U.on); markLayerTouched(l.id); applied++; }
   }
   for (const o of options) {
     const want = q.get(o.id);
