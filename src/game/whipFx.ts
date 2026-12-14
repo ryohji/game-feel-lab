@@ -2,9 +2,9 @@
 // 振りの途中、根元（WHIP.handleOffset）から先端（判定の半径）までを WHIP_FX.segments 本の節でつなぎ、
 // 各節の角度は combat.whipPose（判定と同じ遅れの式）から取る。先端ほど遅れて追うので曲線に見え、whipLag = 0 ならまっすぐ。
 // 層 OFF・鞭以外・振っていない間は何も出さず、武器メッシュ（S028 の仮の見た目）をそのまま見せる。
-// 値はすべて tuning.ts の WHIP / WHIP_FX（毎回読むのでスライダーが即効く）。
+// 曲がりの深さは見た目だけの係数 WHIP_VISUAL.curveVisualMul（PBI-17b3）。値はすべて tuning.ts の WHIP / WHIP_FX / WHIP_VISUAL（毎回読むのでスライダーが即効く）。
 import * as THREE from 'three';
-import { WHIP, WHIP_FX as F } from '../tuning';
+import { WHIP, WHIP_FX as F, WHIP_VISUAL } from '../tuning';
 import { layers } from '../engine/layers';
 
 export interface WhipPose {
@@ -90,9 +90,12 @@ export class WhipFx {
   private layout(pose: WhipPose): void {
     const n = this.segs.length;
     const h = WHIP.handleOffset;
+    // PBI-17b3: 根元の角度からの遅れを見た目だけ curveVisualMul 倍（1 = 判定と同じ曲がり）
+    const a0 = pose.angleAt(h);
+    const mul = WHIP_VISUAL.curveVisualMul;
     for (let i = 0; i <= n; i++) {
       const d = h + ((pose.radius - h) * i) / n;
-      const a = pose.angleAt(d);
+      const a = a0 + (pose.angleAt(d) - a0) * mul;
       this.pts[i].set(d * Math.cos(a), 0, -d * Math.sin(a));
       if (i === 0) this.rootDeg = a * RAD2DEG;
       if (i === n) this.tipDeg = a * RAD2DEG;

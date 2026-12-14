@@ -186,6 +186,11 @@ export class Combat {
     return this.startAngle - (this.step?.motion.startOffset ?? 0);
   }
 
+  /** 拘束（PBI-17b1）で引き寄せ中の敵（なければ null）。鞭の絡む線（PBI-17b3）の対象 */
+  get bindTarget(): Enemy | null {
+    return this.pullEnemy;
+  }
+
   /** 突き（line）の振りの途中なら、判定の今の長さ（伸び込み）と幅。それ以外は null（軌跡用。14c） */
   get thrustReach(): { reach: number; width: number } | null {
     const shape = this.step?.hitShape;

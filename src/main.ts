@@ -34,6 +34,7 @@ import { HitStreak } from './game/hitStreak';
 import { GuardFx } from './game/guardFx';
 import { SlamFx } from './game/slamFx';
 import { WhipFx } from './game/whipFx';
+import { WhipTether } from './game/whipTether';
 import { SpearCharge, GREATSWORD_MODE } from './game/spearCharge';
 import { SpearChargeFx } from './game/spearChargeFx';
 import { GreatswordChargeFx } from './game/greatswordChargeFx';
@@ -110,6 +111,9 @@ const slamFx = new SlamFx(scene, player.swordPivot, () => player.weaponModel, ()
 // 鞭のしなりの見た目（PBI-17a2。層 whipVisual）: 節が判定と同じ遅れで追う曲線 + 先端の光・短い残像
 const whipFx = new WhipFx(scene, player.swordPivot, () => player.sword, () => combat.whipPose);
 (window as unknown as { __whipFx: typeof whipFx }).__whipFx = whipFx;
+// 鞭の絡む線と巻き付いた輪（PBI-17b3。層 whipVisual）: 手元（武器の回転軸）から引き寄せ中の敵まで。17b2 の拘束も target に渡して流用する
+const whipTether = new WhipTether(scene, (out) => player.swordPivot.getWorldPosition(out));
+Object.assign(window, { __whipTether: whipTether });
 (window as unknown as { __camera: THREE.PerspectiveCamera }).__camera = camera; // PBI-53b smoke: 軌跡・影・予兆円の画面上の位置を出す
 const sfx = new Sfx();
 (window as unknown as { __sfx: typeof sfx }).__sfx = sfx;
@@ -446,6 +450,7 @@ const loop = startLoop({
     if (!debug.freezeFx) sparks.update(realDt);
     debug.sparks = sparks.active;
     whipFx.update(realDt, debug.freezeFx); // 汎用の軌跡より先（同じフレームで active を決める）
+    whipTether.update(realDt, combat.bindTarget?.root ?? null, debug.freezeFx);
     trail.update(realDt, debug.freezeFx);
     debug.trail = trail.active;
     twinTrail.update(realDt, debug.freezeFx);

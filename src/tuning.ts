@@ -501,6 +501,36 @@ export const WHIP_FX = {
 };
 
 /**
+ * 鞭の曲がりの見た目（PBI-17b3。層 whipVisual の中だけ）: 根元の角度からの遅れを見た目だけ curveVisualMul 倍する。
+ * 1.0 = S029 の曲がり（判定と同じ遅れ）。判定・whipLag・先端の届く距離は変えない。スライダー whipCurveVisual（URL も同じ id）
+ */
+export const WHIP_VISUAL = {
+  curveVisualMul: 1.0,
+};
+
+/**
+ * 鞭の絡む線（PBI-17b3。層 whipVisual）: 手元（武器の回転軸）から絡め取った敵まで張った線と、敵に巻き付いた輪。
+ * 引き寄せ中（combat.bindTarget）に出す。17b2 の拘束中も同じ部品に対象を渡して使う（WhipTether.update の target）。
+ */
+export const WHIP_TETHER = {
+  /** 線の色・太さ（m。断面の幅と厚み） */
+  color: 0x9a5b34,
+  width: 0.05,
+  thickness: 0.05,
+  /** 輪: 本数・敵の半径に対する輪の半径の倍率・輪の太さ（m）・一番下の輪の高さ（敵の背丈に対する割合）・輪どうしの間隔（同） */
+  ringCount: 2,
+  ringRadiusMul: 1.15,
+  ringTube: 0.04,
+  ringHeightRatio: 0.45,
+  ringSpacingRatio: 0.12,
+  /** 輪の分割数（管の断面・周） */
+  ringTubeSegments: 6,
+  ringSegments: 24,
+  /** 巻き付く速さ: 輪が 0 から元の大きさになるまでの秒数（0 = すぐ） */
+  wrapIn: 0.08,
+};
+
+/**
  * 槍の退き・キャンセル（PBI-14b）。LAYERS の 'spearStep' が ON の時だけ効く（OFF = 14a と同じ挙動）。
  * 突きの後に後方へ短く退き、硬直の終わり際（cancelWindow）に先行入力があれば次の段を前倒しで出す。
  */
@@ -1845,6 +1875,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'whipTipGlow', label: '鞭 先端の光(不透明度)', target: WHIP_FX, key: 'tipAlpha', min: 0, max: 1, step: 0.05 },
   { id: 'whipTipSize', label: '鞭 先端の光の大きさ(m)', target: WHIP_FX, key: 'tipRadius', min: 0.05, max: 0.5, step: 0.01 },
   { id: 'whipTipTrailLife', label: '鞭 先端の残像(s)', target: WHIP_FX, key: 'trailLife', min: 0, max: 0.3, step: 0.01 },
+  { id: 'whipCurveVisual', label: '鞭 曲がりの見た目(倍)', target: WHIP_VISUAL, key: 'curveVisualMul', min: 0, max: 2, step: 0.05 },
   { id: 'spearThrustRecovery', label: '槍 突きの硬直(s)', target: SPEAR_MOVES.thrust, key: 'recovery', min: 0, max: 0.6, step: 0.01 },
   { id: 'spearSweepRecovery', label: '槍 払いの硬直(s)', target: SPEAR_MOVES.sweep, key: 'recovery', min: 0, max: 0.8, step: 0.01 },
   { id: 'greatswordWindup', label: '大剣 予備動作(s)', target: GREATSWING, key: 'windup', min: 0, max: 0.8, step: 0.01 },
