@@ -426,6 +426,8 @@ export const LAYERS = [
   { id: 'parry', label: 'いなして逆襲', defaultOn: false },
   /** 溜めて返す（PBI-45）: 押し続け溜め（hammerCharge。holdMoves の長押し溜め込み）の最中に敵の攻撃を受けると、のけぞらず吸収（スーパーアーマー）して溜め段階が一気に進み、離すと返し技（判定の範囲・威力増、受けた敵へ吸着・必中）。OFF = 37 の溜めのみ（溜め中の被弾は 41a どおり） */
   { id: 'chargeCounter', label: '溜めて返す', defaultOn: false },
+  /** 受けの手応え（PBI-51）: 弾き・ジャスト回避・パリィ・吸収に火花/閃光（GUARD_FX）と効果音（SFX.guard。sfx 層も ON の時だけ鳴る）、実被弾にヒットストップ。OFF = S019 */
+  { id: 'guardFx', label: '受けの手応え', defaultOn: false },
 ] as const;
 
 /**
@@ -700,6 +702,16 @@ export const SFX = {
     q: 1.2,
     /** 立ち上がりまでの時間（秒） */
     attack: 0.03,
+  },
+  /**
+   * 受けの音（PBI-51。層 guardFx + sfx）。トーン（type の波形を freqStart→freqEnd へ duration 秒で下降/上昇）+ バンドパスノイズのアタック。
+   * 弾き = 金属的な高い打音、ジャスト回避 = 空気の抜ける高いノイズ、パリィ = 澄んだ長めの高音、吸収 = 低く鈍い「受け止めた」音
+   */
+  guard: {
+    guardBounce: { volume: 0.7, type: 'triangle' as OscillatorType, freqStart: 1400, freqEnd: 900, duration: 0.14, noiseFreq: 4000, noiseQ: 2, noiseDuration: 0.06, noiseGain: 0.8 },
+    justEvade: { volume: 0.5, type: 'sine' as OscillatorType, freqStart: 700, freqEnd: 1600, duration: 0.18, noiseFreq: 3000, noiseQ: 0.7, noiseDuration: 0.16, noiseGain: 0.9 },
+    parry: { volume: 0.7, type: 'sine' as OscillatorType, freqStart: 2000, freqEnd: 1700, duration: 0.32, noiseFreq: 5000, noiseQ: 1.5, noiseDuration: 0.05, noiseGain: 0.7 },
+    chargeCounter: { volume: 0.9, type: 'sine' as OscillatorType, freqStart: 110, freqEnd: 45, duration: 0.24, noiseFreq: 300, noiseQ: 0.8, noiseDuration: 0.08, noiseGain: 0.6 },
   },
   /** 減衰の最終ゲイン（exponentialRamp は 0 を受け付けないため） */
   floorGain: 0.0001,
@@ -1160,6 +1172,30 @@ export const CHARGE_COUNTER = {
   damageMul: 1.8,
   magnetRange: 4.0,
 };
+
+/**
+ * 受けの手応え（PBI-51。層 guardFx）。弾き・ジャスト回避・パリィ・溜め返しの吸収の瞬間に、層1 の火花片（HIT_SPARK の形・速さ・寿命）を
+ * 種類ごとの色・数で出す。吸収は短い白い閃光（プレイヤーを包む球が広がって消える）も出す。音は SFX.guard（sfx 層 ON の時だけ）。
+ * 実被弾（敵の攻撃がプレイヤーに当たった）にもヒットストップ hurtHitStopSteps を出す（スローとの重なりは JUST_EVADE の規則どおり）。
+ */
+export const GUARD_FX = {
+  /** 実被弾のヒットストップ (step)。0 で出さない */
+  hurtHitStopSteps: 4,
+  /** 火花の発生位置: プレイヤー→敵の線上の割合（0 = プレイヤー、1 = 敵）と高さ (m。HIT_SPARK.offsetY に足す) */
+  sparkAlong: 0.5,
+  sparkY: 0.2,
+  /** 種類ごとの火花の色・数（数はプールに収まる範囲で。プール = HIT_SPARK.poolSize） */
+  sparks: {
+    guardBounce: { color: 0x93c5fd, count: 12 },
+    justEvade: { color: 0x7dd3fc, count: 6 },
+    parry: { color: 0xfde047, count: 16 },
+    chargeCounter: { color: 0xffffff, count: 10 },
+  },
+  /** 吸収の白い閃光: 色・最初の不透明度・寿命（実時間 s）・半径 (m) の始まりと終わり・高さ・分割数 */
+  flash: { color: 0xffffff, opacity: 0.85, life: 0.12, radiusStart: 0.5, radiusEnd: 1.3, y: 0.8, segments: 16 },
+};
+
+export type GuardFxKind = keyof typeof GUARD_FX.sparks;
 
 /** 調整値スライダー（フィール層パネルの折りたたみ内）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
 export interface TuningSliderDef {

@@ -69,26 +69,35 @@ export class HitSparks {
   private next = 0;
   active = 0;
 
-  constructor(scene: THREE.Scene) {
+  /** 放った破片の累計（smoke 用） */
+  emitted = 0;
+
+  /** subscribeHits: 層1 のヒットに反応する（false = emit を呼ぶ側が決める。受けの火花 PBI-51 用） */
+  constructor(scene: THREE.Scene, subscribeHits = true) {
     const geo = new THREE.BoxGeometry(HIT_SPARK.thickness, HIT_SPARK.thickness, HIT_SPARK.length);
-    const mat = new THREE.MeshBasicMaterial({ color: HIT_SPARK.color });
     for (let i = 0; i < HIT_SPARK.poolSize; i++) {
-      const mesh = new THREE.Mesh(geo, mat);
+      // 色を emit ごとに変えられるよう破片ごとに材質を持つ（既定色 = HIT_SPARK.color）
+      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: HIT_SPARK.color }));
       mesh.visible = false;
       scene.add(mesh);
       this.pool.push({ mesh, vel: new THREE.Vector3(), life: 0, maxLife: 1 });
     }
+    if (!subscribeHits) return;
     onHit(({ point }) => { if (hitFeedbackParts.isOn('sparks')) this.emit(point); });
     hitFeedbackParts.onOff('sparks', () => this.clear());
   }
 
-  private emit(p: { x: number; y: number; z: number }): void {
+  /** p から count 個の破片を放射状に出す（色 color） */
+  emit(p: { x: number; y: number; z: number }, count: number = HIT_SPARK.count, color: number = HIT_SPARK.color): void {
     const base = Math.random() * Math.PI * 2;
-    for (let i = 0; i < HIT_SPARK.count; i++) {
+    const n = Math.min(Math.max(0, Math.round(count)), this.pool.length);
+    this.emitted += n;
+    for (let i = 0; i < n; i++) {
       const s = this.pool[this.next];
       this.next = (this.next + 1) % this.pool.length;
       if (s.life <= 0) this.active++;
-      const ang = base + (i / HIT_SPARK.count) * Math.PI * 2;
+      const ang = base + (i / n) * Math.PI * 2;
+      (s.mesh.material as THREE.MeshBasicMaterial).color.setHex(color);
       const speed = HIT_SPARK.speedMin + Math.random() * (HIT_SPARK.speedMax - HIT_SPARK.speedMin);
       s.vel.set(Math.cos(ang) * speed, (Math.random() * 2 - 1) * HIT_SPARK.upSpread, -Math.sin(ang) * speed);
       s.maxLife = s.life = HIT_SPARK.lifeMin + Math.random() * (HIT_SPARK.lifeMax - HIT_SPARK.lifeMin);

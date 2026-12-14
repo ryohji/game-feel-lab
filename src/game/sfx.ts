@@ -1,7 +1,7 @@
 // 効果音。WebAudio でその場で合成する。層1 とは独立した切替（LAYERS の 'sfx'）。
 // AudioContext は最初のユーザー操作で作成/resume する（スマホの自動再生制限）。
 // 非対応環境・音量 0・層 OFF では何もしない（例外を出さない）。
-import { SFX } from '../tuning';
+import { SFX, type GuardFxKind } from '../tuning';
 import { onHit, onSwing } from '../engine/events';
 import { layers } from '../engine/layers';
 
@@ -18,6 +18,9 @@ export class Sfx {
   played = { hit: 0, swing: 0 };
   /** テスト用: 切替が許して鳴らそうとした回数（AudioContext の有無に依らない） */
   requested = { hit: 0, swing: 0 };
+  /** テスト用: 受けの音（PBI-51）を鳴らそうとした回数 / 鳴らした回数（種類別） */
+  guardRequested: Record<GuardFxKind, number> = { guardBounce: 0, justEvade: 0, parry: 0, chargeCounter: 0 };
+  guardPlayed: Record<GuardFxKind, number> = { guardBounce: 0, justEvade: 0, parry: 0, chargeCounter: 0 };
 
   constructor() {
     const unlock = () => this.unlock();
@@ -46,7 +49,7 @@ export class Sfx {
   }
 
   private makeNoise(ctx: AudioContext): AudioBuffer {
-    const len = Math.ceil(ctx.sampleRate * Math.max(SFX.swing.duration, SFX.hit.noiseDuration));
+    const len = Math.ceil(ctx.sampleRate * Math.max(SFX.swing.duration, SFX.hit.noiseDuration, ...Object.values(SFX.guard).map((g) => g.noiseDuration)));
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
@@ -128,6 +131,37 @@ export class Sfx {
       src.start(t0);
       src.stop(t0 + c.noiseDuration);
       this.played.hit++;
+    } catch { /* 無視 */ }
+  }
+
+  /** 受けの音（PBI-51）。sfx 層が OFF なら鳴らさない（guardFx 層の判定は呼ぶ側） */
+  playGuard(kind: GuardFxKind): void {
+    if (!layers.isOn(LAYER)) return;
+    this.guardRequested[kind]++;
+    const c = SFX.guard[kind];
+    try {
+      const ctx = this.ready(c.volume);
+      if (!ctx) return;
+      const t0 = ctx.currentTime;
+      const toneEnv = this.envelope(ctx, c.volume, t0, 0, c.duration);
+      const osc = ctx.createOscillator();
+      osc.type = c.type;
+      osc.frequency.setValueAtTime(c.freqStart, t0);
+      osc.frequency.exponentialRampToValueAtTime(c.freqEnd, t0 + c.duration);
+      osc.connect(toneEnv);
+      osc.start(t0);
+      osc.stop(t0 + c.duration);
+      const nEnv = this.envelope(ctx, c.volume * c.noiseGain, t0, 0, c.noiseDuration);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = c.noiseFreq;
+      bp.Q.value = c.noiseQ;
+      bp.connect(nEnv);
+      const src = this.noiseBurst(ctx);
+      src.connect(bp);
+      src.start(t0);
+      src.stop(t0 + c.noiseDuration);
+      this.guardPlayed[kind]++;
     } catch { /* 無視 */ }
   }
 }

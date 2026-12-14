@@ -927,6 +927,134 @@ try {
     console.log(`smoke: PBI-45 chargeCounter ON absorb=${shot?.absorbs} hits=${shot?.hits} stage ${shot?.before}->${shot?.after} (ratio ${shot?.ratio}) | counter swings=${ctr?.counterSwings} hits=${ctr?.counterHits} reach=${ctr?.reach?.toFixed(2)}m (base ${ctr?.baseReach?.toFixed(2)}m) dmg=${ctr?.dmg} (base ${ctr?.base}) | OFF absorb=${off?.absorbs} hits=${off?.hits} charging=${off?.charging} -> screenshots/smoke-charge-counter.png`);
     await cp.close();
   }
+  // PBI-51: 層 guardFx（受けの手応え）。4 種（弾き・ジャスト回避・パリィ・吸収）を実戦で起こし、受けた tick + FXT で止めて
+  // 発音要求数・火花数・表示中の火花・閃光を測る（tick 固定）。ON = 各 1 回・火花 = GUARD_FX の数、OFF = 0（受けの結果は同じ）。
+  // 弾きは同 tick の ON/OFF スクショ 2 枚。実被弾: ジャスト回避のスロー中に敵の攻撃が実際に当たる → ヒットストップ中はスロー時計停止
+  {
+    const fp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    fp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(guardFx): ${m.text()}`); });
+    fp.on('pageerror', (e) => errors.push(`pageerror(guardFx): ${e.message}`));
+    const FXT = 2;
+    const BASE = { guardBounce: 'enemyAI=1&defense=1&guardBounce=1', justEvade: 'enemyAI=1&defense=1&justEvade=1', parry: 'enemyAI=1&defense=1&parry=1&guardBounce=1', chargeCounter: 'weapon=hammer&enemyAI=1&playerHurt=1&hammerCharge=1&chargeCounter=1' };
+    const fxRun = (kind) => fp.evaluate(({ kind, FXT }) => new Promise((res) => {
+      const W = { guardBounce: [0.3, 0.45, true, true], justEvade: [0, 0.12, true, false], parry: [0.03, 0.12, true, true], chargeCounter: [0.05, 0.15, false, true] }[kind];
+      const [lo, hi, shift, hold] = W;
+      let t = null; let h0 = 0; let at = -1;
+      const t0 = performance.now(); const pl = window.__player;
+      const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space', shiftKey: shift }));
+      const count = (g) => ({ guardBounce: g.bounces, justEvade: g.justEvades, parry: g.parries, chargeCounter: window.__chargeCounter.absorbs }[kind]);
+      const f = () => {
+        const g = window.__gfl; const p = pl.position;
+        if (!t) {
+          t = window.__ai.threats().find((x) => x.phase === 'telegraph' && x.startsIn <= hi && x.startsIn >= lo && Math.hypot(p.x - x.x, p.z - x.z) <= x.reach) || null;
+          if (t) {
+            h0 = g.playerHits;
+            window.__enemies.forEach((x, i) => { if (x.id !== t.enemyId) x.root.position.set(p.x + 40 + i * 5, x.root.position.y, p.z + 40); });
+            const e = window.__enemies.find((x) => x.id === t.enemyId).root.position;
+            pl.facing = Math.atan2(-(e.z - p.z), e.x - p.x);
+            key('keydown'); if (!hold) key('keyup');
+            g.stepBudget = 1; // ここから 1 frame 1 step（受けた tick を取りこぼさない = tick 固定）
+          }
+        } else if (g.stepBudget === 0 || g.simPaused) {
+          if (!g.simPaused) g.stepBudget = 1;
+          const e = window.__enemies.find((x) => x.id === t.enemyId).root.position;
+          if (at < 0 && kind !== 'justEvade') pl.facing = Math.atan2(-(e.z - p.z), e.x - p.x);
+          if (at < 0 && (count(g) > 0 || g.playerHits > h0)) {
+            at = { guardBounce: g.bounceTick, justEvade: g.justTick, parry: g.parryTick, chargeCounter: g.tick }[kind];
+            if (!(at >= 0)) at = g.tick;
+            g.pauseAtTick = at + FXT;
+            g.freezeFx = true; // 火花・閃光は実時間で消えるので、受けた step の直後の描画で止める（1 frame 1 step の実時間の揺れを数に出さない）
+          }
+          if (g.simPaused) {
+            if (hold) key('keyup');
+            return res({ at, tick: g.tick, n: count(g), hits: g.playerHits - h0, fx: window.__guardFx.stats(), played: window.__sfx.guardPlayed[kind] });
+          }
+        }
+        if (performance.now() - t0 > 12000) { key('keyup'); return res({ fired: !!t, timeout: true }); }
+        requestAnimationFrame(f);
+      };
+      f();
+    }), { kind, FXT });
+    const fxTry = async (kind, q) => {
+      let r = null;
+      for (let i = 0; i < 4; i++) {
+        await fp.goto(`${pathToFileURL(html).href}?${BASE[kind]}&${q}`);
+        r = await fxRun(kind);
+        if (!r.timeout && r.n === 1 && r.hits === 0) return r;
+      }
+      return r;
+    };
+    const want = { guardBounce: 12, justEvade: 6, parry: 16, chargeCounter: 10 }; // GUARD_FX.sparks[].count
+    const parts = [];
+    for (const kind of ['guardBounce', 'justEvade', 'parry', 'chargeCounter']) {
+      const on = await fxTry(kind, 'guardFx=1&sfx=1');
+      if (kind === 'guardBounce') {
+        await shotLabel(fp, `guardFx ON  弾き+${on?.tick - on?.at} tick\n音 ${on?.fx?.[kind]?.soundReq}  火花 ${on?.fx?.[kind]?.sparks}（表示中 ${on?.fx?.activeSparks}）`);
+        await fp.screenshot({ path: resolve(root, 'screenshots/smoke-guard-fx-on.png') });
+      }
+      if (kind === 'chargeCounter') await fp.screenshot({ path: resolve(root, 'screenshots/smoke-guard-fx-absorb.png') });
+      const off = await fxTry(kind, 'guardFx=0&sfx=1');
+      if (kind === 'guardBounce') {
+        await shotLabel(fp, `guardFx OFF  弾き+${off?.tick - off?.at} tick\n音 ${off?.fx?.[kind]?.soundReq}  火花 ${off?.fx?.[kind]?.sparks}（表示中 ${off?.fx?.activeSparks}）`);
+        await fp.screenshot({ path: resolve(root, 'screenshots/smoke-guard-fx-off.png') });
+      }
+      const o = on?.fx?.[kind]; const x = off?.fx?.[kind];
+      if (!on || on.timeout || on.n !== 1 || on.hits !== 0 || on.tick - on.at !== FXT || o.events !== 1 || o.soundReq !== 1 || o.sparks !== want[kind] || !(on.fx.activeSparks > 0) || (kind === 'chargeCounter') !== (on.fx.flashes === 1) || (kind === 'chargeCounter' && !on.fx.flashing)) errors.push(`PBI-51 guardFx ON で ${kind} の音/火花が出ない ${JSON.stringify(on)}`);
+      if (!off || off.timeout || off.n !== 1 || off.hits !== 0 || off.tick - off.at !== FXT || x.events !== 0 || x.soundReq !== 0 || x.sparks !== 0 || off.fx.activeSparks !== 0 || off.fx.flashes !== 0) errors.push(`PBI-51 guardFx OFF で ${kind} が S019 と違う ${JSON.stringify(off)}`);
+      parts.push(`${kind} ON sound=${o?.soundReq} (played ${on?.played}) sparks=${o?.sparks} (want ${want[kind]}) visible=${on?.fx?.activeSparks}${kind === 'chargeCounter' ? ` flash=${on?.fx?.flashes}` : ''} @+${on?.tick - on?.at} | OFF sound=${x?.soundReq} sparks=${x?.sparks} visible=${off?.fx?.activeSparks}`);
+    }
+    // sfx 層 OFF なら火花だけ（音は鳴らさない）
+    const noSfx = await fxTry('guardBounce', 'guardFx=1&sfx=0');
+    if (!noSfx || noSfx.timeout || noSfx.fx.guardBounce.soundReq !== 0 || noSfx.fx.guardBounce.sparks !== want.guardBounce) errors.push(`PBI-51 sfx OFF で受けの音が鳴った/火花が出ない ${JSON.stringify(noSfx)}`);
+    console.log(`smoke: PBI-51 guardFx ${parts.join(' || ')} | sfx OFF sound=${noSfx?.fx?.guardBounce?.soundReq} sparks=${noSfx?.fx?.guardBounce?.sparks} -> screenshots/smoke-guard-fx-on.png smoke-guard-fx-off.png smoke-guard-fx-absorb.png`);
+    // (2) 実被弾 × スロー: 無敵の延長 0・スローを長く（0.5 × 1s = 30 step > 無敵 17 tick）・敵の攻撃の持続 0.6s にして、ジャスト回避で
+    //     躱した敵の攻撃が無敵明け（スロー中）に実際に当たる。規則: 実被弾のヒットストップ step はすべてスロー中に数えられ、スローの step 数は減らない
+    const hsRun = () => fp.evaluate(() => new Promise((res) => {
+      let t = null; let ev = -1; let s0 = 0; let hs0 = 0; let st0 = 0; let h0 = 0; let hitTick = -1; let slowSeen = false; let hitSlowing = false;
+      const t0 = performance.now(); const pl = window.__player; const je = window.__justEvade;
+      const f = () => {
+        const g = window.__gfl; const p = pl.position;
+        if (!t) {
+          t = window.__ai.threats().find((x) => x.phase === 'telegraph' && x.startsIn <= 0.12 && Math.hypot(p.x - x.x, p.z - x.z) <= x.reach) || null;
+          if (t) {
+            h0 = g.playerHits; s0 = g.slowSteps; hs0 = g.slowHitStopSteps; st0 = g.stoppedSteps;
+            window.__enemies.forEach((x, i) => { if (x.id !== t.enemyId) x.root.position.set(p.x + 40 + i * 5, x.root.position.y, p.z + 40); });
+            const e = window.__enemies.find((x) => x.id === t.enemyId).root.position;
+            // 回避は向きの逆へ下がる → 敵に背を向けて回避すると敵をすり抜けて届く距離に残る（無敵明けに当たる）
+            pl.facing = Math.atan2(-(e.z - p.z), e.x - p.x) + Math.PI;
+            window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', shiftKey: true }));
+            window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', shiftKey: true }));
+          }
+        } else {
+          if (ev < 0 && g.evadeTick >= 0) ev = g.evadeTick;
+          if (je.slowing) slowSeen = true;
+          if (hitTick < 0 && g.playerHits > h0) { hitTick = g.playerHitTick; hitSlowing = je.slowing; }
+          if (slowSeen && !je.slowing && !window.__hitStop.active) {
+            return res({ justs: g.justEvades, evadeTick: ev, hitAfter: hitTick < 0 ? -1 : hitTick - ev, hitSlowing, hits: g.playerHits - h0, invuln: g.evadeInvulnTicks, slowSteps: g.slowSteps - s0, want: je.slowStepsTotal, stoppedInSlow: g.slowHitStopSteps - hs0, stopped: g.stoppedSteps - st0 });
+          }
+        }
+        if (performance.now() - t0 > 12000) return res({ fired: !!t, timeout: true });
+        requestAnimationFrame(f);
+      };
+      f();
+    }));
+    const hsTry = async (q) => {
+      let r = null;
+      for (let i = 0; i < 4; i++) {
+        await fp.goto(`${pathToFileURL(html).href}?enemyAI=1&defense=1&justEvade=1&jeInvulnExtra=0&jeSlowScale=0.5&jeSlowTime=1&aiAttackDuration=0.6&${q}`);
+        r = await hsRun();
+        if (!r.timeout && r.justs === 1 && r.hits === 1) return r;
+      }
+      return r;
+    };
+    const HS = 4; // GUARD_FX.hurtHitStopSteps
+    const hOn = await hsTry('guardFx=1');
+    const hOff = await hsTry('guardFx=0');
+    if (!hOn || hOn.timeout || hOn.justs !== 1 || hOn.hits !== 1 || !hOn.hitSlowing || hOn.slowSteps !== hOn.want || hOn.stoppedInSlow !== HS || hOn.stopped !== HS) errors.push(`PBI-51 実被弾のヒットストップがスロー中に規則どおりにならない ${JSON.stringify(hOn)}`);
+    if (!hOff || hOff.timeout || hOff.justs !== 1 || hOff.hits !== 1 || hOff.slowSteps !== hOff.want || hOff.stoppedInSlow !== 0 || hOff.stopped !== 0) errors.push(`PBI-51 guardFx OFF で実被弾にヒットストップが出た/スローが変わった ${JSON.stringify(hOff)}`);
+    console.log(`smoke: PBI-51 real hit during just-evade slow: ON hit@evade+${hOn?.hitAfter} (invuln ${hOn?.invuln}) slowing=${hOn?.hitSlowing} hitStop=${hOn?.stopped} stoppedInSlow=${hOn?.stoppedInSlow} slowSteps=${hOn?.slowSteps} (want ${hOn?.want}) | OFF hit@evade+${hOff?.hitAfter} hitStop=${hOff?.stopped} slowSteps=${hOff?.slowSteps} (want ${hOff?.want})`);
+    await fp.close();
+  }
   // PBI-33c: URL のスライダー差分は今の武器の既定（layerDefaults）基準。何も触らなければ weapon だけ、1 本変えればその 1 本だけ。開き直すと同値で復元
   {
     const up = await browser.newPage({ viewport: { width: 960, height: 540 } });

@@ -30,6 +30,7 @@ import { JustEvade } from './game/justEvade';
 import { GuardBounce } from './game/guardBounce';
 import { Parry } from './game/parry';
 import { ChargeCounter } from './game/chargeCounter';
+import { GuardFx } from './game/guardFx';
 import { onHit } from './engine/events';
 
 const app = document.getElementById('app')!;
@@ -98,6 +99,9 @@ const twinTrail = new SwordTrail(scene, player.swordPivot, () => player.weaponMo
   THREE.MathUtils.degToRad(TWIN.twin.angleDeg), () => !!player.weaponModel.twin);
 const sfx = new Sfx();
 (window as unknown as { __sfx: typeof sfx }).__sfx = sfx;
+// 層 guardFx（PBI-51）: 受けた瞬間の火花/閃光・音、実被弾のヒットストップ。OFF = S019
+const guardFx = new GuardFx(scene, sfx, () => player.position);
+Object.assign(window, { __guardFx: guardFx });
 
 // --- 層2: 被弾リアクション（hitReaction 層が ON のときだけ反応） ---
 // AI ON 中は敵の位置を AI が持つので、層2 OFF でも初期位置へ戻さない（ノックバックだけ止める）
@@ -120,6 +124,8 @@ const ai = new EnemyAI(enemies, () => player.position, {
   isBusy: (id): boolean => reaction.isKnockedBack(id) || reaction.isStaggered(id) || guardBounce.isStunned(id) || parry.isStunned(id),
   onAttackHit: (enemy) => {
     playerHitFlash.trigger();
+    // PBI-51: 実被弾のヒットストップ（層 guardFx。スローとの重なりは JUST_EVADE の規則 = ヒットストップ中はスロー時計停止）
+    hitStop.add(guardFx.hurtHitStopSteps);
     // PBI-49: のけぞりに入ったら振り途中の攻撃をその step で止める（層 playerHurt OFF なら hit は false で S017 と同じ）
     if (hurt.hit(enemy.root.position, tick) && PLAYER_HURT.interruptSwing && combat.isSwinging) { combat.cancel(); debug.hurtCancels++; }
   },
@@ -127,10 +133,10 @@ const ai = new EnemyAI(enemies, () => player.position, {
     if (hurt.invulnerable) return false;
     // PBI-44: ガード中に正面（見た目より広い角度）から受けたら当たらず、敵を弾く（層 guardBounce。OFF = 41b のガードは被弾する）
     // PBI-43: 当たる瞬間の窓内に防御入力していればパリィ（層 parry。弾きより優先 = B-44）
-    if (parry.tryParry(enemy)) return false;
-    if (guardBounce.tryBlock(enemy)) return false;
+    if (parry.tryParry(enemy)) { guardFx.trigger('parry', enemy.root.position); return false; }
+    if (guardBounce.tryBlock(enemy)) { guardFx.trigger('guardBounce', enemy.root.position); return false; }
     // PBI-45: 押し続け溜めの最中なら吸収（のけぞらない）して溜め段階を進め、返し技を構える（層 chargeCounter。OFF = 41a どおり被弾）
-    if (chargeCounter.tryAbsorb(enemy)) return false;
+    if (chargeCounter.tryAbsorb(enemy)) { guardFx.trigger('chargeCounter', enemy.root.position); return false; }
     // PBI-42: 回避の無敵中は当たらない（層 justEvade。OFF = 41b の回避は無敵なし）
     if (justEvade.invulnerable) { justEvade.blocked(); return false; }
     return true;
@@ -201,7 +207,7 @@ const onOff = (on: boolean): string => (on ? URL_SHARE.on : URL_SHARE.off);
 createLayerPanel(app, [{
   id: 'enemyAI',
   label: () => (ai.enabled ? ENEMY_AI.labels.on : ENEMY_AI.labels.off),
-  onClick: () => { ai.toggle(); if (!ai.enabled) { playerHitFlash.clear(); hurt.reset(); justEvade.reset(); guardBounce.reset(); parry.reset(); chargeCounter.reset(); } },
+  onClick: () => { ai.toggle(); if (!ai.enabled) { playerHitFlash.clear(); hurt.reset(); justEvade.reset(); guardBounce.reset(); parry.reset(); chargeCounter.reset(); guardFx.clear(); } },
   value: () => onOff(ai.enabled),
 }, ...hitFeedbackParts.ids().map((p) => ({
   id: p,
@@ -281,7 +287,7 @@ startLoop({
     // 防御中/判定待ちはヒットストップ中に溜めた攻撃入力も防御のバッファへ回す（攻撃と防御は排他）
     const state = defense.update(dt, defense.on && pendingAttack ? { ...raw, attackPressed: true, attackTarget: raw.attackPressed ? raw.attackTarget : pendingTarget } : raw);
     if (defense.on) { pendingAttack = false; pendingTarget = null; }
-    if (defense.evades !== lastEvades) { lastEvades = defense.evades; debug.evadeTick = tick; justEvade.onEvadeStart(ai.threats()); }
+    if (defense.evades !== lastEvades) { lastEvades = defense.evades; debug.evadeTick = tick; if (justEvade.onEvadeStart(ai.threats())) guardFx.trigger('justEvade'); }
     player.update(dt, state);
     if (state.attackPressed || pendingAttack) {
       // PBI-43: 反撃猶予中で狙いがなければパリィした敵へ吸着（層 parry OFF なら counterTarget は null）
@@ -384,6 +390,7 @@ startLoop({
     justEvade.updateFx(realDt, debug.freezeFx, hitStopping);
     guardBounce.updateFx(realDt);
     parry.updateFx(realDt, debug.freezeFx);
+    guardFx.update(realDt, debug.freezeFx);
     debug.timeScale = Math.min(justEvade.timeScale(hitStopping), parry.timeScale(hitStopping));
     debug.ghosts = justEvade.ghostCount;
     defenseButton.update(defense.on, defense.state, defense.holdProgress);
