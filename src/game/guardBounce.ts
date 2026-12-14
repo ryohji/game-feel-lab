@@ -23,9 +23,12 @@ export class GuardBounce {
   lastEnemy = '';
   lastAngleDeg = -1;
   blockedTicks = 0;
+  /** smoke 用: 最後に弾いた tick（-1 = なし。PBI-50 の同 tick スクショ） */
+  lastTick = -1;
 
   constructor(scene: THREE.Scene, private playerPos: () => THREE.Vector3, private facing: () => number, private guarding: () => boolean,
-    private push: (id: string, dx: number, dz: number, speed: number, maxDist: number) => void, private addHitStop: (steps: number) => void) {
+    private push: (id: string, dx: number, dz: number, speed: number, maxDist: number) => void, private addHitStop: (steps: number) => void,
+    private tickOf: () => number = () => -1) {
     this.mat = new THREE.MeshBasicMaterial({ color: G.arc.color, transparent: true, opacity: G.arc.opacity, depthWrite: false, side: THREE.DoubleSide });
     this.group.visible = false;
     scene.add(this.group);
@@ -66,6 +69,7 @@ export class GuardBounce {
     this.stun.set(enemy.id, G.enemyStun);
     this.addHitStop(G.hitStopSteps);
     this.bounces++;
+    this.lastTick = this.tickOf();
     this.lastEnemy = enemy.id;
     this.lastAngleDeg = ang;
     this.flash = G.arc.flashTime;

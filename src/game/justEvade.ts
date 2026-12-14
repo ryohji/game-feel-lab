@@ -17,7 +17,7 @@ interface Ghost {
 export class JustEvade {
   /** 無敵の残り tick */
   private invulnLeft = 0;
-  /** スローの残り（実時間 s） */
+  /** スローの残り（シミュレーション step。slowTime 実時間 s を slowScale 倍の step 数に切り上げ。ヒットストップの step では減らない = 規則 pauseSlowOnHitStop。PBI-50） */
   private slowLeft = 0;
   /** 次の残像までの残り（実時間 s） */
   private ghostWait = 0;
@@ -50,9 +50,15 @@ export class JustEvade {
     return this.on && evading && J.passThrough;
   }
 
-  /** ループの時間倍率（ジャスト回避のスロー中だけ 1 未満） */
-  get timeScale(): number {
+  /** ループの時間倍率（ジャスト回避のスロー中だけ 1 未満）。hitStopping: ヒットストップ中（J.hitStopRealSpeed なら倍率 1。PBI-50） */
+  timeScale(hitStopping = false): number {
+    if (hitStopping && J.hitStopRealSpeed) return 1;
     return this.on && this.slowLeft > 0 ? Math.max(Number.EPSILON, J.slowScale) : 1;
+  }
+
+  /** スローの最中か（時計が止まっている間も含む） */
+  get slowing(): boolean {
+    return this.on && this.slowLeft > 0;
   }
 
   /** 無敵の長さ (tick)。見た目（evadeTime）より invulnExtra 長い */
@@ -78,7 +84,7 @@ export class JustEvade {
     this.justs++;
     this.lastJustTick = this.tickOf();
     this.lastJustLead = lead;
-    this.slowLeft = J.slowTime;
+    this.slowLeft = this.slowStepsTotal;
     this.ghostWait = 0;
     return true;
   }
@@ -88,19 +94,28 @@ export class JustEvade {
     this.dodged++;
   }
 
+  /** スローの長さ (step)。実時間 slowTime の間に slowScale 倍で進む step 数（切り上げ。PBI-50 で実時間の時計から step へ。フレームの揺れで数がぶれない） */
+  get slowStepsTotal(): number {
+    return Math.max(0, Math.ceil((J.slowTime * J.slowScale) / LOOP.fixedDt - DEFENSE.tickEpsilon));
+  }
+
+  /** ヒットストップで止めた step ごとに呼ぶ。規則 pauseSlowOnHitStop が false（S018）ならスローの時計も進める */
+  onHitStopStep(): void {
+    if (this.on && this.slowLeft > 0 && !J.pauseSlowOnHitStop) this.slowLeft--;
+  }
+
   /** シミュレーション step の最後（敵 AI の当たり判定の後）に呼ぶ */
   updateSim(): void {
     if (!this.on) { if (this.invulnLeft > 0 || this.slowLeft > 0) this.reset(); return; }
-    if (this.slowLeft > 0) this.slowSteps++;
+    if (this.slowLeft > 0) { this.slowSteps++; this.slowLeft--; }
     if (this.invulnLeft > 0) { this.invulnLeft--; this.lastInvulnTicks++; }
   }
 
-  /** 描画: スローの残りを実時間で減らし、スロー中は残像を出してフェードさせる */
-  updateFx(realDt: number, freeze = false): void {
+  /** 描画: スロー中は残像を出してフェードさせる。hitStopping: ヒットストップ中（J.pauseSlowOnHitStop なら残像の生成も止める。PBI-50） */
+  updateFx(realDt: number, freeze = false, hitStopping = false): void {
     if (!this.on) { if (this.ghosts.length) this.clearGhosts(); return; }
     if (freeze) return;
-    if (this.slowLeft > 0) {
-      this.slowLeft = Math.max(0, this.slowLeft - realDt);
+    if (this.slowLeft > 0 && !(hitStopping && J.pauseSlowOnHitStop)) {
       this.ghostWait -= realDt;
       if (this.ghostWait <= 0) { this.spawnGhost(); this.ghostWait = J.ghostInterval; }
     }

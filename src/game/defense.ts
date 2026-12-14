@@ -5,7 +5,7 @@
 // - 防御中（判定待ち含む）の攻撃入力: attackBuffer 秒だけ保持し、防御が明けた時に残っていれば出す。
 // 被弾の操作不能（playerHurt.stunned）中は hurt。防御を打ち切り、保留・バッファを捨てる。パリィ・回避の無敵は PBI-42〜45 でこの状態に乗せる。
 // 層 OFF では入力をそのまま通す（41a のみと同じ）。状態（idle/attack/hurt）だけは smoke 用に出す。
-import { DEFENSE as D, LOOP, PLAYER } from '../tuning';
+import { DEFENSE as D, LOOP, MOBILE_PANEL, PLAYER } from '../tuning';
 import { layers } from '../engine/layers';
 import type { InputState } from '../engine/input';
 import type { Combat } from './combat';
@@ -30,8 +30,11 @@ export class Defense {
   bufferedAttacks = 0;
   /** 直前のキャンセルが段の開始から何 tick 目だったか（smoke 用。-1 = なし） */
   lastCancelTicks = -1;
-  /** 防御入力の判定待ち（押してからの秒数。-1 = なし）と、判定待ち中に離したか */
-  private reqAge = -1;
+  /** 直前の防御入力の判定（押してから回避/ガードに決まるまでの step 数と結果。smoke 用。-1 / '' = なし） */
+  lastJudgeTicks = -1;
+  lastJudge: '' | 'evade' | 'guard' = '';
+  /** 防御入力の判定待ち（押してからの step 数。-1 = なし。浮動小数の積み上げで 1 tick ぶれないよう整数で数える。PBI-50）と、判定待ち中に離したか */
+  private reqTicks = -1;
   private reqReleased = false;
   /** 段の開始からの tick 数（攻撃中だけ進む。浮動小数の積み上げで 1 tick 遅れないよう整数で数える） */
   private attackTicks = 0;
@@ -57,27 +60,37 @@ export class Defense {
 
   /** 攻撃キャンセルが可能になる tick 数（attackCancelAfter を LOOP.fixedDt で割って切り上げ） */
   get cancelTicks(): number {
-    return Math.max(0, Math.ceil(D.attackCancelAfter / LOOP.fixedDt - D.tickEpsilon));
+    return toTicks(D.attackCancelAfter);
+  }
+
+  /** ガードに決まる押し続けの tick 数（holdThreshold を切り上げ。PBI-50） */
+  get holdTicks(): number {
+    return Math.max(1, toTicks(D.holdThreshold));
+  }
+
+  /** 攻撃中に保留した防御入力の寿命 (tick。defenseBuffer を切り上げ。PBI-50) */
+  get bufferTicks(): number {
+    return toTicks(D.defenseBuffer);
   }
 
   /** 押し続けの進み 0..1（判定待ち中だけ。1 でガード）。ボタンの表示用 */
   get holdProgress(): number {
-    if (!this.on || this.reqAge < 0 || this.reqReleased || this.defending) return 0;
-    return Math.min(1, this.reqAge / Math.max(D.holdThreshold, Number.EPSILON));
+    if (!this.on || this.reqTicks < 0 || this.reqReleased || this.defending) return 0;
+    return Math.min(1, this.reqTicks / this.holdTicks);
   }
 
   /** ヒットストップ中（keepMove）: 押した防御入力だけ覚え、回避中なら移動を止める */
   capture(s: InputState): InputState {
     if (!this.on) return s;
-    if (s.defensePressed && this.reqAge < 0) { this.reqAge = 0; this.reqReleased = !s.defenseHeld; }
-    if (this.reqAge >= 0 && !s.defenseHeld) this.reqReleased = true;
+    if (s.defensePressed && this.reqTicks < 0) { this.reqTicks = 0; this.reqReleased = !s.defenseHeld; }
+    if (this.reqTicks >= 0 && !s.defenseHeld) this.reqReleased = true;
     return this.state === 'evade' ? { ...s, moveX: 0, moveY: 0 } : s;
   }
 
   /** 1 step: 入力を状態に通し、combat/player へ渡す入力を返す（攻撃と防御が同時に出ないように書き換える） */
   update(dt: number, s: InputState): InputState {
     if (!this.on) {
-      if (this.defending || this.reqAge >= 0 || this.bufLeft > 0) this.reset();
+      if (this.defending || this.reqTicks >= 0 || this.bufLeft > 0) this.reset();
       this.set(this.isStunned() ? 'hurt' : this.combat.isSwinging ? 'attack' : 'idle');
       return s;
     }
@@ -85,14 +98,14 @@ export class Defense {
     if (this.combat.swings !== this.lastSwings) { this.lastSwings = this.combat.swings; this.attackTicks = 0; }
     this.attackTicks = this.combat.isSwinging ? this.attackTicks + 1 : 0;
 
-    if (s.defensePressed && this.reqAge < 0 && !this.defending) { this.reqAge = 0; this.reqReleased = false; }
-    if (this.reqAge >= 0) {
-      this.reqAge += dt;
+    if (s.defensePressed && this.reqTicks < 0 && !this.defending) { this.reqTicks = 0; this.reqReleased = false; }
+    if (this.reqTicks >= 0) {
+      this.reqTicks++;
       if (!s.defenseHeld) this.reqReleased = true;
     }
 
     if (this.isStunned()) {
-      this.reqAge = -1;
+      this.reqTicks = -1;
       this.bufLeft = 0;
       this.set('hurt');
       return s;
@@ -119,17 +132,19 @@ export class Defense {
     }
 
     // 防御入力の保留・判定待ち
-    if (this.reqAge >= 0) {
+    if (this.reqTicks >= 0) {
       if (this.combat.isSwinging && this.attackTicks < this.cancelTicks) {
         // まだキャンセルできない: 保留（寿命切れなら捨てる）。攻撃はそのまま続く
-        if (this.reqAge > D.defenseBuffer) this.reqAge = -1;
+        if (this.reqTicks > this.bufferTicks) this.reqTicks = -1;
         this.set('attack');
         return out;
       }
-      const guard = !this.reqReleased && this.reqAge >= D.holdThreshold;
+      const guard = !this.reqReleased && this.reqTicks >= this.holdTicks;
       if (this.reqReleased || guard) {
         if (this.combat.isSwinging) { this.combat.cancel(); this.cancels++; this.lastCancelTicks = this.attackTicks; }
-        this.reqAge = -1;
+        this.lastJudgeTicks = this.reqTicks;
+        this.lastJudge = guard ? 'guard' : 'evade';
+        this.reqTicks = -1;
         if (guard) this.startGuard();
         else this.startEvade(s);
         return this.holdAttack({ ...out, moveX: 0, moveY: 0, attackHeld: false });
@@ -197,7 +212,7 @@ export class Defense {
 
   /** 層 OFF / 敵 AI OFF: 途中の防御・保留・バッファを捨てる */
   reset(): void {
-    this.reqAge = -1;
+    this.reqTicks = -1;
     this.reqReleased = false;
     this.bufLeft = 0;
     this.bufTarget = null;
@@ -207,6 +222,11 @@ export class Defense {
 }
 
 /** スマホの防御ボタン（右下）。層 defense ON の時だけ表示。ラベルは状態（防御/回避/ガード） */
+/** 秒を tick 整数へ（LOOP.fixedDt 単位で切り上げ。浮動小数の誤差 DEFENSE.tickEpsilon は許容） */
+function toTicks(sec: number): number {
+  return Math.max(0, Math.ceil(sec / LOOP.fixedDt - D.tickEpsilon));
+}
+
 export function createDefenseButton(parent: HTMLElement): { el: HTMLButtonElement; update: (on: boolean, state: PlayerState, hold?: number) => void } {
   const b = D.button;
   const el = document.createElement('button');
@@ -229,6 +249,17 @@ export function createDefenseButton(parent: HTMLElement): { el: HTMLButtonElemen
     pointerEvents: 'none', display: 'none', zIndex: b.zIndex,
   });
   parent.appendChild(hint);
+  // PC 幅は左下へ（右上の層列と重ならない。PBI-50 / QA-18a）。スマホ幅は右下（親指の位置）
+  const mq = window.matchMedia(`(max-width: ${MOBILE_PANEL.maxWidth}px)`);
+  const k = b.desktop;
+  const paintLayout = (): void => {
+    const mobile = mq.matches;
+    Object.assign(el.style, mobile ? { left: '', right: b.right, bottom: b.bottom } : { left: k.left, right: '', bottom: k.bottom });
+    Object.assign(hint.style, mobile ? { left: '', right: h.right, bottom: h.bottom } : { left: k.hintLeft, right: '', bottom: k.hintBottom });
+    hint.textContent = mobile ? h.text : k.hintText;
+  };
+  mq.addEventListener('change', paintLayout);
+  paintLayout();
   let last = '';
   return {
     el,

@@ -40,6 +40,11 @@ export class HitStop {
     if (steps > 0) this.remaining += Math.round(steps);
   }
 
+  /** 止める step が残っているか（スローとの重なりの規則。PBI-50） */
+  get active(): boolean {
+    return this.remaining > 0;
+  }
+
   /** この step を止めるなら true（残りを 1 消費する） */
   consume(): boolean {
     if (this.remaining <= 0) return false;

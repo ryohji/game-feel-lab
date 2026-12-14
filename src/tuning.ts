@@ -951,13 +951,13 @@ export const PLAYER_HURT = {
 
 /** 防御派生の共通土台（PBI-41b。層 defense）。パリィ判定・回避の無敵などは PBI-42〜45 でこの状態に乗せる */
 export const DEFENSE = {
-  /** 押し続けがこの秒数に達したらガード、それより前に離したら回避（タップ）。スライダー defHold */
+  /** 押し続けがこの秒数に達したらガード、それより前に離したら回避（タップ）。tick 整数に切り上げて比べる（PBI-50。0.2s → 12 tick が 13 にならない）。スライダー defHold */
   holdThreshold: 0.18,
   /** 攻撃（段）の開始からこの秒数以降なら、防御入力で攻撃をキャンセルして防御へ移る。前なら防御入力を保留してこの時刻に移る。スライダー defCancel */
   attackCancelAfter: 0.12,
   /** attackCancelAfter を tick 数（LOOP.fixedDt 単位、切り上げ）へ直す時の浮動小数の誤差の許容。0.15s → 9 tick が 10 tick にならないように（PBI-49） */
   tickEpsilon: 1e-6,
-  /** 攻撃中に保留した防御入力の寿命 (s)。キャンセル可能になる前に切れたら捨てる */
+  /** 攻撃中に保留した防御入力の寿命 (s)。キャンセル可能になる前に切れたら捨てる。holdThreshold と同じく tick 整数（切り上げ）で比べる（PBI-50） */
   defenseBuffer: 0.4,
   /** 防御中（回避/ガード/判定待ち）の攻撃入力を保持する秒数。防御が明けた時に残っていれば攻撃を出す。0 = 捨てる。スライダー defBuffer */
   attackBuffer: 0.25,
@@ -995,6 +995,17 @@ export const DEFENSE = {
       right: '2px',
       bottom: '100px',
     },
+    /**
+     * PC 幅（MOBILE_PANEL.maxWidth より広い）の配置（PBI-50 / QA-18a）。右上の層列は 960x540 で下端近くまで伸びるので、
+     * ボタンと説明は左下（HUD の hits 表示の上）へ逃がす。説明は PC の操作（Shift+攻撃キー）にする
+     */
+    desktop: {
+      left: '8px',
+      bottom: '30px',
+      hintLeft: '8px',
+      hintBottom: '92px',
+      hintText: 'Shift+攻撃\nタップ 回避\n長押し ガード',
+    },
   },
 };
 
@@ -1016,7 +1027,7 @@ export const JUST_EVADE = {
   reachMargin: 0.3,
   /** 回避中は敵との押し合いを無視する */
   passThrough: true,
-  /** ジャスト回避のスロー: 時間の倍率と長さ（実時間 s）。スライダー jeSlowScale / jeSlowTime */
+  /** ジャスト回避のスロー: 時間の倍率と長さ（実時間 s。step 数 = ceil(slowTime * slowScale / fixedDt) に直して数える。0.35×0.35 → 8 step。PBI-50）。スライダー jeSlowScale / jeSlowTime */
   slowScale: 0.35,
   slowTime: 0.35,
   /** 残像: 間隔（実時間 s）・寿命 (s)・最初の不透明度・色・最大数 */
@@ -1025,6 +1036,14 @@ export const JUST_EVADE = {
   ghostOpacity: 0.45,
   ghostColor: 0x7dd3fc,
   ghostMax: 8,
+  /**
+   * スローとヒットストップが重なった時の規則（PBI-50）。直列にする: ヒットストップ → スローの残り。
+   * - pauseSlowOnHitStop: ヒットストップ中はスローの時計（残り step）を進めない（ヒットストップでスローが食われない）
+   * - hitStopRealSpeed: ヒットストップ中の止まる step は通常速度（倍率 1）で数える（スローで止まる時間が 1/slowScale 倍に伸びない）
+   * どちらも false で S018 に近い挙動（止まる step もスローの時計を進め、スロー倍率で伸びる）
+   */
+  pauseSlowOnHitStop: true,
+  hitStopRealSpeed: true,
 };
 
 /**
