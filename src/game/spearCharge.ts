@@ -104,7 +104,7 @@ export class SpearCharge {
     window.addEventListener('pointercancel', this.onUp);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
-    layers.subscribe((id, on) => { if (id === m.layer && !on) this.reset(); });
+    layers.subscribe((id, on) => { if (id === m.layer && !on) { this.stopRise(); this.reset(); } });
   }
 
   /** 層 ON かつ槍を持っている */
@@ -134,6 +134,20 @@ export class SpearCharge {
     this.marker.visible = false;
     this.carried = [];
   }
+
+  /**
+   * PBI-59（PO 決定 S028）: 層 OFF の瞬間、打ち上げ中の敵の上向きの速さを捨て（下向きはそのまま）、運び中で宙にいる敵も落ちる列へ入れる。
+   * 次の step からその高さで通常の重力（G.gravity）だけで落ち、着地で y = 0。OFF 後に上がり続けない。
+   */
+  private stopRise(): void {
+    for (const a of this.airborne) a.vy = Math.min(a.vy, 0);
+    for (const c of this.carried) {
+      if (c.e.root.position.y > 0 && !this.airborne.some((a) => a.e === c.e)) this.airborne.push({ e: c.e, vy: 0 });
+    }
+  }
+
+  /** PBI-59: 上向きの速さを持って落ちる列にいる敵の数（smoke 用。層 OFF の次 tick で 0） */
+  get rising(): number { return this.airborne.filter((a) => a.vy > 0).length; }
 
   /** PBI-47b: 打ち上げて落ちている途中の敵（見せ方の影・高さ線が使う） */
   get airborneEnemies(): Enemy[] { return this.airborne.map((a) => a.e); }

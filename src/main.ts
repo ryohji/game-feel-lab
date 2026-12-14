@@ -201,7 +201,7 @@ input.setGroundClaim((e) => spearCharge.claim(e) || greatswordCharge.claim(e));
 // PBI-46b: 槍の突撃の見せ方（層 spearCharge の部品 chargeStance / chargeDust。大剣の突撃には付けない）
 const spearChargeFx = new SpearChargeFx(scene, player.root, spearCharge);
 // PBI-47b: 大剣の突撃の見せ方（層 greatswordCharge の部品 gcUpperArc / gcAirMark / gcLaunchLift）
-const greatswordChargeFx = new GreatswordChargeFx(scene, greatswordCharge);
+const greatswordChargeFx = new GreatswordChargeFx(scene, greatswordCharge, camera);
 Object.assign(window, { __spearCharge: spearCharge, __greatswordCharge: greatswordCharge, __spearChargeFx: spearChargeFx, __greatswordChargeFx: greatswordChargeFx });
 // テスト用: 槍の突きが遠い敵に届くかを smoke で確かめる（向きと敵位置）
 Object.assign(window, { __player: player, __enemies: enemies });

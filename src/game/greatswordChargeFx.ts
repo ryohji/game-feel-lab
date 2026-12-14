@@ -29,7 +29,7 @@ export class GreatswordChargeFx {
   markTopY = 0;
   shadowMinR = 0;
 
-  constructor(scene: THREE.Scene, private readonly charge: SpearCharge) {
+  constructor(scene: THREE.Scene, private readonly charge: SpearCharge, private readonly camera?: THREE.Camera) {
     const th = F.arcThickness / 2;
     const from = THREE.MathUtils.degToRad(F.arcFromDeg);
     const len = THREE.MathUtils.degToRad(F.arcToDeg - F.arcFromDeg);
@@ -91,7 +91,7 @@ export class GreatswordChargeFx {
         this.arcAge = 0;
         this.arcGroup.position.copy(c.launchPos);
         this.arcGroup.position.y = 0;
-        this.arcGroup.rotation.y = c.launchAngle;
+        this.arcGroup.rotation.y = this.facingYaw(c.launchAngle);
       }
     }
     if (!this.isOn('gcUpperArc')) { this.clear('gcUpperArc'); return; }
@@ -105,6 +105,29 @@ export class GreatswordChargeFx {
     this.arcAlpha = a;
     this.arcTopY = a > 0 ? F.arcCenterY + F.arcRadius + F.arcThickness / 2 : 0;
   }
+
+  /**
+   * PBI-59: 弧の面の向き（Y 回転）。突撃の向きがカメラの視線（水平）に近いと面が真横から見えて細いので、
+   * 前の軸と視線のなす角の |sin| が F.arcMinFacing 未満なら、元の向きに一番近い |sin| = arcMinFacing の向きまで回す。
+   * 横向きの突撃（|sin| が大きい）はそのまま。arcMinFacing = 0 で S028 と同じ（常に突撃の向き）。
+   */
+  private facingYaw(angle: number): number {
+    const m = THREE.MathUtils.clamp(F.arcMinFacing, 0, 1);
+    if (!this.camera || m <= 0) return angle;
+    const vx = this.arcGroup.position.x - this.camera.position.x;
+    const vz = this.arcGroup.position.z - this.camera.position.z;
+    if (vx === 0 && vz === 0) return angle;
+    const va = Math.atan2(-vz, vx); // 視線の水平の向き（launchAngle と同じ数学平面の角度）
+    const phi = angle - va;
+    const s = Math.sin(phi);
+    if (Math.abs(s) >= m) return angle;
+    const side = s < 0 ? -1 : 1;
+    const lim = Math.asin(m);
+    return va + (Math.cos(phi) >= 0 ? side * lim : Math.PI - side * lim);
+  }
+
+  /** smoke 用: 弧のメッシュ（画面上の見かけの幅を測る） */
+  get arcMesh(): THREE.Object3D { return this.arc; }
 
   private updateMarks(): void {
     this.markCount = 0;
@@ -122,7 +145,7 @@ export class GreatswordChargeFx {
       const r = F.shadowRadius * (1 - (1 - F.shadowRadiusMinMul) * k);
       m.shadow.position.set(p.x, F.shadowHeight, p.z);
       m.shadow.scale.set(r, 1, r);
-      (m.shadow.material as THREE.MeshBasicMaterial).opacity = Math.min(1, F.shadowAlpha * F.strength * (1 - 0.5 * k));
+      (m.shadow.material as THREE.MeshBasicMaterial).opacity = Math.min(1, F.shadowAlpha * F.strength * (1 - (1 - F.shadowAlphaMinMul) * k));
       m.shadow.visible = true;
       m.line.position.set(p.x, 0, p.z);
       m.line.scale.set(F.lineWidth, y, F.lineWidth);

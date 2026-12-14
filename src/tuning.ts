@@ -923,6 +923,8 @@ export const GREATSWORD_CHARGE_FX = {
   arcFromDeg: -45,
   arcToDeg: 100,
   arcSegments: 32,
+  /** 弧: 前の軸とカメラの視線（水平）のなす角の |sin| の下限（PBI-59。奥向きの突撃でも幅が見えるよう、これ未満なら面をカメラ側へ回す）。0 = S028（常に突撃の向き） */
+  arcMinFacing: 0.6,
   /** 弧: 色・不透明度・濃いまま保つ秒数 (s。切り上げのヒットストップ中も見える)・その後に薄れて消えるまで (s)・フェードの指数 */
   arcColor: 0xffe2b0,
   arcAlpha: 0.9,
@@ -934,6 +936,8 @@ export const GREATSWORD_CHARGE_FX = {
   shadowAlpha: 0.45,
   shadowRadius: 0.55,
   shadowRadiusMinMul: 0.5,
+  /** 影: shadowFullHeight の高さでの不透明度の倍率（地面 1 → この値へ線形。PBI-59。0.5 = S028 と同じ見た目） */
+  shadowAlphaMinMul: 0.5,
   shadowFullHeight: 3,
   shadowHeight: 0.02,
   shadowSegments: 24,
@@ -1744,6 +1748,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'gcLaunchH', label: '大剣突撃 打ち上げ高さ(m)', target: GREATSWORD_CHARGE, key: 'launchHeight', min: 0, max: 6, step: 0.1 },
   { id: 'gcLaunchStop', label: '大剣突撃 切り上げヒットストップ(step)', target: GREATSWORD_CHARGE, key: 'launchHitStopSteps', min: 0, max: 30, step: 1 },
   { id: 'gcFxStrength', label: '大剣突撃 軌跡/影の強さ', target: GREATSWORD_CHARGE_FX, key: 'strength', min: 0, max: 2, step: 0.05 },
+  { id: 'gcArcFacing', label: '大剣突撃 縦の軌跡の最小の向き(|sin|)', target: GREATSWORD_CHARGE_FX, key: 'arcMinFacing', min: 0, max: 1, step: 0.05 },
   { id: 'scStreakFade', label: '槍突撃 軌跡の後ろの濃さ', target: SPEAR_CHARGE_FX, key: 'streakFadeMin', min: 0, max: 1, step: 0.05 },
   { id: 'hsGrace', label: '連続強化 猶予(s)', target: HIT_STREAK, key: 'graceSec', min: 0.2, max: 5, step: 0.05 },
   { id: 'hsBoost', label: '連続強化 強化ヒット数', target: HIT_STREAK, key: 'boostHits', min: 2, max: 20, step: 1 },
