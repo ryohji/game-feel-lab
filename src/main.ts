@@ -31,6 +31,7 @@ import { GuardBounce } from './game/guardBounce';
 import { Parry } from './game/parry';
 import { ChargeCounter } from './game/chargeCounter';
 import { GuardFx } from './game/guardFx';
+import { SlamFx } from './game/slamFx';
 import { onHit } from './engine/events';
 
 const app = document.getElementById('app')!;
@@ -97,6 +98,9 @@ const trail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel,
 // 二刀（PBI-16a）の 2 本目の刃の軌跡: model.twin の角度だけずらした帯（twin のない武器では出ない）
 const twinTrail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel, () => null,
   THREE.MathUtils.degToRad(TWIN.twin.angleDeg), () => !!player.weaponModel.twin);
+// ハンマー縦叩きつけの見せ方（PBI-53。層 hammerSlam の部品: 縦の軌跡・影/予兆円）
+const slamFx = new SlamFx(scene, player.swordPivot, () => player.weaponModel, () => combat.slamPreview);
+(window as unknown as { __slamFx: typeof slamFx }).__slamFx = slamFx;
 const sfx = new Sfx();
 (window as unknown as { __sfx: typeof sfx }).__sfx = sfx;
 // 層 guardFx（PBI-51）: 受けた瞬間の火花/閃光・音、実被弾のヒットストップ。OFF = S019
@@ -218,6 +222,11 @@ createLayerPanel(app, [{
   label: () => hitFeedbackParts.label(p),
   onClick: () => hitFeedbackParts.toggle(p),
   value: () => onOff(hitFeedbackParts.partOn(p)),
+})), ...slamFx.ids().map((p) => ({
+  id: p,
+  label: () => slamFx.label(p),
+  onClick: () => slamFx.toggle(p),
+  value: () => onOff(slamFx.partOn(p)),
 })), {
   id: 'hitStopMode',
   label: () => HIT_STOP.modeLabels[hitStop.mode],
@@ -382,6 +391,7 @@ startLoop({
     debug.trail = trail.active;
     twinTrail.update(realDt, debug.freezeFx);
     debug.trailTwin = twinTrail.active;
+    slamFx.update(realDt, debug.freezeFx);
     debug.trailOuter = trail.outerRadius;
     debug.trailReach = trail.lineReach;
     tapAttack.update(realDt, debug.freezeFx);

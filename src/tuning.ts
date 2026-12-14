@@ -196,6 +196,56 @@ export const HAMMER_SLAM = {
 };
 
 /**
+ * ハンマー縦叩きつけの見せ方（PBI-53。層 hammerSlam の部品。実効 ON = 層 hammerSlam ON かつ部品 ON かつ今の段が slam）。
+ * 部品 slamTrail: 振り下ろしの間、頭の通り道（柄先の内端〜外端）を縦の弧のリボンで残す（実時間で消える）。
+ * 部品 slamShadow: 溜め〜振り下ろしの間、頭の真下の地面に影（頭が高いほど大きく薄い）と、着弾点に判定の円の予兆円（振り下ろしに合わせて中が満ちる）。
+ * strength は両部品の不透明度の倍率（0 = 見えない）。スライダー hammerSlamFx*
+ */
+export const HAMMER_SLAM_FX = {
+  /** 見た目の強さ（不透明度の倍率）。スライダー hammerSlamFxStrength */
+  strength: 1,
+  /** 軌跡の寿命（秒）。スライダー hammerSlamTrailLife */
+  trailLife: 0.5,
+  /** 軌跡の幅（m。柄先から柄の根元側へ）。スライダー hammerSlamTrailWidth */
+  trailWidth: 0.7,
+  /** 軌跡の色・先頭の不透明度・フェードの指数・最大サンプル数 */
+  trailColor: 0xffe2b0,
+  trailAlpha: 0.9,
+  trailFadePower: 1.5,
+  /** 内端（柄の根元側）の不透明度の倍率（外端 = 1） */
+  trailInnerAlphaScale: 0.35,
+  /** 横の帯（頭の幅方向。俯瞰で通り道が帯に見える）の幅 (m) と不透明度の倍率。スライダー hammerSlamTrailSide */
+  trailSideWidth: 0.6,
+  trailSideAlphaScale: 0.8,
+  trailMaxSamples: 64,
+  /** 影: 色・頭が床にある時の半径 (m)・高さ 1m あたりの半径の伸び・床にある時の不透明度・この高さ (m) で不透明度が minAlphaRatio まで落ちる */
+  shadowColor: 0x000000,
+  shadowRadius: 0.35,
+  shadowGrowPerMeter: 0.25,
+  shadowAlpha: 0.55,
+  shadowFadeHeight: 3,
+  shadowMinAlphaRatio: 0.25,
+  /** 予兆円: 色・縁の太さ (m)・縁の不透明度（溜め中 → 着弾直前）・中の円の不透明度（振り下ろした割合で半径が満ちる） */
+  ringColor: 0xff8a50,
+  ringWidth: 0.08,
+  ringAlphaStart: 0.35,
+  ringAlphaEnd: 0.9,
+  fillAlpha: 0.3,
+  /** 床からの高さ (m。影 < 予兆円の順に重ねる)・円の分割数 */
+  shadowHeight: 0.012,
+  ringHeight: 0.018,
+  segments: 40,
+};
+
+/** PBI-53 の部品の切替（層 hammerSlam ON 中のサブ切替。既定 ON） */
+export const HAMMER_SLAM_FX_PARTS = {
+  slamTrail: { defaultOn: true, labels: { on: '  叩きつけの軌跡: ON', off: '  叩きつけの軌跡: OFF' } },
+  slamShadow: { defaultOn: true, labels: { on: '  叩きつけの影/予兆円: ON', off: '  叩きつけの影/予兆円: OFF' } },
+} as const;
+
+export type HammerSlamFxPart = keyof typeof HAMMER_SLAM_FX_PARTS;
+
+/**
  * ハンマーの地面衝撃波（PBI-15b）。LAYERS の 'hammerShockwave' が ON の時だけ。
  * 振り終わりに頭が地面に落ちた点（プレイヤーから HAMMER_SWING.radius 先）から輪が広がり、
  * 輪が届いた（距離 / speed 秒後の）敵を着弾点から外へ押す。シミュレーション時間で進む（ヒットストップ中は止まる）。
@@ -1288,6 +1338,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'hammerSlamRaise', label: 'ハンマー 叩きつけの振り上げ(度)', target: HAMMER_SLAM, key: 'raiseDeg', min: 60, max: 170, step: 1 },
   { id: 'hammerSlamForward', label: 'ハンマー 着弾点の距離(m)', target: HAMMER_SLAM, key: 'forward', min: 0.5, max: 4, step: 0.05 },
   { id: 'hammerSlamRadius', label: 'ハンマー 着弾の円の半径(m)', target: HAMMER_SLAM, key: 'radius', min: 0.3, max: 3, step: 0.05 },
+  { id: 'hammerSlamFxStrength', label: 'ハンマー 叩きつけの見せ方の強さ', target: HAMMER_SLAM_FX, key: 'strength', min: 0, max: 2, step: 0.05 },
+  { id: 'hammerSlamTrailLife', label: 'ハンマー 叩きつけの軌跡の寿命(s)', target: HAMMER_SLAM_FX, key: 'trailLife', min: 0.05, max: 1.5, step: 0.05 },
+  { id: 'hammerSlamTrailSide', label: 'ハンマー 叩きつけの軌跡の横幅(m)', target: HAMMER_SLAM_FX, key: 'trailSideWidth', min: 0, max: 1.5, step: 0.05 },
+  { id: 'hammerSlamTrailWidth', label: 'ハンマー 叩きつけの軌跡の幅(m)', target: HAMMER_SLAM_FX, key: 'trailWidth', min: 0.1, max: 1.5, step: 0.05 },
   { id: 'hammerDuration', label: 'ハンマー 振りの時間(s)', target: HAMMER_SWING, key: 'duration', min: 0.2, max: 1.5, step: 0.05 },
   { id: 'shockwaveRadius', label: '衝撃波 半径', target: SHOCKWAVE, key: 'radius', min: 0.5, max: 10, step: 0.1 },
   { id: 'shockwaveSpeed', label: '衝撃波 速さ(m/s)', target: SHOCKWAVE, key: 'speed', min: 1, max: 30, step: 0.5 },

@@ -172,6 +172,24 @@ export class Combat {
     return { reach: shape.length * Math.min(1, progress / Math.max(shape.extendRatio, Number.EPSILON)), width: shape.width };
   }
 
+  /**
+   * 縦の叩きつけ（slam）の溜め〜振り下ろしの途中なら、着弾点（ワールド x/z。判定の円の中心）・円の半径・振り下ろした割合（溜め中 0）・振り下ろし中か。
+   * それ以外 null（PBI-53 の見た目用。判定には使わない）
+   */
+  get slamPreview(): { x: number; z: number; radius: number; progress: number; swinging: boolean } | null {
+    const shape = this.step?.hitShape;
+    if (!this.slam || shape?.kind !== 'circle' || !(this.charging || this.windupLeft > 0 || this.swinging)) return null;
+    const p = this.player.position;
+    const progress = this.swinging ? Math.min(1, this.elapsed / this.step!.motion.duration) : 0;
+    return {
+      x: p.x + Math.cos(this.startAngle) * shape.forward,
+      z: p.z - Math.sin(this.startAngle) * shape.forward,
+      radius: shape.radius * this.rangeScale(),
+      progress,
+      swinging: this.swinging,
+    };
+  }
+
   /** 今（または直前）の段の判定形状（'line' | 'arc'。まだ振っていなければ ''） */
   get hitShapeKind(): string {
     return this.step?.hitShape.kind ?? '';
