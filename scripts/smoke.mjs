@@ -349,7 +349,7 @@ try {
     await wp.waitForTimeout(100);
     const sp0 = await W();
     if (sp0.id !== 'spear' || !sp0.label.includes('槍')) errors.push(`Q 2 回で槍にならない ${JSON.stringify(sp0)}`);
-    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&hitFeedback=1`);
+    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&hitFeedback=1`);
     await wp.waitForTimeout(300);
     // 最も遠い敵（剣 2.4・大剣 3.0 の外）へ向け、AI は止める
     const far = await wp.evaluate(() => {
@@ -372,7 +372,7 @@ try {
     console.log(`smoke: spear thrust -> ${far.id} d=${far.d.toFixed(2)} hit=${thrustHit} chain=${swept}`);
     // PBI-36: 槍で右へ突き → 上を押し続けながら払いへ連携。層 attackFacingLock ON なら開始時と終了時の攻撃の向きの差 0、OFF（S013）は払いが上を向く
     const facingRun = async (lock) => {
-      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&attackFacingLock=${lock ? 1 : 0}`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&attackFacingLock=${lock ? 1 : 0}`);
       await wp.waitForTimeout(300);
       await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); window.__player.facing = 0; });
       const s0 = await wp.evaluate(() => window.__gfl.swings);
@@ -413,7 +413,7 @@ try {
     console.log(`smoke: attackFacingLock ON start=${lockOn.start.toFixed(4)} end=${lockOn.end.toFixed(4)} diff=${lockOn.diff.toFixed(4)} body=${lockOn.body.toFixed(4)} | OFF start=${lockOff.start.toFixed(4)} end=${lockOff.end.toFixed(4)} diff=${lockOff.diff.toFixed(4)}`);
     // PBI-37: 層 holdMoves ON で槍の短押し=突き（line）だけ、長押し=払い（arc）だけ。しきい値 holdThreshold は URL で復元
     {
-      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=1&holdThreshold=0.25`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdThreshold=0.25`);
       await wp.waitForTimeout(300);
       const th = await wp.evaluate(() => {
         if (window.__ai.enabled) window.__ai.toggle();
@@ -438,6 +438,25 @@ try {
       if (tapLog.join() !== 'line,line') errors.push(`PBI-37 槍の短押しが突きだけにならない ${tapLog}`);
       if (holdLog.join() !== 'arc') errors.push(`PBI-37 槍の長押しが払いだけにならない ${holdLog}`);
       console.log(`smoke: holdMoves spear tap hitShape=${tapLog.join('+')} hold hitShape=${holdLog.join('+')} threshold=${th}`);
+      // PBI-37c: 槍は holdMoves 既定 ON（上は URL に holdMoves なし）。URL は槍既定との差分のみ、OFF は holdMoves=0 で載る
+      const hq = await wp.evaluate(() => ({ on: window.__layers.isOn('holdMoves'), q: window.__urlState.query() }));
+      if (!hq.on || new URLSearchParams(hq.q).get('holdMoves') !== null) errors.push(`PBI-37c 槍の holdMoves 既定 ON が URL 差分にならない ${JSON.stringify(hq)}`);
+      await wp.evaluate(() => document.querySelector('button[data-layer="holdMoves"]').click());
+      const hqOff = await wp.evaluate(() => ({ on: window.__layers.isOn('holdMoves'), q: window.__urlState.query() }));
+      if (hqOff.on || new URLSearchParams(hqOff.q).get('holdMoves') !== '0') errors.push(`PBI-37c 槍で holdMoves をトグル OFF にして URL に載らない ${JSON.stringify(hqOff)}`);
+      // 剣から Q で槍へ → ON で始まる。ハンマー・二刀へ切り替えると OFF に戻る
+      await wp.goto(pathToFileURL(html).href);
+      await wp.waitForTimeout(300);
+      const seq = [];
+      for (let i = 0; i < 5; i++) {
+        seq.push(await wp.evaluate(() => `${window.__gfl.weapon}:${window.__layers.isOn('holdMoves') ? 1 : 0}`));
+        await wp.keyboard.press('KeyQ');
+        await wp.waitForTimeout(80);
+      }
+      if (seq.join() !== 'sword:0,greatsword:0,spear:1,hammer:0,twin:0') errors.push(`PBI-37c 武器ごとの holdMoves 既定が違う ${seq}`);
+      console.log(`smoke: holdMoves 37c default spear on=${hq.on} url=${hq.q || '(empty)'} | toggle off url=${hqOff.q} | switch ${seq.join(' ')}`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=spear`); // 以下の 14c の確認は槍の既定で
+      await wp.waitForTimeout(300);
     }
     // PBI-14c: 槍の layerDefaults（仮値）が効き、判定スライダーが URL で復元され、短くすると遠い敵に届かない
     const spDef = await wp.evaluate(() => ({ hs: window.__tuning.get('hitStopFirst'), kf: window.__tuning.get('knockbackForward') }));
@@ -486,7 +505,7 @@ try {
     await wp.waitForTimeout(500);
     const offBack = back(off0, await pos());
     if (Math.abs(offBack) > 1e-6) errors.push(`spearStep OFF で突きの後に動いた ${offBack}`);
-    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&spearStep=1`);
+    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&spearStep=1`);
     await wp.waitForTimeout(300);
     await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); });
     const on0 = await pos();
@@ -502,7 +521,7 @@ try {
     if (!onSwept) errors.push('spearStep ON で突きの途中の入力から払いが出ない');
     console.log(`smoke: spearStep off back=${offBack.toFixed(3)} on back=${onBack.toFixed(3)}/${wantBack} chain=${onSwept}`);
     // PBI-14d: 入力バッファの失効。バッファ（spearBuffer）を硬直明けより十分短くし、突きの直後に押した入力は捨てられて払いが出ない
-    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&spearStep=1&spearBuffer=0.03&spearCancel=0`);
+    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&spearStep=1&spearBuffer=0.03&spearCancel=0`);
     await wp.waitForTimeout(300);
     const bx0 = await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); return window.__gfl.swings; });
     await wp.keyboard.press('Space');

@@ -231,6 +231,8 @@ export const SPEAR_MOVES = {
    * ヒットストップは短め（突きの速さを殺さない）、ノックバックは突いた向きへ寄せる
    */
   layerDefaults: { hitStopFirst: 2, hitStopMax: 3, knockbackForward: 0.7 } as Record<string, number>,
+  /** 切替時に ON/OFF する層（PBI-37c）: 槍は短押し=突き/長押し=払いを既定 ON。URL/トグルで OFF にすると S013 の突き→払い連携 */
+  layerOn: { holdMoves: true } as Partial<Record<LayerId, boolean>>,
 };
 
 /**
