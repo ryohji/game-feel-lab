@@ -26,6 +26,7 @@ import { ComboCounter } from './game/comboCounter';
 import { Shockwave } from './game/shockwave';
 import { TapAttack } from './game/tapAttack';
 import { Defense, createDefenseButton } from './game/defense';
+import { JustEvade } from './game/justEvade';
 
 const app = document.getElementById('app')!;
 
@@ -82,7 +83,7 @@ const enemyById = (id: string | null) => (id === null ? null : enemies.find((e) 
 Object.assign(window, { __tapAttack: tapAttack, __combat: combat });
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, attackFacing: 0, hitShape: '', weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0, bodyFacing: 0, turnTicks: -1, momentumSpeed: 0, momentumStep: 0, tick: 0, hurtCount: 0, hurtTick: -1, hurtStunned: 0, hurtInvuln: 0, hurtPushed: 0, hurtLean: 0, hp: 0, defState: 'idle', evades: 0, guards: 0, defCancels: 0, defBuffered: 0, defCancelTicks: -1, swingStartTick: -1, swingEndTick: -1, hurtCancels: 0, pauseSwingTicks: 0, simPaused: false };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, attackFacing: 0, hitShape: '', weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0, bodyFacing: 0, turnTicks: -1, momentumSpeed: 0, momentumStep: 0, tick: 0, hurtCount: 0, hurtTick: -1, hurtStunned: 0, hurtInvuln: 0, hurtPushed: 0, hurtLean: 0, hp: 0, defState: 'idle', evades: 0, guards: 0, defCancels: 0, defBuffered: 0, defCancelTicks: -1, swingStartTick: -1, swingEndTick: -1, hurtCancels: 0, pauseSwingTicks: 0, simPaused: false, justEvades: 0, justTick: -1, justLead: -1, evadeInvulnTicks: 0, evadeInvuln: 0, evadeDodged: 0, slowSteps: 0, timeScale: 1, ghosts: 0 };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -118,7 +119,12 @@ const ai = new EnemyAI(enemies, () => player.position, {
     // PBI-49: のけぞりに入ったら振り途中の攻撃をその step で止める（層 playerHurt OFF なら hit は false で S017 と同じ）
     if (hurt.hit(enemy.root.position, tick) && PLAYER_HURT.interruptSwing && combat.isSwinging) { combat.cancel(); debug.hurtCancels++; }
   },
-  canHit: (): boolean => !hurt.invulnerable,
+  canHit: (): boolean => {
+    if (hurt.invulnerable) return false;
+    // PBI-42: 回避の無敵中は当たらない（層 justEvade。OFF = 41b の回避は無敵なし）
+    if (justEvade.invulnerable) { justEvade.blocked(); return false; }
+    return true;
+  },
 });
 (window as unknown as { __ai: typeof ai }).__ai = ai;
 Object.assign(window, { __hurt: hurt });
@@ -126,6 +132,10 @@ Object.assign(window, { __hurt: hurt });
 const defense = new Defense(player, combat, () => hurt.stunned, () => tick);
 input.setDefenseEnabled(() => layers.isOn('defense'));
 Object.assign(window, { __defense: defense });
+// 層 justEvade（PBI-42）: 回避の無敵（見た目より長い）・すり抜け・ジャスト回避（スロー + 残像）。OFF = 41b の回避のみ
+const justEvade = new JustEvade(scene, playerBody, () => player.position, () => tick);
+let lastEvades = 0;
+Object.assign(window, { __justEvade: justEvade });
 // テスト用: 槍の突きが遠い敵に届くかを smoke で確かめる（向きと敵位置）
 Object.assign(window, { __player: player, __enemies: enemies });
 
@@ -164,7 +174,7 @@ const onOff = (on: boolean): string => (on ? URL_SHARE.on : URL_SHARE.off);
 createLayerPanel(app, [{
   id: 'enemyAI',
   label: () => (ai.enabled ? ENEMY_AI.labels.on : ENEMY_AI.labels.off),
-  onClick: () => { ai.toggle(); if (!ai.enabled) { playerHitFlash.clear(); hurt.reset(); } },
+  onClick: () => { ai.toggle(); if (!ai.enabled) { playerHitFlash.clear(); hurt.reset(); justEvade.reset(); } },
   value: () => onOff(ai.enabled),
 }, ...hitFeedbackParts.ids().map((p) => ({
   id: p,
@@ -237,6 +247,7 @@ startLoop({
     // 防御中/判定待ちはヒットストップ中に溜めた攻撃入力も防御のバッファへ回す（攻撃と防御は排他）
     const state = defense.update(dt, defense.on && pendingAttack ? { ...raw, attackPressed: true, attackTarget: raw.attackPressed ? raw.attackTarget : pendingTarget } : raw);
     if (defense.on) { pendingAttack = false; pendingTarget = null; }
+    if (defense.evades !== lastEvades) { lastEvades = defense.evades; justEvade.onEvadeStart(ai.threats()); }
     player.update(dt, state);
     if (state.attackPressed || pendingAttack) {
       const target = enemyById(state.attackPressed ? state.attackTarget : pendingTarget);
@@ -250,6 +261,7 @@ startLoop({
     reaction.updateSim(dt);
     hurt.updateSim(dt);
     ai.update(dt);
+    justEvade.updateSim();
     if (combat.swings !== lastSwingCount) { lastSwingCount = combat.swings; debug.swingStartTick = tick; }
     if (wasSwinging && !combat.isSwinging) debug.swingEndTick = tick;
     wasSwinging = combat.isSwinging;
@@ -266,6 +278,13 @@ startLoop({
     debug.guards = defense.guards;
     debug.defCancels = defense.cancels;
     debug.defBuffered = defense.bufferedAttacks;
+    debug.justEvades = justEvade.justs;
+    debug.justTick = justEvade.lastJustTick;
+    debug.justLead = justEvade.lastJustLead;
+    debug.evadeInvulnTicks = justEvade.lastInvulnTicks;
+    debug.evadeInvuln = justEvade.invulnerable ? 1 : 0;
+    debug.evadeDodged = justEvade.dodged;
+    debug.slowSteps = justEvade.slowSteps;
     debug.aiApproach = ai.count('approach');
     debug.aiTelegraph = ai.count('telegraph');
     debug.aiAttack = ai.count('attack');
@@ -308,6 +327,9 @@ startLoop({
     playerHitFlash.update(realDt, debug.freezeFx);
     debug.playerFlashing = playerHitFlash.active ? 1 : 0;
     hurt.updateFx(realDt, debug.freezeFx);
+    justEvade.updateFx(realDt, debug.freezeFx);
+    debug.timeScale = justEvade.timeScale;
+    debug.ghosts = justEvade.ghostCount;
     defenseButton.update(defense.on, defense.state, defense.holdProgress);
     debug.hurtLean = hurt.lean;
     shockwave.removeCamera(camera);
@@ -324,4 +346,5 @@ startLoop({
     debug.comboBreaks = combo.breaks;
     renderer.render(scene, camera);
   },
+  timeScale: () => justEvade.timeScale,
 });

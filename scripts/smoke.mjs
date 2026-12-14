@@ -516,6 +516,60 @@ try {
     console.log(`smoke: defense 390 btn=${JSON.stringify(box)} tap->evade=${m1.ev - m0.ev} hold->guard=${m1.gd - m0.gd} (${mMid}) swings+${m1.sw - m0.sw} -> screenshots/smoke-defense-390.png`);
     await mctx.close();
   }
+  // PBI-42: 層 justEvade。予兆の終わり際に敵へ向かって回避（すり抜け）→ ON は被弾せずジャスト + スロー + 残像、OFF（41b のみ）は被弾
+  {
+    const jp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    jp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(justEvade): ${m.text()}`); });
+    jp.on('pageerror', (e) => errors.push(`pageerror(justEvade): ${e.message}`));
+    const run = (lead) => jp.evaluate((lead) => new Promise((res) => {
+      let fired = false; let evTick = -1; let h0 = 0; let hEnd = 0; let minTs = 1; let maxGhosts = 0; let side1 = 0; let id = '';
+      const t0 = performance.now();
+      const f = () => {
+        const g = window.__gfl; const p = window.__player.position;
+        if (!fired) {
+          const t = window.__ai.threats().find((x) => x.phase === 'telegraph' && x.startsIn <= lead && Math.hypot(p.x - x.x, p.z - x.z) <= x.reach);
+          if (t) {
+            id = t.enemyId;
+            window.__player.facing = Math.atan2(-(p.z - t.z), p.x - t.x); // 敵と逆向き → 入力なしの回避（後ろへ）は敵を通り抜ける
+            h0 = g.playerHits; fired = true;
+            window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', shiftKey: true }));
+            window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', shiftKey: true }));
+            window.__jeStart = { x: p.x, z: p.z, ex: t.x, ez: t.z };
+          }
+        } else {
+          if (evTick < 0 && g.evades > 0) evTick = g.tick;
+          minTs = Math.min(minTs, g.timeScale); maxGhosts = Math.max(maxGhosts, g.ghosts);
+          const inv = window.__justEvade.invulnTicks;
+          if (evTick >= 0 && g.tick <= evTick + inv) hEnd = g.playerHits;
+          if (evTick >= 0 && g.tick > evTick + inv + 2) {
+            const s = window.__jeStart; const dirx = s.ex - s.x; const dirz = s.ez - s.z;
+            side1 = Math.sign((p.x - s.ex) * dirx + (p.z - s.ez) * dirz); // 敵の向こう側（+）へ抜けたか
+            return res({ fired, id, evTick, hits: hEnd - h0, justs: g.justEvades, justTick: g.justTick, lead: g.justLead, invTicks: g.evadeInvulnTicks, inv, dodged: g.evadeDodged, slowSteps: g.slowSteps, minTs, maxGhosts, through: side1 > 0 });
+          }
+        }
+        if (performance.now() - t0 > 10000) return res({ fired, timeout: true });
+        requestAnimationFrame(f);
+      };
+      f();
+    }), lead);
+    const tryRun = async (q) => {
+      let r = null;
+      for (let i = 0; i < 3; i++) {
+        await jp.goto(`${pathToFileURL(html).href}?enemyAI=1&defense=1&${q}`);
+        r = await run(0.12);
+        if (r.fired && !r.timeout) return r;
+      }
+      return r;
+    };
+    const on = await tryRun('justEvade=1');
+    await jp.screenshot({ path: resolve(root, 'screenshots/smoke-just-evade.png') });
+    const wantInv = Math.ceil((0.28 + 0.1) * 60 - 1e-6);
+    if (!on || on.timeout || on.hits !== 0 || on.justs !== 1 || !(on.lead >= 0 && on.lead <= 0.3) || on.invTicks !== wantInv || !(on.dodged > 0) || !(on.minTs < 1) || !(on.slowSteps > 0) || !(on.maxGhosts > 0)) errors.push(`PBI-42 予兆中の回避でジャスト/無敵/スローにならない ${JSON.stringify(on)} wantInv=${wantInv}`);
+    const off = await tryRun('justEvade=0');
+    if (!off || off.timeout || !(off.hits >= 1) || off.justs !== 0 || off.invTicks !== 0 || off.minTs !== 1 || off.maxGhosts !== 0) errors.push(`PBI-42 justEvade OFF で 41b の回避と違う（被弾しない/スローが出た） ${JSON.stringify(off)}`);
+    console.log(`smoke: PBI-42 justEvade ON evadeTick=${on?.evTick} justTick=${on?.justTick} lead=${on?.lead?.toFixed(3)}s invulnTicks=${on?.invTicks} (want ${wantInv}) dodgedTicks=${on?.dodged} hits=${on?.hits} through=${on?.through} slowSteps=${on?.slowSteps} timeScale=${on?.minTs} ghosts=${on?.maxGhosts} | OFF hits=${off?.hits} justs=${off?.justs} invulnTicks=${off?.invTicks} timeScale=${off?.minTs} -> screenshots/smoke-just-evade.png`);
+    await jp.close();
+  }
   // PBI-33c: URL のスライダー差分は今の武器の既定（layerDefaults）基準。何も触らなければ weapon だけ、1 本変えればその 1 本だけ。開き直すと同値で復元
   {
     const up = await browser.newPage({ viewport: { width: 960, height: 540 } });
@@ -1844,4 +1898,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-just-evade.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');

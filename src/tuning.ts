@@ -381,6 +381,8 @@ export const LAYERS = [
   { id: 'playerHurt', label: 'プレイヤー被弾', defaultOn: false },
   /** 防御派生の共通土台（PBI-41b）: プレイヤー状態 idle/attack/evade/guard/hurt と防御入力（スマホ: 右下の防御ボタン、PC: Shift+攻撃。タップ=回避、押し続け=ガード）。攻撃と防御は排他（DEFENSE.attackCancelAfter / attackBuffer）。OFF = 41a のみ（Shift+攻撃も通常の攻撃、ボタン非表示） */
   { id: 'defense', label: '防御（回避/ガード）', defaultOn: false },
+  /** 気持ちよく躱す（PBI-42）: 回避中の無敵（見た目より長い）・敵のすり抜け・ジャスト回避（予兆の終わり際の回避で短いスロー + 残像）。層 defense ON の時だけ効く。OFF = 41b の回避のみ（無敵なし） */
+  { id: 'justEvade', label: 'ジャスト回避', defaultOn: false },
 ] as const;
 
 /**
@@ -994,6 +996,35 @@ export const DEFENSE = {
   },
 };
 
+/**
+ * 気持ちよく躱す（PBI-42。層 justEvade。層 defense の回避に乗せる）。嘘はすべてここ:
+ * - 無敵は回避の見た目（DEFENSE.evadeTime）より invulnExtra 秒長い（tick 整数に切り上げ）。
+ * - ジャスト判定の窓は広め: 回避を始めた時、届く距離（attackReach + reachMargin）にいる敵の攻撃判定が出るまで window 秒以内、
+ *   または判定が出てから lateGrace 秒以内（まだ当たっていない）ならジャスト。
+ * - すり抜け: 回避中は敵との押し合いを無視する（passThrough）。現状プレイヤーと敵の押し合い処理はないので、回避の移動を何にも止めさせない約束として持つ。
+ */
+export const JUST_EVADE = {
+  /** 回避の無敵を見た目より長くする秒数。スライダー jeInvulnExtra */
+  invulnExtra: 0.1,
+  /** ジャスト判定の窓（判定が出るまでの残り秒数がこれ以下）。スライダー jeWindow */
+  window: 0.3,
+  /** 判定が出てからこの秒数以内の回避もジャスト（遅め救済） */
+  lateGrace: 0.05,
+  /** 届く距離の上乗せ (m)。わずかに届かない敵の攻撃も躱したことにする */
+  reachMargin: 0.3,
+  /** 回避中は敵との押し合いを無視する */
+  passThrough: true,
+  /** ジャスト回避のスロー: 時間の倍率と長さ（実時間 s）。スライダー jeSlowScale / jeSlowTime */
+  slowScale: 0.35,
+  slowTime: 0.35,
+  /** 残像: 間隔（実時間 s）・寿命 (s)・最初の不透明度・色・最大数 */
+  ghostInterval: 0.04,
+  ghostLife: 0.25,
+  ghostOpacity: 0.45,
+  ghostColor: 0x7dd3fc,
+  ghostMax: 8,
+};
+
 /** 調整値スライダー（フィール層パネルの折りたたみ内）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
 export interface TuningSliderDef {
   id: string;
@@ -1023,6 +1054,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'defHold', label: '防御 ガード判定(s)', target: DEFENSE, key: 'holdThreshold', min: 0.05, max: 0.6, step: 0.01 },
   { id: 'defCancel', label: '防御 攻撃キャンセル可(s)', target: DEFENSE, key: 'attackCancelAfter', min: 0, max: 1, step: 0.01 },
   { id: 'defBuffer', label: '防御 攻撃バッファ(s)', target: DEFENSE, key: 'attackBuffer', min: 0, max: 1, step: 0.01 },
+  { id: 'jeInvulnExtra', label: '回避 無敵の延長(s)', target: JUST_EVADE, key: 'invulnExtra', min: 0, max: 0.5, step: 0.01 },
+  { id: 'jeWindow', label: 'ジャスト回避 窓(s)', target: JUST_EVADE, key: 'window', min: 0, max: 0.8, step: 0.01 },
+  { id: 'jeSlowScale', label: 'ジャスト回避 スロー倍率', target: JUST_EVADE, key: 'slowScale', min: 0.05, max: 1, step: 0.05 },
+  { id: 'jeSlowTime', label: 'ジャスト回避 スロー(s)', target: JUST_EVADE, key: 'slowTime', min: 0, max: 1, step: 0.05 },
   { id: 'hurtLeanAngle', label: '被弾 傾き(rad)', target: PLAYER_HURT, key: 'leanAngle', min: 0, max: 1.2, step: 0.05 },
   { id: 'squashAmount', label: 'スクワッシュ量', target: SQUASH, key: 'amount', min: 0, max: 0.8, step: 0.02 },
   { id: 'staggerAngle', label: 'よろめき角度(rad)', target: STAGGER, key: 'angle', min: 0, max: 1, step: 0.01 },
