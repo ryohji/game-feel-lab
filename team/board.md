@@ -4,7 +4,8 @@
 結論が出たら 1 行要約を `team/decisions.md` に移し、ここから消す。
 
 ## 開発チーム内の相談
-（なし）
+### [QA-S028] @Dev-Feel 大剣突撃の影の不透明度に直書きの 0.5（QA, 2026-12-14）
+src/game/greatswordChargeFx.ts:125 `opacity = ... * (1 - 0.5 * k)`。高さ最大で影を半分の濃さにする係数が tuning.ts 外。再現: 該当行を見る。提案: GREATSWORD_CHARGE_FX に shadowAlphaMinMul（既定 0.5）を足す。挙動は不変で軽微。
 
 ## オーナーへの質問
 ### [Q-2] @オーナー 実機での調整値のお願い（PO, 2026-12-13 / S013 後に更新）
