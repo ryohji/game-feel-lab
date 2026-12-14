@@ -33,6 +33,7 @@ import { ChargeCounter } from './game/chargeCounter';
 import { HitStreak } from './game/hitStreak';
 import { GuardFx } from './game/guardFx';
 import { SlamFx } from './game/slamFx';
+import { WhipFx } from './game/whipFx';
 import { SpearCharge, GREATSWORD_MODE } from './game/spearCharge';
 import { SpearChargeFx } from './game/spearChargeFx';
 import { GreatswordChargeFx } from './game/greatswordChargeFx';
@@ -98,13 +99,17 @@ const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashi
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
 const sparks = new HitSparks(scene);
-const trail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel, () => combat.thrustReach);
+// PBI-17a2: 鞭のしなりの見た目が出ている間は汎用の軌跡を止める（先端の短い残像だけにする）
+const trail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel, () => combat.thrustReach, 0, () => !whipFx.active);
 // 二刀（PBI-16a）の 2 本目の刃の軌跡: model.twin の角度だけずらした帯（twin のない武器では出ない）
 const twinTrail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel, () => null,
   THREE.MathUtils.degToRad(TWIN.twin.angleDeg), () => !!player.weaponModel.twin);
 // ハンマー縦叩きつけの見せ方（PBI-53。層 hammerSlam の部品: 縦の軌跡・影/予兆円）
 const slamFx = new SlamFx(scene, player.swordPivot, () => player.weaponModel, () => combat.slamPreview, () => combat.weaponId);
 (window as unknown as { __slamFx: typeof slamFx }).__slamFx = slamFx;
+// 鞭のしなりの見た目（PBI-17a2。層 whipVisual）: 節が判定と同じ遅れで追う曲線 + 先端の光・短い残像
+const whipFx = new WhipFx(scene, player.swordPivot, () => player.sword, () => combat.whipPose);
+(window as unknown as { __whipFx: typeof whipFx }).__whipFx = whipFx;
 (window as unknown as { __camera: THREE.PerspectiveCamera }).__camera = camera; // PBI-53b smoke: 軌跡・影・予兆円の画面上の位置を出す
 const sfx = new Sfx();
 (window as unknown as { __sfx: typeof sfx }).__sfx = sfx;
@@ -440,6 +445,7 @@ const loop = startLoop({
     lastRender = now;
     if (!debug.freezeFx) sparks.update(realDt);
     debug.sparks = sparks.active;
+    whipFx.update(realDt, debug.freezeFx); // 汎用の軌跡より先（同じフレームで active を決める）
     trail.update(realDt, debug.freezeFx);
     debug.trail = trail.active;
     twinTrail.update(realDt, debug.freezeFx);

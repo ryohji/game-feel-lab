@@ -439,8 +439,42 @@ export const WHIP_SWING = {
   easeIn: 1,
   recovery: 0.25,
   damage: 1,
-  /** 切替時に適用する調整値（仮: なし = tuning.ts の初期値） */
-  layerDefaults: {} as Record<string, number>,
+  /** 切替時に適用する調整値（PBI-17a2 の仮値）: 軽く速い鞭。ヒットストップは短く、シェイクは軽く、ノックバックは弱め（先端で弾く程度） */
+  layerDefaults: { hitStopFirst: 2, hitStopMax: 3, shakeTrauma: 0.15, knockbackSpeed: 4 } as Record<string, number>,
+  /** 鞭を持っている時の層の既定（PBI-16c と同じ仕組み）: しなりの見た目（PBI-17a2）は鞭では既定 ON */
+  layerOn: { whipVisual: true } as Partial<Record<LayerId, boolean>>,
+};
+
+/**
+ * 鞭の見せ方（PBI-17a2。層 whipVisual が ON の時だけ。OFF = S028 の仮の見た目 = 中ほどの角度に置いたまっすぐな箱）。
+ * 根元（柄の距離 WHIP.handleOffset）から先端（判定の半径 whipRadius）までを segments 本の節でつなぎ、
+ * 各節の角度は判定と同じ遅れ（combat.whipPose）で決める（whipLag = 0 ならまっすぐ）。先端だけ光り、短い残像を引く。
+ * 汎用の斬撃の軌跡（層1 trail）は鞭の見た目 ON の間は出さない（先端の残像だけにする）
+ */
+export const WHIP_FX = {
+  /** 節の数（多いほど滑らかな曲線） */
+  segments: 16,
+  /** 根元・先端の節の太さ（m。先へ細くなる） */
+  rootWidth: 0.08,
+  tipWidth: 0.025,
+  /** 節の厚み（m） */
+  thickness: 0.05,
+  /** 節どうしの継ぎ目を埋める重なり（m。節の長さに足す） */
+  overlap: 0.02,
+  /** 縮退を避ける節の最短長（m） */
+  minSegment: 0.001,
+  /** 先端の光: 色・半径(m)・不透明度（0 = 光らない）。スライダー whipTipSize / whipTipGlow */
+  tipColor: 0xfff0b8,
+  tipRadius: 0.18,
+  tipAlpha: 0.95,
+  /** 先端の光の球の分割数（幅・高さ） */
+  tipDetail: 12,
+  /** 先端の残像: 寿命（秒。短め）・先頭の不透明度・フェードの指数・最小の大きさ（寿命の終わり、先端の光に対する比）・最大数。スライダー whipTipTrailLife */
+  trailLife: 0.08,
+  trailAlpha: 0.55,
+  trailFadePower: 1.5,
+  trailMinScale: 0.35,
+  trailMax: 12,
 };
 
 /**
@@ -653,6 +687,8 @@ export const LAYERS = [
   { id: 'spearCharge', label: '槍 突撃', defaultOn: false },
   /** 大剣の突撃・串刺し切り上げ（PBI-47）: 槍の突撃（PBI-46）と同じ入力・突進で、進路の敵を刃に串刺しにして到達点まで運び、切り上げて打ち上げる（GREATSWORD_CHARGE）。大剣だけ。OFF = S013 */
   { id: 'greatswordCharge', label: '大剣 突撃', defaultOn: false },
+  /** 鞭のしなりの見た目（PBI-17a2）: 根元から先端へ節が遅れて追う曲線 + 先端の光と短い残像（WHIP_FX）。鞭だけ。全体の既定は OFF、鞭に切り替えると ON（WHIP_SWING.layerOn）。OFF = S028 の仮の見た目 */
+  { id: 'whipVisual', label: '鞭 しなりの見た目', defaultOn: false },
 ] as const;
 
 /**
@@ -1116,7 +1152,7 @@ export const LAYER_PANEL = {
   layerGroups: [
     {
       option: 'weaponGroup', panel: 'layersWeapon',
-      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge', 'greatswordCharge'] as readonly string[],
+      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge', 'greatswordCharge', 'whipVisual'] as readonly string[],
       labels: { open: '武器系 ▲', closed: '武器系 ▼' }, defaultOpen: false,
     },
     {
@@ -1781,6 +1817,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'whipRadius', label: '鞭 届く範囲(m)', target: WHIP_SWING, key: 'radius', min: 1.5, max: 8, step: 0.1 },
   { id: 'whipLag', label: '鞭 しなりの遅れ(割合)', target: WHIP_SWING, key: 'lag', min: 0, max: 0.9, step: 0.05 },
   { id: 'whipDuration', label: '鞭 払いの時間(s)', target: WHIP_SWING, key: 'duration', min: 0.15, max: 1.5, step: 0.05 },
+  { id: 'whipTipGlow', label: '鞭 先端の光(不透明度)', target: WHIP_FX, key: 'tipAlpha', min: 0, max: 1, step: 0.05 },
+  { id: 'whipTipSize', label: '鞭 先端の光の大きさ(m)', target: WHIP_FX, key: 'tipRadius', min: 0.05, max: 0.5, step: 0.01 },
+  { id: 'whipTipTrailLife', label: '鞭 先端の残像(s)', target: WHIP_FX, key: 'trailLife', min: 0, max: 0.3, step: 0.01 },
   { id: 'spearThrustRecovery', label: '槍 突きの硬直(s)', target: SPEAR_MOVES.thrust, key: 'recovery', min: 0, max: 0.6, step: 0.01 },
   { id: 'spearSweepRecovery', label: '槍 払いの硬直(s)', target: SPEAR_MOVES.sweep, key: 'recovery', min: 0, max: 0.8, step: 0.01 },
   { id: 'greatswordWindup', label: '大剣 予備動作(s)', target: GREATSWING, key: 'windup', min: 0, max: 0.8, step: 0.01 },

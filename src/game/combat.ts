@@ -776,6 +776,22 @@ export class Combat {
     return Math.pow(local, easeIn) * arc;
   }
 
+  /**
+   * 鞭の見た目（PBI-17a2）: 振りの途中なら判定と同じ半径・根元の半径と、根元から距離 d(m) の点の今の角度（rotation.y と同じ向き）を返す。
+   * 角度は checkHits と同じ f（(d − inner)/(radius − inner)）で whipSwept を引くので、判定の遅れと同じ遅れで見える。それ以外は null
+   */
+  get whipPose(): { radius: number; inner: number; angleAt: (d: number) => number } | null {
+    const shape = this.step?.hitShape;
+    if (!this.swinging || !shape || shape.kind !== 'whip') return null;
+    const r = shape.radius * this.rangeScale();
+    const span = Math.max(r - shape.inner, Number.EPSILON);
+    return {
+      radius: r,
+      inner: shape.inner,
+      angleAt: (d) => this.startAngle + this.whipSwept(Math.min(1, Math.max(0, (d - shape.inner) / span))),
+    };
+  }
+
   /** 多段: 過ぎた拍は掃き切った扱いで判定してから記録を消し、今の拍はそこまで掃いた角度で判定する */
   private updateMultiHit(swept: number, count: number, period: number): void {
     const { duration, arc } = this.step!.motion;

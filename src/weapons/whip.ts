@@ -1,5 +1,5 @@
 // 鞭（PBI-17a1）: しなって遅れて届く広い払い（hitShape 'whip'。先端ほど遅れて当たる）。1 入力 1 払い・連携なし。
-// 値はすべて tuning.ts の WHIP / WHIP_SWING を参照する（毎回読むのでスライダー/URL の値が次の振りから効く）。見た目は仮（後続 PBI）。
+// 値はすべて tuning.ts の WHIP / WHIP_SWING を参照する（毎回読むのでスライダー/URL の値が次の振りから効く）。見た目は層 whipVisual（PBI-17a2、game/whipFx.ts）。OFF なら S028 の仮の見た目。
 import { WHIP, WHIP_SWING as W } from '../tuning';
 import type { WeaponDef, WeaponMotion } from './types';
 
@@ -24,4 +24,5 @@ export const whip: WeaponDef = {
   },
   model: WHIP,
   layerDefaults: W.layerDefaults,
+  layerOn: W.layerOn,
 };
