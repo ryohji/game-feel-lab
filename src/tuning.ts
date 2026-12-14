@@ -232,7 +232,7 @@ export const SPEAR_MOVES = {
    */
   layerDefaults: { hitStopFirst: 2, hitStopMax: 3, knockbackForward: 0.7 } as Record<string, number>,
   /** 切替時に ON/OFF する層（PBI-37c）: 槍は短押し=突き/長押し=払いを既定 ON。URL/トグルで OFF にすると S013 の突き→払い連携 */
-  layerOn: { holdMoves: true } as Partial<Record<LayerId, boolean>>,
+  layerOn: { holdMoves: true, softAim: true } as Partial<Record<LayerId, boolean>>,
 };
 
 /**
@@ -375,7 +375,38 @@ export const LAYERS = [
   { id: 'lunge', label: '間合い詰め', defaultOn: true },
   /** 移動と攻撃の結びつき（PBI-36b）: 振り始めに体が攻撃方向へ素早く向き直り（MOMENTUM.turnTime）、移動の勢いを踏み込み・ノックバックに上乗せ。OFF = 36 のみ（体 = 移動の向き、上乗せなし）。全武器 */
   { id: 'momentumLink', label: '移動と攻撃の結びつき', defaultOn: false },
+  /** ソフトエイム（PBI-39）: 攻撃開始時に向きから ±SOFT_AIM.angleDeg・range 内の敵へ向きを吸着（strength で補間）。狙う敵は重み付きスコア（タップ > 直前に当てた敵 > 当てやすさ）。全体の既定は OFF、槍に切り替えると ON（SPEAR_MOVES.layerOn）。OFF = 補正 0（39b/39c のまま） */
+  { id: 'softAim', label: 'ソフトエイム', defaultOn: false },
 ] as const;
+
+/**
+ * ソフトエイム（PBI-39。層 softAim）。攻撃開始時、向きから ±angleDeg かつ range(m) 以内の敵を候補にし、重み付きスコアが最大の敵へ
+ * 向きを strength(0..1) の割合だけ回す（1 = 敵の中心へ真っすぐ、0 = 補正なし）。選んだ敵は combat の target（39c の間合い詰めの対象）になる。
+ * タップした敵（39b）は範囲外でも候補にし、選ばれたら敵タップと同じく真っすぐ向く。
+ * スコア = tapWeight x タップ + recentWeight x 直前に当てた敵（recentGrace 秒以内） + angleWeight x (1 - 角度ずれ/angleDeg)
+ *        + distWeight x (1 - 距離/range) + crowdWeight x (その敵へ向けた時に判定形状へ入る他の敵の数)
+ */
+export const SOFT_AIM = {
+  /** 吸着する角度の範囲（度。向きから左右それぞれ）。スライダー softAimAngle */
+  angleDeg: 30,
+  /** 吸着する距離の上限（m）。スライダー softAimRange */
+  range: 6,
+  /** 補正の強さ（0 = なし、1 = 敵の中心へ真っすぐ）。スライダー softAimStrength */
+  strength: 0.85,
+  /** 重み: タップした敵（最優先にするため他の合計より十分大きく）。スライダー softAimTapW */
+  tapWeight: 100,
+  /** 重み: 直前に当てた敵。スライダー softAimRecentW */
+  recentWeight: 2,
+  /** 直前に当てた敵を優先する猶予（秒。ゲーム時間）。スライダー softAimRecentGrace */
+  recentGrace: 1.5,
+  /** 重み: 角度ずれの小ささ。スライダー softAimAngleW */
+  angleWeight: 1,
+  /** 重み: 距離の近さ。スライダー softAimDistW */
+  distWeight: 0.5,
+  /** 重み: 巻き込める他の敵の数（1 体あたり）。スライダー softAimCrowdW */
+  crowdWeight: 0.3,
+};
+
 
 /**
  * 移動と攻撃の結びつき（PBI-36b。層 momentumLink）。攻撃の向きは移動から独立のまま（PBI-36）。
@@ -982,6 +1013,15 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'lungeHammerMax', label: '間合い詰め ハンマー 上限(m)', target: LUNGE.hammer, key: 'maxRange', min: 0, max: 12, step: 0.1 },
   { id: 'lungeSnap', label: '間合い詰め 終端の吸着(m)', target: LUNGE, key: 'snap', min: 0, max: 2, step: 0.05 },
   { id: 'lungeStop', label: '間合い詰め 止まる位置(間合い比)', target: LUNGE, key: 'stopRatio', min: 0.3, max: 1, step: 0.05 },
+  { id: 'softAimAngle', label: 'ソフトエイム 角度(度)', target: SOFT_AIM, key: 'angleDeg', min: 0, max: 90, step: 1 },
+  { id: 'softAimRange', label: 'ソフトエイム 距離(m)', target: SOFT_AIM, key: 'range', min: 0, max: 12, step: 0.1 },
+  { id: 'softAimStrength', label: 'ソフトエイム 強さ', target: SOFT_AIM, key: 'strength', min: 0, max: 1, step: 0.05 },
+  { id: 'softAimTapW', label: 'ソフトエイム 重み タップ', target: SOFT_AIM, key: 'tapWeight', min: 0, max: 200, step: 1 },
+  { id: 'softAimRecentW', label: 'ソフトエイム 重み 直前の敵', target: SOFT_AIM, key: 'recentWeight', min: 0, max: 10, step: 0.1 },
+  { id: 'softAimRecentGrace', label: 'ソフトエイム 直前の敵 猶予(s)', target: SOFT_AIM, key: 'recentGrace', min: 0, max: 5, step: 0.1 },
+  { id: 'softAimAngleW', label: 'ソフトエイム 重み 角度', target: SOFT_AIM, key: 'angleWeight', min: 0, max: 10, step: 0.1 },
+  { id: 'softAimDistW', label: 'ソフトエイム 重み 距離', target: SOFT_AIM, key: 'distWeight', min: 0, max: 10, step: 0.1 },
+  { id: 'softAimCrowdW', label: 'ソフトエイム 重み 巻き込み', target: SOFT_AIM, key: 'crowdWeight', min: 0, max: 10, step: 0.1 },
   { id: 'momentumTurnTime', label: '結びつき 回頭時間(s)', target: MOMENTUM, key: 'turnTime', min: 0, max: 0.3, step: 0.01 },
   { id: 'momentumStepCoef', label: '結びつき 踏み込み係数(s)', target: MOMENTUM, key: 'stepCoef', min: 0, max: 0.4, step: 0.01 },
   { id: 'momentumStepTime', label: '結びつき 踏み込み時間(s)', target: MOMENTUM, key: 'stepTime', min: 0.02, max: 0.4, step: 0.01 },

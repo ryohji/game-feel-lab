@@ -17,23 +17,21 @@
 // 溜め/振りの前に敵へ踏み込む（LUNGE.stopRatio まで、最大 lunge.distance、lunge.speed m/s）。終端でまだ届かなければ LUNGE.snap まで吸着し、敵へ向き直ってから振る。
 // 移動と攻撃の結びつき（PBI-36b。層 momentumLink）: 段の開始で体の向き（player.bodyFacing）を攻撃の向きへ MOMENTUM.turnTime 秒で回し、振り終わりまで保つ。
 // 段の開始時の移動速度の攻撃方向成分を、振り始めの前への踏み込み（stepCoef）と hit の momentum（ノックバック倍率）に上乗せする。層 OFF = 36 のみ。
+// ソフトエイム（PBI-39。層 softAim）: 攻撃開始時（aim）に softAim.ts の重み付きスコアで狙う敵を選び（タップした敵 > 直前に当てた敵 > 当てやすさ）、
+// 向きを SOFT_AIM.strength の割合だけその敵へ回す（タップした敵なら真っすぐ）。選んだ敵は targetEnemy（間合い詰めの対象）。層 OFF = 39b/39c のまま（補正 0）。
 // motion.multiHit（二刀。PBI-16a）: 振りを count 拍に等分し、拍ごとに半径内の各敵へ 1 回ずつ当てる（フレームが拍を飛ばしても取りこぼさない）。
 import { currentWeapon } from '../weapons';
 import type { WeaponDef } from '../weapons';
 import type { AttackStep, HoldMoves } from '../weapons/types';
 import { events } from '../engine/events';
 import { layers } from '../engine/layers';
-import { LUNGE, MOMENTUM, PLAYER } from '../tuning';
+import { LUNGE, MOMENTUM, PLAYER, SOFT_AIM } from '../tuning';
+import { angleDiff, chooseAimTarget, type AimScore } from './softAim';
 import type { ChainStepFeel } from '../weapons/types';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
 
 const TAU = Math.PI * 2;
-
-/** a から b への最短の回転量（-π..π） */
-function angleDiff(a: number, b: number): number {
-  return ((((b - a) % TAU) + TAU + Math.PI) % TAU) - Math.PI;
-}
 
 function stepsOf(w: WeaponDef): AttackStep[] {
   return w.chain?.steps ?? [{ motion: w.motion, hitShape: w.hitShape, damage: w.damage }];
@@ -109,6 +107,13 @@ export class Combat {
   /** 直前の振りで上乗せした踏み込み距離（m。smoke 用） */
   lastMomentumStep = 0;
 
+  /** ゲーム時間（秒。直前に当てた敵の猶予用）・直前に当てた敵とその時刻 */
+  private clock = 0;
+  private lastHitEnemy: Enemy | null = null;
+  private lastHitAt = -Infinity;
+  /** 直前のソフトエイム（smoke 用）: 補正前後の向き（度）・選んだ敵・候補のスコア。層 OFF/狙いなしなら aimed = false */
+  lastSoftAim: { aimed: boolean; beforeDeg: number; afterDeg: number; target: string | null; scores: AimScore[] } = { aimed: false, beforeDeg: 0, afterDeg: 0, target: null, scores: [] };
+
   constructor(private player: Player, private enemies: Enemy[]) {}
 
   /** 今（または直前）の段の攻撃の向き（数学平面のラジアン。startOffset を除いた振り始めの向き） */
@@ -160,19 +165,43 @@ export class Combat {
    * player.facing と lockedFacing の両方を書くので、段の開始で facing を読み直しても固定のままでも敵の方向になる。
    */
   private aim(target: Enemy | null): void {
-    this.targetEnemy = target;
     this.pendingTarget = null;
-    if (target) this.faceTo(target);
+    const soft = this.softAim(target);
+    this.targetEnemy = soft ? soft.target : target;
+    if (this.targetEnemy) this.faceTo(this.targetEnemy, soft && !soft.tapped ? SOFT_AIM.strength : 1);
+    if (soft) {
+      this.lastSoftAim.afterDeg = this.player.facing / (Math.PI / 180);
+      this.lastSoftAim.target = this.targetEnemy?.id ?? null;
+    }
   }
 
-  /** 敵の方向へ player.facing と lockedFacing を向ける */
-  private faceTo(target: Enemy): void {
+  /** 層 softAim ON（武器の layerOn 込み）なら狙う敵を重み付きスコアで選ぶ。OFF なら null（39b の狙いのまま） */
+  private softAim(tapped: Enemy | null): { target: Enemy | null; tapped: boolean } | null {
+    if (!layers.isOn('softAim')) {
+      this.lastSoftAim = { aimed: false, beforeDeg: 0, afterDeg: 0, target: null, scores: [] };
+      return null;
+    }
+    const w = currentWeapon();
+    const h = this.holdOf(w);
+    const step = h ? h.tap : stepsOf(w)[0];
+    const recent = this.lastHitEnemy && this.clock - this.lastHitAt <= SOFT_AIM.recentGrace ? this.lastHitEnemy : null;
+    const p = this.player.position;
+    const facing = this.player.facing;
+    const c = chooseAimTarget({ x: p.x, z: p.z, facing, enemies: this.enemies, tapped, recent, step });
+    const deg = facing / (Math.PI / 180);
+    this.lastSoftAim = { aimed: !!c.target, beforeDeg: deg, afterDeg: deg, target: null, scores: c.scores };
+    return c;
+  }
+
+  /** 敵の方向へ player.facing と lockedFacing を向ける（strength = 今の向きから敵の方向までの補正の割合。1 = 真っすぐ） */
+  private faceTo(target: Enemy, strength = 1): void {
     const p = this.player.position;
     const dx = target.root.position.x - p.x;
     const dz = target.root.position.z - p.z;
     if (Math.hypot(dx, dz) < Number.EPSILON) return;
     // 数学平面の向き: ワールド x = cos, 画面上（-z）= sin
-    const a = Math.atan2(-dz, dx);
+    const to = Math.atan2(-dz, dx);
+    const a = strength >= 1 ? to : this.player.facing + angleDiff(this.player.facing, to) * Math.max(0, strength);
     this.player.facing = a;
     this.lockedFacing = a;
   }
@@ -469,6 +498,7 @@ export class Combat {
 
   /** held = 攻撃を押し続けているか（溜め武器だけが使う） */
   update(dt: number, held = false): void {
+    this.clock += dt;
     this.updateBackstep(dt);
     this.updateSurge(dt);
     this.updateBodyTurn(dt);
@@ -596,6 +626,8 @@ export class Combat {
       }
       this.hitThisSwing.add(e.id);
       this.hits++;
+      this.lastHitEnemy = e;
+      this.lastHitAt = this.clock;
       const { x, y, z } = e.root.position;
       events.emit('hit', {
         attackerId: this.player.id,

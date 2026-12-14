@@ -420,7 +420,7 @@ try {
     console.log(`smoke: spear thrust -> ${far.id} d=${far.d.toFixed(2)} hit=${thrustHit} chain=${swept}`);
     // PBI-36: 槍で右へ突き → 上を押し続けながら払いへ連携。層 attackFacingLock ON なら開始時と終了時の攻撃の向きの差 0、OFF（S013）は払いが上を向く
     const facingRun = async (lock) => {
-      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&attackFacingLock=${lock ? 1 : 0}`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&softAim=0&attackFacingLock=${lock ? 1 : 0}`);
       await wp.waitForTimeout(300);
       await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); window.__player.facing = 0; });
       const s0 = await wp.evaluate(() => window.__gfl.swings);
@@ -479,7 +479,7 @@ try {
       if (!(still.step === 0 && run.step > still.step)) errors.push(`PBI-36b 移動中の振りで踏み込みが伸びない ${JSON.stringify({ still, run })}`);
       if (runOff.step !== 0) errors.push(`PBI-36b 層 OFF で踏み込みが上乗せされた ${JSON.stringify(runOff)}`);
       const turnRun = async (link) => {
-        await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&momentumLink=${link ? 1 : 0}`);
+        await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&softAim=0&momentumLink=${link ? 1 : 0}`);
         await wp.waitForTimeout(300);
         await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); window.__player.facing = 0; });
         const s0 = await wp.evaluate(() => window.__gfl.swings);
@@ -570,7 +570,7 @@ try {
     await wp.waitForTimeout(100);
     await wp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-thrust.png') });
     await wp.evaluate(() => { window.__gfl.freezeFx = false; });
-    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&spearLength=2&spearSweepDeg=60&spearThrustRecovery=0.3&spearBackDur=0.3&spearTrailLife=0.4&spearTrailWidth=1.2`);
+    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&softAim=0&spearLength=2&spearSweepDeg=60&spearThrustRecovery=0.3&spearBackDur=0.3&spearTrailLife=0.4&spearTrailWidth=1.2`);
     await wp.waitForTimeout(300);
     const spUrl = await wp.evaluate(() => ['spearLength', 'spearSweepDeg', 'spearThrustRecovery', 'spearBackDur', 'spearTrailLife', 'spearTrailWidth'].map((id) => window.__tuning.get(id)));
     if (JSON.stringify(spUrl) !== JSON.stringify([2, 60, 0.3, 0.3, 0.4, 1.2])) errors.push(`槍のスライダーが URL で復元されない ${JSON.stringify(spUrl)}`);
@@ -595,7 +595,7 @@ try {
     await wp.waitForTimeout(500);
     const offBack = back(off0, await pos());
     if (Math.abs(offBack) > 1e-6) errors.push(`spearStep OFF で突きの後に動いた ${offBack}`);
-    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&spearStep=1`);
+    await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&softAim=0&spearStep=1`);
     await wp.waitForTimeout(300);
     await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); });
     const on0 = await pos();
@@ -1173,6 +1173,58 @@ try {
     };
     const ur = await u('weapon=spear&lungeSpearDist=0.5&lungeSnap=1.5');
     if (ur.d !== 0.5 || ur.s !== 1.5 || !ur.q.includes('lungeSpearDist=0.5')) errors.push(`PBI-39c 間合い詰めの URL 復元が合わない ${JSON.stringify(ur)}`);
+  }
+  // PBI-39: ソフトエイム（層 softAim。槍は既定 ON）。攻撃開始時に ±角度・距離内の敵へ向きを吸着。狙う敵は重み付きスコア（タップ > 直前に当てた敵 > 当てやすさ）
+  {
+    // place: [{deg, dist}] を敵 0.. に置き（数学平面の角度）、残りは後ろ（180°）の遠くへ。shots: [{facingDeg, waitMs}] の順に Space で攻撃
+    const aimRun = async (q, place, shots) => {
+      const tp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+      tp.on('pageerror', (e) => errors.push(`pageerror(softAim): ${e.message}`));
+      await tp.goto(`${pathToFileURL(html).href}?${q}`);
+      await tp.waitForTimeout(600);
+      await tp.evaluate((place) => {
+        if (window.__ai.enabled) window.__ai.toggle();
+        const p = window.__player.position;
+        window.__enemies.forEach((e, i) => {
+          const s = place[i] ?? { deg: 180, dist: 9 + i };
+          const a = (s.deg * Math.PI) / 180;
+          e.root.position.set(p.x + Math.cos(a) * s.dist, 0, p.z - Math.sin(a) * s.dist);
+        });
+      }, place);
+      const out = [];
+      for (const s of shots) {
+        const h0 = await tp.evaluate((f) => { window.__player.facing = (f * Math.PI) / 180; return window.__gfl.hits; }, s.facingDeg);
+        await tp.keyboard.press('Space');
+        await tp.waitForTimeout(s.waitMs);
+        const r = await tp.evaluate(() => ({ ...window.__combat.lastSoftAim, hits: window.__gfl.hits, facing: (window.__gfl.attackFacing * 180) / Math.PI, layer: window.__layers.isOn('softAim') }));
+        out.push({ ...r, dHits: r.hits - h0, ids: await tp.evaluate(() => window.__enemies.slice(0, 2).map((e) => e.id)) });
+      }
+      await tp.close();
+      return out;
+    };
+    const fmt = (r) => r.scores.map((x) => `${x.id}:${x.score.toFixed(3)}(${x.offsetDeg.toFixed(1)}°,${x.dist.toFixed(2)}m,c${x.crowd}${x.recent ? ',recent' : ''})`).join(' ');
+    // 1) 敵から 20° ずれて槍を突く: ON で当たる、OFF（softAim=0）で補正 0・外れる
+    const [on20] = await aimRun('weapon=spear', [{ deg: 20, dist: 3 }], [{ facingDeg: 0, waitMs: 700 }]);
+    const [off20] = await aimRun('weapon=spear&softAim=0', [{ deg: 20, dist: 3 }], [{ facingDeg: 0, waitMs: 700 }]);
+    if (!on20.layer || !on20.aimed || !(on20.dHits > 0) || !(on20.afterDeg > 10)) errors.push(`PBI-39 20° ずれの突きがソフトエイムで当たらない ${JSON.stringify(on20)}`);
+    if (off20.layer || off20.aimed || off20.dHits !== 0 || Math.abs(off20.facing) > 1e-6) errors.push(`PBI-39 層 OFF で補正が 0 でない/当たった ${JSON.stringify(off20)}`);
+    console.log(`smoke: softAim spear 20° ON before=${on20.beforeDeg.toFixed(2)}° after=${on20.afterDeg.toFixed(2)}° hits+${on20.dHits} | OFF facing=${off20.facing.toFixed(2)}° hits+${off20.dHits}`);
+    // 2) 2 体: A = +8° 4.5m、B = -20° 2m。既定の重み（角度重視）は A、角度 0・距離 3 にすると B
+    const two = [{ deg: 8, dist: 4.5 }, { deg: -20, dist: 2 }];
+    const [wa] = await aimRun('weapon=spear', two, [{ facingDeg: 0, waitMs: 500 }]);
+    const [wb] = await aimRun('weapon=spear&softAimAngleW=0&softAimDistW=3', two, [{ facingDeg: 0, waitMs: 500 }]);
+    if (wa.target !== wa.ids[0] || wb.target !== wb.ids[1]) errors.push(`PBI-39 重みを変えても狙う敵が入れ替わらない default=${wa.target} dist重視=${wb.target} ${JSON.stringify({ wa: wa.scores, wb: wb.scores })}`);
+    console.log(`smoke: softAim weights default -> ${wa.target} [${fmt(wa)}] | angleW=0 distW=3 -> ${wb.target} [${fmt(wb)}]`);
+    // 3) 直前に当てた敵: B を突いて当て、猶予内に正面（A 寄り）で突くと B を狙う。猶予 0.2s にして待つと A
+    const [rb1, rb2] = await aimRun('weapon=spear', two, [{ facingDeg: -20, waitMs: 500 }, { facingDeg: 0, waitMs: 500 }]);
+    const [, rx2] = await aimRun('weapon=spear&softAimRecentGrace=0.2', two, [{ facingDeg: -20, waitMs: 700 }, { facingDeg: 0, waitMs: 500 }]);
+    if (!(rb1.dHits > 0) || rb2.target !== rb2.ids[1] || !rb2.scores.some((x) => x.recent)) errors.push(`PBI-39 直前に当てた敵が猶予内で優先されない ${JSON.stringify({ rb1: rb1.target, rb2 })}`);
+    if (rx2.target !== rx2.ids[0] || rx2.scores.some((x) => x.recent)) errors.push(`PBI-39 猶予を過ぎても直前の敵を優先した ${JSON.stringify(rx2)}`);
+    console.log(`smoke: softAim recent within grace -> ${rb2.target} [${fmt(rb2)}] | after grace -> ${rx2.target} [${fmt(rx2)}]`);
+    // 4) 剣（既定で softAim OFF）は従来どおり: 20° ずれた敵へ向きを変えない
+    const [sw] = await aimRun('weapon=sword', [{ deg: 20, dist: 1.5 }], [{ facingDeg: 0, waitMs: 500 }]);
+    if (sw.layer || sw.aimed || Math.abs(sw.facing) > 1e-6) errors.push(`PBI-39 剣で softAim が効いた ${JSON.stringify(sw)}`);
+    console.log(`smoke: softAim sword default layer=${sw.layer} facing=${sw.facing.toFixed(2)}°`);
   }
   // スマホ幅・タッチ: 調整値パネルを閉じた状態/開いた状態で、右下タップで攻撃が出る（パネルがタップを吸わない）
   const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
