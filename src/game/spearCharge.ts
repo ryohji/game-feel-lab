@@ -1,13 +1,25 @@
 // 槍の突撃（PBI-46。層 spearCharge。槍だけ）。地面の長押しでその点へ突進し、進路の敵を左右へ弾く。
 // 入力: スマホ = 右半分の攻撃域（下 touchAttackZoneFrac）より上の地面を長押し、PC = 右クリック長押し（マウス位置）、
 // キー SPEAR_CHARGE.key 長押し = 向き x 最大距離。地面の短いタップは離した時に通常の攻撃（onTap）。OFF = 何も引き取らない（S013）。
+// PBI-47: mode 'skewer'（層 greatswordCharge・大剣・GREATSWORD_CHARGE）で同じ入力・突進を流用し、進路の敵を串刺しにして到達点まで運び、切り上げて打ち上げる。
 import * as THREE from 'three';
-import { SPEAR_CHARGE as C } from '../tuning';
+import { SPEAR_CHARGE, GREATSWORD_CHARGE } from '../tuning';
 import { layers } from '../engine/layers';
+import type { LayerId } from '../engine/layers';
 import { currentWeapon } from '../weapons';
 import type { Enemy } from './enemies';
 
-const LAYER = 'spearCharge' as const;
+type ChargeCfg = Pick<typeof SPEAR_CHARGE, 'weaponId' | 'holdSec' | 'maxDistance' | 'minDistance' | 'speed' | 'hitHalfWidth' | 'hitFront' | 'hitBack'
+  | 'touchAttackZoneFrac' | 'mouseButton' | 'key' | 'marker'>;
+
+/** 突撃の種類: knock = 槍（PBI-46。左右へ弾く）、skewer = 大剣（PBI-47。串刺しで運んで切り上げ） */
+export interface ChargeMode { layer: LayerId; cfg: ChargeCfg; mode: 'knock' | 'skewer' }
+const SPEAR_MODE: ChargeMode = { layer: 'spearCharge', cfg: SPEAR_CHARGE, mode: 'knock' };
+export const GREATSWORD_MODE: ChargeMode = { layer: 'greatswordCharge', cfg: GREATSWORD_CHARGE, mode: 'skewer' };
+const G = GREATSWORD_CHARGE;
+
+interface Carried { e: Enemy; lat: number; from: THREE.Vector3 }
+interface Airborne { e: Enemy; vy: number }
 
 interface Press {
   kind: 'touch' | 'mouse' | 'key';
@@ -56,11 +68,23 @@ export class SpearCharge {
   /** 弾いた敵 id → 側（1 = 左、-1 = 右） */
   readonly sides = new Map<string, number>();
 
-  constructor(scene: THREE.Scene, private d: SpearChargeDeps) {
-    const m = C.marker;
+  /** PBI-47（skewer）: 串刺しにして運んだ敵の数・運んだ距離 (m。敵ごと、串刺し位置 → 切り上げ位置)・切り上げた敵の最高点 (m)・切り上げ回数 */
+  carriedCount = 0;
+  readonly carriedDist = new Map<string, number>();
+  maxLaunchY = 0;
+  launches = 0;
+  private carried: Carried[] = [];
+  private airborne: Airborne[] = [];
+  private carryClock = 0;
+
+  private get C(): ChargeCfg { return this.m.cfg; }
+
+  constructor(scene: THREE.Scene, private d: SpearChargeDeps, private m: ChargeMode = SPEAR_MODE) {
+    const C = m.cfg;
+    const mk = C.marker;
     this.marker = new THREE.Mesh(
-      new THREE.RingGeometry(m.innerRadius, m.outerRadius, m.segments),
-      new THREE.MeshBasicMaterial({ color: m.color, transparent: true, opacity: m.opacity, side: THREE.DoubleSide, depthWrite: false }),
+      new THREE.RingGeometry(mk.innerRadius, mk.outerRadius, mk.segments),
+      new THREE.MeshBasicMaterial({ color: mk.color, transparent: true, opacity: mk.opacity, side: THREE.DoubleSide, depthWrite: false }),
     );
     this.marker.rotation.x = -Math.PI / 2;
     this.marker.visible = false;
@@ -71,17 +95,18 @@ export class SpearCharge {
     window.addEventListener('pointercancel', this.onUp);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
-    layers.subscribe((id, on) => { if (id === LAYER && !on) this.reset(); });
+    layers.subscribe((id, on) => { if (id === m.layer && !on) this.reset(); });
   }
 
   /** 層 ON かつ槍を持っている */
-  get active(): boolean { return layers.isOn(LAYER) && currentWeapon().id === C.weaponId; }
+  get active(): boolean { return layers.isOn(this.m.layer) && currentWeapon().id === this.C.weaponId; }
 
   get charging(): boolean { return this.remaining > 0; }
 
   /** Input の押下を引き取るか（Input.setGroundClaim に渡す） */
   claim = (e: PointerEvent): boolean => {
     if (!this.active || this.press) return false;
+    const C = this.C;
     const isMouse = e.pointerType === 'mouse';
     const ground = isMouse ? e.button === C.mouseButton
       : e.clientX >= window.innerWidth / 2 && e.clientY < window.innerHeight * (1 - C.touchAttackZoneFrac);
@@ -95,6 +120,9 @@ export class SpearCharge {
     this.press = null;
     this.remaining = 0;
     this.marker.visible = false;
+    this.carried = [];
+    for (const a of this.airborne) a.e.root.position.y = 0;
+    this.airborne = [];
   }
 
   private onMove = (e: PointerEvent) => {
@@ -109,13 +137,13 @@ export class SpearCharge {
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (e.code !== C.key || e.repeat || !this.active || this.press) return;
+    if (e.code !== this.C.key || e.repeat || !this.active || this.press) return;
     e.preventDefault();
     this.press = { kind: 'key', pointerId: -1, x: 0, y: 0, held: 0, fired: false };
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
-    if (e.code === C.key && this.press?.kind === 'key') this.press = null;
+    if (e.code === this.C.key && this.press?.kind === 'key') this.press = null;
   };
 
   /** 画面座標 → 地面の点（当たらなければ null） */
@@ -128,6 +156,7 @@ export class SpearCharge {
   }
 
   private begin(p: Press): void {
+    const C = this.C;
     const pos = this.d.playerPos();
     const pt = p.kind === 'key' ? null : this.groundAt(p.x, p.y);
     let dist = C.maxDistance;
@@ -149,6 +178,10 @@ export class SpearCharge {
     this.knocked = 0;
     this.hitIds.clear();
     this.sides.clear();
+    this.carried = [];
+    this.carriedCount = 0;
+    this.carriedDist.clear();
+    this.carryClock = 0;
     this.start.copy(pos);
     this.charges++;
     this.marker.position.set(pos.x + this.dirX * dist, C.marker.y, pos.z + this.dirZ * dist);
@@ -157,7 +190,9 @@ export class SpearCharge {
 
   /** シミュレーション step（ヒットストップ中は呼ばれない）。プレイヤー移動の後に呼ぶ */
   updateSim(dt: number): void {
-    if (!this.active) { if (this.press || this.charging) this.reset(); return; }
+    if (!this.active) { if (this.press || this.charging || this.airborne.length) this.reset(); return; }
+    const C = this.C;
+    this.updateAirborne(dt);
     const p = this.press;
     if (p && !p.fired && !this.charging) {
       p.held += dt;
@@ -180,13 +215,70 @@ export class SpearCharge {
       const along = rx * this.dirX + rz * this.dirZ;
       const lat = rx * nx + rz * nz;
       if (along < -C.hitBack || along > C.hitFront || Math.abs(lat) > C.hitHalfWidth) continue;
-      const side = lat === 0 ? C.centerSide : Math.sign(lat);
       this.hitIds.add(e.id);
+      if (this.m.mode === 'skewer') { this.skewer(e, lat); continue; }
+      const S = SPEAR_CHARGE;
+      const side = lat === 0 ? S.centerSide : Math.sign(lat);
       this.sides.set(e.id, side);
       this.knocked++;
-      this.d.push(e.id, nx * side + this.dirX * C.forwardMix, nz * side + this.dirZ * C.forwardMix, C.knockSpeed, C.knockDistance);
-      this.d.hitStop(C.hitStopSteps);
+      this.d.push(e.id, nx * side + this.dirX * S.forwardMix, nz * side + this.dirZ * S.forwardMix, S.knockSpeed, S.knockDistance);
+      this.d.hitStop(S.hitStopSteps);
     }
-    if (this.remaining <= 0) { this.remaining = 0; this.marker.visible = false; }
+    if (this.m.mode === 'skewer') this.carry(pos, dt);
+    if (this.remaining <= 0) {
+      this.remaining = 0;
+      this.marker.visible = false;
+      if (this.m.mode === 'skewer') this.launch();
+    }
+  }
+
+  /** PBI-47: 串刺しにする（押しの速度を止め、運ぶ列に入れる。短いヒットストップ） */
+  private skewer(e: Enemy, lat: number): void {
+    this.carried.push({ e, lat: lat * G.carryLateralKeep, from: e.root.position.clone() });
+    this.carriedCount++;
+    this.d.push(e.id, this.dirX, this.dirZ, 0, 0);
+    this.d.hitStop(G.carryHitStopSteps);
+  }
+
+  /** PBI-47: 運ぶ（刃の前 carryFront に寄せる）。運ぶ間は carryHitInterval ごとに短いヒットストップ */
+  private carry(pos: THREE.Vector3, dt: number): void {
+    if (!this.carried.length) return;
+    const nx = this.dirZ;
+    const nz = -this.dirX;
+    for (const c of this.carried) {
+      c.e.root.position.x = pos.x + this.dirX * G.carryFront + nx * c.lat;
+      c.e.root.position.z = pos.z + this.dirZ * G.carryFront + nz * c.lat;
+    }
+    this.carryClock += dt;
+    if (this.carryClock >= G.carryHitInterval) { this.carryClock -= G.carryHitInterval; this.d.hitStop(G.carryHitStopSteps); }
+  }
+
+  /** PBI-47: 到達点で切り上げ（上へ放物線 + 前へ押す。大きめのヒットストップ） */
+  private launch(): void {
+    if (!this.carried.length) return;
+    for (const c of this.carried) {
+      const q = c.e.root.position;
+      this.carriedDist.set(c.e.id, Math.hypot(q.x - c.from.x, q.z - c.from.z));
+      this.d.push(c.e.id, this.dirX, this.dirZ, G.launchForwardSpeed, G.launchForwardDistance);
+      this.airborne = this.airborne.filter((a) => a.e !== c.e);
+      this.airborne.push({ e: c.e, vy: G.launchUp });
+    }
+    this.carried = [];
+    this.launches++;
+    this.maxLaunchY = 0;
+    this.d.hitStop(G.launchHitStopSteps);
+  }
+
+  /** PBI-47: 打ち上げた敵の放物線（着地で y = 0） */
+  private updateAirborne(dt: number): void {
+    if (!this.airborne.length) return;
+    this.airborne = this.airborne.filter((a) => {
+      const r = a.e.root.position;
+      a.vy -= G.gravity * dt;
+      r.y += a.vy * dt;
+      if (r.y > this.maxLaunchY) this.maxLaunchY = r.y;
+      if (r.y <= 0) { r.y = 0; return false; }
+      return true;
+    });
   }
 }

@@ -33,7 +33,7 @@ import { ChargeCounter } from './game/chargeCounter';
 import { HitStreak } from './game/hitStreak';
 import { GuardFx } from './game/guardFx';
 import { SlamFx } from './game/slamFx';
-import { SpearCharge } from './game/spearCharge';
+import { SpearCharge, GREATSWORD_MODE } from './game/spearCharge';
 import { onHit } from './engine/events';
 
 const app = document.getElementById('app')!;
@@ -183,16 +183,19 @@ combat.swingAim = () => chargeCounter.swingAim();
 onHit((h) => { if (h.attackerId === player.id) { debug.lastHitDamage = h.damage; debug.lastHitBase = combat.baseDamage; debug.lastHitTarget = h.targetId; } });
 Object.assign(window, { __parry: parry });
 // 層 spearCharge（PBI-46）: 地面の長押し（スマホ: 右半分の攻撃域より上 / PC: 右クリック長押し）でその点へ突進し、進路の敵を左右へ弾く。槍だけ。OFF = S013
-const spearCharge = new SpearCharge(scene, {
+const chargeDeps: ConstructorParameters<typeof SpearCharge>[1] = {
   camera, canvas: renderer.domElement, enemies, playerPos: () => player.position,
   getFacing: () => player.facing, setFacing: (a) => { player.facing = a; },
   canStart: () => !combat.isSwinging && !hurt.stunned && (!defense.on || defense.state === 'idle'),
   push: (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist),
   hitStop: (steps) => { if (hitFeedbackParts.isOn('hitStop')) hitStop.add(steps); },
   onTap: () => input.queueAttack(),
-});
-input.setGroundClaim(spearCharge.claim);
-Object.assign(window, { __spearCharge: spearCharge });
+};
+const spearCharge = new SpearCharge(scene, chargeDeps);
+// 層 greatswordCharge（PBI-47）: 槍の突撃と同じ入力・突進で、進路の敵を串刺しにして到達点まで運び、切り上げて打ち上げる。大剣だけ。OFF = S013
+const greatswordCharge = new SpearCharge(scene, chargeDeps, GREATSWORD_MODE);
+input.setGroundClaim((e) => spearCharge.claim(e) || greatswordCharge.claim(e));
+Object.assign(window, { __spearCharge: spearCharge, __greatswordCharge: greatswordCharge });
 // テスト用: 槍の突きが遠い敵に届くかを smoke で確かめる（向きと敵位置）
 Object.assign(window, { __player: player, __enemies: enemies });
 
@@ -330,9 +333,10 @@ const loop = startLoop({
     if (defense.on) { pendingAttack = false; pendingTarget = null; }
     if (defense.evades !== lastEvades) { lastEvades = defense.evades; debug.evadeTick = tick; if (justEvade.onEvadeStart(ai.threats())) guardFx.trigger('justEvade'); }
     // PBI-46: 突撃中は移動・新しい攻撃入力を捨てる（層 spearCharge OFF なら charging は常に false）
-    const charging = spearCharge.charging;
+    const charging = spearCharge.charging || greatswordCharge.charging;
     player.update(dt, charging ? { ...state, moveX: 0, moveY: 0 } : state);
     spearCharge.updateSim(dt);
+    greatswordCharge.updateSim(dt);
     if (!charging && (state.attackPressed || pendingAttack)) {
       // PBI-43: 反撃猶予中で狙いがなければパリィした敵へ吸着（層 parry OFF なら counterTarget は null）
       const target = enemyById(state.attackPressed ? state.attackTarget : pendingTarget) ?? parry.counterTarget;

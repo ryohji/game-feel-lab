@@ -612,6 +612,8 @@ export const LAYERS = [
   { id: 'guardFx', label: '受けの手応え', defaultOn: false },
   /** 槍の突撃（PBI-46）: 地面の長押し（スマホ: 右半分の攻撃域より上 / PC: 右クリック長押し = マウス位置 / キー SPEAR_CHARGE.key 長押し = 向き x 最大距離）で、その点へ突進し進路の敵を左右へ弾く（SPEAR_CHARGE）。槍だけ。OFF = S013（地面の長押しは従来の攻撃域どおり） */
   { id: 'spearCharge', label: '槍 突撃', defaultOn: false },
+  /** 大剣の突撃・串刺し切り上げ（PBI-47）: 槍の突撃（PBI-46）と同じ入力・突進で、進路の敵を刃に串刺しにして到達点まで運び、切り上げて打ち上げる（GREATSWORD_CHARGE）。大剣だけ。OFF = S013 */
+  { id: 'greatswordCharge', label: '大剣 突撃', defaultOn: false },
 ] as const;
 
 /**
@@ -759,6 +761,48 @@ export const SPEAR_CHARGE = {
   key: 'KeyK',
   /** 突進先の目印（地面の輪）: 色・内外半径 (m)・分割数・不透明度・高さ */
   marker: { color: 0x7dd3fc, innerRadius: 0.35, outerRadius: 0.5, segments: 32, opacity: 0.85, y: 0.03 },
+};
+
+/**
+ * 大剣の突撃・串刺し切り上げ（PBI-47。層 greatswordCharge。大剣だけ）。入力・突進は SPEAR_CHARGE と同じ仕組み（src/game/spearCharge.ts を mode 'skewer' で流用）。
+ * 進路の敵（前 hitFront / 後ろ hitBack・横 hitHalfWidth 以内。嘘: 吸着幅を槍より広く）を刃に串刺しにし、プレイヤーの前 carryFront の位置へ寄せて到達点まで運ぶ
+ * （横ずれは carryLateralKeep 倍に縮める）。運ぶ間は carryHitInterval 秒ごとに短いヒットストップ carryHitStopSteps。
+ * 到達点で切り上げ: 上へ初速 launchUp・重力 gravity で放物線、前へ launchForwardSpeed・総移動 launchForwardDistance で押す。切り上げのヒットストップ launchHitStopSteps（大きめ）。
+ * 入力の分け方は槍と同じ（攻撃域より上の地面の長押し / 右クリック長押し / キー長押し）
+ */
+export const GREATSWORD_CHARGE = {
+  weaponId: 'greatsword',
+  /** 長押しのしきい値（秒） */
+  holdSec: 0.35,
+  /** 突進の最大距離（m）。スライダー gcDist */
+  maxDistance: 6,
+  /** 押した点が近すぎる時の最短距離（m） */
+  minDistance: 1,
+  /** 突進の速さ（m/s。槍より遅め）。スライダー gcSpeed */
+  speed: 12,
+  /** 串刺しの吸着判定: 横の半幅（嘘: 広め）・前・後ろ（m） */
+  hitHalfWidth: 1.4,
+  hitFront: 1.0,
+  hitBack: 0.3,
+  /** 運ぶ位置: プレイヤーの前 (m)・横ずれを残す割合（0 = 刃の線上に揃える） */
+  carryFront: 1.0,
+  carryLateralKeep: 0.3,
+  /** 運ぶ間の短いヒットストップ (step) と間隔（秒）。串刺しにした瞬間も 1 回 */
+  carryHitStopSteps: 1,
+  carryHitInterval: 0.08,
+  /** 切り上げ: 上への初速 (m/s)・重力 (m/s^2)。スライダー gcLaunch */
+  launchUp: 7,
+  gravity: 20,
+  /** 切り上げの前への押し: 初速 (m/s)・総移動 (m) */
+  launchForwardSpeed: 6,
+  launchForwardDistance: 1.5,
+  /** 切り上げのヒットストップ (step。大きめ。層1 のヒットストップ部品 ON の時だけ) */
+  launchHitStopSteps: 8,
+  touchAttackZoneFrac: 0.4,
+  mouseButton: 2,
+  key: 'KeyK',
+  /** 突進先の目印 */
+  marker: { color: 0xfca5a5, innerRadius: 0.4, outerRadius: 0.6, segments: 32, opacity: 0.85, y: 0.03 },
 };
 
 export const HOLD_MOVES = {
@@ -918,7 +962,7 @@ export const LAYER_PANEL = {
   layerGroups: [
     {
       option: 'weaponGroup', panel: 'layersWeapon',
-      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge'] as readonly string[],
+      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge', 'greatswordCharge'] as readonly string[],
       labels: { open: '武器系 ▲', closed: '武器系 ▼' }, defaultOpen: false,
     },
     {
@@ -1538,6 +1582,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'scDist', label: '槍突撃 最大距離(m)', target: SPEAR_CHARGE, key: 'maxDistance', min: 1, max: 12, step: 0.1 },
   { id: 'scSpeed', label: '槍突撃 速さ(m/s)', target: SPEAR_CHARGE, key: 'speed', min: 2, max: 40, step: 0.5 },
   { id: 'scKnock', label: '槍突撃 弾く力(m/s)', target: SPEAR_CHARGE, key: 'knockSpeed', min: 0, max: 40, step: 0.5 },
+  { id: 'gcDist', label: '大剣突撃 最大距離(m)', target: GREATSWORD_CHARGE, key: 'maxDistance', min: 1, max: 12, step: 0.1 },
+  { id: 'gcSpeed', label: '大剣突撃 速さ(m/s)', target: GREATSWORD_CHARGE, key: 'speed', min: 2, max: 40, step: 0.5 },
+  { id: 'gcWidth', label: '大剣突撃 吸着幅(m)', target: GREATSWORD_CHARGE, key: 'hitHalfWidth', min: 0.3, max: 3, step: 0.05 },
+  { id: 'gcLaunch', label: '大剣突撃 切り上げ(m/s)', target: GREATSWORD_CHARGE, key: 'launchUp', min: 0, max: 20, step: 0.5 },
   { id: 'hsGrace', label: '連続強化 猶予(s)', target: HIT_STREAK, key: 'graceSec', min: 0.2, max: 5, step: 0.05 },
   { id: 'hsBoost', label: '連続強化 強化ヒット数', target: HIT_STREAK, key: 'boostHits', min: 2, max: 20, step: 1 },
   { id: 'hsFinisher', label: '連続強化 締め技ヒット数', target: HIT_STREAK, key: 'finisherHits', min: 3, max: 40, step: 1 },
