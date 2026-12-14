@@ -11,7 +11,7 @@ import { makeCapsule } from './capsule';
 export class Player {
   readonly id = 'player';
   readonly root: THREE.Group;
-  /** 剣の回転軸（rotation.y が剣の角度。0 = +X、反時計回り） */
+  /** 剣の回転軸（rotation.y が剣の角度。0 = +X、反時計回り。rotation.z = 仰角、叩きつけだけ使う） */
   readonly swordPivot = new THREE.Group();
   sword: THREE.Mesh;
   /** 今のメッシュの元になった見た目 */
@@ -39,6 +39,8 @@ export class Player {
     this.model = currentWeapon().model;
     this.sword = Player.makeWeaponMesh(this.model);
     this.swordPivot.position.y = this.model.height;
+    // 向き（y）の後に仰角（z。ハンマーの縦の叩きつけ PBI-38b）を掛ける。z = 0 なら従来どおり水平
+    this.swordPivot.rotation.order = 'YZX';
     this.swordPivot.add(this.sword);
     this.swordPivot.visible = false;
     this.root.add(this.swordPivot);

@@ -166,6 +166,27 @@ export const HAMMER_SWING = {
   tapDuration: 0.5,
   /** 切替時に適用する調整値（仮値）。大剣（hitStopFirst 6）より重い手応え */
   layerDefaults: { hitStopFirst: 10, hitStopMax: 12, knockbackSpeed: 14, shakeTrauma: 0.8 } as Record<string, number>,
+  /** ハンマーを持っている時の層の既定（PBI-16c と同じ仕組み）。縦の叩きつけはハンマーでは既定 ON（PBI-38b） */
+  layerOn: { hammerSlam: true } as Partial<Record<LayerId, boolean>>,
+};
+
+/**
+ * ハンマーの縦の叩きつけ（PBI-38b。層 hammerSlam が ON の時だけ。motion 種別 slam）。
+ * 頭上（raiseDeg）から前方の地面（landDeg）へ柄が縦に回って振り下ろす。溜め/予備動作の間は raiseDeg からさらに windupBackDeg だけ後ろへ引く。
+ * 判定は着弾の瞬間だけ: 攻撃の向きに forward m 先の着弾点を中心にした半径 radius の円。衝撃波（hammerShockwave）もこの着弾点から広がる。
+ * 時間・溜め・強さは HAMMER_SWING と共用。OFF = S013 の横扇（arcDeg）
+ */
+export const HAMMER_SLAM = {
+  /** 振り上げの角度（度。水平前方 0 → 真上 90 → それ以上で頭の後ろ）。スライダー hammerSlamRaise */
+  raiseDeg: 110,
+  /** 着弾の角度（度。負 = 水平より下。柄の高さ HAMMER.height から頭が床に届く角度） */
+  landDeg: -20,
+  /** 振り下ろしの加速カーブの指数（振り下ろした割合 = 経過割合^easeIn。1 = 等速） */
+  easeIn: 2,
+  /** 着弾点までの前方距離（m。プレイヤー中心から）。スライダー hammerSlamForward */
+  forward: 2.3,
+  /** 着弾点を中心にした判定の円の半径（m）。スライダー hammerSlamRadius */
+  radius: 1.4,
 };
 
 /**
@@ -373,6 +394,8 @@ export const LAYERS = [
   { id: 'hammerShockwave', label: 'ハンマー 衝撃波', defaultOn: false },
   /** ハンマーの押し続け溜め・離して振る（PBI-15c/15d）。OFF = 入力から windup 秒で自動で振る（S009）。剣・大剣・槍には効かない */
   { id: 'hammerCharge', label: 'ハンマー 押し続け溜め', defaultOn: false },
+  /** ハンマーの縦の叩きつけ（PBI-38b）: 頭上から前方へ振り下ろし、前方の着弾点の円に当てる（衝撃波もそこから）。OFF = S013 の横扇。ハンマーだけ。全体の既定は OFF、ハンマーに切り替えると ON（HAMMER_SWING.layerOn） */
+  { id: 'hammerSlam', label: 'ハンマー 縦の叩きつけ', defaultOn: false },
   /** 層4 カメラアングル（PBI-07a/07b）: ヒット時の微ズーム + 俯瞰/寄りの視点切替。OFF = ズームなし・S011 の視点 */
   { id: 'cameraAngle', label: '層4 カメラアングル', defaultOn: false },
   /** 大剣の振り始めの重さ（PBI-38a）: 予備動作（後ろへ引く溜め）+ 前半遅く後半速い加速カーブ。OFF = S013（すぐ振る・等速）。大剣だけ。全体の既定は OFF、大剣に切り替えると ON（GREATSWING.layerOn） */
@@ -1209,6 +1232,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'holdThreshold', label: '長押しのしきい値(s)', target: HOLD_MOVES, key: 'threshold', min: 0.05, max: 0.8, step: 0.01 },
   { id: 'hammerTapDuration', label: 'ハンマー 短押しの振り(s)', target: HAMMER_SWING, key: 'tapDuration', min: 0.2, max: 1.5, step: 0.05 },
   { id: 'hammerMinPower', label: 'ハンマー 最小溜めの強さ', target: HAMMER_SWING, key: 'minPower', min: 0, max: 1, step: 0.02 },
+  { id: 'hammerSlamRaise', label: 'ハンマー 叩きつけの振り上げ(度)', target: HAMMER_SLAM, key: 'raiseDeg', min: 60, max: 170, step: 1 },
+  { id: 'hammerSlamForward', label: 'ハンマー 着弾点の距離(m)', target: HAMMER_SLAM, key: 'forward', min: 0.5, max: 4, step: 0.05 },
+  { id: 'hammerSlamRadius', label: 'ハンマー 着弾の円の半径(m)', target: HAMMER_SLAM, key: 'radius', min: 0.3, max: 3, step: 0.05 },
   { id: 'hammerDuration', label: 'ハンマー 振りの時間(s)', target: HAMMER_SWING, key: 'duration', min: 0.2, max: 1.5, step: 0.05 },
   { id: 'shockwaveRadius', label: '衝撃波 半径', target: SHOCKWAVE, key: 'radius', min: 0.5, max: 10, step: 0.1 },
   { id: 'shockwaveSpeed', label: '衝撃波 速さ(m/s)', target: SHOCKWAVE, key: 'speed', min: 1, max: 30, step: 0.5 },

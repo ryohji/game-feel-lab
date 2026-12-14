@@ -13,6 +13,9 @@
 // hold が押し続け溜め（ハンマー）なら押していた時間を溜めに数える。step.power のある段（ハンマーの短押し）はその強さで hit に載せる。
 // 敵タップで攻撃（PBI-39b。層 tapAttack）: tryStart(target) に敵を渡すと、その敵の方向へ体を向け直し、攻撃の向き固定（lockedFacing）の開始値にする。
 // 振りの途中のタップは先行入力と一緒に狙いも持ち、次の段/押下の開始時に向き直る。狙った敵は targetEnemy で参照できる（39c の間合い詰め用）。
+// 叩きつけ（PBI-38b。motion.kind 'slam'）: 向きは振り始めのまま、柄の仰角（swordPivot.rotation.z）を raise → land へ回す。
+// 判定（hitShape 'circle'）は着弾の瞬間だけ、向きの forward 先を中心にした円。'impact' もその着弾点で出す。
+// 間合い詰めの間に押し続けた時間も溜めに数える（S015 の端: 長押しの溜めが間合い詰めで消えない）。
 // 間合い詰め（PBI-39c。層 lunge）: 狙った敵（targetEnemy）が段の間合い（arc = 半径、line = 長さ）の外で、武器の lunge.maxRange 以内なら、
 // 溜め/振りの前に敵へ踏み込む（LUNGE.stopRatio まで、最大 lunge.distance、lunge.speed m/s）。終端でまだ届かなければ LUNGE.snap まで吸着し、敵へ向き直ってから振る。
 // 移動と攻撃の結びつき（PBI-36b。層 momentumLink）: 段の開始で体の向き（player.bodyFacing）を攻撃の向きへ MOMENTUM.turnTime 秒で回し、振り終わりまで保つ。
@@ -85,8 +88,12 @@ export class Combat {
   /** 間合い詰めの最中か・残りの踏み込み距離（m） */
   private lunging = false;
   private lungeLeft = 0;
+  /** 間合い詰めの前後で押し続けた秒数（詰め終わって押し続け溜めに入る時に溜めへ数える。PBI-38b / S015 の端） */
+  private heldCredit = 0;
   /** 間合い詰めを始めた回数・直前の踏み込み距離（吸着込み）・そのうち吸着した距離（smoke 用） */
   lunges = 0;
+  /** 直前の着弾点（smoke 用。PBI-38b） */
+  lastImpact: { x: number; y: number; z: number } | null = null;
   lastLungeDistance = 0;
   lastLungeSnap = 0;
   /** 今の狙いがソフトエイムで選んだ敵（タップした敵以外）か（PBI-48。間合い詰めに LUNGE.softAimScale を掛ける） */
@@ -293,6 +300,8 @@ export class Combat {
     this.runStep(long ? h.hold : h.tap, long ? 1 : 0, !layers.isOn('attackFacingLock'));
     // 長押しが押し続け溜めなら、押していた時間を溜めに数える（S013 の押した瞬間からの溜めと同じ強さになる）
     if (long && this.charging) this.charged = Math.min(this.pressT, this.step!.motion.windup ?? 0);
+    // 間合い詰めに入ったなら、押していた時間は詰め終わりの溜めに数える
+    if (long && this.lunging) this.heldCredit = this.pressT;
   }
 
   private startStep(index: number): void {
@@ -317,6 +326,8 @@ export class Combat {
     this.hitThisSwing.clear();
     this.player.swordPivot.visible = true;
     this.player.swordPivot.rotation.y = this.startAngle;
+    this.player.swordPivot.rotation.z = this.restPitch();
+    this.heldCredit = 0;
     this.power = this.step.power ?? 1;
     this.chargedSwing = this.step.power !== undefined;
     this.charged = 0;
@@ -399,12 +410,15 @@ export class Combat {
     this.windupLeft = this.step.motion.windup ?? 0;
     const charge = this.step.motion.charge;
     if (charge && layers.isOn(charge.layer) && this.windupLeft > 0) {
-      // 押し続け溜め: 離すまで（かつ最小溜めまで）振らない
+      // 押し続け溜め: 離すまで（かつ最小溜めまで）振らない。間合い詰めの間に押し続けた時間は溜めに数える
       this.charging = true;
+      this.charged = Math.min(this.heldCredit, this.windupLeft);
+      this.heldCredit = 0;
       this.windupLeft = 0;
       this.swinging = false;
       return;
     }
+    this.heldCredit = 0;
     if (this.windupLeft > 0) {
       // 溜め: 振り（swing イベント・判定）は溜めが明けてから
       this.swinging = false;
@@ -415,7 +429,28 @@ export class Combat {
 
   /** 段の間合い（arc = 半径、line = 長さ。プレイヤー中心から） */
   private reachOf(step: AttackStep): number {
-    return step.hitShape.kind === 'arc' ? step.hitShape.radius : step.hitShape.length;
+    const s = step.hitShape;
+    return s.kind === 'arc' ? s.radius : s.kind === 'circle' ? s.forward + s.radius : s.length;
+  }
+
+  /** 今の段が縦の叩きつけ（motion.kind 'slam'）か */
+  private get slam(): boolean {
+    return this.step?.motion.kind === 'slam';
+  }
+
+  /** 溜め/振り始めの柄の仰角（slam = raise、それ以外 = 0 = 水平） */
+  private restPitch(): number {
+    return this.slam ? (this.step!.motion.raise ?? 0) : 0;
+  }
+
+  /** 溜め/予備動作の見た目: 割合 ratio だけ後ろへ引く（横振り = 向きを戻す、slam = 頭上からさらに後ろへ） */
+  private pullBack(ratio: number): void {
+    const back = ratio * (this.step?.motion.windupBack ?? 0);
+    const pivot = this.player.swordPivot;
+    if (this.slam) {
+      pivot.rotation.y = this.startAngle;
+      pivot.rotation.z = this.restPitch() + back;
+    } else pivot.rotation.y = this.startAngle - back;
   }
 
   /** 狙った敵との水平距離 */
@@ -450,7 +485,8 @@ export class Combat {
   }
 
   /** 敵へ向かって踏み込む。距離を使い切るか止まる位置に着いたら、届かない分を吸着して向き直り、溜め/振りへ */
-  private updateLunge(dt: number): void {
+  private updateLunge(dt: number, held: boolean): void {
+    if (held) this.heldCredit += dt;
     const e = this.targetEnemy;
     const w = this.weapon.lunge;
     if (!e || !w || !this.step) {
@@ -500,6 +536,7 @@ export class Combat {
     this.swings++;
     this.beat = 0;
     this.player.swordPivot.rotation.y = this.startAngle;
+    this.player.swordPivot.rotation.z = this.restPitch();
     this.startSurge();
     const { x, y, z } = this.player.position;
     events.emit('swing', { attackerId: this.player.id, origin: { x, y, z }, facing: this.startAngle });
@@ -520,7 +557,7 @@ export class Combat {
     // 最小溜めの前に離していたら、最小溜めちょうどで振る（フレームの端数で強さがずれないように）
     if (!held && prev < minT) this.charged = Math.min(this.charged, minT);
     const ratio = this.charged / Math.max(cap, Number.EPSILON);
-    this.player.swordPivot.rotation.y = this.startAngle - ratio * (m.windupBack ?? 0);
+    this.pullBack(ratio);
     this.setChargeRatio(ratio);
     if (held || this.charged < minT) return;
     const span = cap - minT;
@@ -577,7 +614,7 @@ export class Combat {
       return;
     }
     if (this.lunging) {
-      this.updateLunge(dt);
+      this.updateLunge(dt, held);
       return;
     }
     if (this.charging && this.step) {
@@ -587,8 +624,7 @@ export class Combat {
     if (this.windupLeft > 0 && this.step) {
       this.windupLeft = Math.max(0, this.windupLeft - dt);
       const total = Math.max(this.step.motion.windup ?? 0, Number.EPSILON);
-      const pull = (1 - this.windupLeft / total) * (this.step.motion.windupBack ?? 0);
-      this.player.swordPivot.rotation.y = this.startAngle - pull;
+      this.pullBack(1 - this.windupLeft / total);
       if (this.windupLeft <= 0) this.beginSwing();
       return;
     }
@@ -596,14 +632,19 @@ export class Combat {
       const { duration, arc, thrust = 0, recovery = 0 } = this.step.motion;
       this.elapsed = Math.min(this.elapsed + dt, duration);
       const progress = this.elapsed / duration;
-      const swept = Math.pow(progress, this.step.motion.easeIn ?? 1) * arc;
+      const eased = Math.pow(progress, this.step.motion.easeIn ?? 1);
+      const swept = eased * arc;
       this.player.swordPivot.rotation.y = this.startAngle + swept;
+      if (this.slam) {
+        const { raise = 0, land = 0 } = this.step.motion;
+        this.player.swordPivot.rotation.z = raise + (land - raise) * eased;
+      }
       const shape = this.step.hitShape;
       const extend = shape.kind === 'line' ? Math.min(1, progress / Math.max(shape.extendRatio, Number.EPSILON)) : 1;
       if (thrust > 0) this.player.setThrust(thrust * extend);
       const multi = this.step.motion.multiHit;
       if (multi) this.updateMultiHit(swept, multi.count, multi.period);
-      else this.checkHits(swept, extend);
+      else if (shape.kind !== 'circle' || this.elapsed >= duration) this.checkHits(swept, extend);
       if (this.elapsed >= duration) {
         this.swinging = false;
         this.endBodyTurn();
@@ -648,13 +689,15 @@ export class Combat {
     this.linkLeft = this.weapon.chain?.linkWindow ?? 0;
   }
 
-  /** 振り終わりの頭の位置（掃き終えた向きに判定半径だけ先）を着弾点として 'impact' を出す */
+  /** 振り終わりの頭の位置（掃き終えた向きに判定半径だけ先。叩きつけは向きに forward 先 = 判定の円の中心）を着弾点として 'impact' を出す */
   private emitImpact(arc: number): void {
     const shape = this.step?.hitShape;
-    const r = shape?.kind === 'arc' ? shape.radius : 0;
+    const r = shape?.kind === 'arc' ? shape.radius : shape?.kind === 'circle' ? shape.forward : 0;
     const a = this.startAngle + arc;
     const p = this.player.position;
-    events.emit('impact', { attackerId: this.player.id, point: { x: p.x + Math.cos(a) * r, y: 0, z: p.z - Math.sin(a) * r }, power: this.power });
+    const point = { x: p.x + Math.cos(a) * r, y: 0, z: p.z - Math.sin(a) * r };
+    this.lastImpact = point;
+    events.emit('impact', { attackerId: this.player.id, point, power: this.power });
   }
 
   /** 多段: 過ぎた拍は掃き切った扱いで判定してから記録を消し、今の拍はそこまで掃いた角度で判定する */
@@ -686,6 +729,9 @@ export class Combat {
       const uy = -(e.root.position.z - p.z);
       if (this.forceHit(e.id)) {
         // パリィの反撃は必ず当たる（層 parry）
+      } else if (shape.kind === 'circle') {
+        // 叩きつけ: 向きに forward 先の着弾点からの距離が radius 以内
+        if (Math.hypot(ux - shape.forward * cos, uy - shape.forward * sin) > shape.radius * scale) continue;
       } else if (shape.kind === 'arc') {
         if (Math.hypot(ux, uy) > shape.radius * scale) continue;
         const a = Math.atan2(uy, ux);

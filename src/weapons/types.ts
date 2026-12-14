@@ -14,6 +14,14 @@ export interface WeaponMotion {
   thrust?: number;
   /** 振り終わり後の硬直（秒）。この間は次の振りが出ない（連携の先行入力は受け付ける）。省略 = 0 */
   recovery?: number;
+  /**
+   * モーションの種別（PBI-38b）。'sweep' = 水平に arc を掃く（既定）。'slam' = 柄が縦に回る振り下ろし:
+   * 向きは振り始めのまま（arc は使わない）、仰角 raise（頭上）→ land（前方の地面）へ。溜めの windupBack は raise からさらに後ろへ引く角度
+   */
+  kind?: 'sweep' | 'slam';
+  /** slam の振り上げ・着弾の仰角（ラジアン。0 = 水平前方、正 = 上） */
+  raise?: number;
+  land?: number;
   /** 振りの加速カーブの指数（PBI-38a）。掃いた角度 = arc × 経過割合^easeIn。省略 = 1（等速）。> 1 で前半遅く後半速い */
   easeIn?: number;
   /** 溜め（秒）。攻撃入力から振り始めまで。判定なし。省略 = 0（すぐ振る） */
@@ -48,7 +56,13 @@ export interface LineHitShape {
   /** モーションの何割で length まで伸び切るか（0〜1） */
   extendRatio: number;
 }
-export type WeaponHitShape = ArcHitShape | LineHitShape;
+/** 叩きつけ（PBI-38b）: 向きに forward 先の着弾点を中心にした半径 radius の円。判定は振り終わり（着弾）の瞬間だけ */
+export interface CircleHitShape {
+  kind: 'circle';
+  forward: number;
+  radius: number;
+}
+export type WeaponHitShape = ArcHitShape | LineHitShape | CircleHitShape;
 
 /** 連携の 1 段（突き→払い 等） */
 export interface AttackStep {

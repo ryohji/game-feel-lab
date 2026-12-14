@@ -55,6 +55,8 @@ function inShape(step: AttackStep, facing: number, ux: number, uy: number): bool
   }
   const cos = Math.cos(facing);
   const sin = Math.sin(facing);
+  // 叩きつけ（PBI-38b）: 向きに forward 先の着弾点を中心にした円
+  if (shape.kind === 'circle') return Math.hypot(ux - shape.forward * cos, uy - shape.forward * sin) <= shape.radius;
   const along = Math.min(shape.length, Math.max(0, ux * cos + uy * sin));
   return Math.hypot(ux - along * cos, uy - along * sin) <= shape.width / 2;
 }

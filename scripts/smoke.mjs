@@ -1119,6 +1119,85 @@ try {
       if (!(heavy.w1 < heavy.w2)) errors.push(`PBI-38a 大剣の角速度が前半遅く後半速くない ${JSON.stringify(heavy)}`);
       if (zero.startTick !== off.startTick || zero.angles !== off.angles) errors.push(`PBI-38a windup 0・easeIn 1 で層 OFF（S013）と挙動が違う ${JSON.stringify({ zero, off })}`);
     }
+    // PBI-38b: ハンマーの縦の叩きつけ。tick 固定（1/60 s）で combat.update を直接回して決定的に測る:
+    // 前方の着弾点（プレイヤー相対）と当たった敵。敵 0 = 着弾点の上、敵 1 = 足元近く（前 0.8m）、敵 2 = 横（70°・2m）。他は遠く
+    {
+      const slamRun = async (query) => {
+        await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0${query}`);
+        await wp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
+        return wp.evaluate(() => {
+          const dt = 1 / 60;
+          const c = window.__combat;
+          const pl = window.__player;
+          if (window.__ai?.enabled) window.__ai.toggle();
+          c.cancel();
+          pl.facing = 0;
+          const p = pl.position;
+          const fw = window.__tuning.get('hammerSlamForward');
+          const spots = [[fw, 0], [0.8, 0], [2 * Math.cos(70 * Math.PI / 180), 2 * Math.sin(70 * Math.PI / 180)]];
+          // 数学平面 (x, y) → ワールド (x, -z)
+          window.__enemies.forEach((e, i) => { const s = spots[i] ?? [-20, 20 + i * 3]; e.root.position.set(p.x + s[0], 0, p.z - s[1]); });
+          c.lastImpact = null;
+          c.tryStart(null);
+          let maxPitch = 0;
+          for (let t = 1; t <= 240 && c.isSwinging; t++) { c.update(dt); maxPitch = Math.max(maxPitch, pl.swordPivot.rotation.z); }
+          const hit = window.__enemies.map((e, i) => (c.hitThisSwing.has(e.id) ? i : -1)).filter((i) => i >= 0 && i < 3);
+          const im = c.lastImpact;
+          return { hit: hit.join(','), kind: c.hitShapeKind, pitch: Math.round(maxPitch * 180 / Math.PI), impact: im ? [Math.round((im.x - p.x) * 100) / 100, Math.round(-(im.z - p.z) * 100) / 100].join(',') : '' };
+        });
+      };
+      const slamOn = await slamRun('');
+      const slamOff = await slamRun('&hammerSlam=0');
+      console.log(`smoke: PBI-38b slam ON kind=${slamOn.kind} 着弾点=(${slamOn.impact}) 当たり=[${slamOn.hit}]（着弾点/足元/横）最大仰角 ${slamOn.pitch}° / OFF kind=${slamOff.kind} 着弾点=(${slamOff.impact}) 当たり=[${slamOff.hit}] 仰角 ${slamOff.pitch}°`);
+      if (slamOn.kind !== 'circle' || slamOn.hit !== '0' || slamOn.impact !== `${await wp.evaluate(() => window.__tuning.get('hammerSlamForward'))},0` || !(slamOn.pitch >= 90)) errors.push(`PBI-38b 叩きつけが前方の着弾点の敵だけに当たらない ${JSON.stringify(slamOn)}`);
+      if (slamOff.kind !== 'arc' || slamOff.hit !== '0,1,2' || slamOff.pitch !== 0) errors.push(`PBI-38b hammerSlam OFF で S013 の横扇と違う ${JSON.stringify(slamOff)}`);
+      // S015 の端: ハンマーで lunge を有効にしても長押しの溜めが数えられる。遠い敵をタップして押し続け（詰めの間も）→ 離した時の強さが、詰めなし（敵が間合い内）と同じ
+      const lungeCharge = async (far) => {
+        await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0&hammerCharge=1&holdMoves=1&lungeHammerDist=4&lungeHammerMax=8`);
+        await wp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
+        return wp.evaluate((far) => {
+          const dt = 1 / 60;
+          const c = window.__combat;
+          const pl = window.__player;
+          if (window.__ai?.enabled) window.__ai.toggle();
+          c.cancel();
+          pl.facing = 0;
+          const p = pl.position;
+          window.__enemies.forEach((e, i) => e.root.position.set(p.x + (i === 0 ? (far ? 5 : 2) : -20), 0, p.z + (i === 0 ? 0 : 20 + i * 3)));
+          const target = window.__enemies[0];
+          const holdTicks = 20; // 0.33s: しきい値 chargeMin より長く、溜め上限 windup より短い
+          c.tryStart(target);
+          for (let t = 1; t <= holdTicks; t++) c.update(dt, true);
+          const lunged = c.lunges;
+          for (let t = 1; t <= 240 && c.isSwinging; t++) c.update(dt, false);
+          return { power: Math.round(c.power * 1000) / 1000, lunges: lunged, moved: Math.round(c.lastLungeDistance * 100) / 100 };
+        }, far);
+      };
+      const lcFar = await lungeCharge(true);
+      const lcNear = await lungeCharge(false);
+      console.log(`smoke: PBI-38b lunge+長押し溜め 詰めあり power=${lcFar.power}（詰め ${lcFar.moved}m）/ 詰めなし power=${lcNear.power}`);
+      if (!(lcFar.lunges > 0 && lcFar.moved > 0) || lcFar.power !== lcNear.power || !(lcFar.power > (await wp.evaluate(() => window.__tuning.get('hammerMinPower'))))) errors.push(`PBI-38b ハンマーで lunge 有効時に長押しの溜めが数えられない far=${JSON.stringify(lcFar)} near=${JSON.stringify(lcNear)}`);
+      // 390px: 縦の振り下ろしの途中を保存
+      const sctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      const sp = await sctx.newPage();
+      sp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slam390): ${m.text()}`); });
+      sp.on('pageerror', (e) => errors.push(`pageerror(slam390): ${e.message}`));
+      await sp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0&hammerDuration=1.5`);
+      await sp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
+      const mid = await sp.evaluate(() => {
+        const c = window.__combat;
+        if (window.__ai?.enabled) window.__ai.toggle();
+        c.cancel();
+        window.__player.facing = 0; // 画面の右向き: 柄が縦に回るのを横から見る
+        c.tryStart(null);
+        const s0 = c.swings;
+        for (let t = 1; t <= 240 && (c.swings === s0 || c.elapsed < 0.35); t++) c.update(1 / 60);
+        return Math.round(window.__player.swordPivot.rotation.z * 180 / Math.PI);
+      });
+      await sp.screenshot({ path: resolve(root, 'screenshots/smoke-hammer-slam-390.png') });
+      console.log(`smoke: PBI-38b 390px 振り下ろし途中の仰角 ${mid}° -> screenshots/smoke-hammer-slam-390.png`);
+      await sctx.close();
+    }
     // PBI-14a: 槍は Q のサイクルに入る（剣 → 大剣 → 槍 → ハンマー）。突きは剣・大剣の半径の外の敵に届き、続けて入力で払いが出る
     await wp.goto(pathToFileURL(html).href);
     await wp.waitForTimeout(300);
@@ -2293,4 +2372,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-just-evade.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-just-evade.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-hammer-slam-390.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
