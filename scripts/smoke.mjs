@@ -1671,7 +1671,7 @@ try {
       await nudge(-1);
       const back = await S();
       const lap = [];
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 6; i++) { // PBI-17a1: 鞭を足して 6 武器で一周
         const prevW = (await S()).w;
         await up.keyboard.press('KeyQ');
         await up.waitForFunction((x) => window.__gfl?.weapon !== x, prevW, { timeout: 3000 }).catch(() => {});
@@ -1761,6 +1761,7 @@ try {
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ');
+      await wp.keyboard.press('KeyQ'); // PBI-17a1: 二刀 → 鞭 → 剣
       const midLen = await wp.evaluate(() => window.__gfl.weaponLength);
       await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-pc.png') });
       await wp.waitForTimeout(700);
@@ -1782,7 +1783,8 @@ try {
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ');
-      await wp.keyboard.press('KeyQ'); // 大剣 → 槍 → ハンマー → 二刀 → 剣
+      await wp.keyboard.press('KeyQ');
+      await wp.keyboard.press('KeyQ'); // 大剣 → 槍 → ハンマー → 二刀 → 鞭 → 剣（PBI-17a1）
       await wp.waitForTimeout(100);
       const w6 = await W();
       if (w5.id !== 'greatsword' || w5.kb !== kbUser || w5.hs !== 6) errors.push(`大剣へ切替でユーザー値が上書きされた/未変更値に既定が当たらない ${JSON.stringify(w5)}`);
@@ -2767,6 +2769,7 @@ try {
         await wp.goto(`${pathToFileURL(html).href}?weapon=twin`);
         await wp.waitForFunction(() => window.__gfl?.weapon === 'twin', null, { timeout: 3000 }).catch(() => {});
         await wp.keyboard.press('KeyQ');
+        await wp.keyboard.press('KeyQ'); // PBI-17a1: 二刀 → 鞭 → 剣
         await wp.waitForTimeout(100);
         const back = await wp.evaluate(() => ({ w: window.__gfl.weapon, on: window.__layers.isOn('twinCombo'), q: window.__urlState.query() }));
         if (back.w !== 'sword' || back.on || back.q !== '') errors.push(`二刀から剣に戻すと twinCombo/URL が S013 に戻らない ${JSON.stringify(back)}`);
@@ -2839,6 +2842,75 @@ try {
       await wp.close();
     }
   }, true);
+  // PBI-17a1: 鞭は Q 5 回（剣 → 大剣 → 槍 → ハンマー → 二刀 → 鞭）。しなって遅れて届く広い払い: 同じ向きの近・中・遠の敵に、遠いほど遅れて当たる。
+  // 遅れ（whipLag）をスライダーで 0 にすると同時に当たり、URL で大きくすると差が開く。計測は hitFeedback OFF（ヒットストップで時刻がずれない）
+  T(async () => {
+    const { wp, W } = await weaponPage(true);
+    try {
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0`);
+      await wp.waitForTimeout(300);
+      for (let i = 0; i < 5; i++) await wp.keyboard.press('KeyQ');
+      await wp.waitForTimeout(100);
+      const wk = await W();
+      if (wk.id !== 'whip' || !wk.label.includes('鞭')) errors.push(`PBI-17a1 Q 5 回で鞭にならない ${JSON.stringify(wk)}`);
+      const DISTS = [1.4, 2.8, 4.3]; // 剣の半径 SWING.radius(2.4) の外にも 1 体
+      const whipRun = async () => {
+        const st = await wp.evaluate((dists) => {
+          if (window.__ai.enabled) window.__ai.toggle();
+          const p = window.__player.position;
+          window.__player.facing = 0;
+          const arc = (window.__tuning.get('whipArcDeg') * Math.PI) / 180;
+          const a = arc / 2 - (15 * Math.PI) / 180; // 払いの終わり際（向きの左手前）
+          const E = window.__enemies;
+          E.forEach((e, i) => {
+            const d = dists[i];
+            if (d === undefined) e.root.position.set(p.x + 40 + i * 5, e.root.position.y, p.z + 40);
+            else e.root.position.set(p.x + Math.cos(a) * d, e.root.position.y, p.z - Math.sin(a) * d);
+          });
+          const ids = dists.map((_, i) => E[i].id);
+          const log = {};
+          window.__whipLog = log;
+          window.__combat.hitThisSwing.clear(); // 前の払いの記録で即時に数えない（振っていない間なので判定には影響しない）
+          const h0 = window.__gfl.hits;
+          const t0 = window.__gfl.tick;
+          const ms = () => (window.__gfl.tick - t0) / window.__smokeTicks.ticksPerMs;
+          window.__smokeEach(() => {
+            if (window.__whipLog !== log) return false;
+            for (const id of ids) if (log[id] === undefined && window.__combat.hitThisSwing.has(id)) log[id] = ms();
+            return ms() < 3000;
+          });
+          return { h0, s0: window.__gfl.swings, ids, lag: window.__tuning.get('whipLag'), dur: window.__tuning.get('whipDuration'), r: window.__tuning.get('whipRadius') };
+        }, DISTS);
+        await wp.keyboard.press('Space');
+        await wp.waitForFunction((s) => window.__gfl.hits - s.h0 >= s.ids.length, st, { timeout: 3000 }).catch(() => {});
+        await wp.waitForTimeout(400);
+        const end = await wp.evaluate(() => ({ hits: window.__gfl.hits, swings: window.__gfl.swings, log: window.__whipLog, shape: window.__gfl.hitShape }));
+        const t = st.ids.map((id) => end.log[id]);
+        return { lag: st.lag, dur: st.dur, r: st.r, hits: end.hits - st.h0, swings: end.swings - st.s0, shape: end.shape, t, spread: t.every((x) => x !== undefined) ? t[t.length - 1] - t[0] : -1 };
+      };
+      const fmt = (x) => `lag=${x.lag} dur=${x.dur} r=${x.r} hits=${x.hits} t=${x.t.map((v) => (v === undefined ? '-' : v.toFixed(0))).join('/')}ms spread=${x.spread.toFixed(0)}ms`;
+      const r1 = await whipRun();
+      await wp.screenshot({ path: resolve(root, 'screenshots/smoke-whip.png') });
+      if (r1.swings !== 1 || r1.hits !== DISTS.length || r1.shape !== 'whip') errors.push(`PBI-17a1 鞭の 1 払いで近・中・遠（${DISTS}m）に 1 回ずつ当たらない ${JSON.stringify(r1)}`);
+      if (!(r1.t[0] < r1.t[1] && r1.t[1] < r1.t[2])) errors.push(`PBI-17a1 鞭の先端ほど遅れて当たらない ${fmt(r1)}`);
+      // スライダーで遅れを 0 → 近・遠が同時（1 フレーム以内）
+      await wp.evaluate(() => { const el = document.querySelector('input[data-tuning="whipLag"]'); el.value = '0'; el.dispatchEvent(new Event('input')); });
+      const r0 = await whipRun();
+      if (r0.hits !== DISTS.length || !(r0.spread >= 0 && r0.spread <= 20)) errors.push(`PBI-17a1 whipLag=0 で同時に当たらない ${fmt(r0)}`);
+      const uq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
+      if (uq.get('weapon') !== 'whip' || uq.get('whipLag') !== '0') errors.push(`PBI-17a1 鞭の設定が URL に載らない ${uq}`);
+      // URL で遅れ・範囲・時間を復元 → 差が開く
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&weapon=whip&whipLag=0.8&whipRadius=6&whipDuration=0.8`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
+      const ru = await wp.evaluate(() => ['whipLag', 'whipRadius', 'whipDuration'].map((id) => window.__tuning.get(id)).join());
+      if (ru !== '0.8,6,0.8') errors.push(`PBI-17a1 URL から鞭の調整値が復元されない ${ru}`);
+      const r2 = await whipRun();
+      if (r2.hits !== DISTS.length || !(r2.spread > r1.spread * 1.5)) errors.push(`PBI-17a1 URL で遅れを大きくしてもヒット時刻の差が開かない ${fmt(r1)} -> ${fmt(r2)}`);
+      console.log(`smoke: PBI-17a1 whip dists ${DISTS.join('/')}m | ${fmt(r1)} | slider ${fmt(r0)} | url ${fmt(r2)}`);
+    } finally {
+      await wp.close();
+    }
+  });
   T(async () => {
     const q = await qRes;
     if (!q) return;
