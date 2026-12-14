@@ -41,6 +41,10 @@ export class SwordTrail {
   private readonly tint = new THREE.Color();
   private lastAngle = 0;
   private wasVisible = false;
+  /** 帯の太さの倍率と色の上書き（層 hitStreak。PBI-40b）。既定 = 倍率 1・上書きなし */
+  style: () => { widthMul: number; color?: number } = () => ({ widthMul: 1 });
+  /** 最後に描いた帯の幅 (m)（スモーク確認用） */
+  bandWidth = 0;
 
   /** model = 今表示している武器の見た目を返す（振りの途中の切替でも見た目と軌跡を揃える） */
   /** thrust = 突きの途中なら判定の今の長さと幅（それ以外 null）。省略 = 突きなし（従来の帯だけ） */
@@ -102,7 +106,7 @@ export class SwordTrail {
     let angle = this.pivot.rotation.y;
     const t = this.thrust();
     const reach = t ? t.reach : -1;
-    const halfWidth = t ? (t.width / 2) * T.lineWidthFraction : 0;
+    const halfWidth = t ? (t.width / 2) * T.lineWidthFraction * this.style().widthMul : 0;
     if (this.samples.length && (this.samples[this.samples.length - 1].reach < 0) !== (reach < 0)) this.samples.length = 0; // 突き⇔振りは繋げない
     const prev = this.samples[this.samples.length - 1];
     if (prev) {
@@ -127,8 +131,11 @@ export class SwordTrail {
     const m = this.model();
     const outerRadius = m.handleOffset + m.length;
     // 帯の幅・色は武器の model.trail（二刀。PBI-16c）、なければ SWORD_TRAIL
-    const innerRadius = m.handleOffset + m.length * (m.trail ? 1 - m.trail.width : T.innerFraction);
-    if (m.trail) this.tint.setHex(m.trail.color); else this.tint.copy(this.base);
+    const st = this.style();
+    const baseInner = m.handleOffset + m.length * (m.trail ? 1 - m.trail.width : T.innerFraction);
+    const innerRadius = st.widthMul === 1 ? baseInner : Math.max(m.handleOffset, outerRadius - (outerRadius - baseInner) * st.widthMul);
+    this.bandWidth = outerRadius - innerRadius;
+    if (st.color !== undefined) this.tint.setHex(st.color); else if (m.trail) this.tint.setHex(m.trail.color); else this.tint.copy(this.base);
     const r = this.tint.r, g = this.tint.g, b = this.tint.b;
     const line = this.samples[n - 1].reach >= 0;
     for (let i = 0; i < n - 1; i++) {

@@ -958,6 +958,77 @@ try {
     console.log(`smoke: PBI-52 chargeCounter sliders default boost=2 -> stage +${dStage(ctr)} rangeMul x${rMul(ctr)} | ccBoost=1 ccRangeMul=2.5 -> stage ${ccs?.before}->${ccs?.after} (+${dStage(ccs)}) reach=${ccs?.reach?.toFixed(2)}m (x${rMul(ccs)})`);
     await cp.close();
   }
+  // PBI-40b: 層 hitStreak（fixedClock の tick 固定）。攻撃を連打して猶予内のヒットを重ねる → 振り始めの段階が 0 → 1（boostHits）→ 2（締め技, finisherHits）と上がり、
+  // 倍率（軌跡の太さ・ノックバック・ダメージ・範囲）が乗る。締め技の振りの途中で撮影。連打をやめると猶予切れで段階 0 に戻る。OFF = 段階 0・倍率 1・帯の幅も同じ
+  {
+    const sp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    sp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(hitStreak): ${m.text()}`); });
+    sp.on('pageerror', (e) => errors.push(`pageerror(hitStreak): ${e.message}`));
+    const PRESS_EVERY = 20; const MAX_TICKS = 1500; const SHOT_AFTER = 12;
+    // mode 'on': 締め技の振りの SHOT_AFTER tick 後で止めて返す / 'off': 締め技の振り数と同じだけ振って返す
+    const press = (mode, maxSwings) => sp.evaluate(({ mode, maxSwings, PRESS_EVERY, MAX_TICKS, SHOT_AFTER }) => new Promise((res) => {
+      const g = window.__gfl; const hs = window.__hitStreak; const cb = window.__combat; const tr = window.__trail;
+      const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space' }));
+      const swings = []; let lastSw = cb.swings; let cur = null; let lastTick = -1; let finAt = -1;
+      const f = () => {
+        if (g.tick !== lastTick) {
+          lastTick = g.tick;
+          if (g.tick % PRESS_EVERY === 0) key('keydown'); else if (g.tick % PRESS_EVERY === 1) key('keyup');
+          if (cb.swings !== lastSw) {
+            lastSw = cb.swings;
+            cur = { stage: hs.swingStage, count: hs.swingCount, trail: hs.trailWidthMul, kb: hs.knockbackMul, dmg: hs.damageMul, range: hs.rangeMul, band: 0, hits: 0, dmgSeen: 0, base: g.lastHitBase, h0: g.hits };
+            swings.push(cur);
+            if (mode === 'on' && cur.stage === 2 && finAt < 0) finAt = g.tick;
+          }
+          if (cur) { cur.band = Math.max(cur.band, +tr.bandWidth.toFixed(3)); cur.hits = g.hits - cur.h0; if (cur.hits > 0) { cur.dmgSeen = g.lastHitDamage; cur.base = g.lastHitBase; } }
+          if (mode === 'on' && finAt >= 0 && g.tick >= finAt + SHOT_AFTER) { key('keyup'); g.simPaused = true; g.freezeFx = true; return res({ swings, finishers: hs.finishers, tick: g.tick }); }
+          if (mode === 'off' && swings.length >= maxSwings && !cb.isSwinging) { key('keyup'); return res({ swings, finishers: hs.finishers, tick: g.tick }); }
+          if (g.tick > MAX_TICKS) { key('keyup'); return res({ swings, timeout: true, tick: g.tick }); }
+        }
+        requestAnimationFrame(f);
+      };
+      f();
+    }), { mode, maxSwings, PRESS_EVERY, MAX_TICKS, SHOT_AFTER });
+    await sp.goto(`${pathToFileURL(html).href}?hitStreak=1&hitFeedback=1&uiCombo=1&fixedClock=1`);
+    const lay = await sp.evaluate(() => ({ on: window.__layers.isOn('hitStreak'), inGroup: !!document.querySelector('[data-panel="layersWeapon"] [data-layer="hitStreak"]') }));
+    const on = await press('on', 0);
+    await shotLabel(sp, `hitStreak ON 締め技の振り（段階 2）\n軌跡 x${on.swings.at(-1)?.trail}  ノックバック x${on.swings.at(-1)?.kb}  ダメージ x${on.swings.at(-1)?.dmg}`);
+    await sp.screenshot({ path: resolve(root, 'screenshots/smoke-hit-streak.png') });
+    // 再開して連打をやめる → 猶予切れで途切れて段階 0
+    const brk = await sp.evaluate(() => new Promise((res) => {
+      const g = window.__gfl; const hs = window.__hitStreak; const b0 = hs.breaks; let lastHitTick = g.tick; let h = g.hits; const t0 = g.tick;
+      document.getElementById('smoke-label')?.remove();
+      g.simPaused = false; g.freezeFx = false;
+      const f = () => {
+        if (g.hits !== h) { h = g.hits; lastHitTick = g.tick; }
+        if (hs.breaks > b0) return res({ breaks: hs.breaks - b0, ticksAfterLastHit: g.tick - lastHitTick, stage: hs.stage, count: hs.count });
+        if (g.tick > t0 + 600) return res({ timeout: true, count: hs.count, stage: hs.stage });
+        requestAnimationFrame(f);
+      };
+      f();
+    }));
+    const stages = on.swings.map((s) => s.stage);
+    const first = (st) => on.swings.find((s) => s.stage === st);
+    const s0 = first(0), s1 = first(1), s2 = first(2);
+    const HS = { boost: 5, fin: 10, trail: [1, 1.6, 2.2], kb: [1, 1.5, 2.2], dmg: [1, 1, 1.5] };
+    if (!lay.on || !lay.inGroup) errors.push(`PBI-40b hitStreak が URL で ON にならないか武器系グループにない ${JSON.stringify(lay)}`);
+    if (on.timeout || !s0 || !s1 || !s2 || on.finishers !== 1) errors.push(`PBI-40b hitStreak ON で段階 0→1→2 に上がらない ${JSON.stringify(stages)} ${JSON.stringify(on.timeout)}`);
+    else {
+      if (s1.count < HS.boost || s1.count >= HS.fin || s2.count < HS.fin) errors.push(`PBI-40b 段階としきい値が合わない s1.count=${s1.count} s2.count=${s2.count}`);
+      if (s0.trail !== HS.trail[0] || s1.trail !== HS.trail[1] || s2.trail !== HS.trail[2] || s1.kb !== HS.kb[1] || s2.kb !== HS.kb[2] || s2.dmg !== HS.dmg[2]) errors.push(`PBI-40b 倍率が HIT_STREAK と違う ${JSON.stringify({ s0, s1, s2 })}`);
+      if (!(s1.band > s0.band && s2.band > s1.band)) errors.push(`PBI-40b 段階で軌跡の帯が太くならない ${s0.band} ${s1.band} ${s2.band}`);
+      for (let i = 1; i < stages.length; i++) if (stages[i] < stages[i - 1] && stages[i - 1] !== 2) errors.push(`PBI-40b 連打中に段階が下がった ${JSON.stringify(stages)}`);
+    }
+    if (brk.timeout || brk.breaks !== 1 || brk.stage !== 0 || brk.count !== 0) errors.push(`PBI-40b 連打をやめても途切れて段階 0 に戻らない ${JSON.stringify(brk)}`);
+    // OFF: 同じ連打で段階 0・倍率 1・帯の幅は ON の段階 0 と同じ・ダメージは素のまま
+    await sp.goto(`${pathToFileURL(html).href}?hitStreak=0&hitFeedback=1&uiCombo=1&fixedClock=1`);
+    const off = await press('off', on.swings.length);
+    const offBad = off.swings.filter((s) => s.stage !== 0 || s.trail !== 1 || s.kb !== 1 || s.dmg !== 1 || s.range !== 1 || (s.band > 0 && s.band !== s0?.band) || (s.hits > 0 && s.dmgSeen !== s.base));
+    if (off.timeout || off.finishers !== 0 || offBad.length) errors.push(`PBI-40b hitStreak OFF で以前と違う ${JSON.stringify({ timeout: off.timeout, finishers: off.finishers, bad: offBad.slice(0, 2) })}`);
+    const fmt = (s) => (s ? `count=${s.count} trail x${s.trail} band=${s.band}m kb x${s.kb} dmg x${s.dmg} (${s.dmgSeen}/${s.base}) range x${s.range}` : 'none');
+    console.log(`smoke: PBI-40b hitStreak ON stages ${stages.join('')} | stage0 ${fmt(s0)} | stage1 ${fmt(s1)} | stage2(finisher) ${fmt(s2)} | break after ${brk.ticksAfterLastHit} ticks -> stage ${brk.stage} | OFF ${off.swings.length} swings stage max ${Math.max(...off.swings.map((s) => s.stage))} band ${off.swings.map((s) => s.band).filter((b) => b > 0)[0]}m -> screenshots/smoke-hit-streak.png`);
+    await sp.close();
+  }
   // PBI-52 (4)(5): パリィの窓（正直な窓 + 嘘の手前上乗せ）を URL とスライダーで変えると窓の tick 数が変わる。
   // 実被弾のヒットストップ step 数（gfHurtHitStop。層 guardFx）を URL で変えると、敵の攻撃が当たった時の停止 step 数が変わる（固定クロック・tick 固定）
   {
@@ -2713,4 +2784,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-just-evade.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-hammer-slam-390.png, screenshots/smoke-hammer-slamfx-on-390.png, screenshots/smoke-hammer-slamfx-off-390.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-just-evade.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-hammer-slam-390.png, screenshots/smoke-hammer-slamfx-on-390.png, screenshots/smoke-hammer-slamfx-off-390.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png, screenshots/smoke-hit-streak.png');

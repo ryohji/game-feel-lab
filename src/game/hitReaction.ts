@@ -39,6 +39,8 @@ const ring = (t: number, freq: number, decay: number): number => Math.exp(-decay
 
 export class HitReaction {
   knockbackOn = true;
+  /** 攻撃側ごとのノックバック倍率の上乗せ（層 hitStreak。PBI-40b）。既定 1 */
+  knockbackScale: (attackerId: string) => number = () => 1;
   flashOn = true;
   squashOn = true;
   staggerOn = true;
@@ -84,7 +86,7 @@ export class HitReaction {
       if (this.staggerOn) { s.staggerT = 0; s.sdx = dx; s.sdz = dz; }
       if (this.knockbackOn) {
         // 移動の勢いの上乗せ（PBI-36b。momentum は層 momentumLink ON の時だけ載る）
-        s.kbScale = powerScale(CHARGE_FEEL.knockback, power) * (1 + MOMENTUM.knockbackCoef * (momentum ?? 0));
+        s.kbScale = powerScale(CHARGE_FEEL.knockback, power) * (1 + MOMENTUM.knockbackCoef * (momentum ?? 0)) * this.knockbackScale(attackerId);
         s.vx = dx * KNOCKBACK.speed * s.kbScale;
         s.vz = dz * KNOCKBACK.speed * s.kbScale;
         s.traveled = 0;

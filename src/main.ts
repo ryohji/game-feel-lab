@@ -30,6 +30,7 @@ import { JustEvade } from './game/justEvade';
 import { GuardBounce } from './game/guardBounce';
 import { Parry } from './game/parry';
 import { ChargeCounter } from './game/chargeCounter';
+import { HitStreak } from './game/hitStreak';
 import { GuardFx } from './game/guardFx';
 import { SlamFx } from './game/slamFx';
 import { onHit } from './engine/events';
@@ -167,9 +168,14 @@ const parry = new Parry(scene, () => player.position, () => defense.lastPressTic
 const chargeCounter = new ChargeCounter(combat, () => player.position, (steps) => hitStop.add(steps), () => playerHitFlash.trigger(),
   (id) => ai.threats().some((t) => t.enemyId === id && t.phase === 'attack'));
 Object.assign(window, { __chargeCounter: chargeCounter });
-combat.damageScale = (id) => parry.damageScale(id) * chargeCounter.damageScale();
+// 層 hitStreak（PBI-40b）: 猶予内のヒット数で振りが段階強化（軌跡の太さ・ノックバック、締め技はダメージ・範囲も）。OFF = 倍率 1
+const hitStreak = new HitStreak(player.id, () => combat.isSwinging);
+Object.assign(window, { __hitStreak: hitStreak, __trail: trail });
+combat.damageScale = (id) => parry.damageScale(id) * chargeCounter.damageScale() * hitStreak.damageMul;
 combat.forceHit = (id) => parry.forceHit(id) || chargeCounter.forceHit(id);
-combat.rangeScale = () => chargeCounter.rangeScale();
+combat.rangeScale = () => chargeCounter.rangeScale() * hitStreak.rangeMul;
+reaction.knockbackScale = (id) => (id === player.id ? hitStreak.knockbackMul : 1);
+trail.style = twinTrail.style = () => ({ widthMul: hitStreak.trailWidthMul, color: hitStreak.trailColor });
 combat.swingAim = () => chargeCounter.swingAim();
 onHit((h) => { if (h.attackerId === player.id) { debug.lastHitDamage = h.damage; debug.lastHitBase = combat.baseDamage; } });
 Object.assign(window, { __parry: parry });
@@ -295,6 +301,7 @@ startLoop({
       return;
     }
     combo.tickGame(dt, debug.freezeFx);
+    hitStreak.tickGame(dt, debug.freezeFx);
     const raw = stunFilter(input.poll());
     if (hurt.stunned) { pendingAttack = false; pendingTarget = null; }
     // 防御中/判定待ちはヒットストップ中に溜めた攻撃入力も防御のバッファへ回す（攻撃と防御は排他）

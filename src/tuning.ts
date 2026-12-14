@@ -516,6 +516,8 @@ export const LAYERS = [
   { id: 'parry', label: 'いなして逆襲', defaultOn: false },
   /** 溜めて返す（PBI-45）: 押し続け溜め（hammerCharge。holdMoves の長押し溜め込み）の最中に敵の攻撃を受けると、のけぞらず吸収（スーパーアーマー）して溜め段階が一気に進み、離すと返し技（判定の範囲・威力増、受けた敵へ吸着・必中）。OFF = 37 の溜めのみ（溜め中の被弾は 41a どおり） */
   { id: 'chargeCounter', label: '溜めて返す', defaultOn: false },
+  /** 連続ヒットで強化（PBI-40b）: 猶予内に重ねたプレイヤーのヒット数で振りが段階強化（HIT_STREAK。boostHits で軌跡が太く・ノックバック増、finisherHits で次の振りが締め技: さらに太い色付き軌跡・ノックバック/ダメージ/範囲増、撃つと数え直し）。途切れると段階 0。OFF = S013 */
+  { id: 'hitStreak', label: '連続ヒットで強化', defaultOn: false },
   /** 受けの手応え（PBI-51）: 弾き・ジャスト回避・パリィ・吸収に火花/閃光（GUARD_FX）と効果音（SFX.guard。sfx 層も ON の時だけ鳴る）、実被弾にヒットストップ。OFF = S019 */
   { id: 'guardFx', label: '受けの手応え', defaultOn: false },
 ] as const;
@@ -760,7 +762,7 @@ export const LAYER_PANEL = {
   layerGroups: [
     {
       option: 'weaponGroup', panel: 'layersWeapon',
-      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim'] as readonly string[],
+      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak'] as readonly string[],
       labels: { open: '武器系 ▲', closed: '武器系 ▼' }, defaultOpen: false,
     },
     {
@@ -1281,6 +1283,29 @@ export const CHARGE_COUNTER = {
 };
 
 /**
+ * 連続ヒットで強化（PBI-40b。層 hitStreak）。プレイヤーのヒットを graceSec（ゲーム時間。ヒットストップ中は止まる）内に重ねた数で段階を決め、
+ * 振り始めにその段階を振り全体へ固定する。段階 0 = 通常、1 = 強化（boostHits 以上）、2 = 締め技（finisherHits 以上。撃つと数え直し）。
+ * 倍率は [段階0, 段階1, 段階2] の順。段階 0 は必ず 1（層 OFF と同じ）。
+ */
+export const HIT_STREAK = {
+  /** 最後のヒットからこの秒数ヒットがなければ途切れて段階 0。スライダー hsGrace */
+  graceSec: 1.5,
+  /** 強化段階に入るヒット数。スライダー hsBoost */
+  boostHits: 5,
+  /** 締め技が派生するヒット数。スライダー hsFinisher */
+  finisherHits: 10,
+  /** 軌跡の帯の太さの倍率（刃の内側へ広げる） */
+  trailWidthMul: [1, 1.6, 2.2],
+  /** 締め技の軌跡の色（段階 1 は武器の色のまま） */
+  finisherTrailColor: 0xffb347,
+  /** ノックバック初速の倍率（層 hitReaction の knockback ON の時だけ効く） */
+  knockbackMul: [1, 1.5, 2.2],
+  /** ダメージ・判定範囲の倍率（締め技だけ上げる） */
+  damageMul: [1, 1, 1.5],
+  rangeMul: [1, 1, 1.3],
+};
+
+/**
  * 受けの手応え（PBI-51。層 guardFx）。弾き・ジャスト回避・パリィ・溜め返しの吸収の瞬間に、層1 の火花片（HIT_SPARK の形・速さ・寿命）を
  * 種類ごとの色・数で出す。吸収は短い白い閃光（プレイヤーを包む球が広がって消える）も出す。音は SFX.guard（sfx 層 ON の時だけ）。
  * 実被弾（敵の攻撃がプレイヤーに当たった）にもヒットストップ hurtHitStopSteps を出す（スローとの重なりは JUST_EVADE の規則どおり）。
@@ -1346,6 +1371,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'pySlowScale', label: 'パリィ スロー倍率', target: PARRY, key: 'slowScale', min: 0.1, max: 1, step: 0.05 },
   { id: 'ccBoost', label: '溜め返し 段階の進み(段)', target: CHARGE_COUNTER, key: 'boostStages', min: 0, max: 3, step: 1 },
   { id: 'ccRangeMul', label: '溜め返し 範囲倍率', target: CHARGE_COUNTER, key: 'rangeMul', min: 1, max: 3, step: 0.1 },
+  { id: 'hsGrace', label: '連続強化 猶予(s)', target: HIT_STREAK, key: 'graceSec', min: 0.2, max: 5, step: 0.05 },
+  { id: 'hsBoost', label: '連続強化 強化ヒット数', target: HIT_STREAK, key: 'boostHits', min: 2, max: 20, step: 1 },
+  { id: 'hsFinisher', label: '連続強化 締め技ヒット数', target: HIT_STREAK, key: 'finisherHits', min: 3, max: 40, step: 1 },
   { id: 'gfHurtHitStop', label: '実被弾 ヒットストップ(step)', target: GUARD_FX, key: 'hurtHitStopSteps', min: 0, max: 12, step: 1 },
   { id: 'pyCounterTime', label: 'パリィ 反撃猶予(s)', target: PARRY, key: 'counterTime', min: 0, max: 2, step: 0.05 },
   { id: 'pyDamageMul', label: 'パリィ 反撃ダメージ倍率', target: PARRY, key: 'damageMul', min: 1, max: 5, step: 0.1 },
