@@ -1537,6 +1537,14 @@ try {
         if (!(a1.w1 / a1.w2 < b1.w1 / b1.w2 && a2.w1 / a2.w2 < b2.w1 / b2.w2)) errors.push(`PBI-56 コンボ段の加速（前半/後半）が greatswordWeight で強まらない ${JSON.stringify({ on: on.steps.map((x) => [x.w1, x.w2]), off: off.steps.map((x) => [x.w1, x.w2]) })}`);
         // 層 OFF・windup0/easeIn1 は S022 の段の値（1 段目 溜めなし・等速、2 段目 COMBO_CHAIN の溜め・加速）のまま
         if (b1.startTick !== zero.steps[0].startTick || b1.angles !== zero.steps[0].angles || b2.startTick !== zero.steps[1].startTick || b2.angles !== zero.steps[1].angles) errors.push(`PBI-56 greatswordWeight の値 0 で層 OFF（S022）と挙動が違う ${JSON.stringify({ off: off.steps.map((x) => x.startTick), zero: zero.steps.map((x) => x.startTick) })}`);
+        // PBI-56b: 段ごとの倍率スライダー（URL）。段 1 を重く・段 2 を 0/0 にすると、段 1 だけ遅れ・加速が増し、段 2 は層 OFF の段 2 と同じ。層 OFF なら倍率を変えても S022 のまま
+        const scaled = await chainRun('&greatswordStep1WindupScale=1.2&greatswordStep1EaseInScale=1.5&greatswordStep2WindupScale=0&greatswordStep2EaseInScale=0');
+        const scaledOff = await chainRun('&greatswordWeight=0&greatswordStep1WindupScale=1.2&greatswordStep1EaseInScale=1.5&greatswordStep2WindupScale=2&greatswordStep2EaseInScale=2');
+        console.log(`smoke: PBI-56b 段倍率 1段 1.2/1.5・2段 0/0: ${f(scaled)} | 層 OFF+倍率変更: ${f(scaledOff)}`);
+        const [c1, c2] = scaled.steps;
+        if (!(c1.startTick > a1.startTick && c1.w1 / c1.w2 < a1.w1 / a1.w2)) errors.push(`PBI-56b 1 段の倍率を上げても判定開始の遅れ・加速が増えない ${JSON.stringify({ def: [a1.startTick, a1.w1, a1.w2], scaled: [c1.startTick, c1.w1, c1.w2] })}`);
+        if (c2.startTick !== b2.startTick || c2.angles !== b2.angles) errors.push(`PBI-56b 2 段の倍率 0/0 で層 OFF の 2 段と違う ${JSON.stringify({ off: [b2.startTick, b2.w1, b2.w2], scaled: [c2.startTick, c2.w1, c2.w2] })}`);
+        if (scaledOff.steps.some((x, i) => x.startTick !== off.steps[i].startTick || x.angles !== off.steps[i].angles)) errors.push(`PBI-56b 層 OFF で段倍率が効いてしまう ${JSON.stringify({ off: off.steps.map((x) => x.startTick), scaledOff: scaledOff.steps.map((x) => x.startTick) })}`);
       }
       // PBI-38b: ハンマーの縦の叩きつけ。tick 固定（1/60 s）で combat.update を直接回して決定的に測る:
       // 前方の着弾点（プレイヤー相対）と当たった敵。敵 0 = 着弾点の上、敵 1 = 足元近く（前 0.8m）、敵 2 = 横（70°・2m）。他は遠く

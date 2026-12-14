@@ -489,7 +489,7 @@ export const COMBO_CHAIN = {
    * PBI-56: 大剣の段に掛ける振り始めの重さ（層 greatswordWeight が ON の時だけ。OFF = S022 の段の値のまま）。
    * 段 i（greatsword[i] と同じ並び）に GREATSWING の windup / windupBackDeg / easeIn を倍率で足す:
    * windup += GREATSWING.windup × windupScale、windupBackDeg += GREATSWING.windupBackDeg × windupScale、easeIn += (GREATSWING.easeIn − 1) × easeInScale。
-   * 2 段目を重く（倍率大きめ）。0/0 で S022 と同じ
+   * 2 段目を重く（倍率大きめ）。0/0 で S022 と同じ。スライダー greatswordStep{1,2}{Windup,EaseIn}Scale（PBI-56b、仮値）
    */
   greatswordWeight: [
     { windupScale: 0.4, easeInScale: 0.6 },
@@ -1533,6 +1533,11 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'swordFinishDuration', label: '剣 コンボ締めの時間(s)', target: COMBO_CHAIN.sword[2], key: 'duration', min: 0.15, max: 1, step: 0.01 },
   { id: 'greatswordHeavyWindup', label: '大剣 コンボ 2段の溜め(s)', target: COMBO_CHAIN.greatsword[1], key: 'windup', min: 0, max: 0.8, step: 0.01 },
   { id: 'greatswordHeavyDamage', label: '大剣 コンボ 2段のダメージ(倍)', target: COMBO_CHAIN.greatsword[1], key: 'damageScale', min: 1, max: 4, step: 0.1 },
+  // PBI-56b: 大剣コンボ段ごとの振り始めの重さの倍率（層 greatswordWeight ON の時だけ効く。0/0 で S022 の段のまま）
+  { id: 'greatswordStep1WindupScale', label: '大剣 コンボ 1段の溜め倍率', target: COMBO_CHAIN.greatswordWeight[0], key: 'windupScale', min: 0, max: 2, step: 0.05 },
+  { id: 'greatswordStep1EaseInScale', label: '大剣 コンボ 1段の加速倍率', target: COMBO_CHAIN.greatswordWeight[0], key: 'easeInScale', min: 0, max: 2, step: 0.05 },
+  { id: 'greatswordStep2WindupScale', label: '大剣 コンボ 2段の溜め倍率', target: COMBO_CHAIN.greatswordWeight[1], key: 'windupScale', min: 0, max: 2, step: 0.05 },
+  { id: 'greatswordStep2EaseInScale', label: '大剣 コンボ 2段の加速倍率', target: COMBO_CHAIN.greatswordWeight[1], key: 'easeInScale', min: 0, max: 2, step: 0.05 },
   { id: 'twinBladeLength', label: '二刀 刃の長さ', target: TWIN, key: 'length', min: 0.5, max: 1.6, step: 0.05 },
   { id: 'twinBladeWidth', label: '二刀 刃の幅', target: TWIN, key: 'width', min: 0.04, max: 0.4, step: 0.01 },
   { id: 'twinBladeHue', label: '二刀 刃の色相(度)', target: TWIN, key: 'hue', min: 0, max: 360, step: 5 },
