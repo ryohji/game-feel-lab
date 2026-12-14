@@ -266,6 +266,57 @@ try {
     console.log(`smoke: enemyAI attacked=${attacked} playerFlash=${pflash} interrupted=${interrupted.map((e) => e.id)}`);
     await ap.close();
   }
+  // PBI-41a: 層 playerHurt。?enemyAI=1 だけ（OFF）は S016 と同じ（発光だけ・動かない）。ON で被弾 tick・のけぞり・操作不能・無敵・HP を出力
+  {
+    const hp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    hp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(hurt): ${m.text()}`); });
+    hp.on('pageerror', (e) => errors.push(`pageerror(hurt): ${e.message}`));
+    const pos = () => hp.evaluate(() => ({ x: window.__player.position.x, z: window.__player.position.z }));
+    // OFF: 当たっても位置・傾き・入力はそのまま、HP 非表示。予兆中は threats() に判定の予定が出る
+    await hp.goto(`${pathToFileURL(html).href}?enemyAI=1`);
+    const p0 = await pos();
+    await hp.waitForFunction(() => window.__gfl.aiTelegraph > 0, null, { timeout: 6000, polling: 'raf' }).catch(() => {});
+    const th = await hp.evaluate(() => window.__ai.threats()[0] ?? null);
+    if (!th || th.phase !== 'telegraph' || !(th.startsIn > 0) || !(th.endsIn > th.startsIn) || !(th.reach > 0)) errors.push(`PBI-41a threats() が予兆の予定を返さない ${JSON.stringify(th)}`);
+    const offHit = await hp.waitForFunction(() => window.__gfl.playerHits > 0, null, { timeout: 6000, polling: 'raf' }).then(() => true, () => false);
+    await hp.waitForTimeout(300);
+    const off = await hp.evaluate(() => ({ ...window.__gfl, hpShown: document.querySelector('[data-ui="hp"]').style.display !== 'none' }));
+    const p1 = await pos();
+    if (!offHit) errors.push('PBI-41a playerHurt OFF で敵の攻撃が届かない（S016 と違う）');
+    if (off.hurtCount !== 0 || off.hurtPushed !== 0 || off.hurtLean !== 0 || off.hpShown || Math.hypot(p1.x - p0.x, p1.z - p0.z) > 1e-9) errors.push(`PBI-41a playerHurt OFF なのに被弾リアクションが出た ${JSON.stringify({ off: { c: off.hurtCount, p: off.hurtPushed, l: off.hurtLean, hp: off.hpShown }, p0, p1 })}`);
+    // ON: 被弾 tick を記録し、のけぞり（押し出し + 傾き）・操作不能（Space で振れない）・HP 減少
+    await hp.goto(`${pathToFileURL(html).href}?enemyAI=1&playerHurt=1`);
+    await hp.waitForFunction(() => window.__gfl.hurtCount > 0, null, { timeout: 6000, polling: 'raf' }).catch(() => {});
+    const h1 = await hp.evaluate(() => ({ ...window.__gfl, threat: window.__ai.threats().find((t) => t.phase === 'attack') ?? null, hpText: document.querySelector('[data-ui="hp"]').textContent }));
+    const q0 = await pos();
+    const sw0 = h1.swings;
+    await hp.keyboard.press('Space');
+    await hp.waitForTimeout(80);
+    const lean = await hp.evaluate(() => window.__gfl.hurtLean);
+    await hp.screenshot({ path: resolve(root, 'screenshots/smoke-player-hurt.png') });
+    const stunSw = await hp.evaluate(() => window.__gfl.swings);
+    // 操作不能と傾きが戻るのを待つ（別の敵の 2 回目が先に来たら打ち切り）
+    await hp.waitForFunction(() => (window.__gfl.hurtStunned === 0 && window.__gfl.hurtLean === 0) || window.__gfl.hurtCount > 1, null, { timeout: 2000, polling: 'raf' }).catch(() => {});
+    const q1 = await pos();
+    const h2 = await hp.evaluate(() => window.__gfl);
+    const moved = Math.hypot(q1.x - q0.x, q1.z - q0.z);
+    if (!(h1.hurtCount >= 1)) errors.push('PBI-41a playerHurt ON で敵の攻撃が当たってものけぞらない');
+    else {
+      if (!(h1.hurtTick > 0) || h1.hurtStunned !== 1 || h1.hurtInvuln !== 1) errors.push(`PBI-41a 被弾直後に操作不能/無敵になっていない ${JSON.stringify({ t: h1.hurtTick, s: h1.hurtStunned, i: h1.hurtInvuln })}`);
+      if (stunSw !== sw0) errors.push(`PBI-41a 操作不能中に攻撃が出た swings ${sw0} -> ${stunSw}`);
+      if (!(h2.hurtPushed > 0) || !(moved > 0)) errors.push(`PBI-41a のけぞりで押し出されない pushed=${h2.hurtPushed} moved=${moved}`);
+      if (!(lean > 0)) errors.push(`PBI-41a のけぞりの傾きが出ない lean=${lean}`);
+      if (!h1.hpText.includes('90/')) errors.push(`PBI-41a HP 表示が減らない ${h1.hpText}`);
+      if (h2.hurtCount === 1 && (h2.hurtStunned !== 0 || h2.hurtLean !== 0)) errors.push(`PBI-41a 操作不能/傾きが戻らない ${JSON.stringify({ s: h2.hurtStunned, l: h2.hurtLean })}`);
+    }
+    // 無敵の間は当たらない: 2 回目の被弾 tick は 1 回目から invulnTime 以上あと
+    await hp.waitForFunction(() => window.__gfl.hurtCount > 1, null, { timeout: 8000, polling: 'raf' }).catch(() => {});
+    const h3 = await hp.evaluate(() => ({ c: window.__gfl.hurtCount, t: window.__gfl.hurtTick }));
+    const invTicks = 0.9 * 60;
+    if (h3.c > 1 && h3.t - h1.hurtTick < invTicks - 1) errors.push(`PBI-41a 無敵中に再被弾した ticks ${h1.hurtTick} -> ${h3.t}`);
+    console.log(`smoke: playerHurt OFF hits=${off.playerHits} moved=0 | ON hurtTick=${h1.hurtTick} attack@tick threat=${h1.threat ? `${h1.threat.enemyId} reach=${h1.threat.reach} endsIn=${h1.threat.endsIn.toFixed(3)}` : 'none'} pushed=${h2.hurtPushed.toFixed(3)} moved=${moved.toFixed(3)} lean=${lean.toFixed(3)} stunSwings=${stunSw - sw0} hp="${h1.hpText}" 2nd hurtTick=${h3.t} (count=${h3.c}) | threat telegraph startsIn=${th ? th.startsIn.toFixed(3) : '-'}`);
+    await hp.close();
+  }
   // PBI-33c: URL のスライダー差分は今の武器の既定（layerDefaults）基準。何も触らなければ weapon だけ、1 本変えればその 1 本だけ。開き直すと同値で復元
   {
     const up = await browser.newPage({ viewport: { width: 960, height: 540 } });
@@ -1450,4 +1501,4 @@ if (errors.length) {
   errors.forEach((e) => console.error('  ' + e));
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png');

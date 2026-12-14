@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER, SWING, TWIN, URL_SHARE } from './tuning';
 import { startLoop } from './engine/loop';
-import { Input } from './engine/input';
+import { Input, type InputState } from './engine/input';
 import { Player } from './game/player';
 import { spawnEnemies } from './game/enemies';
 import { Combat } from './game/combat';
@@ -20,6 +20,7 @@ import { CameraZoom } from './game/cameraZoom';
 import { CameraView, createViewSwitcher } from './game/cameraView';
 import { EnemyAI } from './game/enemyAI';
 import { PlayerHitFlash } from './game/playerHitFlash';
+import { PlayerHurt } from './game/playerHurt';
 import { DamageNumbers } from './game/damageNumbers';
 import { ComboCounter } from './game/comboCounter';
 import { Shockwave } from './game/shockwave';
@@ -80,7 +81,7 @@ const enemyById = (id: string | null) => (id === null ? null : enemies.find((e) 
 Object.assign(window, { __tapAttack: tapAttack, __combat: combat });
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, attackFacing: 0, hitShape: '', weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0, bodyFacing: 0, turnTicks: -1, momentumSpeed: 0, momentumStep: 0 };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, attackFacing: 0, hitShape: '', weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0, bodyFacing: 0, turnTicks: -1, momentumSpeed: 0, momentumStep: 0, tick: 0, hurtCount: 0, hurtTick: -1, hurtStunned: 0, hurtInvuln: 0, hurtPushed: 0, hurtLean: 0, hp: 0 };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -102,11 +103,17 @@ const reaction = new HitReaction(enemies, (id) => (id === player.id ? player.pos
 // 攻撃が当たるとプレイヤーを短く発光させる（体力処理なし。剣は光らせない）
 const playerBody = player.root.children[0] as THREE.Mesh;
 const playerHitFlash = new PlayerHitFlash([playerBody.material as THREE.MeshStandardMaterial]);
+// 層 playerHurt（PBI-41a）: ON なら当たった時にのけぞり・点滅・操作不能・HP 表示。無敵中は当たらない。OFF = S016（発光だけ）
+const hurt = new PlayerHurt(player, app, playerBody);
+/** シミュレーション step の通し番号（被弾 tick の記録用） */
+let tick = 0;
 const ai = new EnemyAI(enemies, () => player.position, {
   isBusy: (id): boolean => reaction.isKnockedBack(id) || reaction.isStaggered(id),
-  onAttackHit: () => playerHitFlash.trigger(),
+  onAttackHit: (enemy) => { playerHitFlash.trigger(); hurt.hit(enemy.root.position, tick); },
+  canHit: (): boolean => !hurt.invulnerable,
 });
 (window as unknown as { __ai: typeof ai }).__ai = ai;
+Object.assign(window, { __hurt: hurt });
 // テスト用: 槍の突きが遠い敵に届くかを smoke で確かめる（向きと敵位置）
 Object.assign(window, { __player: player, __enemies: enemies });
 
@@ -143,7 +150,7 @@ const onOff = (on: boolean): string => (on ? URL_SHARE.on : URL_SHARE.off);
 createLayerPanel(app, [{
   id: 'enemyAI',
   label: () => (ai.enabled ? ENEMY_AI.labels.on : ENEMY_AI.labels.off),
-  onClick: () => { ai.toggle(); if (!ai.enabled) playerHitFlash.clear(); },
+  onClick: () => { ai.toggle(); if (!ai.enabled) { playerHitFlash.clear(); hurt.reset(); } },
   value: () => onOff(ai.enabled),
 }, ...hitFeedbackParts.ids().map((p) => ({
   id: p,
@@ -189,22 +196,28 @@ if (sheet) hud.avoid(sheet);
 (window as unknown as { __layers: typeof layers }).__layers = layers;
 (window as unknown as { __hitFeedbackParts: typeof hitFeedbackParts }).__hitFeedbackParts = hitFeedbackParts;
 
+/** 被弾の操作不能中（層 playerHurt）: 移動と新しい攻撃入力を捨てる。押し続け（attackHeld）は通す（溜めの離しで暴発させない） */
+const stunFilter = (s: InputState): InputState => (hurt.stunned ? { ...s, moveX: 0, moveY: 0, attackPressed: false, attackTarget: null } : s);
+
 startLoop({
   update: (dt) => {
     // ヒットストップ中: 'all' はシミュレーション全体を止める（入力も溜めたまま次の step へ）。
     // 'keepMove' はプレイヤー移動だけ進め、攻撃（斬撃）と敵は止める。攻撃入力は停止明けまで保留する。
+    tick++;
+    debug.tick = tick;
     if (hitStop.consume()) {
       // ヒットストップ中はコンボ猶予（ゲーム時間）を進めない
       debug.stoppedSteps++;
       if (hitStop.mode === 'all') return;
-      const s = input.poll();
+      const s = stunFilter(input.poll());
       player.update(dt, s);
       pendingAttack ||= s.attackPressed;
       if (s.attackPressed) pendingTarget = s.attackTarget;
       return;
     }
     combo.tickGame(dt, debug.freezeFx);
-    const state = input.poll();
+    const state = stunFilter(input.poll());
+    if (hurt.stunned) { pendingAttack = false; pendingTarget = null; }
     player.update(dt, state);
     if (state.attackPressed || pendingAttack) {
       const target = enemyById(state.attackPressed ? state.attackTarget : pendingTarget);
@@ -216,7 +229,14 @@ startLoop({
     combat.update(dt, state.attackHeld);
     shockwave.updateSim(dt);
     reaction.updateSim(dt);
+    hurt.updateSim(dt);
     ai.update(dt);
+    debug.hurtCount = hurt.count;
+    debug.hurtTick = hurt.lastTick;
+    debug.hurtStunned = hurt.stunned ? 1 : 0;
+    debug.hurtInvuln = hurt.invulnerable ? 1 : 0;
+    debug.hurtPushed = hurt.maxTraveled;
+    debug.hp = hurt.on ? hurt.hp : 0;
     debug.aiApproach = ai.count('approach');
     debug.aiTelegraph = ai.count('telegraph');
     debug.aiAttack = ai.count('attack');
@@ -258,6 +278,8 @@ startLoop({
     debug.flashing = reaction.flashing;
     playerHitFlash.update(realDt, debug.freezeFx);
     debug.playerFlashing = playerHitFlash.active ? 1 : 0;
+    hurt.updateFx(realDt, debug.freezeFx);
+    debug.hurtLean = hurt.lean;
     shockwave.removeCamera(camera);
     view.update(realDt);
     shake.update(realDt);

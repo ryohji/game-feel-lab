@@ -1,12 +1,33 @@
 // 敵の簡易 AI（PBI-13a/13b）: 接近 → 停止距離で止まって予兆 → 攻撃 → 硬直。既定 OFF（OFF = S005 までの静止した敵）。
 // 状態機械: idle（次の判断待ち・攻撃後の硬直） / approach（接近） / telegraph（攻撃予兆） / attack（攻撃の持続）。
 // ノックバック・よろめき中（hooks.isBusy）は AI が動かさず、予兆/攻撃を中断して idle へ（斬って押し返すと攻撃が潰れる）。
-// 攻撃の持続中にプレイヤーが attackReach 以内なら 1 回だけ onAttackHit を呼ぶ（体力処理なし）。
+// 攻撃の持続中にプレイヤーが attackReach 以内なら 1 回だけ onAttackHit を呼ぶ（体力処理なし）。判定の予定は threats() で公開（PBI-41a）。
 import * as THREE from 'three';
 import { ENEMY_AI } from '../tuning';
 import type { Enemy } from './enemies';
 
 export type AiStateName = 'idle' | 'approach' | 'telegraph' | 'attack';
+
+/**
+ * 敵の攻撃判定の予定（PBI-41a）。回避/パリィ/ガード（PBI-41b〜45）が「いつ・どこに」当たるかを参照するための読み取り専用の情報。
+ * 判定は「攻撃の持続中、敵中心からの水平距離 reach 以内にプレイヤー中心があれば 1 回当たる」円。
+ */
+export interface EnemyThreat {
+  enemyId: string;
+  /** telegraph = 予兆中（まだ当たらない）、attack = 判定が出ている */
+  phase: 'telegraph' | 'attack';
+  /** 判定の中心（敵の位置。ワールド x/z） */
+  x: number;
+  z: number;
+  /** 判定の半径 (m)（ENEMY_AI.attackReach） */
+  reach: number;
+  /** 判定が出るまでの残り時間 (s)。attack 中は 0 */
+  startsIn: number;
+  /** 判定が消えるまでの残り時間 (s) */
+  endsIn: number;
+  /** この攻撃がもう当たったか（1 攻撃 1 ヒット） */
+  landed: boolean;
+}
 
 interface AiState {
   enemy: Enemy;
@@ -31,6 +52,8 @@ export interface EnemyAiHooks {
   onTelegraphEnd?: (enemy: Enemy) => void;
   /** 攻撃がプレイヤーに当たった瞬間に呼ばれる（1 攻撃につき 1 回） */
   onAttackHit?: (enemy: Enemy) => void;
+  /** 当たる直前に呼ばれ、false なら今回の tick は当てない（無敵・回避用。持続中は毎 tick 再判定。省略 = 常に当たる） */
+  canHit?: (enemy: Enemy) => boolean;
 }
 
 export class EnemyAI {
@@ -73,6 +96,20 @@ export class EnemyAI {
   /** その敵が攻撃を出した回数 */
   attacksOf(id: string): number {
     return this.states.get(id)?.attacks ?? 0;
+  }
+
+  /** 予兆中・攻撃中の敵の攻撃判定の予定（AI OFF なら空） */
+  threats(): EnemyThreat[] {
+    const out: EnemyThreat[] = [];
+    if (!this.enabled) return out;
+    this.states.forEach((s) => {
+      if (s.state !== 'telegraph' && s.state !== 'attack') return;
+      const p = s.enemy.root.position;
+      const startsIn = s.state === 'telegraph' ? Math.max(0, ENEMY_AI.telegraphTime - s.t) : 0;
+      const endsIn = s.state === 'telegraph' ? startsIn + ENEMY_AI.attackDuration : Math.max(0, ENEMY_AI.attackDuration - s.t);
+      out.push({ enemyId: s.enemy.id, phase: s.state, x: p.x, z: p.z, reach: ENEMY_AI.attackReach, startsIn, endsIn, landed: s.landed });
+    });
+    return out;
   }
 
   /** 行動（予兆・攻撃を含む）を中断して idle へ（被弾・よろめき用） */
@@ -140,6 +177,7 @@ export class EnemyAI {
   /** 攻撃の持続中、届く距離にいれば 1 回だけ当てる */
   private tryLand(s: AiState, dist: number): void {
     if (s.landed || dist > ENEMY_AI.attackReach) return;
+    if (this.hooks.canHit && !this.hooks.canHit(s.enemy)) return;
     s.landed = true;
     this.playerHits++;
     this.hooks.onAttackHit?.(s.enemy);

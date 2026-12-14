@@ -377,6 +377,8 @@ export const LAYERS = [
   { id: 'momentumLink', label: '移動と攻撃の結びつき', defaultOn: false },
   /** ソフトエイム（PBI-39）: 攻撃開始時に向きから ±SOFT_AIM.angleDeg・range 内の敵へ向きを吸着（strength で補間）。狙う敵は重み付きスコア（タップ > 直前に当てた敵 > 当てやすさ）。全体の既定は OFF、槍に切り替えると ON（SPEAR_MOVES.layerOn）。OFF = 補正 0（39b/39c のまま） */
   { id: 'softAim', label: 'ソフトエイム', defaultOn: false },
+  /** プレイヤーの被弾（PBI-41a）: 敵 AI の攻撃が当たるとのけぞり・点滅・短い操作不能・HP 表示（体力処理なし）。OFF = S016（発光だけで当たらない）。敵 AI ON の時だけ意味がある */
+  { id: 'playerHurt', label: 'プレイヤー被弾', defaultOn: false },
 ] as const;
 
 /**
@@ -907,6 +909,33 @@ export const PLAYER_HIT = {
   intensity: 1.4,
 };
 
+/** プレイヤーの被弾リアクション（PBI-41a。層 playerHurt）。HP は表示だけ（0 で最大へ戻る。ゲームオーバーなし） */
+export const PLAYER_HURT = {
+  /** 操作不能の時間 (s)。この間は移動・攻撃入力を受け付けない（溜めた攻撃入力も捨てる）。スライダー hurtStun */
+  stunTime: 0.35,
+  /** 無敵の時間 (s)（被弾の瞬間から数える）。この間は敵の攻撃が当たらず、体が点滅する。スライダー hurtInvuln */
+  invulnTime: 0.9,
+  /** のけぞりの押し出し初速 (m/s)。敵から離れる向き。スライダー hurtKnockSpeed */
+  knockbackSpeed: 7,
+  /** 押し出しの最大距離 (m)。スライダー hurtKnockDist */
+  knockbackDistance: 0.6,
+  /** 押し出し速度の減衰（1/s。指数減衰） */
+  knockbackDecay: 12,
+  /** のけぞりの傾き（rad。敵から離れる向きへ体を倒す）。スライダー hurtLeanAngle */
+  leanAngle: 0.45,
+  /** 傾きが戻るまでの時間 (s)。操作不能の間に戻す想定 */
+  leanTime: 0.3,
+  /** 点滅の周波数 (Hz)（無敵の間、体の表示を切り替える） */
+  blinkHz: 14,
+  /** HP 表示（体力処理なし。被弾で減り、0 になったら最大へ戻る） */
+  maxHp: 100,
+  damage: 10,
+  hpLabel: 'HP',
+  hpFont: 'bold 13px monospace',
+  hpColor: '#fca5a5',
+  hpTop: '8px',
+};
+
 /** 調整値スライダー（フィール層パネルの折りたたみ内）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
 export interface TuningSliderDef {
   id: string;
@@ -929,6 +958,11 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'aiAttackReach', label: '敵 攻撃の届く距離', target: ENEMY_AI, key: 'attackReach', min: 0.5, max: 4, step: 0.05 },
   { id: 'aiAttackDuration', label: '敵 攻撃の持続(s)', target: ENEMY_AI, key: 'attackDuration', min: 0.05, max: 1, step: 0.05 },
   { id: 'aiRecoverTime', label: '敵 攻撃後の硬直(s)', target: ENEMY_AI, key: 'recoverTime', min: 0, max: 3, step: 0.05 },
+  { id: 'hurtStun', label: '被弾 操作不能(s)', target: PLAYER_HURT, key: 'stunTime', min: 0, max: 1.5, step: 0.05 },
+  { id: 'hurtInvuln', label: '被弾 無敵(s)', target: PLAYER_HURT, key: 'invulnTime', min: 0, max: 3, step: 0.05 },
+  { id: 'hurtKnockSpeed', label: '被弾 のけぞり初速', target: PLAYER_HURT, key: 'knockbackSpeed', min: 0, max: 20, step: 0.5 },
+  { id: 'hurtKnockDist', label: '被弾 のけぞり距離(m)', target: PLAYER_HURT, key: 'knockbackDistance', min: 0, max: 3, step: 0.05 },
+  { id: 'hurtLeanAngle', label: '被弾 傾き(rad)', target: PLAYER_HURT, key: 'leanAngle', min: 0, max: 1.2, step: 0.05 },
   { id: 'squashAmount', label: 'スクワッシュ量', target: SQUASH, key: 'amount', min: 0, max: 0.8, step: 0.02 },
   { id: 'staggerAngle', label: 'よろめき角度(rad)', target: STAGGER, key: 'angle', min: 0, max: 1, step: 0.01 },
   { id: 'shakeTrauma', label: 'シェイク加算/ヒット', target: CAMERA_SHAKE, key: 'traumaPerHit', min: 0, max: 1, step: 0.05 },
