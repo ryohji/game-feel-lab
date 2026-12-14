@@ -406,6 +406,43 @@ export const SPEAR_MOVES = {
   layerOn: { holdMoves: true, softAim: true } as Partial<Record<LayerId, boolean>>,
 };
 
+/** 鞭（PBI-17a1）の見た目（仮。見せ方は後続 PBI）: 細く長い */
+export const WHIP = {
+  color: 0x9a5b34,
+  length: 3.8,
+  width: 0.05,
+  thickness: 0.05,
+  handleOffset: 0.3,
+  height: 0.8,
+};
+
+/**
+ * 鞭の払い（PBI-17a1。hitShape 'whip'）: 向きを中心にした広い扇を、根元から先端へしなって遅れて掃く（先端ほど遅れて当たる）。
+ * 先端の遅れ = lag × duration 秒。スライダー whipArcDeg / whipRadius / whipLag / whipDuration（URL も同じ id）
+ */
+export const WHIP_SWING = {
+  /** 振りの所要時間（秒。先端が掃き切るまで） */
+  duration: 0.5,
+  /** 払う角度（度）。向きを中心に左右へ半分ずつ */
+  arcDeg: 200,
+  /** 判定の半径（先端まで）。剣 SWING.radius(2.4)・槍の払い(3.2) より広い */
+  radius: 4.6,
+  /** 遅れのない根元の半径 */
+  inner: 0.8,
+  /** 先端の遅れ（所要時間に対する割合、0..maxLag） */
+  lag: 0.4,
+  /** 遅れの上限（1 だと根元が掃けない） */
+  maxLag: 0.9,
+  /** 見た目（仮）の鞭を置く角度 = 根元から先端までのこの割合の点が掃いた角度 */
+  visualFraction: 0.5,
+  /** 振りの加速カーブの指数（1 = 等速） */
+  easeIn: 1,
+  recovery: 0.25,
+  damage: 1,
+  /** 切替時に適用する調整値（仮: なし = tuning.ts の初期値） */
+  layerDefaults: {} as Record<string, number>,
+};
+
 /**
  * 槍の退き・キャンセル（PBI-14b）。LAYERS の 'spearStep' が ON の時だけ効く（OFF = 14a と同じ挙動）。
  * 突きの後に後方へ短く退き、硬直の終わり際（cancelWindow）に先行入力があれば次の段を前倒しで出す。
@@ -1735,6 +1772,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'spearBackDist', label: '槍 退く距離', target: SPEAR_STEP, key: 'backstepDistance', min: 0, max: 2.5, step: 0.05 },
   { id: 'spearLength', label: '槍 突きの判定長さ', target: SPEAR_MOVES.thrust, key: 'length', min: 1.5, max: 7, step: 0.1 },
   { id: 'spearSweepDeg', label: '槍 払いの扇角(度)', target: SPEAR_MOVES.sweep, key: 'arcDeg', min: 30, max: 360, step: 5 },
+  { id: 'whipArcDeg', label: '鞭 払いの扇角(度)', target: WHIP_SWING, key: 'arcDeg', min: 30, max: 360, step: 5 },
+  { id: 'whipRadius', label: '鞭 届く範囲(m)', target: WHIP_SWING, key: 'radius', min: 1.5, max: 8, step: 0.1 },
+  { id: 'whipLag', label: '鞭 しなりの遅れ(割合)', target: WHIP_SWING, key: 'lag', min: 0, max: 0.9, step: 0.05 },
+  { id: 'whipDuration', label: '鞭 払いの時間(s)', target: WHIP_SWING, key: 'duration', min: 0.15, max: 1.5, step: 0.05 },
   { id: 'spearThrustRecovery', label: '槍 突きの硬直(s)', target: SPEAR_MOVES.thrust, key: 'recovery', min: 0, max: 0.6, step: 0.01 },
   { id: 'spearSweepRecovery', label: '槍 払いの硬直(s)', target: SPEAR_MOVES.sweep, key: 'recovery', min: 0, max: 0.8, step: 0.01 },
   { id: 'greatswordWindup', label: '大剣 予備動作(s)', target: GREATSWING, key: 'windup', min: 0, max: 0.8, step: 0.01 },

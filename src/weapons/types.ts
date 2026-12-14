@@ -62,7 +62,20 @@ export interface CircleHitShape {
   forward: number;
   radius: number;
 }
-export type WeaponHitShape = ArcHitShape | LineHitShape | CircleHitShape;
+/**
+ * 鞭の払い（PBI-17a1）: プレイヤー中心の扇（半径 radius）だが、根元から先端へしなって遅れて届く。
+ * 距離 d の点の掃いた割合 = (経過割合 − lag × f) / (1 − lag) を 0..1 に丸めたもの（f = (d − inner)/(radius − inner) を 0..1 に丸めたもの）。
+ * 根元（inner 以内）は振りの (1 − lag) で掃き切り、先端は lag ぶん遅れて振り終わりちょうどに掃き切る。lag = 0 なら arc と同じ
+ */
+export interface WhipHitShape {
+  kind: 'whip';
+  radius: number;
+  /** 遅れのない根元の半径 */
+  inner: number;
+  /** 先端の遅れ（振りの所要時間に対する割合、0..<1） */
+  lag: number;
+}
+export type WeaponHitShape = ArcHitShape | LineHitShape | CircleHitShape | WhipHitShape;
 
 /** 連携の 1 段（突き→払い 等） */
 export interface AttackStep {

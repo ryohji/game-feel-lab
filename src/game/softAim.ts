@@ -47,7 +47,8 @@ export interface AimContext {
 /** 向き facing の段 step の判定形状（伸び切り・掃き切り）に、数学平面の相対位置 (ux, uy) が入るか */
 function inShape(step: AttackStep, facing: number, ux: number, uy: number): boolean {
   const shape = step.hitShape;
-  if (shape.kind === 'arc') {
+  // 鞭（PBI-17a1）も振り終わりには扇全体を掃くので、当てやすさは扇で見る
+  if (shape.kind === 'arc' || shape.kind === 'whip') {
     if (Math.hypot(ux, uy) > shape.radius) return false;
     const arc = step.motion.arc;
     // 逆向きの段（arc < 0。PBI-40a の返し）は掃き終えた側を起点にする

@@ -29,13 +29,17 @@ import type { WeaponDef } from '../weapons';
 import type { AttackStep, HoldMoves } from '../weapons/types';
 import { events } from '../engine/events';
 import { layers } from '../engine/layers';
-import { LUNGE, MOMENTUM, PLAYER, SOFT_AIM } from '../tuning';
+import { LUNGE, MOMENTUM, PLAYER, SOFT_AIM, WHIP_SWING } from '../tuning';
 import { angleDiff, chooseAimTarget, type AimScore } from './softAim';
 import type { ChainStepFeel } from '../weapons/types';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
 
 const TAU = Math.PI * 2;
+/** 鞭の見た目（仮）を置く距離の割合 */
+const WHIP_VISUAL_FRACTION = WHIP_SWING.visualFraction;
+/** 鞭の遅れの上限（1 だと根元が掃けない） */
+const WHIP_MAX_LAG = WHIP_SWING.maxLag;
 
 function stepsOf(w: WeaponDef): AttackStep[] {
   return w.chain?.steps ?? [{ motion: w.motion, hitShape: w.hitShape, damage: w.damage }];
@@ -481,7 +485,7 @@ export class Combat {
   /** 段の間合い（arc = 半径、line = 長さ。プレイヤー中心から） */
   private reachOf(step: AttackStep): number {
     const s = step.hitShape;
-    return s.kind === 'arc' ? s.radius : s.kind === 'circle' ? s.forward + s.radius : s.length;
+    return s.kind === 'arc' || s.kind === 'whip' ? s.radius : s.kind === 'circle' ? s.forward + s.radius : s.length;
   }
 
   /** 今の段が縦の叩きつけ（motion.kind 'slam'）か */
@@ -691,7 +695,8 @@ export class Combat {
       this.elapsed = Math.min(this.elapsed + dt, duration);
       const progress = this.elapsed / duration;
       const eased = Math.pow(progress, this.step.motion.easeIn ?? 1);
-      const swept = eased * arc;
+      // 鞭（PBI-17a1）は判定が距離ごとに遅れるので、見た目（仮）は中ほど（f = WHIP_VISUAL_FRACTION）の角度に置く
+      const swept = this.step.hitShape.kind === 'whip' ? this.whipSwept(WHIP_VISUAL_FRACTION) : eased * arc;
       this.player.swordPivot.rotation.y = this.startAngle + swept;
       if (this.slam) {
         const { raise = 0, land = 0 } = this.step.motion;
@@ -758,6 +763,19 @@ export class Combat {
     events.emit('impact', { attackerId: this.player.id, point, power: this.power });
   }
 
+  /**
+   * 鞭（PBI-17a1）: 根元からの距離の割合 f（0 = inner 以内、1 = 先端）の点が今までに掃いた角度。
+   * 局所の経過割合 = (経過割合 − lag × f) / (1 − lag) を 0..1 に丸め、easeIn を掛けて arc に掛ける（先端ほど遅れる）
+   */
+  private whipSwept(f: number): number {
+    const step = this.step;
+    if (!step || step.hitShape.kind !== 'whip') return 0;
+    const { duration, arc, easeIn = 1 } = step.motion;
+    const lag = Math.min(Math.max(step.hitShape.lag, 0), WHIP_MAX_LAG);
+    const local = Math.min(1, Math.max(0, (this.elapsed / duration - lag * f) / (1 - lag)));
+    return Math.pow(local, easeIn) * arc;
+  }
+
   /** 多段: 過ぎた拍は掃き切った扱いで判定してから記録を消し、今の拍はそこまで掃いた角度で判定する */
   private updateMultiHit(swept: number, count: number, period: number): void {
     const { duration, arc } = this.step!.motion;
@@ -790,6 +808,15 @@ export class Combat {
       } else if (shape.kind === 'circle') {
         // 叩きつけ: 向きに forward 先の着弾点からの距離が radius 以内
         if (Math.hypot(ux - shape.forward * cos, uy - shape.forward * sin) > shape.radius * scale) continue;
+      } else if (shape.kind === 'whip') {
+        // 鞭: 距離ごとに遅れた掃き角度（先端ほど遅い）の範囲に入れば当たる
+        const d = Math.hypot(ux, uy);
+        const r = shape.radius * scale;
+        if (d > r) continue;
+        const f = Math.min(1, Math.max(0, (d - shape.inner) / Math.max(r - shape.inner, Number.EPSILON)));
+        const sw = this.whipSwept(f);
+        const offset = (((Math.atan2(uy, ux) - base) % period) + period) % period;
+        if (offset > sw) continue;
       } else if (shape.kind === 'arc') {
         if (Math.hypot(ux, uy) > shape.radius * scale) continue;
         const a = Math.atan2(uy, ux);
