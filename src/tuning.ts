@@ -130,8 +130,8 @@ export const GREATSWING = {
   windup: 0.22,
   windupBackDeg: 30,
   easeIn: 2,
-  /** 大剣を持っている時の層の既定（PBI-16c と同じ仕組み）。振り始めの重さは大剣では既定 ON */
-  layerOn: { greatswordWeight: true } as Partial<Record<LayerId, boolean>>,
+  /** 大剣を持っている時の層の既定（PBI-16c と同じ仕組み）。振り始めの重さと連続コンボ（PBI-54）は大剣では既定 ON（剣は comboChain OFF のまま） */
+  layerOn: { greatswordWeight: true, comboChain: true } as Partial<Record<LayerId, boolean>>,
   /** 切替時に適用する調整値（TUNING_SLIDERS の id → 値）。重い手応え寄り */
   layerDefaults: { hitStopFirst: 6, knockbackSpeed: 10, shakeTrauma: 0.55 } as Record<string, number>,
 };
@@ -753,13 +753,22 @@ export const LAYER_PANEL = {
   /** 端まで何 px 以内なら「続きなし」としてフェードを消すか（小数スクロール位置の誤差よけ） */
   scrollEndSlackPx: 2,
   /**
-   * 防御系の層の 2 列目（PBI-52）: PC 幅（MOBILE_PANEL.maxWidth より広い）では、これらの層ボタンを層列の左にもう 1 列（開閉式のグループ）で並べる
-   * （960x540 で層列 13 件目以降の防御系が隠れないように）。スマホ幅は 1 列のまま（層 ▼ の中、従来の順）
+   * 層の開閉グループ（PBI-52 防御系 / PBI-54 武器系）: PC 幅（MOBILE_PANEL.maxWidth より広い）では、グループごとに層列の左へもう 1 列（先頭が開閉ボタン）。
+   * 並びは右から 層列 → 武器系 → 防御系。スマホ幅（390px）は 1 列のまま、層列の最後の層の後に同じ順（武器系 → 防御系）で開閉ボタン + 層を並べる。
+   * 既定は閉じる（画面右上の敵・タップ攻撃の領域を空け、960x540 で右の層列を画面内に収める）。option / panel は smoke が参照する data 属性
    */
-  defenseColumn: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx'] as readonly string[],
-  /** 2 列目の開閉ボタン（2 列目の先頭）。既定は閉じる（画面右上の敵・タップ攻撃の領域を空ける）。開くと防御系の層が縦に並ぶ */
-  defenseGroupLabels: { open: '防御系 ▲', closed: '防御系 ▼' },
-  defenseGroupDefaultOpen: false,
+  layerGroups: [
+    {
+      option: 'weaponGroup', panel: 'layersWeapon',
+      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim'] as readonly string[],
+      labels: { open: '武器系 ▲', closed: '武器系 ▼' }, defaultOpen: false,
+    },
+    {
+      option: 'defenseGroup', panel: 'layersDefense',
+      layers: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx'] as readonly string[],
+      labels: { open: '防御系 ▲', closed: '防御系 ▼' }, defaultOpen: false,
+    },
+  ],
 };
 
 export const HUD = {

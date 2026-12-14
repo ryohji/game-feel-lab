@@ -1296,7 +1296,8 @@ try {
     // 判定開始の遅れ（入力 → swing の tick 数）と、軌跡の角速度（振りの前半/後半の平均、度/s）
     {
       const measure = async (query) => {
-        await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword${query}`);
+        // PBI-54: 大剣は comboChain 既定 ON。振り始めの重さは 1 入力 1 回転（comboChain OFF）で測る
+        await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&comboChain=0${query}`);
         await wp.waitForFunction(() => window.__gfl?.weaponLength > 0, null, { timeout: 3000 }).catch(() => {});
         return wp.evaluate(() => {
           const dt = 1 / 60;
@@ -2001,7 +2002,12 @@ try {
       if (!(sOff.steps.length > 0 && sOff.steps.every((x) => x === 0) && sOff.arcs.every((x) => x === 360))) errors.push(`comboChain OFF の剣が S013（段 0・1 回転）でない ${JSON.stringify(sOff)}`);
       const gOn = await chainRun('weapon=greatsword&comboChain=1&hitFeedback=1', 2);
       if (gOn.steps.join() !== '0,1' || gOn.arcs.join() !== '180,360' || !(gOn.hits > 0)) errors.push(`大剣の連打で 横→重い回転 にならない ${JSON.stringify(gOn)}`);
-      const gOff = await chainRun('weapon=greatsword&hitFeedback=1', 2);
+      // PBI-54: 大剣は comboChain 既定 ON（layerOn）、剣は OFF のまま。OFF の大剣は URL で明示（comboChain=0）
+      const defOn = {};
+      for (const q of ['', '?weapon=greatsword']) { await wp.goto(`${pathToFileURL(html).href}${q}`); defOn[q || 'sword'] = await wp.evaluate(() => window.__layers.isOn('comboChain')); }
+      if (defOn.sword !== false || defOn['?weapon=greatsword'] !== true) errors.push(`PBI-54 comboChain の既定が 剣 OFF・大剣 ON でない ${JSON.stringify(defOn)}`);
+      console.log(`smoke: PBI-54 comboChain default ${JSON.stringify(defOn)}`);
+      const gOff = await chainRun('weapon=greatsword&comboChain=0&hitFeedback=1', 2);
       if (!(gOff.steps.length > 0 && gOff.steps.every((x) => x === 0) && gOff.arcs.every((x) => x === 360))) errors.push(`comboChain OFF の大剣が S013 でない ${JSON.stringify(gOff)}`);
       const sGap = await chainRun('comboChain=1', 0, 90);
       if (sGap.steps.join() !== '0,0') errors.push(`剣で間が空いても 1 段目に戻らない ${JSON.stringify(sGap)}`);
@@ -2067,24 +2073,26 @@ try {
     if (lay.list.bottom > lay.vh || lay.toggle.bottom > lay.vh) errors.push(`960x540 で層列・調整値ボタンが下端からはみ出す ${JSON.stringify(lay)}`);
     // PBI-33: はみ出す時は下端にフェード（スクロールの目印）。下端まで送るとフェードが上端に移る
     if (lay.scroll && lay.fade !== 'bottom') errors.push(`960x540 で層列がはみ出すのにスクロールの目印がない fade=${lay.fade}`);
-    // PBI-52 (3): 960x540 で防御系グループ（2 列目。既定は閉じる）を開くと、防御系の層が列のスクロールなしで全部見える。層ボタンごとに、画面内かつ自分の列の表示範囲内か
-    const grp0 = await hp.evaluate(() => { const b = document.querySelector('button[data-option="defenseGroup"]'); return { text: b.textContent, parryShown: document.querySelector('button[data-layer="parry"]').style.display !== 'none' }; });
-    await hp.click('button[data-option="defenseGroup"]');
-    const cols = await hp.evaluate(() => {
-      const vis = [...document.querySelectorAll('button[data-layer]')].map((b) => {
+    // PBI-52 (3) / PBI-54: 960x540 で武器系・防御系グループ（既定は閉じる）のどちらを開いても、開いたグループの層と右の層列の層が列のスクロールなしで全部見える
+    const grp0 = await hp.evaluate(() => ({ parryShown: document.querySelector('button[data-layer="parry"]').style.display !== 'none', comboShown: document.querySelector('button[data-layer="comboChain"]').style.display !== 'none' }));
+    const groupDefs = [
+      ['weaponGroup', 'layersWeapon', ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim']],
+      ['defenseGroup', 'layersDefense', ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx']],
+    ];
+    for (const [opt, panel, ids] of groupDefs) {
+      await hp.click(`button[data-option="${opt}"]`);
+      const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {
         const r = b.getBoundingClientRect(); const pr = b.parentElement.getBoundingClientRect();
-        return { id: b.dataset.layer, col: b.parentElement.dataset.panel, ok: r.top >= pr.top - 1 && r.bottom <= pr.bottom + 1 && r.bottom <= innerHeight && r.left >= 0 };
-      });
-      const d = document.querySelector('[data-panel="layersDefense"]').getBoundingClientRect();
-      return { vis, def: { left: Math.round(d.left), right: Math.round(d.right), bottom: Math.round(d.bottom) } };
-    });
-    const hidden = cols.vis.filter((v) => !v.ok).map((v) => v.id);
-    const defIds = ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx'];
-    const defBad = defIds.filter((id) => { const v = cols.vis.find((x) => x.id === id); return !v || !v.ok || v.col !== 'layersDefense'; });
-    if (defBad.length || grp0.parryShown) errors.push(`PBI-52 960x540 で防御系グループを開いても防御系の層が 2 列目に見えない/閉じていても出ている ${JSON.stringify({ grp0, defBad, cols })}`);
-    console.log(`smoke: PBI-52 960x540 defense group "${grp0.text}" closed (parry shown=${grp0.parryShown}) -> opened column=${JSON.stringify(cols.def)} visible ${cols.vis.length - hidden.length}/${cols.vis.length} (scroll-hidden: ${hidden.join(',') || 'none'}) -> screenshots/smoke-layers-pc-540.png`);
-    await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-pc-540.png') });
-    await hp.click('button[data-option="defenseGroup"]'); // 閉じて元の配置に戻す（以降の計測は従来どおり）
+        return { id: b.dataset.layer, col: b.parentElement.dataset.panel, shown: b.style.display !== 'none', ok: r.height > 0 && r.top >= pr.top - 1 && r.bottom <= pr.bottom + 1 && r.bottom <= innerHeight && r.left >= 0 };
+      }));
+      const want = cols.filter((v) => ids.includes(v.id) || v.col === 'layers');
+      const bad = want.filter((v) => !v.ok || (ids.includes(v.id) && v.col !== panel)).map((v) => v.id);
+      if (bad.length || grp0.parryShown || grp0.comboShown) errors.push(`PBI-54 960x540 で ${opt} を開いても層が全部映らない/閉じていても出ている ${JSON.stringify({ grp0, bad })}`);
+      console.log(`smoke: PBI-54 960x540 ${opt} opened: group visible ${want.filter((v) => ids.includes(v.id) && v.ok).length}/${ids.length}, right column visible ${want.filter((v) => v.col === 'layers' && v.ok).length}/${want.filter((v) => v.col === 'layers').length} (hidden: ${bad.join(',') || 'none'})`);
+      if (opt === 'defenseGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-pc-540.png') });
+      else await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-weapon-pc-540.png') });
+      await hp.click(`button[data-option="${opt}"]`); // 閉じて元の配置に戻す（以降の計測は従来どおり）
+    }
     if (lay.scroll) {
       const endFade = await hp.evaluate(async () => {
         const l = document.querySelector('[data-panel="layers"]'); l.scrollTop = l.scrollHeight;
