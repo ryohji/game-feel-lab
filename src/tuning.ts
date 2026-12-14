@@ -918,6 +918,8 @@ export const PLAYER_HIT = {
 
 /** プレイヤーの被弾リアクション（PBI-41a。層 playerHurt）。HP は表示だけ（0 で最大へ戻る。ゲームオーバーなし） */
 export const PLAYER_HURT = {
+  /** 振り途中（溜め・振り・硬直）に被弾したら、その step で攻撃を止める（PBI-49。Combat.cancel）。false = S017 と同じ（振りは続く） */
+  interruptSwing: true,
   /** 操作不能の時間 (s)。この間は移動・攻撃入力を受け付けない（溜めた攻撃入力も捨てる）。スライダー hurtStun */
   stunTime: 0.35,
   /** 無敵の時間 (s)（被弾の瞬間から数える）。この間は敵の攻撃が当たらず、体が点滅する。スライダー hurtInvuln */
@@ -949,6 +951,8 @@ export const DEFENSE = {
   holdThreshold: 0.18,
   /** 攻撃（段）の開始からこの秒数以降なら、防御入力で攻撃をキャンセルして防御へ移る。前なら防御入力を保留してこの時刻に移る。スライダー defCancel */
   attackCancelAfter: 0.12,
+  /** attackCancelAfter を tick 数（LOOP.fixedDt 単位、切り上げ）へ直す時の浮動小数の誤差の許容。0.15s → 9 tick が 10 tick にならないように（PBI-49） */
+  tickEpsilon: 1e-6,
   /** 攻撃中に保留した防御入力の寿命 (s)。キャンセル可能になる前に切れたら捨てる */
   defenseBuffer: 0.4,
   /** 防御中（回避/ガード/判定待ち）の攻撃入力を保持する秒数。防御が明けた時に残っていれば攻撃を出す。0 = 捨てる。スライダー defBuffer */
@@ -973,6 +977,20 @@ export const DEFENSE = {
     radius: '50%',
     zIndex: '5',
     labels: { idle: '防御', evade: '回避', guard: 'ガード' },
+    /** 押し続け中（タップか長押しかの判定待ち）にボタンの縁から満ちていく色。満ちたらガード（PBI-49） */
+    holdFill: 'rgba(56,189,248,0.85)',
+    /** ボタンの上の操作説明（タップ=回避・押し続け=ガード）。bottom はボタンの bottom + size + 余白 */
+    hint: {
+      text: 'タップ 回避\n長押し ガード',
+      font: 'bold 10px sans-serif',
+      lineHeight: '1.25',
+      color: '#e5e7eb',
+      bg: 'rgba(15,23,42,0.6)',
+      padding: '2px 4px',
+      radius: '4px',
+      right: '2px',
+      bottom: '100px',
+    },
   },
 };
 

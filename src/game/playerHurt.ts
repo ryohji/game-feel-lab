@@ -53,9 +53,9 @@ export class PlayerHurt {
     return this.on && this.invuln > 0;
   }
 
-  /** 敵の攻撃が当たった（from = 敵の位置、tick = 被弾した step 番号）。層 OFF なら何もしない */
-  hit(from: THREE.Vector3, tick: number): void {
-    if (!this.on) return;
+  /** 敵の攻撃が当たった（from = 敵の位置、tick = 被弾した step 番号）。層 OFF なら何もしない。のけぞりに入ったら true */
+  hit(from: THREE.Vector3, tick: number): boolean {
+    if (!this.on) return false;
     const p = this.player.position;
     let dx = p.x - from.x;
     let dz = p.z - from.z;
@@ -73,6 +73,7 @@ export class PlayerHurt {
     this.lastTick = tick;
     this.hp -= H.damage;
     if (this.hp <= 0) this.hp = H.maxHp;
+    return true;
   }
 
   updateSim(dt: number): void {

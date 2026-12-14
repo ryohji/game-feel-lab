@@ -317,6 +317,49 @@ try {
     console.log(`smoke: playerHurt OFF hits=${off.playerHits} moved=0 | ON hurtTick=${h1.hurtTick} attack@tick threat=${h1.threat ? `${h1.threat.enemyId} reach=${h1.threat.reach} endsIn=${h1.threat.endsIn.toFixed(3)}` : 'none'} pushed=${h2.hurtPushed.toFixed(3)} moved=${moved.toFixed(3)} lean=${lean.toFixed(3)} stunSwings=${stunSw - sw0} hp="${h1.hpText}" 2nd hurtTick=${h3.t} (count=${h3.c}) | threat telegraph startsIn=${th ? th.startsIn.toFixed(3) : '-'}`);
     await hp.close();
   }
+  // PBI-49 (1): 振り途中に被弾したら振りを止める（層 playerHurt ON）。被弾 tick と振り終了 tick が一致。OFF（S017）は振りが続く
+  {
+    const ip = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    ip.on('console', (m) => { if (m.type() === 'error') errors.push(`console(hurtSwing): ${m.text()}`); });
+    ip.on('pageerror', (e) => errors.push(`pageerror(hurtSwing): ${e.message}`));
+    // 予兆の終わり際（攻撃の開始 lead 秒前）に敵と逆向きで振り始め、被弾と振りの終わりの tick を返す
+    const run = (lead) => ip.evaluate((lead) => new Promise((res) => {
+      let fired = false; let hitTick = -1; const h0 = window.__gfl.playerHits; const t0 = performance.now();
+      const f = () => {
+        const g = window.__gfl;
+        if (!fired && !window.__combat.isSwinging) {
+          const t = window.__ai.threats().find((x) => x.phase === 'telegraph' && x.startsIn <= lead);
+          if (t) {
+            const p = window.__player.position;
+            window.__player.facing = Math.atan2(-(p.z - t.z), p.x - t.x); // 敵と逆向き（当てて相手の攻撃を止めないように）
+            window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+            window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
+            fired = true;
+          }
+        }
+        if (hitTick < 0 && g.playerHits > h0) hitTick = g.tick;
+        const done = hitTick >= 0 && !window.__combat.isSwinging;
+        if (done || performance.now() - t0 > 8000) return res({ hitTick, hurtTick: g.hurtTick, start: g.swingStartTick, end: g.swingEndTick, cancels: g.hurtCancels, fired, timeout: !done });
+        requestAnimationFrame(f);
+      };
+      f();
+    }), lead);
+    const tryRun = async (q) => {
+      let r = null;
+      for (let i = 0; i < 3; i++) {
+        await ip.goto(`${pathToFileURL(html).href}?enemyAI=1&${q}`);
+        r = await run(0.05);
+        if (r.fired && !r.timeout && r.start >= 0 && r.start <= r.hitTick) return r;
+      }
+      return r;
+    };
+    const on = await tryRun('playerHurt=1');
+    if (!on || on.cancels !== 1 || on.hurtTick !== on.end || !(on.start < on.hurtTick)) errors.push(`PBI-49 振り途中の被弾で振りが止まらない ${JSON.stringify(on)}`);
+    const off = await tryRun('playerHurt=0');
+    if (!off || off.cancels !== 0 || !(off.end > off.hitTick)) errors.push(`PBI-49 playerHurt OFF で振りが止まった（S017 と違う） ${JSON.stringify(off)}`);
+    console.log(`smoke: PBI-49 hurt interrupts swing ON start=${on?.start} hurtTick=${on?.hurtTick} swingEnd=${on?.end} cancels=${on?.cancels} | OFF start=${off?.start} hitTick~${off?.hitTick} swingEnd=${off?.end} (+${off ? off.end - off.hitTick : '-'} ticks)`);
+    await ip.close();
+  }
   // PBI-41b: 層 defense。OFF = 41a のみ（Shift+攻撃も通常の攻撃、ボタン非表示）。ON で回避/ガード・攻撃との排他（キャンセル可能時刻・攻撃バッファ）を状態遷移で出力
   {
     const DEF = { hold: 0.18, cancel: 0.15, buffer: 0.25, evade: 0.28 }; // URL で明示（src/tuning.ts DEFENSE の既定と同じ考え方）
@@ -375,6 +418,24 @@ try {
     const cancelTicks = atk && ev2 ? ev2.tick - atk.tick + 1 : -1;
     if (!atk || !ev2 || c1.sw !== c0.sw + 1 || c1.cx !== 1 || cMid.swinging) errors.push(`PBI-41b 攻撃中の防御入力でキャンセルされない ${JSON.stringify({ sw: [c0.sw, c1.sw], cx: c1.cx, swinging: cMid.swinging, cLog })}`);
     else if (cancelTicks < Math.round(DEF.cancel * 60) - 1) errors.push(`PBI-41b キャンセル可能時刻より前に防御へ移った ${cancelTicks} ticks < ${DEF.cancel * 60}`);
+    // PBI-49 (2): キャンセル tick を整数で比べる。振り始めの直後に防御（タップ）を入れ、10 回ともキャンセルが ceil(defCancel/fixedDt) tick 目
+    const wantTicks = Math.ceil(DEF.cancel * 60 - 1e-6);
+    const c10 = [];
+    for (let i = 0; i < 10; i++) {
+      await idle();
+      await dp.evaluate(() => new Promise((res) => {
+        const key = (type, shiftKey) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space', shiftKey }));
+        const s0 = window.__gfl.swings;
+        key('keydown', false); key('keyup', false);
+        const f = () => { if (window.__gfl.swings !== s0) { key('keydown', true); key('keyup', true); res(); } else requestAnimationFrame(f); };
+        f();
+      }));
+      await dp.waitForFunction(() => window.__gfl.defState === 'evade', null, { timeout: 1500, polling: 'raf' }).catch(() => {});
+      c10.push(await dp.evaluate(() => window.__gfl.defCancelTicks));
+    }
+    if (c10.some((t) => t !== wantTicks)) errors.push(`PBI-49 攻撃→防御のキャンセル tick がぶれる/調整値と違う ${JSON.stringify(c10)} want=${wantTicks}`);
+    console.log(`smoke: PBI-49 attack->evade cancel ticks x10 = ${c10.join(',')} (want ${wantTicks} = ceil(${DEF.cancel}s*60))`);
+    await idle();
     // 防御中の攻撃入力: ガード中に Space → 出さずにバッファ、離した直後に出す。バッファ寿命を過ぎたら出さない
     const d0 = await g();
     await dp.keyboard.down('Shift'); await dp.keyboard.down('Space');
@@ -427,6 +488,31 @@ try {
     await mp.waitForTimeout(100);
     const m1 = await mp.evaluate(() => ({ sw: window.__gfl.swings, ev: window.__gfl.evades, gd: window.__gfl.guards, st: window.__gfl.defState }));
     if (m1.ev !== m0.ev + 1 || m1.gd !== m0.gd + 1 || mMid !== 'guard' || m1.sw !== m0.sw || m1.st !== 'idle') errors.push(`PBI-41b スマホの防御ボタンで回避/ガードが出ない ${JSON.stringify({ m0, m1, mMid })}`);
+    // PBI-49 (3)(4): 防御ボタンの操作説明・押し続けの満ち表示、enemyAI ON で HP 表示が他の UI と重ならない
+    await mp.goto(`${pathToFileURL(html).href}?defense=1&enemyAI=1&playerHurt=1&${q}`);
+    await mp.waitForFunction(() => window.__gfl.hurtCount > 0, null, { timeout: 8000, polling: 'raf' }).catch(() => {});
+    const ui = await mp.evaluate(() => {
+      const rect = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }; };
+      const hpEl = document.querySelector('[data-ui="hp"]');
+      const hintEl = document.querySelector('[data-ui="defense-hint"]');
+      const vis = (el) => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0 && r.width > 0 && r.height > 0; };
+      const hit = (a, b) => a.x < b.r && b.x < a.r && a.y < b.b && b.y < a.b;
+      // 画面上の UI（ボタン・data-ui・data-option の見えている要素）と重なるか。画面全体を覆う層（canvas・空の入れ物）は除く
+      const others = [...document.querySelectorAll('button, [data-ui], [data-option]')].filter((el) => { const r = el.getBoundingClientRect(); return vis(el) && el.tagName !== 'CANVAS' && r.width * r.height < innerWidth * innerHeight * 0.5; });
+      const over = (target) => others.filter((el) => el !== target && !el.contains(target) && !target.contains(el) && hit(rect(target), rect(el))).map((el) => el.dataset.ui || el.dataset.option || el.textContent.slice(0, 12));
+      return { hp: rect(hpEl), hpText: hpEl.textContent, hpVisible: vis(hpEl), hint: rect(hintEl), hintText: hintEl.textContent, hintVisible: vis(hintEl), hpOver: over(hpEl), hintOver: over(hintEl) };
+    });
+    if (!ui.hpVisible || ui.hpOver.length || ui.hp.x < 0 || ui.hp.r > 390) errors.push(`PBI-49 390px・enemyAI ON で HP 表示が見えない/重なる ${JSON.stringify({ hp: ui.hp, over: ui.hpOver })}`);
+    if (!ui.hintVisible || ui.hintOver.length || !ui.hintText.includes('回避') || !ui.hintText.includes('ガード') || ui.hint.r > 390) errors.push(`PBI-49 防御ボタンの操作説明が見えない/重なる ${JSON.stringify({ hint: ui.hint, over: ui.hintOver, text: ui.hintText })}`);
+    await mp.screenshot({ path: resolve(root, 'screenshots/smoke-hp-defense-390.png') });
+    const box2 = await mp.locator(sel).boundingBox();
+    await mp.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2); await mp.mouse.down();
+    await mp.waitForTimeout(DEF.hold * 1000 * 0.5);
+    const fillMid = await mp.evaluate((s) => document.querySelector(s).style.background, sel);
+    await mp.screenshot({ path: resolve(root, 'screenshots/smoke-defense-hold-390.png') });
+    await mp.mouse.up();
+    if (!fillMid.includes('conic-gradient')) errors.push(`PBI-49 押し続け中の満ち表示が出ない ${fillMid}`);
+    console.log(`smoke: PBI-49 390 hp=${JSON.stringify(ui.hp)} "${ui.hpText}" over=[${ui.hpOver}] | hint=${JSON.stringify(ui.hint)} "${ui.hintText.replace('\n', ' / ')}" over=[${ui.hintOver}] | holdFill=${fillMid.includes('conic-gradient')} -> screenshots/smoke-hp-defense-390.png smoke-defense-hold-390.png`);
     console.log(`smoke: defense 390 btn=${JSON.stringify(box)} tap->evade=${m1.ev - m0.ev} hold->guard=${m1.gd - m0.gd} (${mMid}) swings+${m1.sw - m0.sw} -> screenshots/smoke-defense-390.png`);
     await mctx.close();
   }
@@ -1483,6 +1569,8 @@ try {
     console.log(`smoke: softAimScale lunge (spear 5.6m, softAim target) 1=${s1.d.toFixed(3)} 0.5=${sH.d.toFixed(3)} 0=${s0.d.toFixed(3)} (moved ${s0.moved.toFixed(3)}) | tap with 0=${t0.d.toFixed(3)} soft=${t0.soft}`);
     // 390px の ON/OFF スクショ 4 枚: softAim（槍・20° ずれた敵へ突きの途中）、momentumLink（右へ動きながら剣を振る途中。ON で体の向きの目印が見える）
     const sp = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const MOMENTUM_SHOT_TICKS = 10; // 振り始めからこの tick 数で止めて撮る（ON/OFF で同じ）
+    const momShots = [];
     sp.on('pageerror', (e) => errors.push(`pageerror(shots48): ${e.message}`));
     for (const on of [true, false]) {
       await sp.goto(`${pathToFileURL(html).href}?hitFeedback=1&weapon=spear&holdMoves=0&softAim=${on ? 1 : 0}`);
@@ -1500,19 +1588,36 @@ try {
       await sp.waitForFunction(() => window.__gfl.freezeFx, null, { timeout: 1000, polling: 'raf' }).catch(() => {});
       await sp.waitForTimeout(100);
       await sp.screenshot({ path: resolve(root, `screenshots/smoke-softaim-${on ? 'on' : 'off'}-390.png`) });
+      // PBI-49 (5): 移動中に振り、振り始めから同じ tick 数でシミュレーションを止めて撮る。踏み込みなしの位置に敵を目印として置き、距離を画面に出す
       await sp.goto(`${pathToFileURL(html).href}?hitFeedback=1&momentumLink=${on ? 1 : 0}`);
       await sp.waitForTimeout(600);
-      await sp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); window.__player.facing = 0; });
+      await sp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); window.__player.facing = 0; window.__enemies.forEach((e, i) => e.root.position.set(-30 - i * 2, 0, -30)); });
       await sp.keyboard.down('ArrowUp');
       await sp.waitForTimeout(150);
-      await sp.evaluate(() => { let n = 0; const f = () => { if (window.__gfl.trail > 0) n++; if (n >= 6) window.__gfl.freezeFx = true; else requestAnimationFrame(f); }; f(); }); // 剣の軌跡が伸びた途中で止める
+      await sp.evaluate((n) => { window.__gfl.pauseSwingTicks = n; }, MOMENTUM_SHOT_TICKS);
       await sp.keyboard.press('Space');
-      await sp.waitForFunction(() => window.__gfl.freezeFx, null, { timeout: 1000, polling: 'raf' }).catch(() => {});
-      await sp.waitForTimeout(100);
-      await sp.screenshot({ path: resolve(root, `screenshots/smoke-momentum-${on ? 'on' : 'off'}-390.png`) });
+      await sp.waitForFunction(() => window.__gfl.simPaused, null, { timeout: 1500, polling: 'raf' }).catch(() => {});
       await sp.keyboard.up('ArrowUp');
+      const mShot = await sp.evaluate((label) => {
+        const c = window.__combat; const p = window.__player.position; const f = c.attackFacing; const d = c.lastSurgeMoved;
+        // 踏み込みが無かった場合の位置（攻撃の向きの逆へ踏み込み分戻す）に目印
+        const side = 1.2; // 目印は横へずらして体と重ねない（奥行きの差 = 踏み込み）
+        window.__enemies[0].root.position.set(p.x - Math.cos(f) * d + Math.sin(f) * side, 0, p.z + Math.sin(f) * d + Math.cos(f) * side);
+        window.__gfl.freezeFx = true;
+        const tag = document.createElement('div');
+        tag.textContent = `momentumLink ${label}  振り始め +${window.__gfl.tick - window.__gfl.swingStartTick} tick  踏み込み ${d.toFixed(2)}m（横の敵 = 踏み込みなしの位置）`;
+        Object.assign(tag.style, { position: 'absolute', left: '8px', right: '8px', top: '20%', font: 'bold 14px sans-serif', color: '#fde68a', background: 'rgba(0,0,0,0.6)', padding: '4px', zIndex: '9' });
+        document.body.appendChild(tag);
+        return { tick: window.__gfl.tick - window.__gfl.swingStartTick, moved: d };
+      }, on ? 'ON' : 'OFF');
+      momShots.push({ on, ...mShot });
+      await sp.waitForTimeout(150);
+      await sp.screenshot({ path: resolve(root, `screenshots/smoke-momentum-${on ? 'on' : 'off'}-390.png`) });
     }
     await sp.close();
+    const [mOn, mOff] = momShots;
+    if (!mOn || !mOff || mOn.tick !== mOff.tick || !(mOn.moved > mOff.moved + 0.1)) errors.push(`PBI-49 momentum ON/OFF スクショが同じ tick で撮れていない/踏み込みの差がない ${JSON.stringify(momShots)}`);
+    console.log(`smoke: PBI-49 momentum shots same tick=+${mOn?.tick}/+${mOff?.tick} step ON=${mOn?.moved.toFixed(3)}m OFF=${mOff?.moved.toFixed(3)}m`);
     console.log('smoke: PBI-48 screenshots smoke-softaim-{on,off}-390.png smoke-momentum-{on,off}-390.png');
   }
   // スマホ幅・タッチ: 調整値パネルを閉じた状態/開いた状態で、右下タップで攻撃が出る（パネルがタップを吸わない）

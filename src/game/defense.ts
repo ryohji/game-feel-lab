@@ -1,11 +1,11 @@
 // 防御派生の共通土台（PBI-41b。層 defense）: プレイヤー状態 idle/attack/evade/guard/hurt と防御入力。
 // 防御入力（PC: Shift+攻撃キー、スマホ: 右下の防御ボタン）は、押し続けが DEFENSE.holdThreshold に達したらガード（離すまで）、
 // それより前に離したら回避（DEFENSE.evadeTime で evadeDistance 動く）。攻撃と防御は排他:
-// - 攻撃中の防御入力: 段の開始から attackCancelAfter 秒以降なら攻撃をキャンセルして防御へ。前なら保留（defenseBuffer 秒まで）して、その時刻に移る。
+// - 攻撃中の防御入力: 段の開始から attackCancelAfter 秒（tick 整数に切り上げて比べる。PBI-49）以降なら攻撃をキャンセルして防御へ。前なら保留（defenseBuffer 秒まで）して、その時刻に移る。
 // - 防御中（判定待ち含む）の攻撃入力: attackBuffer 秒だけ保持し、防御が明けた時に残っていれば出す。
 // 被弾の操作不能（playerHurt.stunned）中は hurt。防御を打ち切り、保留・バッファを捨てる。パリィ・回避の無敵は PBI-42〜45 でこの状態に乗せる。
 // 層 OFF では入力をそのまま通す（41a のみと同じ）。状態（idle/attack/hurt）だけは smoke 用に出す。
-import { DEFENSE as D, PLAYER } from '../tuning';
+import { DEFENSE as D, LOOP, PLAYER } from '../tuning';
 import { layers } from '../engine/layers';
 import type { InputState } from '../engine/input';
 import type { Combat } from './combat';
@@ -28,11 +28,13 @@ export class Defense {
   guards = 0;
   cancels = 0;
   bufferedAttacks = 0;
+  /** 直前のキャンセルが段の開始から何 tick 目だったか（smoke 用。-1 = なし） */
+  lastCancelTicks = -1;
   /** 防御入力の判定待ち（押してからの秒数。-1 = なし）と、判定待ち中に離したか */
   private reqAge = -1;
   private reqReleased = false;
-  /** 段の開始からの秒数（攻撃中だけ進む） */
-  private attackAge = 0;
+  /** 段の開始からの tick 数（攻撃中だけ進む。浮動小数の積み上げで 1 tick 遅れないよう整数で数える） */
+  private attackTicks = 0;
   private lastSwings = 0;
   /** 防御中の攻撃入力の残り寿命と狙い */
   private bufLeft = 0;
@@ -53,6 +55,17 @@ export class Defense {
     return this.state === 'evade' || this.state === 'guard';
   }
 
+  /** 攻撃キャンセルが可能になる tick 数（attackCancelAfter を LOOP.fixedDt で割って切り上げ） */
+  get cancelTicks(): number {
+    return Math.max(0, Math.ceil(D.attackCancelAfter / LOOP.fixedDt - D.tickEpsilon));
+  }
+
+  /** 押し続けの進み 0..1（判定待ち中だけ。1 でガード）。ボタンの表示用 */
+  get holdProgress(): number {
+    if (!this.on || this.reqAge < 0 || this.reqReleased || this.defending) return 0;
+    return Math.min(1, this.reqAge / Math.max(D.holdThreshold, Number.EPSILON));
+  }
+
   /** ヒットストップ中（keepMove）: 押した防御入力だけ覚え、回避中なら移動を止める */
   capture(s: InputState): InputState {
     if (!this.on) return s;
@@ -69,8 +82,8 @@ export class Defense {
       return s;
     }
     // 段の開始からの時間（連携の次の段でも数え直す）
-    if (this.combat.swings !== this.lastSwings) { this.lastSwings = this.combat.swings; this.attackAge = 0; }
-    this.attackAge = this.combat.isSwinging ? this.attackAge + dt : 0;
+    if (this.combat.swings !== this.lastSwings) { this.lastSwings = this.combat.swings; this.attackTicks = 0; }
+    this.attackTicks = this.combat.isSwinging ? this.attackTicks + 1 : 0;
 
     if (s.defensePressed && this.reqAge < 0 && !this.defending) { this.reqAge = 0; this.reqReleased = false; }
     if (this.reqAge >= 0) {
@@ -107,7 +120,7 @@ export class Defense {
 
     // 防御入力の保留・判定待ち
     if (this.reqAge >= 0) {
-      if (this.combat.isSwinging && this.attackAge < D.attackCancelAfter) {
+      if (this.combat.isSwinging && this.attackTicks < this.cancelTicks) {
         // まだキャンセルできない: 保留（寿命切れなら捨てる）。攻撃はそのまま続く
         if (this.reqAge > D.defenseBuffer) this.reqAge = -1;
         this.set('attack');
@@ -115,7 +128,7 @@ export class Defense {
       }
       const guard = !this.reqReleased && this.reqAge >= D.holdThreshold;
       if (this.reqReleased || guard) {
-        if (this.combat.isSwinging) { this.combat.cancel(); this.cancels++; }
+        if (this.combat.isSwinging) { this.combat.cancel(); this.cancels++; this.lastCancelTicks = this.attackTicks; }
         this.reqAge = -1;
         if (guard) this.startGuard();
         else this.startEvade(s);
@@ -194,7 +207,7 @@ export class Defense {
 }
 
 /** スマホの防御ボタン（右下）。層 defense ON の時だけ表示。ラベルは状態（防御/回避/ガード） */
-export function createDefenseButton(parent: HTMLElement): { el: HTMLButtonElement; update: (on: boolean, state: PlayerState) => void } {
+export function createDefenseButton(parent: HTMLElement): { el: HTMLButtonElement; update: (on: boolean, state: PlayerState, hold?: number) => void } {
   const b = D.button;
   const el = document.createElement('button');
   el.dataset.option = 'defense';
@@ -205,17 +218,31 @@ export function createDefenseButton(parent: HTMLElement): { el: HTMLButtonElemen
     touchAction: 'none', userSelect: 'none', webkitUserSelect: 'none', padding: '0', zIndex: b.zIndex,
   });
   parent.appendChild(el);
+  // 操作説明（PBI-49）: ボタンの上に「タップ 回避 / 長押し ガード」
+  const h = b.hint;
+  const hint = document.createElement('div');
+  hint.dataset.ui = 'defense-hint';
+  hint.textContent = h.text;
+  Object.assign(hint.style, {
+    position: 'absolute', right: h.right, bottom: h.bottom, font: h.font, lineHeight: h.lineHeight, color: h.color,
+    background: h.bg, padding: h.padding, borderRadius: h.radius, whiteSpace: 'pre', textAlign: 'center',
+    pointerEvents: 'none', display: 'none', zIndex: b.zIndex,
+  });
+  parent.appendChild(hint);
   let last = '';
   return {
     el,
-    update: (on, state) => {
-      const key = `${on}:${state}`;
+    update: (on, state, hold = 0) => {
+      // 押し続け中は縁から満ちる（1% 刻みで更新）
+      const fill = Math.round(Math.min(1, Math.max(0, hold)) * 100);
+      const key = `${on}:${state}:${fill}`;
       if (key === last) return;
       last = key;
       el.style.display = on ? 'block' : 'none';
+      hint.style.display = on ? 'block' : 'none';
       const active = state === 'evade' || state === 'guard';
       el.textContent = state === 'evade' ? b.labels.evade : state === 'guard' ? b.labels.guard : b.labels.idle;
-      el.style.background = active ? b.bgActive : b.bg;
+      el.style.background = active ? b.bgActive : fill > 0 ? `conic-gradient(${b.holdFill} ${fill}%, ${b.bg} ${fill}%)` : b.bg;
     },
   };
 }

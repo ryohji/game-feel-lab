@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, RENDER, SQUASH, STAGGER, SWING, TWIN, URL_SHARE } from './tuning';
+import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, PLAYER_HURT, RENDER, SQUASH, STAGGER, SWING, TWIN, URL_SHARE } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
 import { Player } from './game/player';
@@ -82,7 +82,7 @@ const enemyById = (id: string | null) => (id === null ? null : enemies.find((e) 
 Object.assign(window, { __tapAttack: tapAttack, __combat: combat });
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, attackFacing: 0, hitShape: '', weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0, bodyFacing: 0, turnTicks: -1, momentumSpeed: 0, momentumStep: 0, tick: 0, hurtCount: 0, hurtTick: -1, hurtStunned: 0, hurtInvuln: 0, hurtPushed: 0, hurtLean: 0, hp: 0, defState: 'idle', evades: 0, guards: 0, defCancels: 0, defBuffered: 0 };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, attackFacing: 0, hitShape: '', weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0, bodyFacing: 0, turnTicks: -1, momentumSpeed: 0, momentumStep: 0, tick: 0, hurtCount: 0, hurtTick: -1, hurtStunned: 0, hurtInvuln: 0, hurtPushed: 0, hurtLean: 0, hp: 0, defState: 'idle', evades: 0, guards: 0, defCancels: 0, defBuffered: 0, defCancelTicks: -1, swingStartTick: -1, swingEndTick: -1, hurtCancels: 0, pauseSwingTicks: 0, simPaused: false };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -108,9 +108,16 @@ const playerHitFlash = new PlayerHitFlash([playerBody.material as THREE.MeshStan
 const hurt = new PlayerHurt(player, app, playerBody);
 /** シミュレーション step の通し番号（被弾 tick の記録用） */
 let tick = 0;
+/** 振りの開始/終了 tick の記録用（smoke。PBI-49） */
+let wasSwinging = false;
+let lastSwingCount = 0;
 const ai = new EnemyAI(enemies, () => player.position, {
   isBusy: (id): boolean => reaction.isKnockedBack(id) || reaction.isStaggered(id),
-  onAttackHit: (enemy) => { playerHitFlash.trigger(); hurt.hit(enemy.root.position, tick); },
+  onAttackHit: (enemy) => {
+    playerHitFlash.trigger();
+    // PBI-49: のけぞりに入ったら振り途中の攻撃をその step で止める（層 playerHurt OFF なら hit は false で S017 と同じ）
+    if (hurt.hit(enemy.root.position, tick) && PLAYER_HURT.interruptSwing && combat.isSwinging) { combat.cancel(); debug.hurtCancels++; }
+  },
   canHit: (): boolean => !hurt.invulnerable,
 });
 (window as unknown as { __ai: typeof ai }).__ai = ai;
@@ -210,6 +217,8 @@ startLoop({
   update: (dt) => {
     // ヒットストップ中: 'all' はシミュレーション全体を止める（入力も溜めたまま次の step へ）。
     // 'keepMove' はプレイヤー移動だけ進め、攻撃（斬撃）と敵は止める。攻撃入力は停止明けまで保留する。
+    // smoke 撮影用: pauseSwingTicks > 0 なら振り始めからその tick 数でシミュレーションを止める（描画は続く）。既定 0 = 止めない
+    if (debug.simPaused) return;
     tick++;
     debug.tick = tick;
     if (hitStop.consume()) {
@@ -241,6 +250,11 @@ startLoop({
     reaction.updateSim(dt);
     hurt.updateSim(dt);
     ai.update(dt);
+    if (combat.swings !== lastSwingCount) { lastSwingCount = combat.swings; debug.swingStartTick = tick; }
+    if (wasSwinging && !combat.isSwinging) debug.swingEndTick = tick;
+    wasSwinging = combat.isSwinging;
+    if (debug.pauseSwingTicks > 0 && combat.isSwinging && tick - debug.swingStartTick >= debug.pauseSwingTicks) debug.simPaused = true;
+    debug.defCancelTicks = defense.lastCancelTicks;
     debug.hurtCount = hurt.count;
     debug.hurtTick = hurt.lastTick;
     debug.hurtStunned = hurt.stunned ? 1 : 0;
@@ -294,7 +308,7 @@ startLoop({
     playerHitFlash.update(realDt, debug.freezeFx);
     debug.playerFlashing = playerHitFlash.active ? 1 : 0;
     hurt.updateFx(realDt, debug.freezeFx);
-    defenseButton.update(defense.on, defense.state);
+    defenseButton.update(defense.on, defense.state, defense.holdProgress);
     debug.hurtLean = hurt.lean;
     shockwave.removeCamera(camera);
     view.update(realDt);
