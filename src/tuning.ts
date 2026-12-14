@@ -460,6 +460,16 @@ export const COMBO_CHAIN = {
     /** 2 段目（重い）: windup はスライダー greatswordHeavyWindup、damageScale はスライダー greatswordHeavyDamage */
     { arcDeg: 360, startOffsetDeg: 0, duration: 0.6, recovery: 0.35, radiusScale: 1.15, damageScale: 2, windup: 0.3, windupBackDeg: 45, easeIn: 2.2 },
   ],
+  /**
+   * PBI-56: 大剣の段に掛ける振り始めの重さ（層 greatswordWeight が ON の時だけ。OFF = S022 の段の値のまま）。
+   * 段 i（greatsword[i] と同じ並び）に GREATSWING の windup / windupBackDeg / easeIn を倍率で足す:
+   * windup += GREATSWING.windup × windupScale、windupBackDeg += GREATSWING.windupBackDeg × windupScale、easeIn += (GREATSWING.easeIn − 1) × easeInScale。
+   * 2 段目を重く（倍率大きめ）。0/0 で S022 と同じ
+   */
+  greatswordWeight: [
+    { windupScale: 0.4, easeInScale: 0.6 },
+    { windupScale: 0.6, easeInScale: 0.8 },
+  ],
 };
 
 /** 武器切替ボタン（PC・スマホ共通）。スマホ幅でもコンボ表示（左上）・層パネル（右上）・ボトムシート・右端の攻撃タップ領域と重ならない位置 */

@@ -1418,6 +1418,47 @@ try {
       if (!(heavy.w1 < heavy.w2)) errors.push(`PBI-38a 大剣の角速度が前半遅く後半速くない ${JSON.stringify(heavy)}`);
       if (zero.startTick !== off.startTick || zero.angles !== off.angles) errors.push(`PBI-38a windup 0・easeIn 1 で層 OFF（S013）と挙動が違う ${JSON.stringify({ zero, off })}`);
     }
+    // PBI-56: 大剣既定（comboChain ON）の 1・2 段目にも振り始めの重さ。段ごとに 判定開始の遅れ（入力 → swing の tick）と角速度 前半/後半（度/s）を tick 固定で測る
+    {
+      const chainRun = async (query) => {
+        await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&fixedClock=1${query}`);
+        await wp.waitForFunction(() => window.__gfl?.weaponLength > 0, null, { timeout: 3000 }).catch(() => {});
+        return wp.evaluate(() => {
+          const dt = 1 / 60; const deg = 180 / Math.PI;
+          const c = window.__combat; const pivot = window.__player.swordPivot;
+          if (window.__ai?.enabled) window.__ai.toggle();
+          c.cancel();
+          const out = [];
+          for (let k = 0; k < 2; k++) {
+            const s0 = c.swings;
+            c.tryStart(null);
+            const idx = c.stepIndex;
+            let startTick = s0 !== c.swings ? 0 : -1; let a0 = pivot.rotation.y; const angles = [];
+            for (let t = 1; t <= 300 && c.isSwinging; t++) {
+              c.update(dt);
+              if (startTick < 0 && c.swings !== s0) { startTick = t; a0 = pivot.rotation.y; }
+              else if (startTick >= 0 && pivot.visible && c.stepIndex === idx) angles.push(pivot.rotation.y - a0);
+            }
+            const n = angles.length; const half = Math.floor(n / 2);
+            const w1 = Math.abs((angles[half - 1] / half / dt) * deg); const w2 = Math.abs(((angles[n - 1] - angles[half - 1]) / (n - half) / dt) * deg);
+            out.push({ idx, startTick, n, w1: Math.round(w1), w2: Math.round(w2), angles: angles.map((a) => Math.round(a * 1e4) / 1e4).join() });
+          }
+          return { chain: !!window.__layers.isOn('comboChain'), steps: out };
+        });
+      };
+      const on = await chainRun('');
+      const off = await chainRun('&greatswordWeight=0');
+      const zero = await chainRun('&greatswordWindup=0&greatswordEaseIn=1&greatswordWindupBack=0');
+      const f = (r) => r.steps.map((x) => `段${x.idx + 1} 判定開始 ${x.startTick} tick 角速度 ${x.w1}/${x.w2}°/s`).join(' / ');
+      console.log(`smoke: PBI-56 大剣コンボ ON: ${f(on)} | greatswordWeight OFF: ${f(off)}`);
+      const [a1, a2] = on.steps; const [b1, b2] = off.steps;
+      if (!on.chain || a1.idx !== 0 || a2.idx !== 1 || b2.idx !== 1) errors.push(`PBI-56 大剣既定でコンボ 1→2 段に進まない ${JSON.stringify({ on: on.steps.map((x) => x.idx), off: off.steps.map((x) => x.idx) })}`);
+      if (!(a1.startTick > b1.startTick && a2.startTick > b2.startTick)) errors.push(`PBI-56 コンボ段の判定開始が greatswordWeight で遅れない ${JSON.stringify({ on: [a1.startTick, a2.startTick], off: [b1.startTick, b2.startTick] })}`);
+      if (!(a2.startTick - b2.startTick > a1.startTick - b1.startTick)) errors.push(`PBI-56 2 段目の溜めの増分が 1 段目より重くない ${JSON.stringify({ on: [a1.startTick, a2.startTick], off: [b1.startTick, b2.startTick] })}`);
+      if (!(a1.w1 / a1.w2 < b1.w1 / b1.w2 && a2.w1 / a2.w2 < b2.w1 / b2.w2)) errors.push(`PBI-56 コンボ段の加速（前半/後半）が greatswordWeight で強まらない ${JSON.stringify({ on: on.steps.map((x) => [x.w1, x.w2]), off: off.steps.map((x) => [x.w1, x.w2]) })}`);
+      // 層 OFF・windup0/easeIn1 は S022 の段の値（1 段目 溜めなし・等速、2 段目 COMBO_CHAIN の溜め・加速）のまま
+      if (b1.startTick !== zero.steps[0].startTick || b1.angles !== zero.steps[0].angles || b2.startTick !== zero.steps[1].startTick || b2.angles !== zero.steps[1].angles) errors.push(`PBI-56 greatswordWeight の値 0 で層 OFF（S022）と挙動が違う ${JSON.stringify({ off: off.steps.map((x) => x.startTick), zero: zero.steps.map((x) => x.startTick) })}`);
+    }
     // PBI-38b: ハンマーの縦の叩きつけ。tick 固定（1/60 s）で combat.update を直接回して決定的に測る:
     // 前方の着弾点（プレイヤー相対）と当たった敵。敵 0 = 着弾点の上、敵 1 = 足元近く（前 0.8m）、敵 2 = 横（70°・2m）。他は遠く
     {
@@ -2178,10 +2219,10 @@ try {
     if (lay.scroll && lay.fade !== 'bottom') errors.push(`960x540 で層列がはみ出すのにスクロールの目印がない fade=${lay.fade}`);
     // PBI-52 (3) / PBI-54: 960x540 で武器系・防御系グループ（既定は閉じる）のどちらを開いても、開いたグループの層と右の層列の層が列のスクロールなしで全部見える
     const grp0 = await hp.evaluate(() => ({ parryShown: document.querySelector('button[data-layer="parry"]').style.display !== 'none', comboShown: document.querySelector('button[data-layer="comboChain"]').style.display !== 'none' }));
-    const groupDefs = [
-      ['weaponGroup', 'layersWeapon', ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim']],
-      ['defenseGroup', 'layersDefense', ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx']],
-    ];
+    // PBI-56: 層リストは tuning の LAYER_PANEL.layerGroups（window.__layerGroups）から取る（武器系は hitStreak を含め 8 件）
+    const groupDefs = await hp.evaluate(() => (window.__layerGroups ?? []).map((g) => [g.option, g.panel, [...g.layers]]));
+    const wg = groupDefs.find(([o]) => o === 'weaponGroup');
+    if (!wg || wg[2].length !== 8 || !wg[2].includes('hitStreak')) errors.push(`PBI-56 武器系グループの層リストが tuning から 8 件（hitStreak 含む）取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {
       await hp.click(`button[data-option="${opt}"]`);
       const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {

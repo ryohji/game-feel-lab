@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE } from './tuning';
+import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
 import { Player } from './game/player';
@@ -216,6 +216,7 @@ let pendingAttack = false;
 let pendingTarget: string | null = null;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
 (window as unknown as { __smokeTicks: typeof SMOKE_TICKS }).__smokeTicks = SMOKE_TICKS; // PBI-55a: smoke の tick 送り
+(window as unknown as { __layerGroups: typeof LAYER_PANEL.layerGroups }).__layerGroups = LAYER_PANEL.layerGroups; // PBI-56: smoke のグループ検査が層リストを読む
 
 // フィール層トグル（テスト用に window.__layers も公開）。value は URL 共有用
 const onOff = (on: boolean): string => (on ? URL_SHARE.on : URL_SHARE.off);
