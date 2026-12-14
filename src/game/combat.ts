@@ -120,7 +120,16 @@ export class Combat {
   /** 直前のソフトエイム（smoke 用）: 補正前後の向き（度）・選んだ敵・候補のスコア。層 OFF/狙いなしなら aimed = false */
   lastSoftAim: { aimed: boolean; beforeDeg: number; afterDeg: number; target: string | null; scores: AimScore[] } = { aimed: false, beforeDeg: 0, afterDeg: 0, target: null, scores: [] };
 
+  /** パリィの反撃（PBI-43。層 parry）: 当てた敵ごとのダメージ倍率と、判定の形に関係なく当てるか。既定 = 倍率 1・形どおり */
+  damageScale: (enemyId: string) => number = () => 1;
+  forceHit: (enemyId: string) => boolean = () => false;
+
   constructor(private player: Player, private enemies: Enemy[]) {}
+
+  /** 今の段の倍率なしのダメージ（smoke 用。パリィ反撃の倍率の確認。PBI-43） */
+  get baseDamage(): number {
+    return this.step ? Math.max(1, Math.round(this.step.damage * this.power)) : 0;
+  }
 
   /** 今（または直前）の段の攻撃の向き（数学平面のラジアン。startOffset を除いた振り始めの向き） */
   get attackFacing(): number {
@@ -647,7 +656,9 @@ export class Combat {
       // 数学平面（x 右, y = 画面上 = -z）での相対位置
       const ux = e.root.position.x - p.x;
       const uy = -(e.root.position.z - p.z);
-      if (shape.kind === 'arc') {
+      if (this.forceHit(e.id)) {
+        // パリィの反撃は必ず当たる（層 parry）
+      } else if (shape.kind === 'arc') {
         if (Math.hypot(ux, uy) > shape.radius) continue;
         const a = Math.atan2(uy, ux);
         const offset = (((a - base) % period) + period) % period;
@@ -666,7 +677,7 @@ export class Combat {
         attackerId: this.player.id,
         targetId: e.id,
         point: { x, y, z },
-        damage: Math.max(1, Math.round(this.step.damage * this.power)),
+        damage: Math.max(1, Math.round(this.step.damage * this.power * this.damageScale(e.id))),
         power: this.chargedSwing ? this.power : undefined,
         momentum: this.momentumSpeed > 0 ? this.momentumSpeed / PLAYER.speed : undefined,
       });

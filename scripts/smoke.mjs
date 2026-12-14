@@ -795,6 +795,75 @@ try {
     console.log(`smoke: PBI-50 guardBounce shot @recv+${GSHOT} ON bounces=${gOn?.bounces} hits=${gOn?.hits} enemyKB=${gOn?.knock?.toFixed(2)}m | OFF bounces=${gOff?.bounces} hits=${gOff?.hits} enemyKB=${gOff?.knock?.toFixed(2)}m -> screenshots/smoke-guard-bounce-on.png smoke-guard-bounce-off.png`);
     await gp.close();
   }
+  // PBI-43: 層 parry。予兆中の敵へ向いて防御入力（押し続け）。押した時刻で分ける:
+  // 窓内（当たる 0.03〜0.12s 前）= パリィ（被弾なし・弾きなし）、窓外（0.3〜0.45s 前 = ガードが成立）= 弾き。parry/guardBounce OFF の窓内 = 41b（被弾）。
+  // 反撃: パリィ後にガードを離して攻撃 → 反撃の振りが当たり、ダメージ = 倍率なし × damageMul
+  {
+    const pp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    pp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(parry): ${m.text()}`); });
+    pp.on('pageerror', (e) => errors.push(`pageerror(parry): ${e.message}`));
+    const run = (arg) => pp.evaluate(({ lo, hi, mode }) => new Promise((res) => {
+      let t = null; let h0 = 0; let endAt = -1; let res0 = null; let atkAt = -1; let released = false;
+      const t0 = performance.now(); const pl = window.__player;
+      const key = (type, shiftKey) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space', shiftKey }));
+      const f = () => {
+        const g = window.__gfl; const p = pl.position;
+        if (!t) {
+          t = window.__ai.threats().find((x) => x.phase === 'telegraph' && x.startsIn <= hi && x.startsIn >= lo && Math.hypot(p.x - x.x, p.z - x.z) <= x.reach) || null;
+          if (t) {
+            h0 = g.playerHits;
+            window.__enemies.forEach((x, i) => { if (x.id !== t.enemyId) x.root.position.set(p.x + 40 + i * 5, x.root.position.y, p.z + 40); });
+            key('keydown', true);
+          }
+        } else {
+          const e = window.__enemies.find((x) => x.id === t.enemyId).root.position;
+          if (!res0) pl.facing = Math.atan2(-(e.z - p.z), e.x - p.x);
+          if (!res0 && (g.parries > 0 || g.bounces > 0 || g.playerHits > h0)) {
+            res0 = { id: t.enemyId, parries: g.parries, bounces: g.bounces, hits: g.playerHits - h0, lead: g.parryLead, win: g.parryWindow, tick: g.tick };
+            if (mode === 'shot') { g.simPaused = true; g.freezeFx = true; key('keyup', true); return res(res0); }
+            endAt = g.tick + 40;
+          }
+          if (res0 && mode === 'counter' && res0.parries > 0) {
+            // ガードが成立してから離す（判定待ちで離すと回避で離れてしまう）→ 攻撃
+            if (!released && g.defState === 'guard') { key('keyup', true); released = true; }
+            if (released && atkAt < 0 && g.defState === 'idle') { key('keydown', false); key('keyup', false); atkAt = g.tick; }
+            if (atkAt >= 0 && (g.counterHits > 0 || g.tick > atkAt + 60)) {
+              return res({ ...res0, counterSwings: g.counterSwings, counterHits: g.counterHits, dmg: g.lastHitDamage, base: g.lastHitBase, slow: g.parrySlowSteps, stopped: g.stoppedSteps, atkDelay: g.tick - res0.tick });
+            }
+          } else if (endAt >= 0 && g.tick >= endAt) { key('keyup', true); return res(res0); }
+        }
+        if (performance.now() - t0 > 12000) { key('keyup', true); return res({ fired: !!t, res0, timeout: true }); }
+        requestAnimationFrame(f);
+      };
+      f();
+    }), arg);
+    const tryRun = async (q, arg, ok) => {
+      let r = null;
+      for (let i = 0; i < 3; i++) {
+        await pp.goto(`${pathToFileURL(html).href}?enemyAI=1&defense=1&${q}`);
+        r = await run(arg);
+        if (!r.timeout && ok(r)) return r;
+      }
+      return r;
+    };
+    const IN = { lo: 0.03, hi: 0.12 };
+    const OUT = { lo: 0.3, hi: 0.45 };
+    const shot = await tryRun('parry=1&guardBounce=1', { ...IN, mode: 'shot' }, (r) => r.parries === 1);
+    await shotLabel(pp, `parry ON  窓 ${shot?.win} tick  押して ${shot?.lead} tick で当たる\nパリィ ${shot?.parries}  弾き ${shot?.bounces}  被弾 ${shot?.hits}`);
+    await pp.screenshot({ path: resolve(root, 'screenshots/smoke-parry.png') });
+    if (!shot || shot.timeout || shot.parries !== 1 || shot.bounces !== 0 || shot.hits !== 0 || !(shot.lead >= 0 && shot.lead <= shot.win)) errors.push(`PBI-43 窓内でパリィにならない ${JSON.stringify(shot)}`);
+    const ctr = await tryRun('parry=1&guardBounce=1', { ...IN, mode: 'counter' }, (r) => r.counterHits > 0);
+    const mul = await pp.evaluate(() => window.__tuning.get('pyDamageMul'));
+    if (!ctr || ctr.timeout || ctr.parries !== 1 || ctr.hits !== 0 || !(ctr.counterSwings >= 1) || !(ctr.counterHits >= 1) || ctr.dmg !== Math.max(1, Math.round(ctr.base * mul)) || !(ctr.dmg > ctr.base) || !(ctr.slow > 0)) errors.push(`PBI-43 パリィ後の反撃が当たらない/倍率が違う ${JSON.stringify(ctr)}`);
+    const out = await tryRun('parry=1&guardBounce=1', { ...OUT, mode: 'plain' }, (r) => r.bounces === 1);
+    if (!out || out.timeout || out.parries !== 0 || out.bounces !== 1 || out.hits !== 0) errors.push(`PBI-43 窓外（ガード成立後）で弾きにならない ${JSON.stringify(out)}`);
+    const off = await tryRun('parry=0&guardBounce=0', { ...IN, mode: 'plain' }, (r) => r.hits >= 1);
+    if (!off || off.timeout || off.parries !== 0 || off.bounces !== 0 || !(off.hits >= 1)) errors.push(`PBI-43 parry OFF の窓内で 41b と違う（被弾しない） ${JSON.stringify(off)}`);
+    const offG = await tryRun('parry=0&guardBounce=1', { ...OUT, mode: 'plain' }, (r) => r.bounces === 1);
+    if (!offG || offG.timeout || offG.parries !== 0 || offG.bounces !== 1) errors.push(`PBI-43 parry OFF で弾きが変わった ${JSON.stringify(offG)}`);
+    console.log(`smoke: PBI-43 parry window=${shot?.win} ticks | in-window lead=${shot?.lead} -> parry=${shot?.parries} bounce=${shot?.bounces} hits=${shot?.hits} | out-window -> parry=${out?.parries} bounce=${out?.bounces} hits=${out?.hits} | counter swings=${ctr?.counterSwings} hits=${ctr?.counterHits} dmg=${ctr?.dmg} (base ${ctr?.base} x${mul}) slowSteps=${ctr?.slow} | parry OFF in-window hits=${off?.hits} bounce=${off?.bounces} | parry OFF out-window bounce=${offG?.bounces} -> screenshots/smoke-parry.png`);
+    await pp.close();
+  }
   // PBI-33c: URL のスライダー差分は今の武器の既定（layerDefaults）基準。何も触らなければ weapon だけ、1 本変えればその 1 本だけ。開き直すと同値で復元
   {
     const up = await browser.newPage({ viewport: { width: 960, height: 540 } });

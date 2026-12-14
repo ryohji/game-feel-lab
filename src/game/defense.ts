@@ -33,6 +33,8 @@ export class Defense {
   /** 直前の防御入力の判定（押してから回避/ガードに決まるまでの step 数と結果。smoke 用。-1 / '' = なし） */
   lastJudgeTicks = -1;
   lastJudge: '' | 'evade' | 'guard' = '';
+  /** 直前に防御入力の判定待ちを始めた tick（-1 = なし。パリィの窓用。PBI-43） */
+  lastPressTick = -1;
   /** 防御入力の判定待ち（押してからの step 数。-1 = なし。浮動小数の積み上げで 1 tick ぶれないよう整数で数える。PBI-50）と、判定待ち中に離したか */
   private reqTicks = -1;
   private reqReleased = false;
@@ -98,7 +100,7 @@ export class Defense {
     if (this.combat.swings !== this.lastSwings) { this.lastSwings = this.combat.swings; this.attackTicks = 0; }
     this.attackTicks = this.combat.isSwinging ? this.attackTicks + 1 : 0;
 
-    if (s.defensePressed && this.reqTicks < 0 && !this.defending) { this.reqTicks = 0; this.reqReleased = false; }
+    if (s.defensePressed && this.reqTicks < 0 && !this.defending) { this.reqTicks = 0; this.reqReleased = false; this.lastPressTick = this.tickOf(); }
     if (this.reqTicks >= 0) {
       this.reqTicks++;
       if (!s.defenseHeld) this.reqReleased = true;

@@ -385,6 +385,8 @@ export const LAYERS = [
   { id: 'justEvade', label: 'ジャスト回避', defaultOn: false },
   /** 受けて弾く（PBI-44）: ガード中に正面（見た目より広い有効角）から受けると被弾せず（削りなし）、敵が大きくのけぞる（ノックバック + 硬直）+ 弾きのヒットストップ。層 defense ON の時だけ効く。OFF = 41b のガードのみ（ガード中も被弾） */
   { id: 'guardBounce', label: '受けて弾く', defaultOn: false },
+  /** いなして逆襲（PBI-43）: 敵の攻撃が当たる瞬間（PARRY の窓）に防御入力でパリィ → 被弾せず敵がよろめき、ヒットストップ + スロー、反撃猶予中の攻撃は敵へ吸着・必ず当たり・ダメージ倍率。層 defense ON の時だけ効く。guardBounce と両方 ON で窓内ならパリィ優先。OFF = 41b のガード（+ guardBounce）のみ */
+  { id: 'parry', label: 'いなして逆襲', defaultOn: false },
 ] as const;
 
 /**
@@ -1068,6 +1070,37 @@ export const GUARD_BOUNCE = {
   arc: { inner: 0.55, outer: 1.05, y: 0.03, color: 0x93c5fd, opacity: 0.28, flashOpacity: 0.85, flashTime: 0.18, segments: 24 },
 };
 
+/**
+ * いなして逆襲（PBI-43。層 parry。層 defense の防御入力に乗せる）。嘘はすべてここ:
+ * - 窓: 防御入力を押した tick から、敵の攻撃が当たる tick までが window + earlyExtra 秒以内（tick に切り上げ）ならパリィ。
+ *   earlyExtra が「当たる瞬間より手前に広げる」嘘。B-44: 弾き（guardBounce）は有効角内で常時、パリィは窓だけ。窓内ならパリィ優先。
+ * - 成功: 被弾なし。敵を押して enemyStun 秒よろめかせる（AI 停止）。ヒットストップ hitStopSteps → スロー（slowScale で slowTime 実時間 s。
+ *   step 数に直して数え、ヒットストップとの重なりは JUST_EVADE.pauseSlowOnHitStop / hitStopRealSpeed と同じ規則）。
+ * - 反撃: counterTime 秒（シミュレーション時間）以内に始めた振りは damageMul 倍。狙いはパリィした敵へ吸着（tryStart の target）、
+ *   その敵が magnetRange m 以内なら判定の形に関係なく必ず当たる。
+ */
+export const PARRY = {
+  /** 正直な窓 (s)。当たる tick から遡ってこの秒数以内に押していればパリィ。スライダー pyWindow */
+  window: 0.1,
+  /** 窓を当たる瞬間より手前に広げる嘘 (s)。スライダー pyEarly */
+  earlyExtra: 0.1,
+  /** パリィのヒットストップ (step)。スライダー pyHitStop */
+  hitStopSteps: 9,
+  /** スロー: 倍率と長さ（実時間 s）。スライダー pySlowScale */
+  slowScale: 0.3,
+  slowTime: 0.3,
+  /** 敵を押す初速 (m/s)・総移動の上限 (m)・よろめき (s) */
+  knockbackSpeed: 10,
+  knockbackDistance: 0.6,
+  enemyStun: 1.0,
+  /** 反撃猶予 (s)・反撃のダメージ倍率・必ず当たる距離 (m)。スライダー pyCounterTime / pyDamageMul */
+  counterTime: 0.8,
+  damageMul: 2.5,
+  magnetRange: 3.0,
+  /** 成功の輪（足元に広がる）: 色・不透明度・最大半径 (m)・寿命 (s)・高さ・分割数 */
+  ring: { color: 0xfde047, opacity: 0.9, radius: 1.8, life: 0.25, y: 0.04, segments: 32 },
+};
+
 /** 調整値スライダー（フィール層パネルの折りたたみ内）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
 export interface TuningSliderDef {
   id: string;
@@ -1104,6 +1137,12 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'gbAngleExtra', label: '弾き 有効角の上乗せ(度)', target: GUARD_BOUNCE, key: 'angleExtraDeg', min: 0, max: 90, step: 5 },
   { id: 'gbHitStop', label: '弾き ヒットストップ(step)', target: GUARD_BOUNCE, key: 'hitStopSteps', min: 0, max: 16, step: 1 },
   { id: 'gbKnockSpeed', label: '弾き 敵ノックバック速度', target: GUARD_BOUNCE, key: 'knockbackSpeed', min: 0, max: 40, step: 1 },
+  { id: 'pyWindow', label: 'パリィ 窓(s)', target: PARRY, key: 'window', min: 0, max: 0.4, step: 0.02 },
+  { id: 'pyEarly', label: 'パリィ 窓の手前上乗せ(s)', target: PARRY, key: 'earlyExtra', min: 0, max: 0.4, step: 0.02 },
+  { id: 'pyHitStop', label: 'パリィ ヒットストップ(step)', target: PARRY, key: 'hitStopSteps', min: 0, max: 20, step: 1 },
+  { id: 'pySlowScale', label: 'パリィ スロー倍率', target: PARRY, key: 'slowScale', min: 0.1, max: 1, step: 0.05 },
+  { id: 'pyCounterTime', label: 'パリィ 反撃猶予(s)', target: PARRY, key: 'counterTime', min: 0, max: 2, step: 0.05 },
+  { id: 'pyDamageMul', label: 'パリィ 反撃ダメージ倍率', target: PARRY, key: 'damageMul', min: 1, max: 5, step: 0.1 },
   { id: 'gbKnockDist', label: '弾き 敵ノックバック距離(m)', target: GUARD_BOUNCE, key: 'knockbackDistance', min: 0, max: 4, step: 0.1 },
   { id: 'hurtLeanAngle', label: '被弾 傾き(rad)', target: PLAYER_HURT, key: 'leanAngle', min: 0, max: 1.2, step: 0.05 },
   { id: 'squashAmount', label: 'スクワッシュ量', target: SQUASH, key: 'amount', min: 0, max: 0.8, step: 0.02 },
