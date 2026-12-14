@@ -34,6 +34,8 @@ export class Input {
   private attackQueued = false;
   private queuedTarget: string | null = null;
   private picker: TargetPicker | null = null;
+  /** 押下を別の入力（槍の突撃の地面長押し。PBI-46）が引き取るか。true なら攻撃/スティックにしない */
+  private groundClaim: ((e: PointerEvent) => boolean) | null = null;
   /** 防御入力を受け付けるか（層 defense。false なら Shift+攻撃も通常の攻撃） */
   private defenseOn: () => boolean = () => false;
   private defenseQueued = false;
@@ -59,6 +61,12 @@ export class Input {
 
   /** 敵の拾い上げを設定する（PBI-39b） */
   setPicker(fn: TargetPicker | null): void { this.picker = fn; }
+
+  /** 地面の押下を引き取る関数を設定する（PBI-46 層 spearCharge。敵の拾い上げより後に判定） */
+  setGroundClaim(fn: ((e: PointerEvent) => boolean) | null): void { this.groundClaim = fn; }
+
+  /** 攻撃を 1 回押したことにする（PBI-46: 地面の短いタップを離した時の通常の攻撃） */
+  queueAttack(): void { this.attackQueued = true; this.queuedTarget = null; }
 
   /** 防御入力の有効/無効を設定する（PBI-41b。層 defense） */
   setDefenseEnabled(fn: () => boolean): void { this.defenseOn = fn; }
@@ -134,6 +142,7 @@ export class Input {
       this.attackPointers.add(e.pointerId);
       return;
     }
+    if (this.groundClaim?.(e)) return;
     if (e.pointerType === 'mouse') return; // マウスはキーボード操作を想定
     const isLeft = e.clientX < window.innerWidth / 2;
     if (isLeft && this.stickId === null) {

@@ -610,6 +610,8 @@ export const LAYERS = [
   { id: 'hitStreak', label: '連続ヒットで強化', defaultOn: false },
   /** 受けの手応え（PBI-51）: 弾き・ジャスト回避・パリィ・吸収に火花/閃光（GUARD_FX）と効果音（SFX.guard。sfx 層も ON の時だけ鳴る）、実被弾にヒットストップ。OFF = S019 */
   { id: 'guardFx', label: '受けの手応え', defaultOn: false },
+  /** 槍の突撃（PBI-46）: 地面の長押し（スマホ: 右半分の攻撃域より上 / PC: 右クリック長押し = マウス位置 / キー SPEAR_CHARGE.key 長押し = 向き x 最大距離）で、その点へ突進し進路の敵を左右へ弾く（SPEAR_CHARGE）。槍だけ。OFF = S013（地面の長押しは従来の攻撃域どおり） */
+  { id: 'spearCharge', label: '槍 突撃', defaultOn: false },
 ] as const;
 
 /**
@@ -717,6 +719,48 @@ export const LUNGE = {
 };
 
 /** 短押し/長押し（PBI-37）。押した時間が threshold 秒未満で離せば短押し技、threshold に達したら長押し技（ハンマーは HAMMER_SWING.chargeMin を使う） */
+/**
+ * 槍の突撃（PBI-46。層 spearCharge。槍だけ）。地面を holdSec 押し続けると、押した地面の点へ speed で突進する（距離は maxDistance で頭打ち、
+ * minDistance 未満なら向き x minDistance）。点が取れない時（キー key の長押し・地面に当たらない）は向き x maxDistance。
+ * 進路の敵（突進の向きに前 hitFront / 後ろ hitBack・横 hitHalfWidth 以内。1 回の突撃で 1 体 1 回）を、進路のどちら側にいるかで左右へ弾く
+ * （横向き + 前向き forwardMix の向きに初速 knockSpeed・総移動 knockDistance。HitReaction.push なので knockback 層に関係なく動く）。
+ * 入力の分け方（仮決定 2026-12-14）: 攻撃域（スマホ: 右半分の下 touchAttackZoneFrac）の長押し = 払い（holdMoves）、それより上の地面の長押し = 突撃。
+ * 地面の短いタップ（holdSec 未満で離す）は離した時に通常の攻撃。PC は右クリック（mouseButton）長押しでマウス位置を狙う
+ */
+export const SPEAR_CHARGE = {
+  weaponId: 'spear',
+  /** 長押しのしきい値（秒。ゲーム時間）。スライダー scHold */
+  holdSec: 0.35,
+  /** 突進の最大距離（m）。スライダー scDist */
+  maxDistance: 6,
+  /** 押した点が近すぎる時の最短距離（m。向き x この距離） */
+  minDistance: 1,
+  /** 突進の速さ（m/s）。スライダー scSpeed */
+  speed: 16,
+  /** 進路の判定: 横の半幅・前・後ろ（m。プレイヤー中心から） */
+  hitHalfWidth: 0.9,
+  hitFront: 0.8,
+  hitBack: 0.3,
+  /** 弾く初速（m/s）。スライダー scKnock */
+  knockSpeed: 24,
+  /** 弾く総移動の上限（m） */
+  knockDistance: 2.5,
+  /** 弾く向きの前方寄せ（0 = 真横、1 = 横と前が同じ割合） */
+  forwardMix: 0.25,
+  /** 進路の真上の敵（横ずれ 0）を弾く側（1 = 左、-1 = 右） */
+  centerSide: 1,
+  /** 1 体弾くごとのヒットストップ (step。層1 のヒットストップ部品 ON の時だけ) */
+  hitStopSteps: 2,
+  /** スマホ: 右半分のうち下からこの割合は攻撃域（従来どおり攻撃）。それより上が地面（突撃の長押し） */
+  touchAttackZoneFrac: 0.4,
+  /** PC: 地面長押しの代わりのマウスボタン（2 = 右） */
+  mouseButton: 2,
+  /** 向き x 最大距離で突撃するキー（長押し） */
+  key: 'KeyK',
+  /** 突進先の目印（地面の輪）: 色・内外半径 (m)・分割数・不透明度・高さ */
+  marker: { color: 0x7dd3fc, innerRadius: 0.35, outerRadius: 0.5, segments: 32, opacity: 0.85, y: 0.03 },
+};
+
 export const HOLD_MOVES = {
   /** しきい値（秒）。スライダー holdThreshold */
   threshold: 0.2,
@@ -874,7 +918,7 @@ export const LAYER_PANEL = {
   layerGroups: [
     {
       option: 'weaponGroup', panel: 'layersWeapon',
-      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak'] as readonly string[],
+      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge'] as readonly string[],
       labels: { open: '武器系 ▲', closed: '武器系 ▼' }, defaultOpen: false,
     },
     {
@@ -1490,6 +1534,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'pySlowScale', label: 'パリィ スロー倍率', target: PARRY, key: 'slowScale', min: 0.1, max: 1, step: 0.05 },
   { id: 'ccBoost', label: '溜め返し 段階の進み(段)', target: CHARGE_COUNTER, key: 'boostStages', min: 0, max: 3, step: 1 },
   { id: 'ccRangeMul', label: '溜め返し 範囲倍率', target: CHARGE_COUNTER, key: 'rangeMul', min: 1, max: 3, step: 0.1 },
+  { id: 'scHold', label: '槍突撃 長押し(s)', target: SPEAR_CHARGE, key: 'holdSec', min: 0.1, max: 1.5, step: 0.05 },
+  { id: 'scDist', label: '槍突撃 最大距離(m)', target: SPEAR_CHARGE, key: 'maxDistance', min: 1, max: 12, step: 0.1 },
+  { id: 'scSpeed', label: '槍突撃 速さ(m/s)', target: SPEAR_CHARGE, key: 'speed', min: 2, max: 40, step: 0.5 },
+  { id: 'scKnock', label: '槍突撃 弾く力(m/s)', target: SPEAR_CHARGE, key: 'knockSpeed', min: 0, max: 40, step: 0.5 },
   { id: 'hsGrace', label: '連続強化 猶予(s)', target: HIT_STREAK, key: 'graceSec', min: 0.2, max: 5, step: 0.05 },
   { id: 'hsBoost', label: '連続強化 強化ヒット数', target: HIT_STREAK, key: 'boostHits', min: 2, max: 20, step: 1 },
   { id: 'hsFinisher', label: '連続強化 締め技ヒット数', target: HIT_STREAK, key: 'finisherHits', min: 3, max: 40, step: 1 },

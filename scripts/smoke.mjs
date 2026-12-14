@@ -1164,6 +1164,71 @@ try {
     console.log(`smoke: PBI-40c hitStreak knockback distance (+${KB_TICKS} ticks after hit) stage0 ${k0}m stage1 ${k1}m (x${(k1 / k0).toFixed(2)}) stage2 ${k2}m (x${(k2 / k0).toFixed(2)}) | finisher arc ${fin?.arc}deg (normal ${firstOn(0)?.arc}deg) override=${fin?.dur} | OFF same tick ${offShot.tick}: arc ${oc?.arc}deg kb ${kOff}m (hit tick ${kb.map((r) => r.hitTick).join('/')} +${KB_TICKS}) -> screenshots/smoke-hit-streak.png, smoke-hit-streak-off.png`);
     await sp.close();
   });
+  // PBI-46: 層 spearCharge（tick 送り。smokeHold で押下の tick を固定）。槍で地面（右半分の攻撃域より上）を長押し → その点へ突進し、進路の敵 2 体を左右へ弾く。
+  // 進路の外の敵 1 体は弾かない。OFF は同じ押下が従来どおり攻撃になり突進しない（同 tick スクショ）。PC の右クリック長押し + scDist/scKnock の URL、キー K の長押し（向き x 最大距離）、地面の短いタップ = 通常攻撃
+  T(async () => {
+    const sp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    sp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(spearCharge): ${m.text()}`); });
+    sp.on('pageerror', (e) => errors.push(`pageerror(spearCharge): ${e.message}`));
+    const START = 10; const KB_TICKS = 12; const MAX_TICKS = 400;
+    // kind: touch / mouse（右ボタン）/ key（K）。holdTicks = 押してから離すまで（-1 = 突撃が出たら離す）。stopTick = その tick で止める（-1 = 突撃の終わり + KB_TICKS）
+    const run = (q, kind, holdTicks, stopTick = -1) => sp.goto(`${pathToFileURL(html).href}?weapon=spear&hitFeedback=1&hitReaction=1&fixedClock=1&smokeHold=1&${q}`).then(() => sp.evaluate(({ kind, holdTicks, stopTick, START, KB_TICKS, MAX_TICKS }) => new Promise((res) => {
+      const g = window.__gfl; const sc = window.__spearCharge; const P = window.__player.position; const E = window.__enemies; const cam = window.__camera;
+      const cv = document.querySelector('canvas');
+      // 狙う地面の点（画面右上の地面）と進路の敵の配置: 進路の左 0.4m・右 0.4m に 1 体ずつ、進路から 2m 横に 1 体（弾かない）、残りは遠く
+      const tx = P.x + 5; const tz = P.z - 1; const len = Math.hypot(tx - P.x, tz - P.z);
+      const dx = (tx - P.x) / len; const dz = (tz - P.z) / len; const nx = dz; const nz = -dx;
+      const at = (a, l) => [P.x + dx * a + nx * l, P.z + dz * a + nz * l];
+      const place = [at(2, 0.4), at(3.5, -0.4), at(2.5, 2)];
+      E.forEach((e, i) => { const q = place[i] ?? [P.x + 40 + i * 5, P.z + 40]; e.root.position.set(q[0], e.root.position.y, q[1]); });
+      const lat0 = E.slice(0, 3).map((e) => (e.root.position.x - P.x) * nx + (e.root.position.z - P.z) * nz);
+      const v = new window.__player.position.constructor(tx, 0, tz).project(cam); const r = cv.getBoundingClientRect();
+      const cx = r.left + ((v.x + 1) / 2) * r.width; const cy = r.top + ((1 - v.y) / 2) * r.height;
+      const ptr = (type) => (type === 'pointerdown' ? cv : window).dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: kind === 'mouse' ? 'mouse' : 'touch', button: kind === 'mouse' ? 2 : 0, clientX: cx, clientY: cy, bubbles: true }));
+      const down = () => (kind === 'key' ? window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK' })) : ptr('pointerdown'));
+      const up = () => (kind === 'key' ? window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyK' })) : ptr('pointerup'));
+      const p0 = { x: P.x, z: P.z }; const sw0 = g.swings; let pressed = false; let released = false; let firedTick = -1; let endTick = -1; let lastTick = -1;
+      const out = (extra) => {
+        const lat = E.slice(0, 3).map((e, i) => +(((e.root.position.x - p0.x) * nx + (e.root.position.z - p0.z) * nz) - lat0[i]).toFixed(3));
+        return { tick: g.tick, firedTick, endTick, screen: [Math.round(cx), Math.round(cy)], charges: sc.charges, traveled: +sc.traveled.toFixed(3), planned: +sc.planned.toFixed(3), knocked: sc.knocked, aimed: sc.aimedAtPoint,
+          sides: [...sc.sides.entries()].map(([id, s]) => [E.findIndex((e) => e.id === id), s]), lat, moved: +Math.hypot(P.x - p0.x, P.z - p0.z).toFixed(3), swings: g.swings - sw0, ...extra };
+      };
+      const f = () => {
+        if (g.tick !== lastTick) {
+          lastTick = g.tick;
+          if (!pressed && g.tick >= START) { pressed = true; down(); }
+          if (pressed && firedTick < 0 && sc.charges > 0) firedTick = g.tick;
+          if (pressed && !released && ((holdTicks >= 0 && g.tick >= START + holdTicks) || (holdTicks < 0 && firedTick >= 0))) { released = true; up(); }
+          if (firedTick >= 0 && endTick < 0 && !sc.charging) endTick = g.tick;
+          if ((stopTick >= 0 && g.tick >= stopTick) || (stopTick < 0 && endTick >= 0 && g.tick >= endTick + KB_TICKS)) { g.simPaused = true; g.freezeFx = true; return res(out({})); }
+          if (g.tick > MAX_TICKS) { if (!released) up(); return res(out({ timeout: true })); }
+        }
+        window.__smokeRaf(f);
+      };
+      f();
+    }), { kind, holdTicks, stopTick, START, KB_TICKS, MAX_TICKS }));
+    const on = await run('spearCharge=1', 'touch', -1);
+    const lay = await sp.evaluate(() => ({ on: window.__layers.isOn('spearCharge'), inGroup: !!document.querySelector('[data-panel="layersWeapon"] [data-layer="spearCharge"]') }));
+    await shotLabel(sp, `spearCharge ON 地面長押し → 突撃（tick ${on.tick}）\n到達 ${on.traveled}m / 予定 ${on.planned}m  弾いた敵 ${on.knocked} 体（左右 ${on.sides.map((s) => (s[1] > 0 ? '左' : '右')).join('・')}）\n横ずれ 左の敵 ${on.lat[0]}m  右の敵 ${on.lat[1]}m  進路外 ${on.lat[2]}m`);
+    await sp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-charge.png') });
+    const off = await run('spearCharge=0', 'touch', on.firedTick - START, on.tick);
+    await shotLabel(sp, `spearCharge OFF 同じ押下・同 tick（tick ${off.tick}）\n突撃 ${off.charges}  移動 ${off.moved}m  振り ${off.swings}（従来の攻撃）\n横ずれ ${off.lat.join(' / ')}m`);
+    await sp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-charge-off.png') });
+    const ms = await run('spearCharge=1&scDist=2&scKnock=12', 'mouse', -1);
+    const ky = await run('spearCharge=1', 'key', -1);
+    const tap = await run('spearCharge=1', 'touch', 3, START + 40);
+    const SC = { maxDist: 6, side: [1, -1] };
+    const want = +Math.min(Math.hypot(5, 1), SC.maxDist).toFixed(3);
+    if (!lay.on || !lay.inGroup) errors.push(`PBI-46 spearCharge が URL で ON にならないか武器系グループにない ${JSON.stringify(lay)}`);
+    if (on.timeout || on.charges !== 1 || !on.aimed || Math.abs(on.traveled - want) > 0.01 || Math.abs(on.moved - want) > 0.05) errors.push(`PBI-46 長押しした点まで突進しない（予定 ${want}m） ${JSON.stringify(on)}`);
+    if (on.knocked !== 2 || JSON.stringify(on.sides.sort()) !== JSON.stringify([[0, SC.side[0]], [1, SC.side[1]]]) || !(on.lat[0] > 0.5 && on.lat[1] < -0.5) || Math.abs(on.lat[2]) > 0.001) errors.push(`PBI-46 進路の敵が左右へ弾かれない/進路外を弾いた ${JSON.stringify(on)}`);
+    if (off.charges !== 0 || !(off.moved < want / 2) || off.swings < 1 || off.tick !== on.tick) errors.push(`PBI-46 spearCharge OFF で従来（押下 = 攻撃・突進なし）と違う ${JSON.stringify(off)}`);
+    if (ms.timeout || ms.charges !== 1 || !ms.aimed || Math.abs(ms.traveled - 2) > 0.01 || ms.knocked !== 1) errors.push(`PBI-46 右クリック長押し + scDist=2 で 2m 突進しない ${JSON.stringify(ms)}`);
+    if (ky.timeout || ky.charges !== 1 || ky.aimed || Math.abs(ky.traveled - SC.maxDist) > 0.01) errors.push(`PBI-46 K 長押しで向き x 最大距離に突進しない ${JSON.stringify(ky)}`);
+    if (tap.charges !== 0 || tap.swings < 1) errors.push(`PBI-46 地面の短いタップが通常の攻撃にならない ${JSON.stringify(tap)}`);
+    console.log(`smoke: PBI-46 spearCharge ON touch hold ${on.firedTick - START}t -> reach ${on.traveled}m (planned ${on.planned}m, moved ${on.moved}m) knocked ${on.knocked} sides ${JSON.stringify(on.sides)} lateral ${on.lat.join('/')}m | OFF same tick ${off.tick}: charges ${off.charges} moved ${off.moved}m swings ${off.swings} | mouse-right scDist=2 scKnock=12 reach ${ms.traveled}m knocked ${ms.knocked} lat ${ms.lat[0]}m | key K reach ${ky.traveled}m aimed=${ky.aimed} | ground tap swings ${tap.swings} charges ${tap.charges} -> screenshots/smoke-spear-charge.png, smoke-spear-charge-off.png`);
+    await sp.close();
+  });
   // PBI-52 (4)(5): パリィの窓（正直な窓 + 嘘の手前上乗せ）を URL とスライダーで変えると窓の tick 数が変わる。
   // 実被弾のヒットストップ step 数（gfHurtHitStop。層 guardFx）を URL で変えると、敵の攻撃が当たった時の停止 step 数が変わる（固定クロック・tick 固定）
   T(async () => {
