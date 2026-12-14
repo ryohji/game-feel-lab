@@ -373,7 +373,30 @@ export const LAYERS = [
   { id: 'tapAttack', label: '敵タップで攻撃', defaultOn: true },
   /** 間合い詰め（PBI-39c）: 敵タップで狙った敵が武器の間合い（判定の半径/長さ）の外なら、振る前にその敵へ踏み込む。距離・速さ・上限は武器ごと（LUNGE）。OFF = 39b（その場で振る）。全武器（ハンマーは既定で詰めない） */
   { id: 'lunge', label: '間合い詰め', defaultOn: true },
+  /** 移動と攻撃の結びつき（PBI-36b）: 振り始めに体が攻撃方向へ素早く向き直り（MOMENTUM.turnTime）、移動の勢いを踏み込み・ノックバックに上乗せ。OFF = 36 のみ（体 = 移動の向き、上乗せなし）。全武器 */
+  { id: 'momentumLink', label: '移動と攻撃の結びつき', defaultOn: false },
 ] as const;
+
+/**
+ * 移動と攻撃の結びつき（PBI-36b。層 momentumLink）。攻撃の向きは移動から独立のまま（PBI-36）。
+ * 体の向き（Player.bodyFacing）は段の開始で攻撃の向きへ turnTime 秒で回り、振り終わりまで保つ（硬直・猶予中は移動の向きに戻る）。
+ * 段の開始時の移動速度のうち攻撃の向きの成分 v(m/s, 0 以上) から、振り始めに 前へ v x stepCoef(m) を stepTime 秒（イーズアウト）で踏み込む。
+ * ノックバック: 押し距離に 1 + knockbackCoef x (v / PLAYER.speed) を掛ける。
+ */
+export const MOMENTUM = {
+  /** 回頭時間（秒）。0 = 即座。スライダー momentumTurnTime */
+  turnTime: 0.05,
+  /** 踏み込み係数（秒。移動速度 x これ = 上乗せの踏み込み距離 m）。スライダー momentumStepCoef */
+  stepCoef: 0.12,
+  /** 上乗せの踏み込みにかける時間（秒）。スライダー momentumStepTime */
+  stepTime: 0.12,
+  /** ノックバックへの上乗せ係数（全速で 1 + これ 倍）。スライダー momentumKnockback */
+  knockbackCoef: 0.5,
+  /** 体の向きが攻撃の向きに揃ったとみなす差（ラジアン。smoke の回頭 tick 数用） */
+  alignEpsilon: 1e-3,
+  /** 体の向きの目印（層 ON の時だけ見える。体の前に付く小さな箱） */
+  nose: { color: 0xfacc15, size: 0.18, forward: 0.4, height: 1.2 },
+};
 
 /** 敵タップで攻撃（PBI-39b） */
 export const TAP_ATTACK = {
@@ -959,6 +982,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'lungeHammerMax', label: '間合い詰め ハンマー 上限(m)', target: LUNGE.hammer, key: 'maxRange', min: 0, max: 12, step: 0.1 },
   { id: 'lungeSnap', label: '間合い詰め 終端の吸着(m)', target: LUNGE, key: 'snap', min: 0, max: 2, step: 0.05 },
   { id: 'lungeStop', label: '間合い詰め 止まる位置(間合い比)', target: LUNGE, key: 'stopRatio', min: 0.3, max: 1, step: 0.05 },
+  { id: 'momentumTurnTime', label: '結びつき 回頭時間(s)', target: MOMENTUM, key: 'turnTime', min: 0, max: 0.3, step: 0.01 },
+  { id: 'momentumStepCoef', label: '結びつき 踏み込み係数(s)', target: MOMENTUM, key: 'stepCoef', min: 0, max: 0.4, step: 0.01 },
+  { id: 'momentumStepTime', label: '結びつき 踏み込み時間(s)', target: MOMENTUM, key: 'stepTime', min: 0.02, max: 0.4, step: 0.01 },
+  { id: 'momentumKnockback', label: '結びつき ノックバック係数', target: MOMENTUM, key: 'knockbackCoef', min: 0, max: 2, step: 0.05 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

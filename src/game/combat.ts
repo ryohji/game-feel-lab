@@ -15,18 +15,25 @@
 // 振りの途中のタップは先行入力と一緒に狙いも持ち、次の段/押下の開始時に向き直る。狙った敵は targetEnemy で参照できる（39c の間合い詰め用）。
 // 間合い詰め（PBI-39c。層 lunge）: 狙った敵（targetEnemy）が段の間合い（arc = 半径、line = 長さ）の外で、武器の lunge.maxRange 以内なら、
 // 溜め/振りの前に敵へ踏み込む（LUNGE.stopRatio まで、最大 lunge.distance、lunge.speed m/s）。終端でまだ届かなければ LUNGE.snap まで吸着し、敵へ向き直ってから振る。
+// 移動と攻撃の結びつき（PBI-36b。層 momentumLink）: 段の開始で体の向き（player.bodyFacing）を攻撃の向きへ MOMENTUM.turnTime 秒で回し、振り終わりまで保つ。
+// 段の開始時の移動速度の攻撃方向成分を、振り始めの前への踏み込み（stepCoef）と hit の momentum（ノックバック倍率）に上乗せする。層 OFF = 36 のみ。
 // motion.multiHit（二刀。PBI-16a）: 振りを count 拍に等分し、拍ごとに半径内の各敵へ 1 回ずつ当てる（フレームが拍を飛ばしても取りこぼさない）。
 import { currentWeapon } from '../weapons';
 import type { WeaponDef } from '../weapons';
 import type { AttackStep, HoldMoves } from '../weapons/types';
 import { events } from '../engine/events';
 import { layers } from '../engine/layers';
-import { LUNGE } from '../tuning';
+import { LUNGE, MOMENTUM, PLAYER } from '../tuning';
 import type { ChainStepFeel } from '../weapons/types';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
 
 const TAU = Math.PI * 2;
+
+/** a から b への最短の回転量（-π..π） */
+function angleDiff(a: number, b: number): number {
+  return ((((b - a) % TAU) + TAU + Math.PI) % TAU) - Math.PI;
+}
 
 function stepsOf(w: WeaponDef): AttackStep[] {
   return w.chain?.steps ?? [{ motion: w.motion, hitShape: w.hitShape, damage: w.damage }];
@@ -84,6 +91,23 @@ export class Combat {
   lunges = 0;
   lastLungeDistance = 0;
   lastLungeSnap = 0;
+  /** 結びつき（PBI-36b）: 体の回頭中/保持中か・回頭の開始角・経過・揃うまでの tick 数 */
+  private bodyActive = false;
+  private turnFrom = 0;
+  private turnElapsed = 0;
+  private turnTickCount = 0;
+  /** 直前の段で体の向きが攻撃の向きに揃うまでの tick 数（smoke 用。-1 = 未計測） */
+  lastTurnTicks = -1;
+  /** 段の開始時の移動速度の攻撃方向成分（m/s、0 以上。層 OFF なら 0） */
+  momentumSpeed = 0;
+  /** 移動の勢いの踏み込み: 経過・所要時間・距離・方向（ワールド x/z） */
+  private surgeElapsed = 0;
+  private surgeDuration = 0;
+  private surgeDistance = 0;
+  private surgeDirX = 0;
+  private surgeDirZ = 0;
+  /** 直前の振りで上乗せした踏み込み距離（m。smoke 用） */
+  lastMomentumStep = 0;
 
   constructor(private player: Player, private enemies: Enemy[]) {}
 
@@ -212,8 +236,74 @@ export class Combat {
     this.chargedSwing = this.step.power !== undefined;
     this.charged = 0;
     this.setChargeRatio(0);
+    this.startBodyTurn();
     if (this.startLunge()) return;
     this.beginPhase();
+  }
+
+  /** 結びつき（層 momentumLink）: 体の回頭を始め、移動速度の攻撃方向成分を記録する。OFF なら何もしない */
+  private startBodyTurn(): void {
+    this.momentumSpeed = 0;
+    if (!layers.isOn('momentumLink')) {
+      this.bodyActive = false;
+      this.player.bodyHeld = false;
+      return;
+    }
+    const f = this.lockedFacing;
+    // 数学平面（x, y = 画面上 = -z）での移動速度の攻撃方向成分
+    this.momentumSpeed = Math.max(0, this.player.vx * Math.cos(f) - this.player.vz * Math.sin(f));
+    this.bodyActive = true;
+    this.player.bodyHeld = true;
+    this.turnFrom = this.player.bodyFacing;
+    this.turnElapsed = 0;
+    this.turnTickCount = 0;
+    this.lastTurnTicks = Math.abs(angleDiff(this.turnFrom, f)) <= MOMENTUM.alignEpsilon ? 0 : -1;
+  }
+
+  /** 体を攻撃の向き（lockedFacing。間合い詰めの向き直りにも追従）へ回す */
+  private updateBodyTurn(dt: number): void {
+    if (!this.bodyActive) return;
+    if (!layers.isOn('momentumLink')) {
+      this.endBodyTurn();
+      return;
+    }
+    this.turnElapsed += dt;
+    this.turnTickCount++;
+    const t = MOMENTUM.turnTime > 0 ? Math.min(1, this.turnElapsed / MOMENTUM.turnTime) : 1;
+    const to = this.lockedFacing;
+    const a = this.turnFrom + angleDiff(this.turnFrom, to) * t;
+    this.player.setBodyFacing(a);
+    if (this.lastTurnTicks < 0 && Math.abs(angleDiff(a, to)) <= MOMENTUM.alignEpsilon) this.lastTurnTicks = this.turnTickCount;
+  }
+
+  /** 振り終わり: 体の向きを移動の向きへ返す（次の player.update から） */
+  private endBodyTurn(): void {
+    this.bodyActive = false;
+    this.player.bodyHeld = false;
+  }
+
+  /** 移動の勢いの踏み込みを始める（振り始め。層 momentumLink ON で前へ動いていた時だけ） */
+  private startSurge(): void {
+    this.lastMomentumStep = 0;
+    if (!layers.isOn('momentumLink') || this.momentumSpeed <= 0) return;
+    const a = this.attackFacing;
+    this.surgeDirX = Math.cos(a);
+    this.surgeDirZ = -Math.sin(a);
+    this.surgeDistance = this.momentumSpeed * MOMENTUM.stepCoef;
+    this.surgeDuration = Math.max(MOMENTUM.stepTime, Number.EPSILON);
+    this.surgeElapsed = 0;
+    this.lastMomentumStep = this.surgeDistance;
+  }
+
+  /** 移動の勢いの踏み込みを進める（イーズアウト） */
+  private updateSurge(dt: number): void {
+    if (this.surgeElapsed >= this.surgeDuration) return;
+    const ease = (t: number) => 1 - (1 - t) * (1 - t);
+    const t0 = this.surgeElapsed / this.surgeDuration;
+    this.surgeElapsed = Math.min(this.surgeElapsed + dt, this.surgeDuration);
+    const d = (ease(this.surgeElapsed / this.surgeDuration) - ease(t0)) * this.surgeDistance;
+    this.player.position.x += this.surgeDirX * d;
+    this.player.position.z += this.surgeDirZ * d;
   }
 
   /** 段の溜め/振りを始める（間合い詰めがあれば詰め終わってから） */
@@ -312,6 +402,7 @@ export class Combat {
     this.swings++;
     this.beat = 0;
     this.player.swordPivot.rotation.y = this.startAngle;
+    this.startSurge();
     const { x, y, z } = this.player.position;
     events.emit('swing', { attackerId: this.player.id, origin: { x, y, z }, facing: this.startAngle });
   }
@@ -379,6 +470,8 @@ export class Combat {
   /** held = 攻撃を押し続けているか（溜め武器だけが使う） */
   update(dt: number, held = false): void {
     this.updateBackstep(dt);
+    this.updateSurge(dt);
+    this.updateBodyTurn(dt);
     if (this.bufferLeft > 0) this.bufferLeft = Math.max(0, this.bufferLeft - dt);
     if (this.pressing) {
       this.updatePress(dt, held);
@@ -414,6 +507,7 @@ export class Combat {
       else this.checkHits(swept, extend);
       if (this.elapsed >= duration) {
         this.swinging = false;
+        this.endBodyTurn();
         this.player.swordPivot.visible = false;
         this.player.setThrust(0);
         if (this.weapon.groundImpact) this.emitImpact(arc);
@@ -509,6 +603,7 @@ export class Combat {
         point: { x, y, z },
         damage: Math.max(1, Math.round(this.step.damage * this.power)),
         power: this.chargedSwing ? this.power : undefined,
+        momentum: this.momentumSpeed > 0 ? this.momentumSpeed / PLAYER.speed : undefined,
       });
     }
   }

@@ -2,7 +2,7 @@
 // 'hitReaction' 層が ON のときだけ hit を処理する。OFF にすると敵を元の位置・色に戻す。
 // 各部品は個別にも切り替えられる（層 ON 中のサブ切替）。OFF でスケール・回転も初期値に戻す。
 import * as THREE from 'three';
-import { CHARGE_FEEL, HIT_FLASH, KNOCKBACK, SQUASH, STAGGER } from '../tuning';
+import { CHARGE_FEEL, HIT_FLASH, KNOCKBACK, MOMENTUM, SQUASH, STAGGER } from '../tuning';
 import { powerScale } from './chargeFeel';
 import { onHit } from '../engine/events';
 import { layers } from '../engine/layers';
@@ -62,7 +62,7 @@ export class HitReaction {
       this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, vx: 0, vz: 0, traveled: 0, kbScale: 1, flash: 0,
         homeScale: e.root.scale.clone(), homeRot: e.root.rotation.clone(), squashT: -1, staggerT: -1, sdx: 1, sdz: 0 });
     }
-    onHit(({ attackerId, targetId, power }) => {
+    onHit(({ attackerId, targetId, power, momentum }) => {
       if (!layers.isOn(LAYER)) return;
       const s = this.states.get(targetId);
       if (!s) return;
@@ -83,7 +83,8 @@ export class HitReaction {
       if (this.squashOn) s.squashT = 0;
       if (this.staggerOn) { s.staggerT = 0; s.sdx = dx; s.sdz = dz; }
       if (this.knockbackOn) {
-        s.kbScale = powerScale(CHARGE_FEEL.knockback, power);
+        // 移動の勢いの上乗せ（PBI-36b。momentum は層 momentumLink ON の時だけ載る）
+        s.kbScale = powerScale(CHARGE_FEEL.knockback, power) * (1 + MOMENTUM.knockbackCoef * (momentum ?? 0));
         s.vx = dx * KNOCKBACK.speed * s.kbScale;
         s.vz = dz * KNOCKBACK.speed * s.kbScale;
         s.traveled = 0;

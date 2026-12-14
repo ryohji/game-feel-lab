@@ -80,7 +80,7 @@ const enemyById = (id: string | null) => (id === null ? null : enemies.find((e) 
 Object.assign(window, { __tapAttack: tapAttack, __combat: combat });
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
-const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, attackFacing: 0, hitShape: '', weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0 };
+const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, attackFacing: 0, hitShape: '', weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0, bodyFacing: 0, turnTicks: -1, momentumSpeed: 0, momentumStep: 0 };
 
 // --- 層1: 攻撃フィードバック（hitFeedback 層が ON のときだけ反応） ---
 const hitStop = new HitStop();
@@ -230,6 +230,10 @@ startLoop({
     debug.attackStep = combat.stepIndex;
     debug.hitShape = combat.hitShapeKind;
     debug.attackFacing = combat.attackFacing;
+    debug.bodyFacing = player.bodyFacing;
+    debug.turnTicks = combat.lastTurnTicks;
+    debug.momentumSpeed = combat.momentumSpeed;
+    debug.momentumStep = combat.lastMomentumStep;
     debug.power = combat.power;
     debug.charge = combat.chargeRatio;
     debug.hitStopSwing = hitStop.lastSwingSteps;

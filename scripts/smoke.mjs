@@ -459,6 +459,48 @@ try {
     if (swOn !== swOff) errors.push(`剣の攻撃の向きが attackFacingLock ON/OFF で違う on=${swOn} off=${swOff}`);
     console.log(`smoke: sword attackFacing lock on=${swOn} off=${swOff}`);
     console.log(`smoke: attackFacingLock ON start=${lockOn.start.toFixed(4)} end=${lockOn.end.toFixed(4)} diff=${lockOn.diff.toFixed(4)} body=${lockOn.body.toFixed(4)} | OFF start=${lockOff.start.toFixed(4)} end=${lockOff.end.toFixed(4)} diff=${lockOff.diff.toFixed(4)}`);
+    // PBI-36b: 層 momentumLink。右へ動きながら右へ振ると踏み込みが上乗せされる（静止時 0）。槍の連携で上移動中に右の払いへ移ると体が数 tick で右へ向き直る
+    {
+      const surge = async (link, moving) => {
+        await wp.goto(`${pathToFileURL(html).href}?momentumLink=${link ? 1 : 0}`);
+        await wp.waitForTimeout(300);
+        await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); window.__player.facing = 0; });
+        if (moving) { await wp.keyboard.down('ArrowRight'); await wp.waitForTimeout(100); }
+        const s0 = await wp.evaluate(() => window.__gfl.swings);
+        await wp.keyboard.press('Space');
+        await wp.waitForFunction((s) => window.__gfl.swings > s, s0, { timeout: 1000, polling: 'raf' }).catch(() => {});
+        await wp.waitForTimeout(50);
+        if (moving) await wp.keyboard.up('ArrowRight');
+        return wp.evaluate(() => ({ step: window.__gfl.momentumStep, v: window.__gfl.momentumSpeed }));
+      };
+      const still = await surge(true, false);
+      const run = await surge(true, true);
+      const runOff = await surge(false, true);
+      if (!(still.step === 0 && run.step > still.step)) errors.push(`PBI-36b 移動中の振りで踏み込みが伸びない ${JSON.stringify({ still, run })}`);
+      if (runOff.step !== 0) errors.push(`PBI-36b 層 OFF で踏み込みが上乗せされた ${JSON.stringify(runOff)}`);
+      const turnRun = async (link) => {
+        await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&momentumLink=${link ? 1 : 0}`);
+        await wp.waitForTimeout(300);
+        await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); window.__player.facing = 0; });
+        const s0 = await wp.evaluate(() => window.__gfl.swings);
+        await wp.keyboard.press('Space');
+        await wp.waitForFunction((s) => window.__gfl.swings > s, s0, { timeout: 1000, polling: 'raf' }).catch(() => {});
+        await wp.keyboard.down('ArrowUp');
+        await wp.waitForTimeout(60);
+        await wp.keyboard.press('Space');
+        const chained = await wp.waitForFunction(() => window.__gfl.attackStep === 1, null, { timeout: 1500, polling: 'raf' }).then(() => true, () => false);
+        if (link) await wp.waitForFunction(() => window.__gfl.turnTicks >= 0, null, { timeout: 1000, polling: 'raf' }).catch(() => {});
+        else await wp.waitForTimeout(100);
+        const r = await wp.evaluate(() => ({ ticks: window.__gfl.turnTicks, body: window.__gfl.bodyFacing, attack: window.__gfl.attackFacing, facing: window.__player.facing }));
+        await wp.keyboard.up('ArrowUp');
+        return { chained, ...r };
+      };
+      const tOn = await turnRun(true);
+      const tOff = await turnRun(false);
+      if (!tOn.chained || !(tOn.ticks >= 1 && tOn.ticks <= 10) || Math.abs(tOn.body - tOn.attack) > 1e-3) errors.push(`PBI-36b 体の向きが数 tick で攻撃方向へ揃わない ${JSON.stringify(tOn)}`);
+      if (Math.abs(tOff.body - Math.PI / 2) > 1e-6 || tOff.attack !== 0) errors.push(`PBI-36b 層 OFF で 36 と同挙動にならない（体=移動の向き・攻撃=右） ${JSON.stringify(tOff)}`);
+      console.log(`smoke: momentumLink step still=${still.step.toFixed(3)} moving=${run.step.toFixed(3)} (v=${run.v.toFixed(2)}) off=${runOff.step.toFixed(3)} | turn ON ticks=${tOn.ticks} body=${tOn.body.toFixed(4)} attack=${tOn.attack.toFixed(4)} | OFF body=${tOff.body.toFixed(4)} attack=${tOff.attack.toFixed(4)}`);
+    }
     // PBI-37: 層 holdMoves ON で槍の短押し=突き（line）だけ、長押し=払い（arc）だけ。しきい値 holdThreshold は URL で復元
     {
       await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdThreshold=0.25`);
