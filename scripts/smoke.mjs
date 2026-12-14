@@ -2933,6 +2933,85 @@ try {
       await wp.close();
     }
   });
+  // PBI-17a2: 鞭のしなりの見た目（層 whipVisual。鞭では既定 ON）。390px・固定クロックで振り始めから同じ tick（払いの 55%）で止め、
+  // 根元と先端の角度差（曲がり）・先端の光・残像・hits/HUD を出す。whipLag=0 でまっすぐ、層 OFF で S028 の仮の見た目（中ほどの角度の箱）
+  T(async () => {
+    const shot = async (q, file) => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      const pg = tickify(await ctx.newPage());
+      pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(whip390${q}): ${m.text()}`); });
+      pg.on('pageerror', (e) => errors.push(`pageerror(whip390${q}): ${e.message}`));
+      try {
+        await pg.goto(`${pathToFileURL(html).href}?weapon=whip&softAim=0&cameraAngle=1${q}`);
+        await pg.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
+        const r = await pg.evaluate(() => new Promise((res) => {
+          const g = window.__gfl;
+          const c = window.__combat;
+          if (window.__ai?.enabled) window.__ai.toggle();
+          c.cancel();
+          const p = window.__player.position;
+          window.__player.facing = Math.PI / 2; // 画面の上向き: 右から上を通って左へ払う（縦長の画面に収まる）
+          const start = Math.PI / 2 - (window.__tuning.get('whipArcDeg') * Math.PI) / 360;
+          const a = start + Math.PI / 6; // 払い始めから 30°
+          const DISTS = [1.4, 4.3]; // 根元寄り・先端寄り（先端は遅れて当たる）
+          window.__enemies.forEach((e, i) => {
+            const d = DISTS[i];
+            if (d === undefined) e.root.position.set(p.x + 40 + i * 5, e.root.position.y, p.z + 40);
+            else e.root.position.set(p.x + Math.cos(a) * d, e.root.position.y, p.z - Math.sin(a) * d);
+          });
+          const h0 = g.hits;
+          c.tryStart(null);
+          const k = Math.round(window.__tuning.get('whipDuration') * 60 * 0.55);
+          g.pauseAtTick = g.tick + k;
+          const t0 = performance.now();
+          const f = () => {
+            if (g.simPaused) {
+              (window.__smokeRaf || requestAnimationFrame)(() => (window.__smokeRaf || requestAnimationFrame)(() => {
+                const fx = window.__whipFx;
+                const cam = window.__camera;
+                const scr = {};
+                for (const [key, v] of Object.entries(fx.debugPoints())) {
+                  if (!v) { scr[key] = null; continue; }
+                  const w = cam.position.clone().set(v[0], v[1], v[2]).project(cam);
+                  scr[key] = [Math.round((w.x + 1) / 2 * innerWidth), Math.round((1 - w.y) / 2 * innerHeight)];
+                }
+                const r2 = (x) => Math.round(x * 100) / 100;
+                res({ tick: g.tick, k, on: window.__layers.isOn('whipVisual'), active: fx.active, swordVis: window.__player.sword.visible,
+                  bend: r2(fx.bendDeg), rootDeg: r2(fx.rootDeg), tipDeg: r2(fx.tipDeg), glow: r2(fx.tipGlow), ghosts: fx.ghostCount, trail: g.trail,
+                  pivotDeg: r2(window.__player.swordPivot.rotation.y * 180 / Math.PI), lag: window.__tuning.get('whipLag'),
+                  hits: g.hits - h0, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', scr });
+              }));
+              return;
+            }
+            if (performance.now() - t0 > 15000) return res({ timeout: true });
+            (window.__smokeRaf || requestAnimationFrame)(f);
+          };
+          f();
+        }));
+        if (file) await pg.screenshot({ path: resolve(root, `screenshots/${file}`) });
+        if (r.active) {
+          // 止めたまま層を OFF → 1 フレーム進めてから読む: 仮の見た目（武器メッシュ）に戻り、節・残像が消える
+          r.offNow = await pg.evaluate(() => new Promise((res) => {
+            window.__layers.set('whipVisual', false);
+            (window.__smokeRaf || requestAnimationFrame)(() => res({ active: window.__whipFx.active, swordVis: window.__player.sword.visible, ghosts: window.__whipFx.ghostCount }));
+          }));
+        }
+        return r;
+      } finally {
+        await ctx.close();
+      }
+    };
+    const on = await shot('', 'smoke-whip-390.png');
+    const straight = await shot('&whipLag=0', 'smoke-whip-390-lag0.png');
+    const off = await shot('&whipVisual=0', 'smoke-whip-390-off.png');
+    const hudOk = (o) => o.hud === `hits: ${o.hits}`;
+    if (on.timeout || !on.on || !on.active || on.swordVis || !(on.bend >= 30) || !(on.glow > 0) || !(on.ghosts >= 1) || on.trail !== 0 || !(on.hits >= 1) || !hudOk(on))
+      errors.push(`PBI-17a2 鞭の見た目 ON で曲がり・先端の光・残像・hits/HUD が出ない ${JSON.stringify(on)}`);
+    if (!on.offNow || on.offNow.active || !on.offNow.swordVis || on.offNow.ghosts !== 0) errors.push(`PBI-17a2 振りの途中で層 OFF にしても仮の見た目に戻らない ${JSON.stringify(on.offNow)}`);
+    if (straight.timeout || !straight.active || !(Math.abs(straight.bend) <= 0.5) || !(straight.hits >= 1)) errors.push(`PBI-17a2 whipLag=0 で鞭がまっすぐにならない ${JSON.stringify(straight)}`);
+    if (off.timeout || off.on || off.active || !off.swordVis || off.ghosts !== 0 || off.tick !== on.tick || off.hits !== on.hits || !hudOk(off)) errors.push(`PBI-17a2 層 OFF で S028 の仮の見た目に戻らない/判定が変わる ${JSON.stringify(off)}`);
+    console.log(`smoke: PBI-17a2 whip 390px tick ${on.tick} (k ${on.k}) lag ${on.lag}: root ${on.rootDeg}° tip ${on.tipDeg}° bend ${on.bend}° glow ${on.glow} ghosts ${on.ghosts} trail ${on.trail} hits ${on.hits} HUD "${on.hud}" scr ${JSON.stringify(on.scr)} | midway OFF+1f ${JSON.stringify(on.offNow)} | lag0 bend ${straight.bend}° hits ${straight.hits} | layer OFF tick ${off.tick} pivot ${off.pivotDeg}° swordVis ${off.swordVis} ghosts ${off.ghosts} hits ${off.hits} -> screenshots/smoke-whip-390.png, smoke-whip-390-lag0.png, smoke-whip-390-off.png`);
+  });
   T(async () => {
     const q = await qRes;
     if (!q) return;
@@ -2991,7 +3070,7 @@ try {
     // PBI-56: 層リストは tuning の LAYER_PANEL.layerGroups（window.__layerGroups）から取る（武器系は hitStreak・spearCharge・greatswordCharge を含め 10 件。PBI-46/47）
     const groupDefs = await hp.evaluate(() => (window.__layerGroups ?? []).map((g) => [g.option, g.panel, [...g.layers]]));
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
-    if (!wg || wg[2].length !== 10 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 10 件（hitStreak・spearCharge・greatswordCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
+    if (!wg || wg[2].length !== 11 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge') || !wg[2].includes('whipVisual')) errors.push(`PBI-56 武器系グループの層リストが tuning から 11 件（hitStreak・spearCharge・greatswordCharge・whipVisual 含む）取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {
       await hp.click(`button[data-option="${opt}"]`);
       const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {
