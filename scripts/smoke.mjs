@@ -70,8 +70,8 @@ try {
   const before = await L();
   if (!before) errors.push('window.__layers がない');
   else {
-    // 既定 ON はベースラインの修正として入れた層だけ（PBI-36 attackFacingLock）
-    const defaultOnIds = ['attackFacingLock'];
+    // 既定 ON はベースラインの修正として入れた層だけ（PBI-36 attackFacingLock, PBI-39b tapAttack）
+    const defaultOnIds = ['attackFacingLock', 'tapAttack'];
     if (Object.entries(before).some(([id, on]) => on !== defaultOnIds.includes(id))) errors.push(`既定の ON/OFF が想定と違う: ${JSON.stringify(before)}`);
     await page.click('button[data-layer="hitFeedback"]');
     const after = await L();
@@ -961,6 +961,82 @@ try {
     if (pr.mode !== 'close' || !pr.portrait || sorted(pr.q) !== sorted(pq) || pr.v.join() !== '80,3.2,7' || Math.abs(pr.fov - 80) > 0.5 || !(pr.dist >= 7)) errors.push(`縦長スライダーの URL 往復が合わない ${JSON.stringify(pr)}`);
     console.log(`smoke: view portrait url ${JSON.stringify(pr)}`);
     await up3.close();
+  }
+  // PBI-39b: 敵タップで攻撃（層 tapAttack）。PC は敵をクリック、スマホは敵をタップ → その敵の方向へ攻撃。差 ≤ 吸着誤差。OFF は S013 と同挙動
+  {
+    const AIM_TOL_DEG = 0.5; // src/tuning.ts TAP_ATTACK.aimToleranceDeg
+    const tapRun = async (mobile, on, extra = '') => {
+      const c = mobile ? await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true }) : null;
+      const tp = c ? await c.newPage() : await browser.newPage({ viewport: { width: 960, height: 540 } });
+      tp.on('pageerror', (e) => errors.push(`pageerror(tapAttack): ${e.message}`));
+      await tp.goto(`${pathToFileURL(html).href}?tapAttack=${on ? 1 : 0}${extra}`);
+      await tp.waitForTimeout(800);
+      // 初期の向きから最も角度がずれた、剣の届く敵を狙う
+      const t = await tp.evaluate(() => {
+        if (window.__ai.enabled) window.__ai.toggle();
+        const p = window.__player.position;
+        const f0 = window.__player.facing;
+        const es = window.__enemies.map((e) => {
+          const a = Math.atan2(-(e.root.position.z - p.z), e.root.position.x - p.x);
+          const d = Math.hypot(e.root.position.x - p.x, e.root.position.z - p.z);
+          const off = Math.abs(Math.atan2(Math.sin(a - f0), Math.cos(a - f0)));
+          return { id: e.id, a, d, off, ...window.__tapAttack.screenPoint(e) };
+        }).filter((e) => e.d < window.__swingRadius && e.x > 0 && e.x < innerWidth && e.y > 0 && e.y < innerHeight);
+        const best = es.reduce((x, y) => (y.off > x.off ? y : x));
+        return { ...best, f0, swings: window.__gfl.swings, hits: window.__gfl.hits, markers: window.__tapAttack.markersShown };
+      });
+      if (mobile) await tp.touchscreen.tap(t.x, t.y); else await tp.mouse.click(t.x, t.y);
+      const marker = await tp.waitForFunction(() => window.__tapAttack.markerVisible, null, { timeout: 300, polling: 'raf' }).then(() => true, () => false);
+      await tp.waitForTimeout(600);
+      const r = await tp.evaluate(() => ({ swings: window.__gfl.swings, hits: window.__gfl.hits, facing: window.__gfl.attackFacing, body: window.__player.facing, target: window.__combat.targetEnemy?.id ?? null, markers: window.__tapAttack.markersShown, pickD: window.__tapAttack.lastPickDistance, radius: window.__tuning.get('tapRadius') }));
+      // 敵以外（画面上端付近の床）をクリック/タップ: 従来どおり
+      const s1 = r.swings;
+      const empty = mobile ? [370, 120] : [480, 20];
+      if (mobile) await tp.touchscreen.tap(...empty); else await tp.mouse.click(...empty);
+      await tp.waitForTimeout(600);
+      const emptySw = (await tp.evaluate(() => window.__gfl.swings)) - s1;
+      await (c ?? tp).close();
+      const diffDeg = (Math.abs(Math.atan2(Math.sin(r.facing - t.a), Math.cos(r.facing - t.a))) * 180) / Math.PI;
+      return { t, r, marker, diffDeg, emptySw };
+    };
+    for (const mobile of [false, true]) {
+      const tag = mobile ? 'mobile' : 'pc';
+      const on = await tapRun(mobile, true);
+      const off = await tapRun(mobile, false);
+      if (!(on.r.swings > on.t.swings)) errors.push(`PBI-39b ${tag} 敵をタップしても攻撃が出ない ${JSON.stringify(on)}`);
+      if (!(on.diffDeg <= AIM_TOL_DEG)) errors.push(`PBI-39b ${tag} 攻撃の向きが敵の方向とずれる diff=${on.diffDeg}° ${JSON.stringify(on)}`);
+      if (on.r.target !== on.t.id) errors.push(`PBI-39b ${tag} targetEnemy が狙った敵でない ${on.r.target} != ${on.t.id}`);
+      if (!on.marker || on.r.markers !== on.t.markers + 1) errors.push(`PBI-39b ${tag} 目印が出ない ${JSON.stringify(on)}`);
+      if (!(on.r.hits > on.t.hits)) errors.push(`PBI-39b ${tag} 狙った敵に当たらない ${JSON.stringify(on)}`);
+      // OFF: S013 と同挙動。PC のクリックは無視、スマホは領域どおり（右半分=今の向きで攻撃、左半分=スティック）
+      const offExpectSw = mobile && off.t.x >= 390 / 2 ? 1 : 0;
+      if (off.r.swings - off.t.swings !== offExpectSw) errors.push(`PBI-39b ${tag} 層 OFF で S013 と違う攻撃数 ${off.r.swings - off.t.swings} (期待 ${offExpectSw})`);
+      if (off.r.target !== null || off.r.markers !== 0 || off.r.body !== off.t.f0) errors.push(`PBI-39b ${tag} 層 OFF なのに狙い/向き直りが動いた ${JSON.stringify(off.r)}`);
+      // 敵以外のタップ/クリックは従来どおり（PC は無視、スマホ右上は攻撃）
+      const emptyExpect = mobile ? 1 : 0;
+      if (on.emptySw !== emptyExpect || off.emptySw !== emptyExpect) errors.push(`PBI-39b ${tag} 敵以外のタップ/クリックが従来と違う on=${on.emptySw} off=${off.emptySw} (期待 ${emptyExpect})`);
+      console.log(`smoke: tapAttack ${tag} -> ${on.t.id} enemyDir=${on.t.a.toFixed(4)} attackFacing=${on.r.facing.toFixed(4)} diff=${on.diffDeg.toFixed(4)}° (tol ${AIM_TOL_DEG}°) pickD=${on.r.pickD.toFixed(3)}/${on.r.radius} hits+${on.r.hits - on.t.hits} marker=${on.marker} | OFF swings+${off.r.swings - off.t.swings} facing=${off.r.facing.toFixed(4)} target=${off.r.target} | empty on=${on.emptySw} off=${off.emptySw}`);
+    }
+    // 吸着半径: URL で復元、半径を広げると敵の横の空き地のタップでも拾う／狭めると拾わない
+    const wide = async (radius) => {
+      const tp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+      await tp.goto(`${pathToFileURL(html).href}?tapRadius=${radius}`);
+      await tp.waitForTimeout(500);
+      const r = await tp.evaluate(() => {
+        const e = window.__enemies[0];
+        const s = window.__tapAttack.screenPoint(e);
+        const s2 = window.__tapAttack.screenPoint({ root: { position: { x: e.root.position.x + 0.7, y: 0, z: e.root.position.z } } });
+        const picked = window.__tapAttack.pick(s.x + (s2.x - s.x), s.y + (s2.y - s.y));
+        return { v: window.__tuning.get('tapRadius'), q: window.__urlState.query(), picked: picked?.id ?? null, id: e.id };
+      });
+      await tp.close();
+      return r;
+    };
+    const wn = await wide(0.3);
+    const ww = await wide(1.2);
+    if (wn.v !== 0.3 || !wn.q.includes('tapRadius=0.3') || ww.v !== 1.2) errors.push(`PBI-39b tapRadius の URL 復元が合わない ${JSON.stringify({ wn, ww })}`);
+    if (wn.picked !== null || ww.picked !== ww.id) errors.push(`PBI-39b 吸着半径が拾い上げに効かない narrow=${wn.picked} wide=${ww.picked}`);
+    console.log(`smoke: tapAttack radius url 0.3 -> picked=${wn.picked} / 1.2 -> picked=${ww.picked} (0.7m 横をタップ)`);
   }
   // スマホ幅・タッチ: 調整値パネルを閉じた状態/開いた状態で、右下タップで攻撃が出る（パネルがタップを吸わない）
   const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });

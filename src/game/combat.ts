@@ -11,6 +11,8 @@
 // 層 holdMoves（PBI-37）ON で WeaponDef.holdMoves を持つ武器（槍・ハンマー）: 押した瞬間は技を決めず、threshold 秒未満で離せば tap、
 // 押し続けて threshold に達したら hold の段を出す（連携の自動の次段はなし。振りの途中の入力は先行入力として次の押下になる）。
 // hold が押し続け溜め（ハンマー）なら押していた時間を溜めに数える。step.power のある段（ハンマーの短押し）はその強さで hit に載せる。
+// 敵タップで攻撃（PBI-39b。層 tapAttack）: tryStart(target) に敵を渡すと、その敵の方向へ体を向け直し、攻撃の向き固定（lockedFacing）の開始値にする。
+// 振りの途中のタップは先行入力と一緒に狙いも持ち、次の段/押下の開始時に向き直る。狙った敵は targetEnemy で参照できる（39c の間合い詰め用）。
 // motion.multiHit（二刀。PBI-16a）: 振りを count 拍に等分し、拍ごとに半径内の各敵へ 1 回ずつ当てる（フレームが拍を飛ばしても取りこぼさない）。
 import { currentWeapon } from '../weapons';
 import type { WeaponDef } from '../weapons';
@@ -68,6 +70,10 @@ export class Combat {
   /** 短押し/長押しの判定待ち（層 holdMoves）と、押している秒数 */
   private pressing = false;
   private pressT = 0;
+  /** 今（または直前）の攻撃で狙った敵（敵タップ。PBI-39b）。タップなしで始めた攻撃では null */
+  targetEnemy: Enemy | null = null;
+  /** 先行入力と一緒に持っている狙い（振りの途中の敵タップ） */
+  private pendingTarget: Enemy | null = null;
 
   constructor(private player: Player, private enemies: Enemy[]) {}
 
@@ -95,11 +101,15 @@ export class Combat {
   }
 
   /** 攻撃入力。振りの途中/硬直中は、連携のある武器なら先行入力として持つ（ない武器は無視） */
-  tryStart(): void {
+  tryStart(target: Enemy | null = null): void {
     if (this.isSwinging) {
-      if (this.weapon.chain && stepsOf(this.weapon).length > 1) this.bufferLeft = this.feel()?.inputBuffer ?? Infinity;
+      if (this.weapon.chain && stepsOf(this.weapon).length > 1) {
+        this.bufferLeft = this.feel()?.inputBuffer ?? Infinity;
+        this.pendingTarget = target;
+      }
       return;
     }
+    this.aim(target);
     const w = currentWeapon();
     if (this.holdOf(w)) {
       this.weapon = w;
@@ -111,9 +121,32 @@ export class Combat {
     this.startStep(chained ? this.stepIndex + 1 : 0);
   }
 
+  /**
+   * 狙った敵の方向へ体と攻撃の向きを合わせる（敵タップ。PBI-39b）。target null なら狙いなし（向きはそのまま）。
+   * player.facing と lockedFacing の両方を書くので、段の開始で facing を読み直しても固定のままでも敵の方向になる。
+   */
+  private aim(target: Enemy | null): void {
+    this.targetEnemy = target;
+    this.pendingTarget = null;
+    if (!target) return;
+    const p = this.player.position;
+    const dx = target.root.position.x - p.x;
+    const dz = target.root.position.z - p.z;
+    if (Math.hypot(dx, dz) < Number.EPSILON) return;
+    // 数学平面の向き: ワールド x = cos, 画面上（-z）= sin
+    const a = Math.atan2(-dz, dx);
+    this.player.facing = a;
+    this.lockedFacing = a;
+  }
+
   /** 層 holdMoves ON でその武器が短押し/長押しの技を持つなら、その定義 */
   private holdOf(w: WeaponDef): HoldMoves | null {
     return layers.isOn('holdMoves') ? (w.holdMoves ?? null) : null;
+  }
+
+  /** 先行入力の段: 狙いを持っていればその敵へ向き直る（なければ前の攻撃の狙いを引き継ぐ） */
+  private aimBuffered(): void {
+    if (this.pendingTarget) this.aim(this.pendingTarget);
   }
 
   /** 押下の開始: 離すか threshold に達するまで技を決めない。向きは押した時に固定（層 attackFacingLock） */
@@ -314,10 +347,12 @@ export class Combat {
   /** 硬直明け: 先行入力があれば次の段、なければ連携の猶予を開く */
   private endRecovery(): void {
     if (this.bufferLeft > 0 && this.holdOf(this.weapon)) {
+      this.aim(this.pendingTarget);
       this.beginPress();
       return;
     }
     if (this.bufferLeft > 0 && this.weapon.chain) {
+      this.aimBuffered();
       this.startStep(this.stepIndex + 1);
       return;
     }

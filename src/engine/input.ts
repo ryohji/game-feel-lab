@@ -1,4 +1,6 @@
 // 入力: キーボード（WASD/矢印 + Space/J）とタッチ（左半分=仮想スティック、右半分タップ=攻撃）。
+// setPicker で敵の拾い上げを渡すと（PBI-39b 敵タップで攻撃）、タッチ/マウスの押下が敵に当たればその敵を狙って攻撃する（左右どちらでも）。
+// 拾えなければ従来どおり（マウスは無視、タッチは左右の領域）。
 import { INPUT } from '../tuning';
 
 export interface InputState {
@@ -9,7 +11,12 @@ export interface InputState {
   attackPressed: boolean;
   /** 攻撃キー/右半分のタッチを押し続けているか（溜め武器の「離したら振る」判定。PBI-15c） */
   attackHeld: boolean;
+  /** 攻撃が敵のタップ/クリックで出たなら、その敵の id（PBI-39b）。キー/領域タップの攻撃は null */
+  attackTarget: string | null;
 }
+
+/** 画面座標（clientX/Y）から狙う敵の id を返す。なければ null（層 OFF も null） */
+export type TargetPicker = (clientX: number, clientY: number) => string | null;
 
 const KEY_DIRS: Record<string, [number, number]> = {
   KeyW: [0, 1], ArrowUp: [0, 1],
@@ -21,6 +28,8 @@ const KEY_DIRS: Record<string, [number, number]> = {
 export class Input {
   private keys = new Set<string>();
   private attackQueued = false;
+  private queuedTarget: string | null = null;
+  private picker: TargetPicker | null = null;
   private stickId: number | null = null;
   /** 押している攻撃タッチの pointerId */
   private attackPointers = new Set<number>();
@@ -36,6 +45,9 @@ export class Input {
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
   }
+
+  /** 敵の拾い上げを設定する（PBI-39b） */
+  setPicker(fn: TargetPicker | null): void { this.picker = fn; }
 
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
@@ -59,13 +71,15 @@ export class Input {
     const len = Math.hypot(x, y);
     if (len > 1) { x /= len; y /= len; }
     const attackPressed = this.attackQueued;
+    const attackTarget = attackPressed ? this.queuedTarget : null;
     this.attackQueued = false;
+    this.queuedTarget = null;
     const attackHeld = this.attackPointers.size > 0 || INPUT.attackKeys.some((k) => this.keys.has(k));
-    return { moveX: x, moveY: y, attackPressed, attackHeld };
+    return { moveX: x, moveY: y, attackPressed, attackHeld, attackTarget };
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (INPUT.attackKeys.includes(e.code) && !e.repeat) this.attackQueued = true;
+    if (INPUT.attackKeys.includes(e.code) && !e.repeat) { this.attackQueued = true; this.queuedTarget = null; }
     if (KEY_DIRS[e.code] || INPUT.attackKeys.includes(e.code)) e.preventDefault();
     this.keys.add(e.code);
   };
@@ -75,6 +89,13 @@ export class Input {
   private onBlur = () => { this.keys.clear(); this.stickId = null; this.attackPointers.clear(); };
 
   private onPointerDown = (e: PointerEvent) => {
+    const target = this.picker?.(e.clientX, e.clientY) ?? null;
+    if (target !== null && (e.pointerType !== 'mouse' || e.button === 0)) {
+      this.attackQueued = true;
+      this.queuedTarget = target;
+      this.attackPointers.add(e.pointerId);
+      return;
+    }
     if (e.pointerType === 'mouse') return; // マウスはキーボード操作を想定
     const isLeft = e.clientX < window.innerWidth / 2;
     if (isLeft && this.stickId === null) {
@@ -83,6 +104,7 @@ export class Input {
       this.stick = { x: 0, y: 0 };
     } else if (!isLeft) {
       this.attackQueued = true;
+      this.queuedTarget = null;
       this.attackPointers.add(e.pointerId);
     }
   };

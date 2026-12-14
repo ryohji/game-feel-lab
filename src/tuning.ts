@@ -369,7 +369,35 @@ export const LAYERS = [
   { id: 'attackFacingLock', label: '攻撃の向き固定', defaultOn: true },
   /** 短押し/長押しで技を変える（PBI-37）: 槍 短押し=突き/長押し=払い（連携の自動の払いはなし）、ハンマー 短押し=溜めなしの速い一撃/長押し=溜め振り（しきい値は chargeMin と共用）。OFF = S013。holdMoves を持つ武器だけ */
   { id: 'holdMoves', label: '短押し/長押しの技', defaultOn: false },
+  /** 敵タップで攻撃（PBI-39b）: スマホは敵をタップ、PC は敵をクリックすると、その敵の方向へ向き直って振る（攻撃の向き固定の開始値）。敵以外のタップ/クリックは従来どおり。OFF = S013（マウスは無視、タップは左右の領域どおり）。全武器 */
+  { id: 'tapAttack', label: '敵タップで攻撃', defaultOn: true },
 ] as const;
+
+/** 敵タップで攻撃（PBI-39b） */
+export const TAP_ATTACK = {
+  /**
+   * 吸着半径（m）。タップ位置から伸ばした視線と敵の縦軸（足元〜頭）の最短距離がこれ以下なら、その敵を狙う（嘘: 見た目 ENEMIES.radius 0.4 より広め）。
+   * 複数該当したら最も近い敵。スライダー tapRadius
+   */
+  radius: 0.9,
+  /** smoke で許す「敵の方向」と「攻撃の向き」の差（度）。向きは敵中心へ直接合わせるので実際は 0 */
+  aimToleranceDeg: 0.5,
+  /** 狙った敵の目印（足元の輪） */
+  marker: {
+    color: 0xfde047,
+    opacity: 0.9,
+    /** 表示時間（秒） */
+    life: 0.35,
+    /** 輪の内径・外径（m） */
+    innerRadius: 0.55,
+    outerRadius: 0.75,
+    /** 消えるまでに広がる倍率 */
+    growScale: 1.4,
+    /** 床からの高さ（z ファイティング回避） */
+    y: 0.03,
+    segments: 32,
+  },
+};
 
 /** 短押し/長押し（PBI-37）。押した時間が threshold 秒未満で離せば短押し技、threshold に達したら長押し技（ハンマーは HAMMER_SWING.chargeMin を使う） */
 export const HOLD_MOVES = {
@@ -888,6 +916,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'twinBladeWidth', label: '二刀 刃の幅', target: TWIN, key: 'width', min: 0.04, max: 0.4, step: 0.01 },
   { id: 'twinBladeHue', label: '二刀 刃の色相(度)', target: TWIN, key: 'hue', min: 0, max: 360, step: 5 },
   { id: 'twinTrailWidth', label: '二刀 軌跡の幅(刃比)', target: TWIN, key: 'trailWidth', min: 0.1, max: 1, step: 0.05 },
+  { id: 'tapRadius', label: '敵タップ 吸着半径(m)', target: TAP_ATTACK, key: 'radius', min: 0.3, max: 2.5, step: 0.05 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

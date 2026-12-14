@@ -23,6 +23,7 @@ import { PlayerHitFlash } from './game/playerHitFlash';
 import { DamageNumbers } from './game/damageNumbers';
 import { ComboCounter } from './game/comboCounter';
 import { Shockwave } from './game/shockwave';
+import { TapAttack } from './game/tapAttack';
 
 const app = document.getElementById('app')!;
 
@@ -71,6 +72,12 @@ scene.add(player.root);
 const enemies = spawnEnemies(scene, player.position);
 const combat = new Combat(player, enemies);
 const hud = createHud(app);
+
+// --- 敵タップで攻撃（PBI-39b。層 tapAttack）: 敵をタップ/クリックするとその敵へ向き直って振る。狙った敵は combat.targetEnemy ---
+const tapAttack = new TapAttack(scene, camera, renderer.domElement, enemies);
+input.setPicker((x, y) => tapAttack.pick(x, y)?.id ?? null);
+const enemyById = (id: string | null) => (id === null ? null : enemies.find((e) => e.id === id) ?? null);
+Object.assign(window, { __tapAttack: tapAttack, __combat: combat });
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
 const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashing: 0, displaced: 0, deformed: 0, shake: 0, zoom: 0, aiApproach: 0, aiTelegraph: 0, aiAttack: 0, playerHits: 0, playerFlashing: 0, damageNumbers: 0, combo: 0, comboBreaks: 0, weapon: currentWeapon().id, attackStep: 0, attackFacing: 0, hitShape: '', weaponLength: 0, trailOuter: 0, trailReach: 0, trailTwin: 0, beat: 0, freezeFx: false, power: 1, charge: 0, hitStopSwing: 0, pushed: 0 };
@@ -127,6 +134,8 @@ createViewSwitcher(app, view);
 onWeaponChange((w) => { if (!combat.isSwinging) player.setWeaponModel(w.model); });
 let lastRender = performance.now();
 let pendingAttack = false;
+/** ヒットストップ中に溜めた攻撃入力の狙い（敵タップ） */
+let pendingTarget: string | null = null;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
 
 // フィール層トグル（テスト用に window.__layers も公開）。value は URL 共有用
@@ -191,13 +200,19 @@ startLoop({
       const s = input.poll();
       player.update(dt, s);
       pendingAttack ||= s.attackPressed;
+      if (s.attackPressed) pendingTarget = s.attackTarget;
       return;
     }
     combo.tickGame(dt, debug.freezeFx);
     const state = input.poll();
     player.update(dt, state);
-    if (state.attackPressed || pendingAttack) combat.tryStart();
+    if (state.attackPressed || pendingAttack) {
+      const target = enemyById(state.attackPressed ? state.attackTarget : pendingTarget);
+      if (target) tapAttack.showMarker(target);
+      combat.tryStart(target);
+    }
     pendingAttack = false;
+    pendingTarget = null;
     combat.update(dt, state.attackHeld);
     shockwave.updateSim(dt);
     reaction.updateSim(dt);
@@ -234,6 +249,7 @@ startLoop({
     debug.trailTwin = twinTrail.active;
     debug.trailOuter = trail.outerRadius;
     debug.trailReach = trail.lineReach;
+    tapAttack.update(realDt, debug.freezeFx);
     reaction.updateFx(realDt, debug.freezeFx);
     debug.flashing = reaction.flashing;
     playerHitFlash.update(realDt, debug.freezeFx);
