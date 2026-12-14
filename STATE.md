@@ -1,5 +1,5 @@
-status: done
-sprint: 015
+status: in_progress
+sprint: 016
 last_run: 2026-12-14
-next: Sprint 016 — キャパシティ 400k: PBI-33c URL 差分を武器既定基準に(100) + PBI-36b 移動と攻撃の結びつき(100) + PBI-39 ソフトエイム(130) = 330k。余力（3 件の実績が見積もりを下回ったら）で 41a(100)。その次は 41b。QA は末に 1 回
-blocked: なし（オーナーへ Q-2 調整値 URL、Q-3/Q-5 は回答済み → 分割は 200k 超、PBI-39 にターゲット優先度を追加）
+next: T1 Dev-Engine PBI-33c（URL 差分を武器既定基準に）
+blocked: なし
