@@ -304,7 +304,7 @@ export const HAMMER_SLAM_FX = {
  * 大剣を持っている間は層 hammerSlam の代わりに layer（holdMoves）で ON/OFF。部品の切替（slamTrail / slamShadow）・強さ・寿命・色・不透明度はハンマーと共用。
  * ここは大剣の寸法だけ（意味は HAMMER_SLAM_FX の同名の値）。刀身が長く細いので、縦の帯は長く・横の帯は細く・影は小さく。横寄りカメラはハンマーだけ
  */
-export const GREATSWORD_SLAM_FX: { weaponId: string; layer: LayerId; trailWidth: number; trailSideWidth: number; trailOuterExtend: number; trailSideShift: number; trailLift: number; shadowRadius: number } = {
+export const GREATSWORD_SLAM_FX: { weaponId: string; layer: LayerId; trailWidth: number; trailSideWidth: number; trailOuterExtend: number; trailSideShift: number; trailLift: number; shadowRadius: number; ringWidth: number } = {
   weaponId: 'greatsword',
   layer: 'holdMoves',
   trailWidth: 1.2,
@@ -313,6 +313,8 @@ export const GREATSWORD_SLAM_FX: { weaponId: string; layer: LayerId; trailWidth:
   trailSideShift: -0.45,
   trailLift: 0.35,
   shadowRadius: 0.25,
+  /** 予兆円の縁の太さ (m。PBI-57 で大剣用に分離。既定はハンマーと同じ値 = S026 と同じ見た目)。スライダーは gsSlam*（PBI-57） */
+  ringWidth: 0.12,
 };
 
 /** PBI-53 の部品の切替（層 hammerSlam ON 中のサブ切替。既定 ON） */
@@ -1503,9 +1505,12 @@ export const HIT_STREAK = {
   /** ダメージ・判定範囲の倍率（締め技だけ上げる） */
   damageMul: [1, 1, 1.5],
   rangeMul: [1, 1, 1.3],
+  /** 締め技の段番号（PBI-57。上の倍率配列の添字。段階 0 通常 / 1 強化 / この値 締め技） */
+  finisherStage: 2,
   /**
    * 締め技の専用モーション（PBI-40c）。武器 id ごとに、締め技の振りの掃く角度 arcDeg（度。向きは元の段の向き）と長さの倍率 durationMul で置き換える。
-   * 掃く払い（判定 arc・多段でない段）だけに効く。載っていない武器は倍率（上の damageMul / rangeMul 等）だけ
+   * 掃く払い（判定 arc・多段でない段）だけに効く。載っていない武器は倍率（上の damageMul / rangeMul 等）だけ。
+   * 剣はスライダー hsFinisherArc / hsFinisherDur（PBI-57）
    */
   finisherMotion: {
     sword: { arcDeg: 540, durationMul: 1.4 },
@@ -1589,6 +1594,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'hsGrace', label: '連続強化 猶予(s)', target: HIT_STREAK, key: 'graceSec', min: 0.2, max: 5, step: 0.05 },
   { id: 'hsBoost', label: '連続強化 強化ヒット数', target: HIT_STREAK, key: 'boostHits', min: 2, max: 20, step: 1 },
   { id: 'hsFinisher', label: '連続強化 締め技ヒット数', target: HIT_STREAK, key: 'finisherHits', min: 3, max: 40, step: 1 },
+  { id: 'hsFinisherArc', label: '連続強化 締め技の回転角(度・剣)', target: HIT_STREAK.finisherMotion.sword, key: 'arcDeg', min: 90, max: 1080, step: 15 },
+  { id: 'hsFinisherDur', label: '連続強化 締め技の長さ倍率(剣)', target: HIT_STREAK.finisherMotion.sword, key: 'durationMul', min: 0.5, max: 3, step: 0.05 },
   { id: 'gfHurtHitStop', label: '実被弾 ヒットストップ(step)', target: GUARD_FX, key: 'hurtHitStopSteps', min: 0, max: 12, step: 1 },
   { id: 'pyCounterTime', label: 'パリィ 反撃猶予(s)', target: PARRY, key: 'counterTime', min: 0, max: 2, step: 0.05 },
   { id: 'pyDamageMul', label: 'パリィ 反撃ダメージ倍率', target: PARRY, key: 'damageMul', min: 1, max: 5, step: 0.1 },
@@ -1631,6 +1638,13 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'hammerSlamTrailExtend', label: 'ハンマー 叩きつけの軌跡の外への伸び(m)', target: HAMMER_SLAM_FX, key: 'trailOuterExtend', min: 0, max: 1, step: 0.05 },
   { id: 'hammerSlamTrailShift', label: 'ハンマー 叩きつけの軌跡の横ずらし(m)', target: HAMMER_SLAM_FX, key: 'trailSideShift', min: -1.5, max: 1.5, step: 0.05 },
   { id: 'hammerSlamTrailLift', label: 'ハンマー 叩きつけの軌跡の持ち上げ(m)', target: HAMMER_SLAM_FX, key: 'trailLift', min: 0, max: 1.5, step: 0.05 },
+  { id: 'gsSlamTrailWidth', label: '大剣 縦斬りの軌跡の幅(m)', target: GREATSWORD_SLAM_FX, key: 'trailWidth', min: 0.1, max: 2.5, step: 0.05 },
+  { id: 'gsSlamTrailSide', label: '大剣 縦斬りの軌跡の横幅(m)', target: GREATSWORD_SLAM_FX, key: 'trailSideWidth', min: 0, max: 1.5, step: 0.05 },
+  { id: 'gsSlamTrailExtend', label: '大剣 縦斬りの軌跡の外への伸び(m)', target: GREATSWORD_SLAM_FX, key: 'trailOuterExtend', min: 0, max: 1, step: 0.05 },
+  { id: 'gsSlamTrailShift', label: '大剣 縦斬りの軌跡の横ずらし(m)', target: GREATSWORD_SLAM_FX, key: 'trailSideShift', min: -1.5, max: 1.5, step: 0.05 },
+  { id: 'gsSlamTrailLift', label: '大剣 縦斬りの軌跡の持ち上げ(m)', target: GREATSWORD_SLAM_FX, key: 'trailLift', min: 0, max: 1.5, step: 0.05 },
+  { id: 'gsSlamShadowRadius', label: '大剣 縦斬りの影の半径(m)', target: GREATSWORD_SLAM_FX, key: 'shadowRadius', min: 0.05, max: 1.5, step: 0.05 },
+  { id: 'gsSlamRingWidth', label: '大剣 縦斬りの予兆円の縁(m)', target: GREATSWORD_SLAM_FX, key: 'ringWidth', min: 0.02, max: 0.5, step: 0.01 },
   { id: 'hammerSlamSideCam', label: 'ハンマー 叩きつけの横寄りカメラ量(m)', target: HAMMER_SLAM_FX, key: 'sideCamOffset', min: -4, max: 4, step: 0.1 },
   { id: 'hammerSlamSideCamIn', label: 'ハンマー 横寄りカメラの寄る時間(s)', target: HAMMER_SLAM_FX, key: 'sideCamInTime', min: 0.01, max: 1, step: 0.01 },
   { id: 'hammerSlamSideCamOut', label: 'ハンマー 横寄りカメラの戻る時間(s)', target: HAMMER_SLAM_FX, key: 'sideCamOutTime', min: 0.01, max: 1.5, step: 0.01 },

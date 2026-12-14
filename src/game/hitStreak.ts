@@ -32,7 +32,7 @@ export class HitStreak {
       this.swingStage = this.stage;
       this.swingCount = this.count;
       this.peakStage = Math.max(this.peakStage, this.swingStage);
-      if (this.swingStage >= 2) { this.finishers++; this.count = 0; this.sinceHit = 0; }
+      if (this.swingStage >= H.finisherStage) { this.finishers++; this.count = 0; this.sinceHit = 0; }
     });
     layers.subscribe((id, on) => { if (id === LAYER && !on) this.reset(); });
   }
@@ -40,7 +40,7 @@ export class HitStreak {
   /** 今の count での段階（次の振りに乗る段階） */
   get stage(): number {
     if (!layers.isOn(LAYER)) return 0;
-    if (this.count >= H.finisherHits) return 2;
+    if (this.count >= H.finisherHits) return H.finisherStage;
     return this.count >= H.boostHits ? 1 : 0;
   }
 
@@ -50,7 +50,7 @@ export class HitStreak {
   }
 
   get trailWidthMul(): number { return H.trailWidthMul[this.active]; }
-  get trailColor(): number | undefined { return this.active >= 2 ? H.finisherTrailColor : undefined; }
+  get trailColor(): number | undefined { return this.active >= H.finisherStage ? H.finisherTrailColor : undefined; }
   get knockbackMul(): number { return H.knockbackMul[this.active]; }
   get damageMul(): number { return H.damageMul[this.active]; }
   get rangeMul(): number { return H.rangeMul[this.active]; }
@@ -60,7 +60,7 @@ export class HitStreak {
    * 武器が HIT_STREAK.finisherMotion に載っていて、段が掃く払い（arc・多段でない）なら置き換え値を返す。それ以外 null
    */
   finisherMotion(weaponId: string, step: { hitShape: { kind: string }; motion: { multiHit?: unknown } }): { arcDeg: number; durationMul: number } | null {
-    if (this.active < 2 || step.hitShape.kind !== 'arc' || step.motion.multiHit) return null;
+    if (this.active < H.finisherStage || step.hitShape.kind !== 'arc' || step.motion.multiHit) return null;
     return H.finisherMotion[weaponId] ?? null;
   }
 

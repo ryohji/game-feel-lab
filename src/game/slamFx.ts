@@ -19,7 +19,7 @@ import type { WeaponModel } from '../weapons/types';
 const LAYER: LayerId = 'hammerSlam';
 
 /** 武器ごとに上書きする寸法（PBI-53c） */
-type Dims = Pick<typeof F, 'trailWidth' | 'trailSideWidth' | 'trailOuterExtend' | 'trailSideShift' | 'trailLift' | 'shadowRadius'>;
+type Dims = Pick<typeof F, 'trailWidth' | 'trailSideWidth' | 'trailOuterExtend' | 'trailSideShift' | 'trailLift' | 'shadowRadius' | 'ringWidth'>;
 
 export interface SlamPreview {
   x: number;
@@ -271,11 +271,12 @@ export class SlamFx {
     this.shadow.visible = this.pivot.visible;
     this.shadowRadius = this.shadow.visible ? r : 0;
     // 予兆円: 着弾点に判定の円。縁は溜め中 → 着弾直前で濃く、中は振り下ろした割合で満ちる
-    if (this.ringWidth !== F.ringWidth || this.ring.scale.x !== pv.radius) {
-      const inner = Math.max(0, 1 - F.ringWidth / Math.max(pv.radius, Number.EPSILON));
+    const rw = this.dims().ringWidth;
+    if (this.ringWidth !== rw || this.ring.scale.x !== pv.radius) {
+      const inner = Math.max(0, 1 - rw / Math.max(pv.radius, Number.EPSILON));
       this.ring.geometry.dispose();
       this.ring.geometry = new THREE.RingGeometry(inner, 1, F.segments);
-      this.ringWidth = F.ringWidth;
+      this.ringWidth = rw;
     }
     this.ring.position.set(pv.x, F.ringHeight, pv.z);
     this.ring.scale.setScalar(pv.radius);

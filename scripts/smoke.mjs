@@ -1106,6 +1106,38 @@ try {
       }), { count, KB_TICKS });
     };
     const kb = [await kbProbe(true, 0), await kbProbe(true, 5), await kbProbe(true, 10), await kbProbe(false, 10)];
+    // PBI-57 (1): 締め技の回転角・長さ（スライダー hsFinisherArc / hsFinisherDur）を URL で変え、count を締め技のしきい値に置いて 1 回振る。
+    // 振り始めから FA_TICKS tick 後の掃いた角度（swordPivot のワールド向きを tick ごとに積算）と、振りの長さ（tick）を比べる
+    const FA_TICKS = 12;
+    const finProbe = (q) => sp.goto(`${pathToFileURL(html).href}?hitFeedback=0&hitStopFirst=0&hitStopMax=0&fixedClock=1&${q}`).then(() => sp.evaluate(({ FA_TICKS }) => new Promise((res) => {
+      const g = window.__gfl; const hs = window.__hitStreak; const cb = window.__combat; const pv = window.__player.swordPivot;
+      if (window.__ai?.enabled) window.__ai.toggle();
+      const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space' }));
+      const yaw = () => { pv.updateWorldMatrix(true, false); const e = pv.matrixWorld.elements; return Math.atan2(e[2], e[0]); };
+      hs.count = window.__tuning.get('hsFinisher');
+      const s0 = cb.swings; let t0 = -1; let lastTick = g.tick; let prev = 0; let sweep = 0; let at = null;
+      key('keydown');
+      const f = () => {
+        if (g.tick !== lastTick) {
+          lastTick = g.tick;
+          if (t0 < 0 && cb.swings !== s0) { key('keyup'); t0 = g.tick; prev = yaw(); }
+          else if (t0 >= 0) {
+            let dy = yaw() - prev; dy -= Math.round(dy / (2 * Math.PI)) * 2 * Math.PI; prev += dy; sweep += Math.abs(dy);
+            if (g.tick === t0 + FA_TICKS) at = Math.round((sweep * 180) / Math.PI);
+            if (!cb.isSwinging) return res({ stage: hs.swingStage, arc: Math.round((Math.abs(cb.stepArc) * 180) / Math.PI), at, total: Math.round((sweep * 180) / Math.PI), ticks: g.tick - t0 });
+          }
+          if (g.tick > 400 + (t0 < 0 ? 0 : t0)) { key('keyup'); return res({ timeout: true, stage: hs.swingStage }); }
+        }
+        (window.__smokeRaf || requestAnimationFrame)(f);
+      };
+      f();
+    }), { FA_TICKS }));
+    const faDef = await finProbe('hitStreak=1'); const faArc = await finProbe('hitStreak=1&hsFinisherArc=720'); const faDur = await finProbe('hitStreak=1&hsFinisherDur=2'); const faOff = await finProbe('hitStreak=0&hsFinisherArc=720');
+    const faStr = (r) => `stage ${r.stage} arc ${r.arc}deg swept@+${FA_TICKS}t ${r.at}deg total ${r.total}deg ${r.ticks}t`;
+    console.log(`smoke: PBI-57 finisher default ${faStr(faDef)} | hsFinisherArc=720 ${faStr(faArc)} | hsFinisherDur=2 ${faStr(faDur)} | hitStreak OFF ${faStr(faOff)}`);
+    if ([faDef, faArc, faDur, faOff].some((r) => r.timeout) || faDef.stage !== 2 || faDef.arc !== 540 || faArc.arc !== 720 || !(faArc.at > faDef.at) || faArc.ticks !== faDef.ticks) errors.push(`PBI-57 締め技の回転角スライダーで同 tick の軌跡が変わらない def=${JSON.stringify(faDef)} arc=${JSON.stringify(faArc)}`);
+    if (!(faDur.ticks > faDef.ticks) || !(faDur.at < faDef.at) || faDur.arc !== 540) errors.push(`PBI-57 締め技の長さスライダーで振りの長さが変わらない def=${JSON.stringify(faDef)} dur=${JSON.stringify(faDur)}`);
+    if (faOff.stage !== 0 || faOff.arc !== 360) errors.push(`PBI-57 hitStreak OFF で締め技の回転角スライダーが効く ${JSON.stringify(faOff)}`);
     await sp.goto(`${pathToFileURL(html).href}?hitStreak=1&hitFeedback=1&uiCombo=1&fixedClock=1`);
     const lay = await sp.evaluate(() => ({ on: window.__layers.isOn('hitStreak'), inGroup: !!document.querySelector('[data-panel="layersWeapon"] [data-layer="hitStreak"]') }));
     const on = await press('on', 0);
@@ -1841,6 +1873,7 @@ try {
                   const pv = c.slamPreview;
                   res({ tick: g.tick, k, pitch: Math.round(window.__player.swordPivot.rotation.z * 180 / Math.PI), progress: pv ? Math.round(pv.progress * 100) / 100 : -1,
                     samples: fx.trailSamples, shadow: fx.shadowVisible, shadowR: Math.round(fx.shadowRadius * 100) / 100, fill: Math.round(fx.fillRatio * 100) / 100,
+                    dims: (() => { const s = fx.samples.at(-1); const dd = (a, b) => Math.round(a.distanceTo(b) * 100) / 100; return s ? { trailW: dd(s.pts[0], s.pts[1]), sideW: dd(s.pts[2], s.pts[3]), ringW: fx.ringWidth } : { ringW: fx.ringWidth }; })(),
                     px: Math.round(window.__player.position.x * 1000) / 1000, pz: Math.round(window.__player.position.z * 1000) / 1000,
                     // PBI-53b: 頭・軌跡（横の帯の中心）・影・予兆円の中心を画面 px に投影。カメラ位置と横寄り量も
                     scr: (() => {
@@ -1935,7 +1968,7 @@ try {
                     scr[key] = [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight)];
                   }
                   res({ tick: g.tick, k, kind: c.step?.motion.kind ?? 'sweep', pitch: Math.round(window.__player.swordPivot.rotation.z * 180 / Math.PI), progress: pv ? Math.round(pv.progress * 100) / 100 : -1,
-                    samples: fx.trailSamples, shadow: fx.shadowVisible, shadowR: Math.round(fx.shadowRadius * 100) / 100, fill: Math.round(fx.fillRatio * 100) / 100, scr, side: fx.sideCamAmount });
+                    samples: fx.trailSamples, shadow: fx.shadowVisible, shadowR: Math.round(fx.shadowRadius * 100) / 100, fill: Math.round(fx.fillRatio * 100) / 100, scr, side: fx.sideCamAmount, dims: (() => { const s = fx.samples.at(-1); const dd = (a, b) => Math.round(a.distanceTo(b) * 100) / 100; return s ? { trailW: dd(s.pts[0], s.pts[1]), sideW: dd(s.pts[2], s.pts[3]), ringW: fx.ringWidth } : { ringW: fx.ringWidth }; })(), });
                 }));
                 return;
               }
@@ -1984,6 +2017,14 @@ try {
         if (gsLayer.timeout || gsLayer.kind === 'slam' || gsLayer.samples !== 0 || gsLayer.shadow || gsLayer.progress !== -1) errors.push(`PBI-53c 層 holdMoves OFF で縦斬り/見せ方が出る ${JSON.stringify({ ...gsLayer, shot: undefined })}`);
         if (!gsOn.toggled || gsOn.toggled.samples !== 0 || gsOn.toggled.shadow) errors.push(`PBI-53c 振り中に層 holdMoves OFF で見せ方が消えない ${JSON.stringify(gsOn.toggled)}`);
         if (gsOn.over.length || gsParts.over.length) errors.push(`PBI-53c スクショの数値ラベルがボタンに重なる ${gsOn.over} ${gsParts.over}`);
+        // PBI-57 (3): 大剣の寸法スライダー（gsSlam*）を URL で変えると大剣の軌跡・影・予兆円の寸法が変わり、同じ URL でもハンマーの寸法は不変
+        const GSQ = '&gsSlamTrailWidth=2&gsSlamTrailSide=0.8&gsSlamShadowRadius=0.6&gsSlamRingWidth=0.3';
+        const gsDim = await gsShot(`&holdMoves=1${GSQ}`, null);
+        const fxDim = await fxShot(GSQ, null);
+        const dimStr = (r) => `軌跡幅 ${r.dims?.trailW}m 横帯 ${r.dims?.sideW}m 影 r ${r.shadowR}m 予兆円の縁 ${r.dims?.ringW}m`;
+        console.log(`smoke: PBI-57 大剣寸法 既定 ${dimStr(gsOn)} -> URL ${dimStr(gsDim)} (同 tick ${gsOn.tick}/${gsDim.tick}) | ハンマー 既定 ${dimStr(fxOn)} / 大剣 URL 付き ${dimStr(fxDim)}`);
+        if (gsDim.timeout || gsDim.tick !== gsOn.tick || gsDim.pitch !== gsOn.pitch || !(gsDim.dims?.trailW > gsOn.dims?.trailW) || !(gsDim.dims?.sideW > gsOn.dims?.sideW) || !(gsDim.shadowR > gsOn.shadowR) || gsDim.dims?.ringW !== 0.3 || gsOn.dims?.ringW !== 0.12) errors.push(`PBI-57 大剣の寸法スライダーで寸法が変わらない 既定 ${dimStr(gsOn)} URL ${dimStr(gsDim)}`);
+        if (fxDim.timeout || JSON.stringify(fxDim.dims) !== JSON.stringify(fxOn.dims) || fxDim.shadowR !== fxOn.shadowR || JSON.stringify(fxDim.scr) !== JSON.stringify(fxOn.scr)) errors.push(`PBI-57 大剣の寸法スライダーでハンマーが変わる 既定 ${dimStr(fxOn)} 大剣URL ${dimStr(fxDim)}`);
       }
     } finally {
       await wp.close();
