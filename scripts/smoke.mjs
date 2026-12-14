@@ -573,8 +573,14 @@ try {
     const m1 = await mp.evaluate(() => ({ sw: window.__gfl.swings, ev: window.__gfl.evades, gd: window.__gfl.guards, st: window.__gfl.defState }));
     if (m1.ev !== m0.ev + 1 || m1.gd !== m0.gd + 1 || mMid !== 'guard' || m1.sw !== m0.sw || m1.st !== 'idle') errors.push(`PBI-41b スマホの防御ボタンで回避/ガードが出ない ${JSON.stringify({ m0, m1, mMid })}`);
     // PBI-49 (3)(4): 防御ボタンの操作説明・押し続けの満ち表示、enemyAI ON で HP 表示が他の UI と重ならない
-    await mp.goto(`${pathToFileURL(html).href}?defense=1&enemyAI=1&playerHurt=1&${q}`);
-    await mp.waitForFunction(() => window.__gfl.hurtCount > 0, null, { timeout: 8000, polling: 'raf' }).catch(() => {});
+    // PBI-55a: ?fixedClock=1 で最初の被弾 tick に止めてから読む（並列実行でも HP 表示が同じ tick の値になる）
+    await mp.goto(`${pathToFileURL(html).href}?defense=1&enemyAI=1&playerHurt=1&fixedClock=1&${q}`);
+    await mp.waitForFunction(() => !!window.__smokeTicks && !!window.__gfl, null, { timeout: 5000 });
+    const hurtAt = await mp.evaluate(() => new Promise((res) => {
+      const g = window.__gfl;
+      const f = () => { if (g.hurtCount > 0 || g.tick >= window.__smokeTicks.hurtWaitMax) { g.simPaused = true; res({ tick: g.tick, hurt: g.hurtCount }); } else requestAnimationFrame(f); };
+      f();
+    }));
     const ui = await mp.evaluate(() => {
       const rect = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }; };
       const hpEl = document.querySelector('[data-ui="hp"]');
@@ -593,22 +599,32 @@ try {
     if (!ui.hintVisible || ui.hintOver.length || !ui.hintText.includes('回避') || !ui.hintText.includes('ガード') || ui.hint.r > 390) errors.push(`PBI-49 防御ボタンの操作説明が見えない/重なる ${JSON.stringify({ hint: ui.hint, over: ui.hintOver, text: ui.hintText })}`);
     await mp.screenshot({ path: resolve(root, 'screenshots/smoke-hp-defense-390.png') });
     const box2 = await mp.locator(sel).boundingBox();
-    // 揺れ止め（S020 QA）: 壁時計 1 回の読み取りだと、待ちが長引くとガード確定後・短いと満ち前を読んで落ちる。
-    // 押す前に防御が待機に戻るのを待ち、押している間は毎フレーム背景を見て満ち表示を 1 度でも出したかで判定する
-    await mp.waitForFunction(() => window.__gfl.defState === 'idle', null, { timeout: 2000, polling: 'raf' }).catch(() => {});
+    // 揺れ止め（S020 QA）: 押している間は毎フレーム背景を見て満ち表示を 1 度でも出したかで判定する。
+    // PBI-55a: 待ちを tick で数え（fixedClock）、押下中の被弾で途切れないよう敵 AI を止め、押してから満ちるまでの tick と % を出す
+    await mp.evaluate(() => { window.__gfl.simPaused = false; if (window.__ai.enabled) window.__ai.toggle(); });
+    await mp.evaluate(() => new Promise((res) => { const g = window.__gfl; const t0 = g.tick; const f = () => (g.defState === 'idle' || g.tick >= t0 + window.__smokeTicks.holdFillWaitMax ? res() : requestAnimationFrame(f)); f(); }));
     await mp.evaluate((s) => {
+      const g = window.__gfl;
       window.__holdFillSeen = '';
+      window.__holdFill = { down: -1, first: -1 };
       const el = document.querySelector(s);
-      const tick = () => { const bg = el.style.background; if (bg.includes('conic-gradient')) window.__holdFillSeen = bg; if (!window.__holdFillSeen) requestAnimationFrame(tick); };
+      el.addEventListener('pointerdown', () => { window.__holdFill.down = g.tick; }, { capture: true, once: true });
+      const tick = () => {
+        const bg = el.style.background;
+        if (bg.includes('conic-gradient')) { window.__holdFillSeen = bg; window.__holdFill.first = g.tick; }
+        else if (window.__holdFill.down >= 0 && g.tick >= window.__holdFill.down + window.__smokeTicks.holdFillWaitMax) return;
+        if (!window.__holdFillSeen) requestAnimationFrame(tick);
+      };
       requestAnimationFrame(tick);
     }, sel);
     await mp.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2); await mp.mouse.down();
-    await mp.waitForFunction(() => !!window.__holdFillSeen, null, { timeout: 2000, polling: 'raf' }).catch(() => {});
+    await mp.waitForFunction(() => !!window.__holdFillSeen || (window.__holdFill.down >= 0 && window.__gfl.tick >= window.__holdFill.down + window.__smokeTicks.holdFillWaitMax), null, { timeout: 30000, polling: 'raf' }).catch(() => {});
     const fillMid = await mp.evaluate(() => window.__holdFillSeen);
+    const fillAt = await mp.evaluate(() => ({ ticks: window.__holdFill.first - window.__holdFill.down, pct: (window.__holdFillSeen.match(/ (\d+)%/) || [])[1] ?? '-' }));
     await mp.screenshot({ path: resolve(root, 'screenshots/smoke-defense-hold-390.png') });
     await mp.mouse.up();
     if (!fillMid.includes('conic-gradient')) errors.push(`PBI-49 押し続け中の満ち表示が出ない ${fillMid}`);
-    console.log(`smoke: PBI-49 390 hp=${JSON.stringify(ui.hp)} "${ui.hpText}" over=[${ui.hpOver}] | hint=${JSON.stringify(ui.hint)} "${ui.hintText.replace('\n', ' / ')}" over=[${ui.hintOver}] | holdFill=${fillMid.includes('conic-gradient')} -> screenshots/smoke-hp-defense-390.png smoke-defense-hold-390.png`);
+    console.log(`smoke: PBI-49 390 hp=${JSON.stringify(ui.hp)} "${ui.hpText}" over=[${ui.hpOver}] | hint=${JSON.stringify(ui.hint)} "${ui.hintText.replace('\n', ' / ')}" over=[${ui.hintOver}] | hurtTick=${hurtAt.tick} holdFill=${fillMid.includes('conic-gradient')} (+${fillAt.ticks}t ${fillAt.pct}%) -> screenshots/smoke-hp-defense-390.png smoke-defense-hold-390.png`);
     console.log(`smoke: defense 390 btn=${JSON.stringify(box)} tap->evade=${m1.ev - m0.ev} hold->guard=${m1.gd - m0.gd} (${mMid}) swings+${m1.sw - m0.sw} -> screenshots/smoke-defense-390.png`);
     await mctx.close();
   }
@@ -1635,22 +1651,38 @@ try {
       if (!(still.hits > 0 && run.hits > 0 && runOff.hits > 0)) errors.push(`PBI-48 momentumLink のノックバック計測で当たらない ${JSON.stringify({ still, run, runOff })}`);
       else if (!(run.pushed > still.pushed + 1e-3) || !(run.pushed > runOff.pushed + 1e-3)) errors.push(`PBI-48 移動中の振りでノックバックが伸びない ${JSON.stringify({ still, run, runOff })}`);
       console.log(`smoke: momentumLink actual step still=${still.moved.toFixed(3)} moving=${run.moved.toFixed(3)} (plan ${run.step.toFixed(3)}) off=${runOff.moved.toFixed(3)} | knockback still=${still.pushed.toFixed(3)} moving=${run.pushed.toFixed(3)} (+${(run.pushed - still.pushed).toFixed(3)}m, x${(run.pushed / Math.max(still.pushed, 1e-9)).toFixed(3)}) off moving=${runOff.pushed.toFixed(3)}`);
+      // PBI-55a: 並列実行で壁時計の待ちがぶれて落ちたため、?fixedClock=1 + __gfl.tick で数える待ち（tuning SMOKE_TICKS）に置き換え
       const turnRun = async (link) => {
-        await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&softAim=0&momentumLink=${link ? 1 : 0}`);
-        await wp.waitForTimeout(300);
-        await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); window.__player.facing = 0; });
-        const s0 = await wp.evaluate(() => window.__gfl.swings);
-        await wp.keyboard.press('Space');
-        await wp.waitForFunction((s) => window.__gfl.swings > s, s0, { timeout: 1000, polling: 'raf' }).catch(() => {});
-        await wp.keyboard.down('ArrowUp');
-        await wp.waitForTimeout(60);
-        await wp.keyboard.press('Space');
-        const chained = await wp.waitForFunction(() => window.__gfl.attackStep === 1, null, { timeout: 1500, polling: 'raf' }).then(() => true, () => false);
-        if (link) await wp.waitForFunction(() => window.__gfl.turnTicks >= 0, null, { timeout: 1000, polling: 'raf' }).catch(() => {});
-        else await wp.waitForTimeout(100);
-        const r = await wp.evaluate(() => ({ ticks: window.__gfl.turnTicks, body: window.__gfl.bodyFacing, attack: window.__gfl.attackFacing, facing: window.__player.facing }));
-        await wp.keyboard.up('ArrowUp');
-        return { chained, ...r };
+        await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&softAim=0&momentumLink=${link ? 1 : 0}&fixedClock=1`);
+        await wp.waitForFunction(() => !!window.__smokeTicks && !!window.__gfl, null, { timeout: 5000 });
+        return wp.evaluate((on) => new Promise((res) => {
+          const g = window.__gfl;
+          const T = window.__smokeTicks;
+          const key = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code }));
+          const until = (pred) => new Promise((ok) => { const f = () => (pred() ? ok() : requestAnimationFrame(f)); f(); });
+          (async () => {
+            await until(() => g.tick >= T.turnSettle);
+            if (window.__ai.enabled) window.__ai.toggle();
+            window.__player.facing = 0;
+            const s0 = g.swings;
+            const t1 = g.tick;
+            key('keydown', 'Space'); key('keyup', 'Space');
+            await until(() => g.swings > s0 || g.tick >= t1 + T.turnWaitMax);
+            const t2 = g.tick;
+            key('keydown', 'ArrowUp');
+            await until(() => g.tick >= t2 + T.turnMoveLead);
+            const t3 = g.tick;
+            key('keydown', 'Space'); key('keyup', 'Space');
+            await until(() => g.attackStep === 1 || g.tick >= t3 + T.turnWaitMax);
+            const chained = g.attackStep === 1;
+            const t4 = g.tick;
+            if (on) await until(() => g.turnTicks >= 0 || g.tick >= t4 + T.turnWaitMax);
+            else await until(() => g.tick >= t4 + T.turnOffRead);
+            const r = { chained, ticks: g.turnTicks, body: g.bodyFacing, attack: g.attackFacing, facing: window.__player.facing };
+            key('keyup', 'ArrowUp');
+            res(r);
+          })();
+        }), link);
       };
       const tOn = await turnRun(true);
       const tOff = await turnRun(false);

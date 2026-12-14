@@ -13,6 +13,25 @@ export const LOOP = {
   fixedClockUrlKey: 'fixedClock',
 };
 
+/**
+ * smoke の tick 送り（PBI-55a）: ?fixedClock=1 のとき、壁時計の待ち（waitForTimeout）の代わりに __gfl.tick で数える待ち。
+ * window.__smokeTicks で smoke から読む。ゲームの挙動には使わない
+ */
+export const SMOKE_TICKS = {
+  /** 36b 向き: ページを開いてから最初の振りまでの待ち（旧 300ms） */
+  turnSettle: 18,
+  /** 36b 向き: 上移動を押してから 2 段目を押すまで（旧 60ms） */
+  turnMoveLead: 4,
+  /** 36b 向き: 層 OFF で 2 段目を押してから読むまで（旧 100ms） */
+  turnOffRead: 6,
+  /** 36b 向き: 連携（attackStep=1）・向き直り（turnTicks≥0）を待つ上限 */
+  turnWaitMax: 90,
+  /** 49 満ち表示: enemyAI ON で最初の被弾を待つ上限（旧 8s） */
+  hurtWaitMax: 480,
+  /** 49 満ち表示: 押してから満ち表示を待つ上限（旧 2s） */
+  holdFillWaitMax: 120,
+};
+
 export const CAMERA = {
   fov: 50,
   near: 0.1,
