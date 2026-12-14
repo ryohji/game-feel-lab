@@ -395,6 +395,34 @@ try {
     if (lockOn.diff !== 0) errors.push(`PBI-36 層 ON で攻撃の向きが変わった start=${lockOn.start} end=${lockOn.end}`);
     if (!(Math.abs(lockOff.end - Math.PI / 2) < 1e-6)) errors.push(`PBI-36 層 OFF で S013 と同じ（払いが上向き）にならない ${JSON.stringify(lockOff)}`);
     console.log(`smoke: attackFacingLock ON start=${lockOn.start.toFixed(4)} end=${lockOn.end.toFixed(4)} diff=${lockOn.diff.toFixed(4)} body=${lockOn.body.toFixed(4)} | OFF start=${lockOff.start.toFixed(4)} end=${lockOff.end.toFixed(4)} diff=${lockOff.diff.toFixed(4)}`);
+    // PBI-37: 層 holdMoves ON で槍の短押し=突き（line）だけ、長押し=払い（arc）だけ。しきい値 holdThreshold は URL で復元
+    {
+      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=1&holdThreshold=0.25`);
+      await wp.waitForTimeout(300);
+      const th = await wp.evaluate(() => {
+        if (window.__ai.enabled) window.__ai.toggle();
+        const log = [];
+        window.__holdLog = log;
+        let s = window.__gfl.swings;
+        const tick = () => { if (window.__gfl.swings !== s) { s = window.__gfl.swings; log.push(window.__gfl.hitShape); } if (window.__holdLog === log) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+        return window.__tuning.get('holdThreshold');
+      });
+      if (th !== 0.25) errors.push(`URL から holdThreshold が復元されない ${th}`);
+      await wp.keyboard.press('Space');
+      await wp.waitForTimeout(80);
+      await wp.keyboard.press('Space'); // 突きの途中の短押し → 次も突き（自動の払いは出ない）
+      await wp.waitForTimeout(800);
+      const tapLog = await wp.evaluate(() => window.__holdLog.slice());
+      await wp.keyboard.down('Space');
+      await wp.waitForTimeout(th * 1000 + 200);
+      await wp.keyboard.up('Space');
+      await wp.waitForTimeout(800);
+      const holdLog = (await wp.evaluate(() => { const l = window.__holdLog.slice(); window.__holdLog = null; return l; })).slice(tapLog.length);
+      if (tapLog.join() !== 'line,line') errors.push(`PBI-37 槍の短押しが突きだけにならない ${tapLog}`);
+      if (holdLog.join() !== 'arc') errors.push(`PBI-37 槍の長押しが払いだけにならない ${holdLog}`);
+      console.log(`smoke: holdMoves spear tap hitShape=${tapLog.join('+')} hold hitShape=${holdLog.join('+')} threshold=${th}`);
+    }
     // PBI-14c: 槍の layerDefaults（仮値）が効き、判定スライダーが URL で復元され、短くすると遠い敵に届かない
     const spDef = await wp.evaluate(() => ({ hs: window.__tuning.get('hitStopFirst'), kf: window.__tuning.get('knockbackForward') }));
     if (spDef.hs !== 2 || spDef.kf !== 0.7) errors.push(`槍の layerDefaults が適用されない ${JSON.stringify(spDef)}`);
@@ -563,6 +591,11 @@ try {
       const fAuto = await feelRun('', wu);
       if (!fShort.hit || !fFull.hit || !(fShort.hs < fFull.hs && fShort.push < fFull.push)) errors.push(`早離しと溜め切りでヒットストップ/押し距離の差が出ない short=${JSON.stringify(fShort)} full=${JSON.stringify(fFull)}`);
       if (!fAuto.hit || fAuto.power !== 1 || fAuto.hs !== fFull.hs || Math.abs(fAuto.push - fFull.push) > 1e-6) errors.push(`hammerCharge OFF（自動 windup）の手応えが倍率 1 でない auto=${JSON.stringify(fAuto)} full=${JSON.stringify(fFull)}`);
+      // PBI-37: 層 holdMoves ON のハンマー。短押し（早離し）=溜めなしの速い一撃、長押し=溜め振り。手応えの数値は S013 の早離し/溜め切りと同じ
+      const hTap = await feelRun('&hammerCharge=1&holdMoves=1', 0);
+      const hHold = await feelRun('&hammerCharge=1&holdMoves=1', wu);
+      if (!hTap.hit || !hHold.hit || hTap.hs !== fShort.hs || hHold.hs !== fFull.hs || Math.abs(hTap.push - fShort.push) > 1e-6 || Math.abs(hHold.push - fFull.push) > 1e-6 || hTap.power !== fShort.power || hHold.power !== fFull.power) errors.push(`PBI-37 ハンマーの短押し/長押しが S013 の早離し/溜め切りと違う tap=${JSON.stringify(hTap)} hold=${JSON.stringify(hHold)}`);
+      console.log(`smoke: holdMoves hammer tap hs=${hTap.hs} push=${hTap.push.toFixed(2)} power=${hTap.power} / hold hs=${hHold.hs} push=${hHold.push.toFixed(2)} power=${hHold.power}`);
       // PBI-15e: CHARGE_FEEL の min を max と同じにすると早離しと溜め切りの差がなくなる（URL から復元）
       const fFlat = await feelRun('&hammerCharge=1&chargeHitStopMin=1&chargeKnockbackMin=1&chargeShakeMin=1', 0);
       const cf = await wp.evaluate(() => ['chargeHitStopMin', 'chargeKnockbackMin', 'chargeShakeMin'].map((k) => window.__tuning.get(k)));

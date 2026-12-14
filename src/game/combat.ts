@@ -8,10 +8,13 @@
 // chain を持たない武器（剣・大剣・ハンマー）は従来どおり 1 段・硬直 0・振りの途中の入力は無視。
 // chain.step の層が ON（槍の 'spearStep'）なら: 先行入力は inputBuffer 秒で失効、硬直の残りが cancelWindow 以下で
 // 先行入力があれば硬直を切り上げて次の段へ、backstep の段は振り終わりに後方へ退く。層 OFF なら 14a と同じ。
+// 層 holdMoves（PBI-37）ON で WeaponDef.holdMoves を持つ武器（槍・ハンマー）: 押した瞬間は技を決めず、threshold 秒未満で離せば tap、
+// 押し続けて threshold に達したら hold の段を出す（連携の自動の次段はなし。振りの途中の入力は先行入力として次の押下になる）。
+// hold が押し続け溜め（ハンマー）なら押していた時間を溜めに数える。step.power のある段（ハンマーの短押し）はその強さで hit に載せる。
 // motion.multiHit（二刀。PBI-16a）: 振りを count 拍に等分し、拍ごとに半径内の各敵へ 1 回ずつ当てる（フレームが拍を飛ばしても取りこぼさない）。
 import { currentWeapon } from '../weapons';
 import type { WeaponDef } from '../weapons';
-import type { AttackStep } from '../weapons/types';
+import type { AttackStep, HoldMoves } from '../weapons/types';
 import { events } from '../engine/events';
 import { layers } from '../engine/layers';
 import type { ChainStepFeel } from '../weapons/types';
@@ -62,6 +65,9 @@ export class Combat {
   beat = 0;
   /** 振り始めの武器（振りの途中で切り替わっても最後まで同じ武器で振る） */
   private weapon: WeaponDef = currentWeapon();
+  /** 短押し/長押しの判定待ち（層 holdMoves）と、押している秒数 */
+  private pressing = false;
+  private pressT = 0;
 
   constructor(private player: Player, private enemies: Enemy[]) {}
 
@@ -78,9 +84,14 @@ export class Combat {
     return { reach: shape.length * Math.min(1, progress / Math.max(shape.extendRatio, Number.EPSILON)), width: shape.width };
   }
 
+  /** 今（または直前）の段の判定形状（'line' | 'arc'。まだ振っていなければ ''） */
+  get hitShapeKind(): string {
+    return this.step?.hitShape.kind ?? '';
+  }
+
   /** 振りの途中か硬直中（武器の見た目の差し替えを待つ） */
   get isSwinging(): boolean {
-    return this.charging || this.windupLeft > 0 || this.swinging || this.recoveryLeft > 0;
+    return this.pressing || this.charging || this.windupLeft > 0 || this.swinging || this.recoveryLeft > 0;
   }
 
   /** 攻撃入力。振りの途中/硬直中は、連携のある武器なら先行入力として持つ（ない武器は無視） */
@@ -90,29 +101,68 @@ export class Combat {
       return;
     }
     const w = currentWeapon();
+    if (this.holdOf(w)) {
+      this.weapon = w;
+      this.beginPress();
+      return;
+    }
     const chained = this.linkLeft > 0 && w === this.weapon && !!w.chain;
     this.weapon = w;
     this.startStep(chained ? this.stepIndex + 1 : 0);
   }
 
+  /** 層 holdMoves ON でその武器が短押し/長押しの技を持つなら、その定義 */
+  private holdOf(w: WeaponDef): HoldMoves | null {
+    return layers.isOn('holdMoves') ? (w.holdMoves ?? null) : null;
+  }
+
+  /** 押下の開始: 離すか threshold に達するまで技を決めない。向きは押した時に固定（層 attackFacingLock） */
+  private beginPress(): void {
+    this.pressing = true;
+    this.pressT = 0;
+    this.bufferLeft = 0;
+    this.linkLeft = 0;
+    this.player.setWeaponModel(this.weapon.model);
+    this.lockedFacing = this.player.facing;
+  }
+
+  /** 押下の判定を進める。離したら短押し技、threshold まで押し続けたら長押し技 */
+  private updatePress(dt: number, held: boolean): void {
+    this.pressT += dt;
+    const h = this.holdOf(this.weapon) ?? this.weapon.holdMoves;
+    if (!h) return;
+    const long = held && this.pressT >= h.threshold;
+    if (held && !long) return;
+    this.pressing = false;
+    this.runStep(long ? h.hold : h.tap, long ? 1 : 0, !layers.isOn('attackFacingLock'));
+    // 長押しが押し続け溜めなら、押していた時間を溜めに数える（S013 の押した瞬間からの溜めと同じ強さになる）
+    if (long && this.charging) this.charged = Math.min(this.pressT, this.step!.motion.windup ?? 0);
+  }
+
   private startStep(index: number): void {
     const steps = stepsOf(this.weapon);
-    this.stepIndex = index % steps.length;
-    this.step = steps[this.stepIndex];
+    const i = index % steps.length;
+    // 層 attackFacingLock ON: 向きは 1 段目の開始時に固定し、連携の段も同じ向き。OFF: 段ごとに読み直す（S013）
+    this.runStep(steps[i], i, i === 0 || !layers.isOn('attackFacingLock'));
+  }
+
+  /** 段を始める。readFacing = 今の player.facing を攻撃の向きにするか（false = lockedFacing のまま） */
+  private runStep(step: AttackStep, index: number, readFacing: boolean): void {
+    this.stepIndex = index;
+    this.step = step;
     this.bufferLeft = 0;
     this.linkLeft = 0;
     // 振りの途中で切り替えた場合はここで見た目が追いつく
     this.player.setWeaponModel(this.weapon.model);
     this.player.setThrust(0);
     this.elapsed = 0;
-    // 層 attackFacingLock ON: 向きは 1 段目の開始時に固定し、連携の段も同じ向き。OFF: 段ごとに読み直す（S013）
-    if (this.stepIndex === 0 || !layers.isOn('attackFacingLock')) this.lockedFacing = this.player.facing;
+    if (readFacing) this.lockedFacing = this.player.facing;
     this.startAngle = this.lockedFacing + (this.step.motion.startOffset ?? 0);
     this.hitThisSwing.clear();
     this.player.swordPivot.visible = true;
     this.player.swordPivot.rotation.y = this.startAngle;
-    this.power = 1;
-    this.chargedSwing = false;
+    this.power = this.step.power ?? 1;
+    this.chargedSwing = this.step.power !== undefined;
     this.charged = 0;
     this.setChargeRatio(0);
     this.windupLeft = this.step.motion.windup ?? 0;
@@ -206,6 +256,10 @@ export class Combat {
   update(dt: number, held = false): void {
     this.updateBackstep(dt);
     if (this.bufferLeft > 0) this.bufferLeft = Math.max(0, this.bufferLeft - dt);
+    if (this.pressing) {
+      this.updatePress(dt, held);
+      return;
+    }
     if (this.charging && this.step) {
       this.updateCharge(dt, held);
       return;
@@ -259,6 +313,10 @@ export class Combat {
 
   /** 硬直明け: 先行入力があれば次の段、なければ連携の猶予を開く */
   private endRecovery(): void {
+    if (this.bufferLeft > 0 && this.holdOf(this.weapon)) {
+      this.beginPress();
+      return;
+    }
     if (this.bufferLeft > 0 && this.weapon.chain) {
       this.startStep(this.stepIndex + 1);
       return;

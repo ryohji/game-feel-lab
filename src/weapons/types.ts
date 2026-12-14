@@ -55,6 +55,16 @@ export interface AttackStep {
   damage: number;
   /** 振り終わりに後方へ退く段か（WeaponChain.step の層が ON の時だけ） */
   backstep?: boolean;
+  /** 固定の強さ（0..1。ダメージに掛け、hit に power として載せる）。省略 = 1（溜め武器は溜めで決まる）。ハンマーの短押し技 */
+  power?: number;
+}
+
+/** 短押し/長押しの技（PBI-37）。層 holdMoves ON の時だけ: 押した時間が threshold 秒未満で離せば tap、threshold に達したら hold */
+export interface HoldMoves {
+  tap: AttackStep;
+  hold: AttackStep;
+  /** しきい値（秒） */
+  threshold: number;
 }
 
 /** 退き・キャンセル猶予・入力バッファ。layer が ON の時だけ効く（OFF なら連携は従来どおり） */
@@ -109,4 +119,6 @@ export interface WeaponDef {
   groundImpact?: boolean;
   /** 連携（省略 = motion/hitShape/damage の 1 段だけ。剣・大剣はこれ） */
   chain?: WeaponChain;
+  /** 短押し/長押しの技（省略 = 押した時間で技が変わらない） */
+  holdMoves?: HoldMoves;
 }

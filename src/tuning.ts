@@ -150,6 +150,8 @@ export const HAMMER_SWING = {
   damage: 3,
   /** 振り終わり後の硬直（秒） */
   recovery: 0.25,
+  /** 短押し技（層 holdMoves。PBI-37）: 溜めなしの速い一撃の振りの時間（秒）。強さは minPower。スライダー hammerTapDuration */
+  tapDuration: 0.5,
   /** 切替時に適用する調整値（仮値）。大剣（hitStopFirst 6）より重い手応え */
   layerDefaults: { hitStopFirst: 10, hitStopMax: 12, knockbackSpeed: 14, shakeTrauma: 0.8 } as Record<string, number>,
 };
@@ -347,7 +349,15 @@ export const LAYERS = [
   { id: 'twinCombo', label: '二刀 剣舞コンボ', defaultOn: false },
   /** 攻撃の向き固定（PBI-36）: 攻撃開始時の向きを、振り・連携の段・硬直・連携猶予のあいだ使い続ける（移動入力では回らない）。OFF = 段ごとに player.facing を読み直す（S013）。全武器 */
   { id: 'attackFacingLock', label: '攻撃の向き固定', defaultOn: true },
+  /** 短押し/長押しで技を変える（PBI-37）: 槍 短押し=突き/長押し=払い（連携の自動の払いはなし）、ハンマー 短押し=溜めなしの速い一撃/長押し=溜め振り（しきい値は chargeMin と共用）。OFF = S013。holdMoves を持つ武器だけ */
+  { id: 'holdMoves', label: '短押し/長押しの技', defaultOn: false },
 ] as const;
+
+/** 短押し/長押し（PBI-37）。押した時間が threshold 秒未満で離せば短押し技、threshold に達したら長押し技（ハンマーは HAMMER_SWING.chargeMin を使う） */
+export const HOLD_MOVES = {
+  /** しきい値（秒）。スライダー holdThreshold */
+  threshold: 0.2,
+};
 
 /**
  * 溜めの強さ → 手応えの倍率（PBI-15d）。押し続け溜め（層 hammerCharge）の振りのヒットだけに掛ける（hit.power がある時だけ）。
@@ -815,6 +825,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'spearSweepRecovery', label: '槍 払いの硬直(s)', target: SPEAR_MOVES.sweep, key: 'recovery', min: 0, max: 0.8, step: 0.01 },
   { id: 'hammerWindup', label: 'ハンマー 溜め上限(s)', target: HAMMER_SWING, key: 'windup', min: 0, max: 1.5, step: 0.05 },
   { id: 'hammerChargeMin', label: 'ハンマー 最小溜め(s)', target: HAMMER_SWING, key: 'chargeMin', min: 0, max: 1, step: 0.01 },
+  { id: 'holdThreshold', label: '長押しのしきい値(s)', target: HOLD_MOVES, key: 'threshold', min: 0.05, max: 0.8, step: 0.01 },
+  { id: 'hammerTapDuration', label: 'ハンマー 短押しの振り(s)', target: HAMMER_SWING, key: 'tapDuration', min: 0.2, max: 1.5, step: 0.05 },
   { id: 'hammerMinPower', label: 'ハンマー 最小溜めの強さ', target: HAMMER_SWING, key: 'minPower', min: 0, max: 1, step: 0.02 },
   { id: 'hammerDuration', label: 'ハンマー 振りの時間(s)', target: HAMMER_SWING, key: 'duration', min: 0.2, max: 1.5, step: 0.05 },
   { id: 'shockwaveRadius', label: '衝撃波 半径', target: SHOCKWAVE, key: 'radius', min: 0.5, max: 10, step: 0.1 },
