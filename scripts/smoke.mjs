@@ -864,6 +864,63 @@ try {
     console.log(`smoke: PBI-43 parry window=${shot?.win} ticks | in-window lead=${shot?.lead} -> parry=${shot?.parries} bounce=${shot?.bounces} hits=${shot?.hits} | out-window -> parry=${out?.parries} bounce=${out?.bounces} hits=${out?.hits} | counter swings=${ctr?.counterSwings} hits=${ctr?.counterHits} dmg=${ctr?.dmg} (base ${ctr?.base} x${mul}) slowSteps=${ctr?.slow} | parry OFF in-window hits=${off?.hits} bounce=${off?.bounces} | parry OFF out-window bounce=${offG?.bounces} -> screenshots/smoke-parry.png`);
     await pp.close();
   }
+  // PBI-45: 層 chargeCounter。ハンマーの押し続け溜め中（敵の予兆中に攻撃を押し続ける）に敵の攻撃を受ける:
+  // ON = 吸収（被弾 0）して溜め段階が進み、離すと返し技（範囲 rangeMul 倍・ダメージ damageMul 倍・受けた敵へ必中）。OFF = 41a どおり被弾して溜めが切れる
+  {
+    const cp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    cp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(chargeCounter): ${m.text()}`); });
+    cp.on('pageerror', (e) => errors.push(`pageerror(chargeCounter): ${e.message}`));
+    const run = (mode) => cp.evaluate((mode) => new Promise((res) => {
+      let t = null; let h0 = 0; let res0 = null; let relAt = -1; let reach = 0;
+      const t0 = performance.now(); const pl = window.__player; const cc = window.__chargeCounter; const cb = window.__combat;
+      const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space' }));
+      const f = () => {
+        const g = window.__gfl; const p = pl.position;
+        if (!t) {
+          t = window.__ai.threats().find((x) => x.phase === 'telegraph' && x.startsIn <= 0.15 && x.startsIn >= 0.05 && Math.hypot(p.x - x.x, p.z - x.z) <= x.reach) || null;
+          if (t) {
+            h0 = g.playerHits;
+            window.__enemies.forEach((x, i) => { if (x.id !== t.enemyId) x.root.position.set(p.x + 40 + i * 5, x.root.position.y, p.z + 40); });
+            key('keydown');
+          }
+        } else if (!res0) {
+          if (cc.absorbs > 0 || g.playerHits > h0) {
+            res0 = { absorbs: cc.absorbs, hits: g.playerHits - h0, before: cc.stageBefore, after: cc.stageAfter, ratio: +cb.chargeRatio.toFixed(2), charging: cb.isCharging, baseReach: cb.reach, tick: g.tick };
+            if (mode === 'shot') { g.simPaused = true; g.freezeFx = true; key('keyup'); return res(res0); }
+            if (mode === 'plain') { key('keyup'); return res(res0); }
+            key('keyup'); relAt = g.tick;
+          }
+        } else {
+          if (cc.counterSwings > 0 && !reach) reach = cb.reach;
+          if (cc.counterHits > 0 || g.tick > relAt + 90) {
+            return res({ ...res0, counterSwings: cc.counterSwings, counterHits: cc.counterHits, reach, dmg: g.lastHitDamage, base: g.lastHitBase });
+          }
+        }
+        if (performance.now() - t0 > 12000) { key('keyup'); return res({ fired: !!t, res0, timeout: true }); }
+        requestAnimationFrame(f);
+      };
+      f();
+    }, mode), mode);
+    const tryRun = async (q, mode, ok) => {
+      let r = null;
+      for (let i = 0; i < 3; i++) {
+        await cp.goto(`${pathToFileURL(html).href}?weapon=hammer&enemyAI=1&playerHurt=1&hammerCharge=1&${q}`);
+        r = await run(mode);
+        if (!r.timeout && ok(r)) return r;
+      }
+      return r;
+    };
+    const shot = await tryRun('chargeCounter=1', 'shot', (r) => r.absorbs === 1);
+    await shotLabel(cp, `chargeCounter ON  溜め中に受けた\n吸収 ${shot?.absorbs}  被弾 ${shot?.hits}  溜め段階 ${shot?.before} → ${shot?.after}`);
+    await cp.screenshot({ path: resolve(root, 'screenshots/smoke-charge-counter.png') });
+    if (!shot || shot.timeout || shot.absorbs !== 1 || shot.hits !== 0 || !(shot.after > shot.before) || !shot.charging) errors.push(`PBI-45 溜め中の被弾が吸収されない/段階が進まない ${JSON.stringify(shot)}`);
+    const ctr = await tryRun('chargeCounter=1', 'counter', (r) => r.counterHits > 0);
+    if (!ctr || ctr.timeout || ctr.absorbs !== 1 || ctr.hits !== 0 || !(ctr.counterSwings >= 1) || !(ctr.counterHits >= 1) || !(ctr.dmg > ctr.base) || !(ctr.reach > ctr.baseReach)) errors.push(`PBI-45 離しても返し技が当たらない/威力が増えない ${JSON.stringify(ctr)}`);
+    const off = await tryRun('chargeCounter=0', 'plain', (r) => r.hits >= 1);
+    if (!off || off.timeout || off.absorbs !== 0 || !(off.hits >= 1) || off.charging) errors.push(`PBI-45 chargeCounter OFF で 37 の溜め（被弾で溜めが切れる）と違う ${JSON.stringify(off)}`);
+    console.log(`smoke: PBI-45 chargeCounter ON absorb=${shot?.absorbs} hits=${shot?.hits} stage ${shot?.before}->${shot?.after} (ratio ${shot?.ratio}) | counter swings=${ctr?.counterSwings} hits=${ctr?.counterHits} reach=${ctr?.reach?.toFixed(2)}m (base ${ctr?.baseReach?.toFixed(2)}m) dmg=${ctr?.dmg} (base ${ctr?.base}) | OFF absorb=${off?.absorbs} hits=${off?.hits} charging=${off?.charging} -> screenshots/smoke-charge-counter.png`);
+    await cp.close();
+  }
   // PBI-33c: URL のスライダー差分は今の武器の既定（layerDefaults）基準。何も触らなければ weapon だけ、1 本変えればその 1 本だけ。開き直すと同値で復元
   {
     const up = await browser.newPage({ viewport: { width: 960, height: 540 } });

@@ -387,6 +387,8 @@ export const LAYERS = [
   { id: 'guardBounce', label: '受けて弾く', defaultOn: false },
   /** いなして逆襲（PBI-43）: 敵の攻撃が当たる瞬間（PARRY の窓）に防御入力でパリィ → 被弾せず敵がよろめき、ヒットストップ + スロー、反撃猶予中の攻撃は敵へ吸着・必ず当たり・ダメージ倍率。層 defense ON の時だけ効く。guardBounce と両方 ON で窓内ならパリィ優先。OFF = 41b のガード（+ guardBounce）のみ */
   { id: 'parry', label: 'いなして逆襲', defaultOn: false },
+  /** 溜めて返す（PBI-45）: 押し続け溜め（hammerCharge。holdMoves の長押し溜め込み）の最中に敵の攻撃を受けると、のけぞらず吸収（スーパーアーマー）して溜め段階が一気に進み、離すと返し技（判定の範囲・威力増、受けた敵へ吸着・必中）。OFF = 37 の溜めのみ（溜め中の被弾は 41a どおり） */
+  { id: 'chargeCounter', label: '溜めて返す', defaultOn: false },
 ] as const;
 
 /**
@@ -1099,6 +1101,27 @@ export const PARRY = {
   magnetRange: 3.0,
   /** 成功の輪（足元に広がる）: 色・不透明度・最大半径 (m)・寿命 (s)・高さ・分割数 */
   ring: { color: 0xfde047, opacity: 0.9, radius: 1.8, life: 0.25, y: 0.04, segments: 32 },
+};
+
+/**
+ * 溜めて返す（PBI-45。層 chargeCounter。押し続け溜め = 層 hammerCharge の溜め中だけ効く）。嘘はすべてここ:
+ * - 吸収（スーパーアーマー）: 溜め中に敵の攻撃が当たる tick で被弾処理を呼ばない（のけぞり・操作不能・溜めの中断なし）。
+ *   短いヒットストップ absorbHitStopSteps と発光で「受けた」ことだけ見せる。
+ * - 溜め段階: 溜めの割合を stages 段に分ける（段 = floor(割合 × stages)、溜め切り = stages）。受けるたびに boostStages 段ぶん溜めを足す。
+ * - 返し技: 受けた後に離した振り。判定の範囲（arc 半径 / line 長さ）を rangeMul 倍、ダメージを damageMul 倍（溜めの強さに上乗せ）。
+ *   振り始めに受けた敵へ向き直り（吸着）、その敵が magnetRange m 以内なら判定の形に関係なく必ず当たる。
+ */
+export const CHARGE_COUNTER = {
+  /** 溜め段階の数（溜め上限を等分）。スライダーなし */
+  stages: 3,
+  /** 受けるたびに進める段数（溜め上限 × boostStages / stages 秒を足す） */
+  boostStages: 2,
+  /** 吸収のヒットストップ (step) */
+  absorbHitStopSteps: 4,
+  /** 返し技の判定範囲の倍率・ダメージ倍率・必ず当たる距離 (m) */
+  rangeMul: 1.5,
+  damageMul: 1.8,
+  magnetRange: 4.0,
 };
 
 /** 調整値スライダー（フィール層パネルの折りたたみ内）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */

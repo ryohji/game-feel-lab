@@ -29,6 +29,7 @@ import { Defense, createDefenseButton } from './game/defense';
 import { JustEvade } from './game/justEvade';
 import { GuardBounce } from './game/guardBounce';
 import { Parry } from './game/parry';
+import { ChargeCounter } from './game/chargeCounter';
 import { onHit } from './engine/events';
 
 const app = document.getElementById('app')!;
@@ -128,6 +129,8 @@ const ai = new EnemyAI(enemies, () => player.position, {
     // PBI-43: 当たる瞬間の窓内に防御入力していればパリィ（層 parry。弾きより優先 = B-44）
     if (parry.tryParry(enemy)) return false;
     if (guardBounce.tryBlock(enemy)) return false;
+    // PBI-45: 押し続け溜めの最中なら吸収（のけぞらない）して溜め段階を進め、返し技を構える（層 chargeCounter。OFF = 41a どおり被弾）
+    if (chargeCounter.tryAbsorb(enemy)) return false;
     // PBI-42: 回避の無敵中は当たらない（層 justEvade。OFF = 41b の回避は無敵なし）
     if (justEvade.invulnerable) { justEvade.blocked(); return false; }
     return true;
@@ -150,8 +153,14 @@ Object.assign(window, { __guardBounce: guardBounce });
 // 層 parry（PBI-43）: 当たる瞬間の窓内の防御入力でパリィ → 敵がよろめき、ヒットストップ + スロー、反撃猶予中の振りは吸着・必中・ダメージ倍率。OFF = 41b のガード（+ 弾き）のみ
 const parry = new Parry(scene, () => player.position, () => defense.lastPressTick, () => tick, () => combat.swings,
   (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist), (steps) => hitStop.add(steps));
-combat.damageScale = (id) => parry.damageScale(id);
-combat.forceHit = (id) => parry.forceHit(id);
+// 層 chargeCounter（PBI-45）: 押し続け溜め中の被弾を吸収して溜め段階を進め、離すと返し技（範囲・威力増、受けた敵へ吸着・必中）。OFF = 37 の溜めのみ
+const chargeCounter = new ChargeCounter(combat, () => player.position, (steps) => hitStop.add(steps), () => playerHitFlash.trigger(),
+  (id) => ai.threats().some((t) => t.enemyId === id && t.phase === 'attack'));
+Object.assign(window, { __chargeCounter: chargeCounter });
+combat.damageScale = (id) => parry.damageScale(id) * chargeCounter.damageScale();
+combat.forceHit = (id) => parry.forceHit(id) || chargeCounter.forceHit(id);
+combat.rangeScale = () => chargeCounter.rangeScale();
+combat.swingAim = () => chargeCounter.swingAim();
 onHit((h) => { if (h.attackerId === player.id) { debug.lastHitDamage = h.damage; debug.lastHitBase = combat.baseDamage; } });
 Object.assign(window, { __parry: parry });
 // テスト用: 槍の突きが遠い敵に届くかを smoke で確かめる（向きと敵位置）
@@ -192,7 +201,7 @@ const onOff = (on: boolean): string => (on ? URL_SHARE.on : URL_SHARE.off);
 createLayerPanel(app, [{
   id: 'enemyAI',
   label: () => (ai.enabled ? ENEMY_AI.labels.on : ENEMY_AI.labels.off),
-  onClick: () => { ai.toggle(); if (!ai.enabled) { playerHitFlash.clear(); hurt.reset(); justEvade.reset(); guardBounce.reset(); parry.reset(); } },
+  onClick: () => { ai.toggle(); if (!ai.enabled) { playerHitFlash.clear(); hurt.reset(); justEvade.reset(); guardBounce.reset(); parry.reset(); chargeCounter.reset(); } },
   value: () => onOff(ai.enabled),
 }, ...hitFeedbackParts.ids().map((p) => ({
   id: p,
@@ -290,6 +299,7 @@ startLoop({
     justEvade.updateSim();
     guardBounce.updateSim(dt);
     parry.updateSim(dt);
+    chargeCounter.updateSim();
     if (combat.swings !== lastSwingCount) { lastSwingCount = combat.swings; debug.swingStartTick = tick; }
     if (wasSwinging && !combat.isSwinging) debug.swingEndTick = tick;
     wasSwinging = combat.isSwinging;

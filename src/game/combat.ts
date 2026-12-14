@@ -123,12 +123,33 @@ export class Combat {
   /** パリィの反撃（PBI-43。層 parry）: 当てた敵ごとのダメージ倍率と、判定の形に関係なく当てるか。既定 = 倍率 1・形どおり */
   damageScale: (enemyId: string) => number = () => 1;
   forceHit: (enemyId: string) => boolean = () => false;
+  /** 溜めて返す（PBI-45。層 chargeCounter）: 判定範囲の倍率（今の振りに掛ける）と、振り始めに向き直る敵。既定 = 1・なし */
+  rangeScale: () => number = () => 1;
+  swingAim: () => Enemy | null = () => null;
 
   constructor(private player: Player, private enemies: Enemy[]) {}
 
   /** 今の段の倍率なしのダメージ（smoke 用。パリィ反撃の倍率の確認。PBI-43） */
   get baseDamage(): number {
     return this.step ? Math.max(1, Math.round(this.step.damage * this.power)) : 0;
+  }
+
+  /** 押し続け溜めの最中か（PBI-45） */
+  get isCharging(): boolean {
+    return this.charging && !!this.step;
+  }
+
+  /** 溜めを割合 r（溜め上限に対して）だけ足す。溜め中だけ（PBI-45） */
+  addChargeRatio(r: number): void {
+    if (!this.isCharging) return;
+    const cap = this.step!.motion.windup ?? 0;
+    this.charged = Math.min(cap, this.charged + Math.max(0, r) * cap);
+    this.setChargeRatio(this.charged / Math.max(cap, Number.EPSILON));
+  }
+
+  /** 今（または直前）の段の判定の間合い（範囲の倍率込み。smoke 用。PBI-45） */
+  get reach(): number {
+    return this.step ? this.reachOf(this.step) * this.rangeScale() : 0;
   }
 
   /** 今（または直前）の段の攻撃の向き（数学平面のラジアン。startOffset を除いた振り始めの向き） */
@@ -470,6 +491,12 @@ export class Combat {
   /** 振り始め（溜めのない武器は入力と同時。溜めのある武器は溜め明け） */
   private beginSwing(): void {
     this.swinging = true;
+    // PBI-45: 返し技は受けた敵へ向き直ってから振る（層 chargeCounter OFF なら null）
+    const aimAt = this.swingAim();
+    if (aimAt && this.step) {
+      this.faceTo(aimAt);
+      this.startAngle = this.lockedFacing + (this.step.motion.startOffset ?? 0);
+    }
     this.swings++;
     this.beat = 0;
     this.player.swordPivot.rotation.y = this.startAngle;
@@ -649,6 +676,7 @@ export class Combat {
     if (!this.step) return;
     const p = this.player.position;
     const shape = this.step.hitShape;
+    const scale = this.rangeScale();
     const cos = Math.cos(this.startAngle);
     const sin = Math.sin(this.startAngle);
     for (const e of this.enemies) {
@@ -659,12 +687,12 @@ export class Combat {
       if (this.forceHit(e.id)) {
         // パリィの反撃は必ず当たる（層 parry）
       } else if (shape.kind === 'arc') {
-        if (Math.hypot(ux, uy) > shape.radius) continue;
+        if (Math.hypot(ux, uy) > shape.radius * scale) continue;
         const a = Math.atan2(uy, ux);
         const offset = (((a - base) % period) + period) % period;
         if (offset > swept) continue;
       } else {
-        const len = shape.length * extend;
+        const len = shape.length * scale * extend;
         const along = Math.min(len, Math.max(0, ux * cos + uy * sin));
         if (Math.hypot(ux - along * cos, uy - along * sin) > shape.width / 2) continue;
       }
