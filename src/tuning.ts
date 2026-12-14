@@ -755,6 +755,8 @@ export const SPEAR_CHARGE = {
   centerSide: 1,
   /** 1 体弾くごとのヒットストップ (step。層1 のヒットストップ部品 ON の時だけ) */
   hitStopSteps: 2,
+  /** 1 体弾くごとのダメージ（PBI-58。ヒット数・hitStreak に 1 回数える） */
+  knockDamage: 2,
   /** スマホ: 右半分のうち下からこの割合は攻撃域（従来どおり攻撃）。それより上が地面（突撃の長押し） */
   touchAttackZoneFrac: 0.4,
   /** PC: 地面長押しの代わりのマウスボタン（2 = 右） */
@@ -849,6 +851,9 @@ export const GREATSWORD_CHARGE = {
   launchForwardDistance: 1.5,
   /** 切り上げのヒットストップ (step。大きめ。層1 のヒットストップ部品 ON の時だけ) */
   launchHitStopSteps: 8,
+  /** PBI-58: 串刺し（敵 1 体につき 1 回）・切り上げ（1 体につき 1 回）のダメージ。どちらもヒット数・hitStreak に数える */
+  skewerDamage: 2,
+  launchDamage: 3,
   touchAttackZoneFrac: 0.4,
   mouseButton: 2,
   key: 'KeyK',

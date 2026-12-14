@@ -44,6 +44,8 @@ export interface SpearChargeDeps {
   hitStop: (steps: number) => void;
   /** 地面の短いタップを離した時の通常の攻撃 */
   onTap: () => void;
+  /** PBI-58: 突撃のヒット（弾き・串刺し・切り上げ）を通常の攻撃と同じくヒット数・ダメージ・hitStreak に数える。押し・ヒットストップの前に呼ぶ */
+  onHit: (e: Enemy, damage: number) => void;
 }
 
 export class SpearCharge {
@@ -118,14 +120,16 @@ export class SpearCharge {
     return true;
   };
 
+  /** 押下・突進・運びを捨てる。打ち上げた敵は層 OFF・持ち替え後も同じ重力で落ちて着地する（PBI-58。S027 は 1 tick で y = 0） */
   reset(): void {
     this.press = null;
     this.remaining = 0;
     this.marker.visible = false;
     this.carried = [];
-    for (const a of this.airborne) a.e.root.position.y = 0;
-    this.airborne = [];
   }
+
+  /** PBI-58: 層 OFF 後に落ちている途中の敵の数（smoke 用） */
+  get falling(): number { return this.airborne.length; }
 
   private onMove = (e: PointerEvent) => {
     if (this.press && this.press.kind !== 'key' && e.pointerId === this.press.pointerId) { this.press.x = e.clientX; this.press.y = e.clientY; }
@@ -192,9 +196,9 @@ export class SpearCharge {
 
   /** シミュレーション step（ヒットストップ中は呼ばれない）。プレイヤー移動の後に呼ぶ */
   updateSim(dt: number): void {
-    if (!this.active) { if (this.press || this.charging || this.airborne.length) this.reset(); return; }
-    const C = this.C;
     this.updateAirborne(dt);
+    if (!this.active) { if (this.press || this.charging || this.carried.length) this.reset(); return; }
+    const C = this.C;
     const p = this.press;
     if (p && !p.fired && !this.charging) {
       p.held += dt;
@@ -223,6 +227,7 @@ export class SpearCharge {
       const side = lat === 0 ? S.centerSide : Math.sign(lat);
       this.sides.set(e.id, side);
       this.knocked++;
+      this.d.onHit(e, S.knockDamage);
       this.d.push(e.id, nx * side + this.dirX * S.forwardMix, nz * side + this.dirZ * S.forwardMix, S.knockSpeed, S.knockDistance);
       this.d.hitStop(S.hitStopSteps);
     }
@@ -238,6 +243,7 @@ export class SpearCharge {
   private skewer(e: Enemy, lat: number): void {
     this.carried.push({ e, lat: lat * G.carryLateralKeep, from: e.root.position.clone() });
     this.carriedCount++;
+    this.d.onHit(e, G.skewerDamage);
     this.d.push(e.id, this.dirX, this.dirZ, 0, 0);
     this.d.hitStop(G.carryHitStopSteps);
   }
@@ -261,6 +267,7 @@ export class SpearCharge {
     for (const c of this.carried) {
       const q = c.e.root.position;
       this.carriedDist.set(c.e.id, Math.hypot(q.x - c.from.x, q.z - c.from.z));
+      this.d.onHit(c.e, G.launchDamage);
       this.d.push(c.e.id, this.dirX, this.dirZ, G.launchForwardSpeed, G.launchForwardDistance);
       this.airborne = this.airborne.filter((a) => a.e !== c.e);
       this.airborne.push({ e: c.e, vy: G.launchUp });

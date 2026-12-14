@@ -817,4 +817,13 @@ export class Combat {
       });
     }
   }
+
+  /** 振り以外のヒット（PBI-58: 突撃の弾き・串刺し・切り上げ）を通常の攻撃と同じくヒット数・hit イベント（ダメージ・hitStreak など）に数える */
+  registerExternalHit(e: Enemy, damage: number): void {
+    this.hits++;
+    this.lastHitEnemy = e;
+    this.lastHitAt = this.clock;
+    const { x, y, z } = e.root.position;
+    events.emit('hit', { attackerId: this.player.id, targetId: e.id, point: { x, y, z }, damage: Math.max(1, Math.round(damage)), charge: true });
+  }
 }

@@ -17,8 +17,9 @@ export class HitStop {
 
   constructor() {
     onSwing(() => { this.usedThisSwing = 0; });
-    onHit(({ power }) => {
-      if (!hitFeedbackParts.isOn('hitStop')) return;
+    onHit(({ power, charge }) => {
+      // 突撃のヒット（PBI-58）は突撃側が自前のヒットストップを足す（S027 の止まり方のまま）
+      if (!hitFeedbackParts.isOn('hitStop') || charge) return;
       // 溜めの強さで step 数と上限を縮める（PBI-15d。power なし = 倍率 1）
       const k = powerScale(CHARGE_FEEL.hitStop, power);
       const want = Math.round((this.usedThisSwing === 0 ? HIT_STOP.firstHitSteps : HIT_STOP.extraHitSteps) * k);

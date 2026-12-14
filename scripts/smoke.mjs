@@ -1219,11 +1219,12 @@ try {
       const ptr = (type) => (type === 'pointerdown' ? cv : window).dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: kind === 'mouse' ? 'mouse' : 'touch', button: kind === 'mouse' ? 2 : 0, clientX: cx, clientY: cy, bubbles: true }));
       const down = () => (kind === 'key' ? window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK' })) : ptr('pointerdown'));
       const up = () => (kind === 'key' ? window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyK' })) : ptr('pointerup'));
-      const p0 = { x: P.x, z: P.z }; const sw0 = g.swings; let pressed = false; let released = false; let firedTick = -1; let endTick = -1; let lastTick = -1;
+      const p0 = { x: P.x, z: P.z }; const sw0 = g.swings; const h0 = g.hits; const hs0 = window.__hitStreak.count; let pressed = false; let released = false; let firedTick = -1; let endTick = -1; let lastTick = -1;
       const out = (extra) => {
         const lat = E.slice(0, 3).map((e, i) => +(((e.root.position.x - p0.x) * nx + (e.root.position.z - p0.z) * nz) - lat0[i]).toFixed(3));
         return { tick: g.tick, firedTick, endTick, screen: [Math.round(cx), Math.round(cy)], charges: sc.charges, traveled: +sc.traveled.toFixed(3), planned: +sc.planned.toFixed(3), knocked: sc.knocked, aimed: sc.aimedAtPoint,
-          sides: [...sc.sides.entries()].map(([id, s]) => [E.findIndex((e) => e.id === id), s]), lat, moved: +Math.hypot(P.x - p0.x, P.z - p0.z).toFixed(3), swings: g.swings - sw0, ...extra };
+          sides: [...sc.sides.entries()].map(([id, s]) => [E.findIndex((e) => e.id === id), s]), lat, moved: +Math.hypot(P.x - p0.x, P.z - p0.z).toFixed(3), swings: g.swings - sw0,
+          hits: g.hits - h0, hs: window.__hitStreak.count - hs0, hsOn: window.__layers.isOn('hitStreak'), hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', dmg: g.lastHitDamage, ...extra };
       };
       const f = () => {
         if (g.tick !== lastTick) {
@@ -1239,7 +1240,7 @@ try {
       };
       f();
     }), { kind, holdTicks, stopTick, START, KB_TICKS, MAX_TICKS }));
-    const on = await run('spearCharge=1', 'touch', -1);
+    const on = await run('spearCharge=1&hitStreak=1', 'touch', -1);
     const lay = await sp.evaluate(() => ({ on: window.__layers.isOn('spearCharge'), inGroup: !!document.querySelector('[data-panel="layersWeapon"] [data-layer="spearCharge"]') }));
     await shotLabel(sp, `spearCharge ON 地面長押し → 突撃（tick ${on.tick}）\n到達 ${on.traveled}m / 予定 ${on.planned}m  弾いた敵 ${on.knocked} 体（左右 ${on.sides.map((s) => (s[1] > 0 ? '左' : '右')).join('・')}）\n横ずれ 左の敵 ${on.lat[0]}m  右の敵 ${on.lat[1]}m  進路外 ${on.lat[2]}m`);
     await sp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-charge.png') });
@@ -1258,6 +1259,9 @@ try {
     if (ms.timeout || ms.charges !== 1 || !ms.aimed || Math.abs(ms.traveled - 2) > 0.01 || ms.knocked !== 1) errors.push(`PBI-46 右クリック長押し + scDist=2 で 2m 突進しない ${JSON.stringify(ms)}`);
     if (ky.timeout || ky.charges !== 1 || ky.aimed || Math.abs(ky.traveled - SC.maxDist) > 0.01) errors.push(`PBI-46 K 長押しで向き x 最大距離に突進しない ${JSON.stringify(ky)}`);
     if (tap.charges !== 0 || tap.swings < 1) errors.push(`PBI-46 地面の短いタップが通常の攻撃にならない ${JSON.stringify(tap)}`);
+    // PBI-58: 弾いた敵 1 体につき 1 ヒット（ヒット数・HUD・hitStreak・ダメージ）
+    if (!on.hsOn || on.hits !== on.knocked || on.hs !== on.knocked || on.hud !== `hits: ${on.hits}` || !(on.dmg > 0)) errors.push(`PBI-58 槍の突撃の hits が弾いた敵数と違う ${JSON.stringify(on)}`);
+    console.log(`smoke: PBI-58 spearCharge hits ${on.hits} (knocked ${on.knocked}) hitStreak +${on.hs} (layer ${on.hsOn}) HUD "${on.hud}" dmg ${on.dmg} | OFF hits ${off.hits}`);
     console.log(`smoke: PBI-46 spearCharge ON touch hold ${on.firedTick - START}t -> reach ${on.traveled}m (planned ${on.planned}m, moved ${on.moved}m) knocked ${on.knocked} sides ${JSON.stringify(on.sides)} lateral ${on.lat.join('/')}m | OFF same tick ${off.tick}: charges ${off.charges} moved ${off.moved}m swings ${off.swings} | mouse-right scDist=2 scKnock=12 reach ${ms.traveled}m knocked ${ms.knocked} lat ${ms.lat[0]}m | key K reach ${ky.traveled}m aimed=${ky.aimed} | ground tap swings ${tap.swings} charges ${tap.charges} -> screenshots/smoke-spear-charge.png, smoke-spear-charge-off.png`);
     await sp.close();
   });
@@ -1316,7 +1320,7 @@ try {
     await fp.close();
   });
   // PBI-47: 層 greatswordCharge（tick 送り）。大剣で地面を長押し → その点へ突進し、進路の敵 2 体（横 0.4m と、槍の吸着幅 0.9m を超える 1.2m。押す点の近くは敵の拾い上げに取られるので 3m まで）を串刺しにして
-  // 到達点まで運び、切り上げで打ち上げる。進路外（2.5m）の敵は動かない。OFF は同じ押下が従来どおり攻撃（同 tick）。空中で層 OFF → 1 tick 後に着地（y = 0）
+  // 到達点まで運び、切り上げで打ち上げる。進路外（2.5m）の敵は動かない。OFF は同じ押下が従来どおり攻撃（同 tick）。空中で層 OFF → 重力で落ちて 2 tick 以上かけて着地（PBI-58）
   T(async () => {
     const gp = await browser.newPage({ viewport: { width: 960, height: 540 } });
     gp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(greatswordCharge): ${m.text()}`); });
@@ -1334,8 +1338,9 @@ try {
       const v = new window.__player.position.constructor(tx, 0, tz).project(cam); const r = cv.getBoundingClientRect();
       const cx = r.left + ((v.x + 1) / 2) * r.width; const cy = r.top + ((1 - v.y) / 2) * r.height;
       const ptr = (type) => (type === 'pointerdown' ? cv : window).dispatchEvent(new PointerEvent(type, { pointerId: 9, pointerType: 'touch', button: 0, clientX: cx, clientY: cy, bubbles: true }));
-      const p0 = { x: P.x, z: P.z }; const sw0 = g.swings; let pressed = false; let released = false; let firedTick = -1; let endTick = -1; let lastTick = -1;
-      const out = (extra) => ({ tick: g.tick, firedTick, endTick, charges: gc.charges, traveled: +gc.traveled.toFixed(3), carried: gc.carriedCount, launches: gc.launches,
+      const p0 = { x: P.x, z: P.z }; const sw0 = g.swings; const h0 = g.hits; const hs0 = window.__hitStreak.count; let pressed = false; let released = false; let firedTick = -1; let endTick = -1; let lastTick = -1;
+      const out = (extra) => ({ tick: g.tick, firedTick, endTick, charges: gc.charges,
+        hits: g.hits - h0, hs: window.__hitStreak.count - hs0, hsOn: window.__layers.isOn('hitStreak'), hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', dmg: g.lastHitDamage, traveled: +gc.traveled.toFixed(3), carried: gc.carriedCount, launches: gc.launches,
         dist: [...gc.carriedDist.entries()].map(([id, d]) => [E.findIndex((e) => e.id === id), +d.toFixed(3)]).sort((a, b) => a[0] - b[0]),
         maxY: +gc.maxLaunchY.toFixed(3), y: E.slice(0, 3).map((e) => +e.root.position.y.toFixed(3)),
         moved: E.slice(0, 3).map((e, i) => +Math.hypot(e.root.position.x - e0[i].x, e.root.position.z - e0[i].z).toFixed(3)),
@@ -1354,16 +1359,25 @@ try {
       };
       f();
     }), { holdTicks, stopTick, START, AIR_TICKS, MAX_TICKS }));
-    const on = await run('greatswordCharge=1', -1);
+    const on = await run('greatswordCharge=1&hitStreak=1', -1);
     const lay = await gp.evaluate(() => ({ on: window.__layers.isOn('greatswordCharge'), inGroup: !!document.querySelector('[data-panel="layersWeapon"] [data-layer="greatswordCharge"]') }));
     await shotLabel(gp, `greatswordCharge ON 地面長押し → 突撃・串刺し・切り上げ（tick ${on.tick}）\n突進 ${on.traveled}m  運んだ敵 ${on.carried} 体  運んだ距離 ${on.dist.map((d) => d[1]).join(' / ')}m\n切り上げ最高点 ${on.maxY}m  今の高さ ${on.y.join(' / ')}m  進路外の移動 ${on.moved[2]}m`);
     await gp.screenshot({ path: resolve(root, 'screenshots/smoke-greatsword-charge.png') });
-    // 空中で層 OFF → 1 tick 進めてから読む（OFF で打ち上げが消え y = 0 に戻る）
+    // PBI-58: 空中で層 OFF → 1 tick ごとに読み、2 体とも着地（y = 0）するまでの tick 数を数える（S027 は 1 tick で y = 0）
     const offAir = await gp.evaluate(() => new Promise((res) => {
-      const g = window.__gfl; const E = window.__enemies; const t0 = g.tick;
-      const yBefore = E.slice(0, 2).map((e) => +e.root.position.y.toFixed(3));
+      const g = window.__gfl; const E = window.__enemies; const t0 = g.tick; let last = t0; let y1 = null; const MAX = 200;
+      const ys = () => E.slice(0, 2).map((e) => +e.root.position.y.toFixed(3));
+      const yBefore = ys();
       window.__layers.set('greatswordCharge', false); g.freezeFx = false; g.simPaused = false;
-      const f = () => { if (g.tick >= t0 + 1) { g.simPaused = true; g.freezeFx = true; return res({ yBefore, y: E.slice(0, 2).map((e) => +e.root.position.y.toFixed(3)), on: window.__layers.isOn('greatswordCharge') }); } window.__smokeRaf(f); };
+      const f = () => {
+        if (g.tick !== last) {
+          last = g.tick;
+          const y = ys();
+          if (y1 === null) y1 = y;
+          if (y.every((v) => v === 0) || g.tick - t0 > MAX) { g.simPaused = true; g.freezeFx = true; return res({ yBefore, y1, y, fallTicks: g.tick - t0, on: window.__layers.isOn('greatswordCharge') }); }
+        }
+        window.__smokeRaf(f);
+      };
       f();
     }));
     const off = await run('greatswordCharge=0', on.firedTick - START, on.tick);
@@ -1373,9 +1387,10 @@ try {
     if (!lay.on || !lay.inGroup) errors.push(`PBI-47 greatswordCharge が URL で ON にならないか武器系グループにない ${JSON.stringify(lay)}`);
     if (on.timeout || on.charges !== 1 || Math.abs(on.traveled - want) > 0.01 || Math.abs(on.pMoved - want) > 0.05) errors.push(`PBI-47 長押しした点まで突進しない（予定 ${want}m） ${JSON.stringify(on)}`);
     if (on.carried !== 2 || on.dist.length !== 2 || !(on.dist[0][1] > 3 && on.dist[1][1] > 1.5) || on.launches !== 1 || !(on.maxY > 0.5) || !(on.y[0] > 0 && on.y[1] > 0) || on.moved[2] > 0.001 || on.y[2] !== 0) errors.push(`PBI-47 進路の敵 2 体が運ばれ切り上げで飛ばない/進路外が動いた ${JSON.stringify(on)}`);
-    if (offAir.on || !(offAir.yBefore[0] > 0) || offAir.y.some((y) => y !== 0)) errors.push(`PBI-47 空中で層 OFF にしても着地しない ${JSON.stringify(offAir)}`);
+    if (offAir.on || !(offAir.yBefore[0] > 0) || offAir.y.some((y) => y !== 0) || !(offAir.fallTicks >= 2) || !(offAir.y1[0] > 0)) errors.push(`PBI-58 空中で層 OFF した敵が重力で落ちて着地しない（2 tick 以上） ${JSON.stringify(offAir)}`);
+    if (!on.hsOn || on.hits !== on.carried * 2 || on.hs !== on.carried * 2 || on.hud !== `hits: ${on.hits}` || !(on.dmg > 0)) errors.push(`PBI-58 大剣の突撃の hits が敵数 x 2 と違う ${JSON.stringify(on)}`);
     if (off.charges !== 0 || !(off.pMoved < want / 2) || off.swings < 1 || off.tick !== on.tick || off.y.some((y) => y !== 0)) errors.push(`PBI-47 greatswordCharge OFF で従来（押下 = 攻撃・突進なし）と違う ${JSON.stringify(off)}`);
-    console.log(`smoke: PBI-47 greatswordCharge ON hold ${on.firedTick - START}t -> reach ${on.traveled}m (player moved ${on.pMoved}m) carried ${on.carried} enemies, carried dist ${JSON.stringify(on.dist)}m, launch maxY ${on.maxY}m (y@+${AIR_TICKS}t ${on.y.join('/')}), off-path moved ${on.moved[2]}m | layer OFF mid-air +1t y ${offAir.yBefore.join('/')} -> ${offAir.y.join('/')} | OFF same tick ${off.tick}: charges ${off.charges} moved ${off.pMoved}m swings ${off.swings} -> screenshots/smoke-greatsword-charge.png, smoke-greatsword-charge-off.png`);
+    console.log(`smoke: PBI-47 greatswordCharge ON hold ${on.firedTick - START}t -> reach ${on.traveled}m (player moved ${on.pMoved}m) carried ${on.carried} enemies, carried dist ${JSON.stringify(on.dist)}m, launch maxY ${on.maxY}m (y@+${AIR_TICKS}t ${on.y.join('/')}), off-path moved ${on.moved[2]}m | PBI-58 hits ${on.hits} (carried ${on.carried} x2) hitStreak +${on.hs} (layer ${on.hsOn}) HUD "${on.hud}" dmg ${on.dmg} | layer OFF mid-air y ${offAir.yBefore.join('/')} -> +1t ${offAir.y1.join('/')} -> landed after ${offAir.fallTicks}t | OFF hits ${off.hits} | OFF same tick ${off.tick}: charges ${off.charges} moved ${off.pMoved}m swings ${off.swings} -> screenshots/smoke-greatsword-charge.png, smoke-greatsword-charge-off.png`);
     await gp.close();
   });
   // PBI-52 (4)(5): パリィの窓（正直な窓 + 嘘の手前上乗せ）を URL とスライダーで変えると窓の tick 数が変わる。

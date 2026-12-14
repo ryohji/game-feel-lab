@@ -191,6 +191,7 @@ const chargeDeps: ConstructorParameters<typeof SpearCharge>[1] = {
   push: (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist),
   hitStop: (steps) => { if (hitFeedbackParts.isOn('hitStop')) hitStop.add(steps); },
   onTap: () => input.queueAttack(),
+  onHit: (e, damage) => combat.registerExternalHit(e, damage),
 };
 const spearCharge = new SpearCharge(scene, chargeDeps);
 // 層 greatswordCharge（PBI-47）: 槍の突撃と同じ入力・突進で、進路の敵を串刺しにして到達点まで運び、切り上げて打ち上げる。大剣だけ。OFF = S013
