@@ -3,7 +3,7 @@
 // キー SPEAR_CHARGE.key 長押し = 向き x 最大距離。地面の短いタップは離した時に通常の攻撃（onTap）。OFF = 何も引き取らない（S013）。
 // PBI-47: mode 'skewer'（層 greatswordCharge・大剣・GREATSWORD_CHARGE）で同じ入力・突進を流用し、進路の敵を串刺しにして到達点まで運び、切り上げて打ち上げる。
 import * as THREE from 'three';
-import { SPEAR_CHARGE, GREATSWORD_CHARGE } from '../tuning';
+import { SPEAR_CHARGE, GREATSWORD_CHARGE, LOOP } from '../tuning';
 import { layers } from '../engine/layers';
 import type { LayerId } from '../engine/layers';
 import { currentWeapon } from '../weapons';
@@ -75,6 +75,13 @@ export class SpearCharge {
   readonly carriedDist = new Map<string, number>();
   maxLaunchY = 0;
   launches = 0;
+  /** PBI-47b: 直近の切り上げで足したヒットストップ (step)・切り上げの初速 (m/s)・切り上げた tick の位置と向き（見せ方が使う）・切り上げの通し番号 */
+  lastLaunchStop = 0;
+  lastLaunchVy = 0;
+  readonly launchPos = new THREE.Vector3();
+  launchAngle = 0;
+  /** PBI-47b 部品 gcLaunchLift が実効 ON か（main で GreatswordChargeFx に繋ぐ。OFF = S027 の初速 launchUp） */
+  launchLift: () => boolean = () => false;
   private carried: Carried[] = [];
   private airborne: Airborne[] = [];
   private carryClock = 0;
@@ -127,6 +134,9 @@ export class SpearCharge {
     this.marker.visible = false;
     this.carried = [];
   }
+
+  /** PBI-47b: 打ち上げて落ちている途中の敵（見せ方の影・高さ線が使う） */
+  get airborneEnemies(): Enemy[] { return this.airborne.map((a) => a.e); }
 
   /** PBI-58: 層 OFF 後に落ちている途中の敵の数（smoke 用） */
   get falling(): number { return this.airborne.length; }
@@ -264,18 +274,24 @@ export class SpearCharge {
   /** PBI-47: 到達点で切り上げ（上へ放物線 + 前へ押す。大きめのヒットストップ） */
   private launch(): void {
     if (!this.carried.length) return;
+    const vy = this.launchLift() ? liftVy(G.launchHeight, G.gravity, LOOP.fixedDt) : G.launchUp;
     for (const c of this.carried) {
       const q = c.e.root.position;
       this.carriedDist.set(c.e.id, Math.hypot(q.x - c.from.x, q.z - c.from.z));
       this.d.onHit(c.e, G.launchDamage);
       this.d.push(c.e.id, this.dirX, this.dirZ, G.launchForwardSpeed, G.launchForwardDistance);
       this.airborne = this.airborne.filter((a) => a.e !== c.e);
-      this.airborne.push({ e: c.e, vy: G.launchUp });
+      this.airborne.push({ e: c.e, vy });
     }
     this.carried = [];
     this.launches++;
     this.maxLaunchY = 0;
-    this.d.hitStop(G.launchHitStopSteps);
+    this.lastLaunchVy = vy;
+    this.launchPos.copy(this.d.playerPos());
+    this.launchAngle = this.angle;
+    // 切り上げのヒットストップは振りのもの（HIT_STOP）とは別の値（PBI-47b。スライダー gcLaunchStop）
+    this.lastLaunchStop = Math.max(0, Math.round(G.launchHitStopSteps));
+    this.d.hitStop(this.lastLaunchStop);
   }
 
   /** PBI-47: 打ち上げた敵の放物線（着地で y = 0） */
@@ -290,4 +306,21 @@ export class SpearCharge {
       return true;
     });
   }
+}
+
+/**
+ * PBI-47b: updateAirborne と同じ離散積分（vy -= g dt; y += vy dt）で、最高点がちょうど h (m) になる初速を二分法で求める。
+ * 連続の式 sqrt(2gh) だと 1 step ずれで低く出るため。
+ */
+function liftVy(h: number, g: number, dt: number): number {
+  if (!(h > 0) || !(g > 0) || !(dt > 0)) return 0;
+  const peak = (v0: number): number => {
+    let y = 0; let v = v0; let top = 0;
+    for (let i = 0; i < 10000; i++) { v -= g * dt; y += v * dt; if (y > top) top = y; if (v <= 0) break; }
+    return top;
+  };
+  let lo = 0; let hi = Math.sqrt(2 * g * h) + g * dt * 2;
+  while (peak(hi) < h) hi *= 2;
+  for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (peak(mid) < h) lo = mid; else hi = mid; }
+  return hi;
 }

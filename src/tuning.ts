@@ -806,12 +806,18 @@ export const SPEAR_CHARGE_FX = {
   streakAlpha: 0.5,
   streakLife: 0.4,
   streakHeight: 0.02,
+  /** PBI-47b 部品 streakFade: 軌跡を後ろ（始点）ほど薄く。不透明度の倍率 = streakFadeMin + (1 - streakFadeMin) * (前からの割合)^streakFadePower。分割数 streakFadeSegments。スライダー scStreakFade（後ろの倍率） */
+  streakFadeMin: 0,
+  streakFadePower: 1.2,
+  streakFadeSegments: 16,
 };
 
 /** PBI-46b の部品の切替（層 spearCharge ON 中のサブ切替。既定 ON） */
 export const SPEAR_CHARGE_FX_PARTS = {
   chargeStance: { defaultOn: true, labels: { on: '  突撃の構え: ON', off: '  突撃の構え: OFF' } },
   chargeDust: { defaultOn: true, labels: { on: '  突撃の土煙/軌跡: ON', off: '  突撃の土煙/軌跡: OFF' } },
+  /** PBI-47b: 軌跡を後ろほど薄く（OFF = S027 の一様な帯。chargeDust OFF なら帯自体が出ない） */
+  streakFade: { defaultOn: true, labels: { on: '  突撃の軌跡 後ろほど薄く: ON', off: '  突撃の軌跡 後ろほど薄く: OFF' } },
 } as const;
 
 export type SpearChargeFxPart = keyof typeof SPEAR_CHARGE_FX_PARTS;
@@ -849,8 +855,10 @@ export const GREATSWORD_CHARGE = {
   /** 切り上げの前への押し: 初速 (m/s)・総移動 (m) */
   launchForwardSpeed: 6,
   launchForwardDistance: 1.5,
-  /** 切り上げのヒットストップ (step。大きめ。層1 のヒットストップ部品 ON の時だけ) */
+  /** 切り上げのヒットストップ (step。大きめ。層1 のヒットストップ部品 ON の時だけ)。振りのヒットストップ（HIT_STOP）とは別の値で、振りの上限にも数えない。スライダー gcLaunchStop（PBI-47b） */
   launchHitStopSteps: 8,
+  /** PBI-47b 部品 gcLaunchLift ON の時の打ち上げの最高点 (m。敵の足元の高さ)。初速は離散積分（LOOP.fixedDt）で最高点がこの値になるよう求める。スライダー gcLaunchH。OFF = launchUp（S027） */
+  launchHeight: 2.2,
   /** PBI-58: 串刺し（敵 1 体につき 1 回）・切り上げ（1 体につき 1 回）のダメージ。どちらもヒット数・hitStreak に数える */
   skewerDamage: 2,
   launchDamage: 3,
@@ -860,6 +868,55 @@ export const GREATSWORD_CHARGE = {
   /** 突進先の目印 */
   marker: { color: 0xfca5a5, innerRadius: 0.4, outerRadius: 0.6, segments: 32, opacity: 0.85, y: 0.03 },
 };
+
+/**
+ * 大剣の突撃の見せ方（PBI-47b。層 greatswordCharge ON 中の部品。大剣の突撃（mode 'skewer'）だけ）。
+ * 部品 gcUpperArc: 切り上げた瞬間、到達点に縦の弧（突撃の向きの縦の面。前の下 → 上）を出し、arcLife 秒で薄れる。見た目だけ。
+ * 部品 gcAirMark: 打ち上げた敵の真下に影（高いほど小さく薄い）と、地面から敵までの縦の線。見た目だけ。
+ * 部品 gcLaunchLift: 打ち上げ高さを GREATSWORD_CHARGE.launchHeight（スライダー gcLaunchH）で決める。OFF = 初速 launchUp（S027 の最高 0.97m）。
+ * strength は弧・影・線の不透明度の倍率。スライダー gcFxStrength
+ */
+export const GREATSWORD_CHARGE_FX = {
+  strength: 1,
+  /** 弧: 中心の高さ (m)・半径 (m)・太さ (m)・前の下 → 上の角度（度。0 = 前、90 = 真上）・分割数 */
+  arcCenterY: 1.0,
+  arcCenterFwd: 0.3,
+  arcRadius: 1.5,
+  arcThickness: 0.35,
+  arcFromDeg: -45,
+  arcToDeg: 100,
+  arcSegments: 32,
+  /** 弧: 色・不透明度・濃いまま保つ秒数 (s。切り上げのヒットストップ中も見える)・その後に薄れて消えるまで (s)・フェードの指数 */
+  arcColor: 0xffe2b0,
+  arcAlpha: 0.9,
+  arcHold: 0.15,
+  arcLife: 0.45,
+  arcFadePower: 1.5,
+  /** 影: 色・不透明度（地面にいる時）・半径 (m。地面 → shadowFullHeight の高さで shadowRadiusMinMul 倍まで縮む)・床からの高さ (m) */
+  shadowColor: 0x000000,
+  shadowAlpha: 0.45,
+  shadowRadius: 0.55,
+  shadowRadiusMinMul: 0.5,
+  shadowFullHeight: 3,
+  shadowHeight: 0.02,
+  shadowSegments: 24,
+  /** 縦の線: 色・不透明度・太さ (m)。敵の高さが lineMinY 以下なら出さない */
+  lineColor: 0xfff2c8,
+  lineAlpha: 0.7,
+  lineWidth: 0.05,
+  lineMinY: 0.05,
+  /** 同時に印を出せる敵の数 */
+  markMax: 8,
+};
+
+/** PBI-47b の部品の切替（層 greatswordCharge ON 中のサブ切替。既定 ON） */
+export const GREATSWORD_CHARGE_FX_PARTS = {
+  gcUpperArc: { defaultOn: true, labels: { on: '  切り上げの縦の軌跡: ON', off: '  切り上げの縦の軌跡: OFF' } },
+  gcAirMark: { defaultOn: true, labels: { on: '  打ち上げの影/高さ線: ON', off: '  打ち上げの影/高さ線: OFF' } },
+  gcLaunchLift: { defaultOn: true, labels: { on: '  打ち上げ高さ(調整値): ON', off: '  打ち上げ高さ(調整値): OFF' } },
+} as const;
+
+export type GreatswordChargeFxPart = keyof typeof GREATSWORD_CHARGE_FX_PARTS;
 
 export const HOLD_MOVES = {
   /** しきい値（秒）。スライダー holdThreshold */
@@ -1646,7 +1703,11 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'gcDist', label: '大剣突撃 最大距離(m)', target: GREATSWORD_CHARGE, key: 'maxDistance', min: 1, max: 12, step: 0.1 },
   { id: 'gcSpeed', label: '大剣突撃 速さ(m/s)', target: GREATSWORD_CHARGE, key: 'speed', min: 2, max: 40, step: 0.5 },
   { id: 'gcWidth', label: '大剣突撃 吸着幅(m)', target: GREATSWORD_CHARGE, key: 'hitHalfWidth', min: 0.3, max: 3, step: 0.05 },
-  { id: 'gcLaunch', label: '大剣突撃 切り上げ(m/s)', target: GREATSWORD_CHARGE, key: 'launchUp', min: 0, max: 20, step: 0.5 },
+  { id: 'gcLaunch', label: '大剣突撃 切り上げ(m/s。高さ部品 OFF)', target: GREATSWORD_CHARGE, key: 'launchUp', min: 0, max: 20, step: 0.5 },
+  { id: 'gcLaunchH', label: '大剣突撃 打ち上げ高さ(m)', target: GREATSWORD_CHARGE, key: 'launchHeight', min: 0, max: 6, step: 0.1 },
+  { id: 'gcLaunchStop', label: '大剣突撃 切り上げヒットストップ(step)', target: GREATSWORD_CHARGE, key: 'launchHitStopSteps', min: 0, max: 30, step: 1 },
+  { id: 'gcFxStrength', label: '大剣突撃 軌跡/影の強さ', target: GREATSWORD_CHARGE_FX, key: 'strength', min: 0, max: 2, step: 0.05 },
+  { id: 'scStreakFade', label: '槍突撃 軌跡の後ろの濃さ', target: SPEAR_CHARGE_FX, key: 'streakFadeMin', min: 0, max: 1, step: 0.05 },
   { id: 'hsGrace', label: '連続強化 猶予(s)', target: HIT_STREAK, key: 'graceSec', min: 0.2, max: 5, step: 0.05 },
   { id: 'hsBoost', label: '連続強化 強化ヒット数', target: HIT_STREAK, key: 'boostHits', min: 2, max: 20, step: 1 },
   { id: 'hsFinisher', label: '連続強化 締め技ヒット数', target: HIT_STREAK, key: 'finisherHits', min: 3, max: 40, step: 1 },

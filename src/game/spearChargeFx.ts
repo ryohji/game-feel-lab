@@ -3,6 +3,7 @@
 //   通常の振りの槍（player.swordPivot）とは別のメッシュなので、剣の軌跡・叩きつけの見せ方には影響しない。
 // chargeDust: 突撃中、dustSpacing m 進むごとに足元の少し後ろへ土煙（地面の円が広がりながら上がって薄れる。左右交互）、
 //   始点〜今の位置の地面に軌跡の帯。突撃が終わると帯は streakLife 秒で消える。
+// streakFade（PBI-47b）: 帯を後ろ（始点）ほど薄くする（頂点アルファのグラデーション）。OFF = S027 の一様な帯。
 // 値はすべて tuning.ts の SPEAR_CHARGE_FX（毎回参照するのでスライダー/URL が即効く）。部品 OFF・層 OFF で即消す（S026 と同じ見た目）。
 import * as THREE from 'three';
 import { SPEAR, SPEAR_CHARGE_FX as F, SPEAR_CHARGE_FX_PARTS, type SpearChargeFxPart } from '../tuning';
@@ -21,6 +22,9 @@ export class SpearChargeFx {
   private readonly spear: THREE.Mesh;
   private readonly puffs: Puff[] = [];
   private readonly streak: THREE.Mesh;
+  /** PBI-47b: 後ろほど薄い帯（頂点アルファ。streakFade ON の時だけ streak の代わりに出す） */
+  private readonly streakGrad: THREE.Mesh;
+  private readonly gradAlpha: THREE.BufferAttribute;
   private streakAge = 0;
   private wasCharging = false;
   private distAcc = 0;
@@ -34,6 +38,9 @@ export class SpearChargeFx {
   dustMaxAlpha = 0;
   streakLength = 0;
   streakAlpha = 0;
+  /** PBI-47b: 軌跡の後ろ端・前端の実効不透明度（streakFade OFF なら両方 streakAlpha） */
+  streakRearAlpha = 0;
+  streakFrontAlpha = 0;
 
   constructor(scene: THREE.Scene, private readonly playerRoot: THREE.Object3D, private readonly charge: SpearCharge) {
     this.spear = new THREE.Mesh(new THREE.BoxGeometry(SPEAR.length, SPEAR.thickness, SPEAR.width), new THREE.MeshStandardMaterial({ color: SPEAR.color }));
@@ -57,6 +64,15 @@ export class SpearChargeFx {
     this.streak = new THREE.Mesh(streakGeo, new THREE.MeshBasicMaterial({ color: F.streakColor, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
     this.streak.visible = false;
     scene.add(this.streak);
+    const gradGeo = new THREE.PlaneGeometry(1, 1, F.streakFadeSegments, 1);
+    gradGeo.rotateX(-Math.PI / 2);
+    gradGeo.translate(0.5, 0, 0);
+    const n = gradGeo.attributes.position.count;
+    this.gradAlpha = new THREE.BufferAttribute(new Float32Array(n * 4).fill(1), 4);
+    gradGeo.setAttribute('color', this.gradAlpha);
+    this.streakGrad = new THREE.Mesh(gradGeo, new THREE.MeshBasicMaterial({ color: F.streakColor, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    this.streakGrad.visible = false;
+    scene.add(this.streakGrad);
     layers.subscribe((id, on) => { if (id === LAYER && !on) this.clear(); });
   }
 
@@ -67,7 +83,7 @@ export class SpearChargeFx {
   isOn(p: SpearChargeFxPart): boolean { return layers.isOn(LAYER) && this.partOn(p); }
   toggle(p: SpearChargeFxPart): void {
     this.parts.set(p, !this.partOn(p));
-    if (!this.partOn(p)) this.clear(p);
+    if (!this.partOn(p) && p !== 'streakFade') this.clear(p);
   }
   label(p: SpearChargeFxPart): string {
     return this.partOn(p) ? SPEAR_CHARGE_FX_PARTS[p].labels.on : SPEAR_CHARGE_FX_PARTS[p].labels.off;
@@ -134,14 +150,32 @@ export class SpearChargeFx {
     const fade = charging ? 1 : Math.max(0, 1 - this.streakAge / F.streakLife);
     const sa = Math.min(1, F.streakAlpha * F.strength * fade);
     const show = (charging || this.charge.charges > 0) && fade > 0 && sa > 0 && len > 0;
-    this.streak.visible = show;
+    const grad = show && this.isOn('streakFade');
+    const m = grad ? this.streakGrad : this.streak;
+    this.streak.visible = show && !grad;
+    this.streakGrad.visible = grad;
     this.streakLength = show ? len : 0;
     this.streakAlpha = show ? sa : 0;
+    this.streakRearAlpha = grad ? sa * this.fadeAt(0) : this.streakAlpha;
+    this.streakFrontAlpha = grad ? sa * this.fadeAt(1) : this.streakAlpha;
     if (!show) return;
-    this.streak.position.set(s.x, F.streakHeight, s.z);
-    this.streak.rotation.y = a;
-    this.streak.scale.set(len, 1, F.streakWidth);
-    (this.streak.material as THREE.MeshBasicMaterial).opacity = sa;
+    if (grad) this.updateGrad();
+    m.position.set(s.x, F.streakHeight, s.z);
+    m.rotation.y = a;
+    m.scale.set(len, 1, F.streakWidth);
+    (m.material as THREE.MeshBasicMaterial).opacity = sa;
+  }
+
+  /** 後ろ（0）→ 前（1）の不透明度の倍率 */
+  private fadeAt(u: number): number {
+    const lo = THREE.MathUtils.clamp(F.streakFadeMin, 0, 1);
+    return lo + (1 - lo) * Math.pow(THREE.MathUtils.clamp(u, 0, 1), F.streakFadePower);
+  }
+
+  private updateGrad(): void {
+    const pos = this.streakGrad.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) this.gradAlpha.setW(i, this.fadeAt(pos.getX(i)));
+    this.gradAlpha.needsUpdate = true;
   }
 
   private spawn(pos: THREE.Vector3, dx: number, dz: number): void {
@@ -161,6 +195,9 @@ export class SpearChargeFx {
     if (!p || p === 'chargeDust') {
       for (const q of this.puffs) { q.alive = false; q.mesh.visible = false; }
       this.streak.visible = false;
+      this.streakGrad.visible = false;
+      this.streakRearAlpha = 0;
+      this.streakFrontAlpha = 0;
       this.streakAge = F.streakLife;
       this.dustCount = 0;
       this.dustMaxAlpha = 0;
@@ -171,6 +208,6 @@ export class SpearChargeFx {
 
   /** 見せ方の物が 1 つでも見えているか（smoke: 部品 OFF で S026 と同じ見た目か） */
   get anyVisible(): boolean {
-    return this.stance.visible || this.streak.visible || this.puffs.some((q) => q.mesh.visible);
+    return this.stance.visible || this.streak.visible || this.streakGrad.visible || this.puffs.some((q) => q.mesh.visible);
   }
 }

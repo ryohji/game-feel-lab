@@ -1293,7 +1293,8 @@ try {
             const fwd = (t.x - P.x) * Math.cos(a) - (t.z - P.z) * Math.sin(a);
             return res({ tick: g.tick, firedTick, charging: sc.charging, traveled: +sc.traveled.toFixed(3), pos: [+P.x.toFixed(3), +P.z.toFixed(3)],
               pitch: fx.stancePitch, tipY: +t.y.toFixed(3), tipFwd: +fwd.toFixed(3), tipScr: fx.stancePitch ? scr(t) : null, bodyScr: scr(P),
-              dust: fx.dustCount, dustA: +fx.dustMaxAlpha.toFixed(3), streak: +fx.streakLength.toFixed(3), streakA: +fx.streakAlpha.toFixed(3), any: fx.anyVisible });
+              dust: fx.dustCount, dustA: +fx.dustMaxAlpha.toFixed(3), streak: +fx.streakLength.toFixed(3), streakA: +fx.streakAlpha.toFixed(3), any: fx.anyVisible,
+              rearA: +fx.streakRearAlpha.toFixed(3), frontA: +fx.streakFrontAlpha.toFixed(3) });
           }
           if (g.tick > MAX_TICKS) return res({ timeout: true, charges: sc.charges });
         }
@@ -1301,8 +1302,8 @@ try {
       };
       f();
     }), { gs, START, FX_TICKS, MAX_TICKS }));
-    const str = (o) => `tick ${o.tick} 突撃 ${o.charging ? '中' : '外'} ${o.traveled}m | 構え 穂先の下げ ${o.pitch}° 穂先の高さ ${o.tipY}m 前 ${o.tipFwd}m | 土煙 ${o.dust} 個 (不透明度 ${o.dustA}) 軌跡 ${o.streak}m (${o.streakA})`;
-    const label = (title, o) => shotLabel(fp, `${title}\ntick ${o.tick}（突撃 +${o.tick - o.firedTick}t） 到達 ${o.traveled}m\n構え: 穂先の下げ ${o.pitch}° 穂先の高さ ${o.tipY}m 体の前 ${o.tipFwd}m\n土煙 ${o.dust} 個 不透明度 ${o.dustA}  軌跡 ${o.streak}m 不透明度 ${o.streakA}`);
+    const str = (o) => `tick ${o.tick} 突撃 ${o.charging ? '中' : '外'} ${o.traveled}m | 構え 穂先の下げ ${o.pitch}° 穂先の高さ ${o.tipY}m 前 ${o.tipFwd}m | 土煙 ${o.dust} 個 (不透明度 ${o.dustA}) 軌跡 ${o.streak}m (${o.streakA} 後ろ ${o.rearA} 前 ${o.frontA})`;
+    const label = (title, o) => shotLabel(fp, `${title}\ntick ${o.tick}（突撃 +${o.tick - o.firedTick}t） 到達 ${o.traveled}m\n構え: 穂先の下げ ${o.pitch}° 穂先の高さ ${o.tipY}m 体の前 ${o.tipFwd}m\n土煙 ${o.dust} 個 不透明度 ${o.dustA}  軌跡 ${o.streak}m 不透明度 ${o.streakA}\n軌跡の不透明度 後ろ ${o.rearA} → 前 ${o.frontA}（PBI-47b streakFade）`);
     const on = await run('weapon=spear&spearCharge=1');
     if (!on.timeout) { await label('PBI-46b 槍突撃の見せ方 ON', on); await fp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-charge-fx-on-390.png') }); }
     const shotOn = on.timeout ? null : await fp.screenshot();
@@ -1310,6 +1311,14 @@ try {
     if (!off.timeout) { await label('PBI-46b 部品 OFF（chargeStance=0 chargeDust=0）同 tick', off); await fp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-charge-fx-off-390.png') }); }
     const shotOff = off.timeout ? null : await fp.screenshot();
     const sl = await run('weapon=spear&spearCharge=1&scFxStrength=2&scFxPitch=20');
+    // PBI-47b: 部品 streakFade OFF = S027 の一様な帯（後ろ = 前）。scStreakFade で後ろの濃さが上がる
+    const nf = await run('weapon=spear&spearCharge=1&streakFade=0');
+    if (!nf.timeout) { await label('PBI-47b 部品 streakFade OFF（S027 の一様な帯）同 tick', nf); await fp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-charge-fade-off-390.png') }); }
+    const sf = await run('weapon=spear&spearCharge=1&scStreakFade=0.5');
+    console.log(`smoke: PBI-47b spear streak fade ON rear ${on.rearA} -> front ${on.frontA} | streakFade=0 rear ${nf.rearA} front ${nf.frontA} | scStreakFade=0.5 rear ${sf.rearA} front ${sf.frontA}`);
+    if (on.timeout || !(on.rearA < on.frontA * 0.2) || Math.abs(on.frontA - on.streakA) > 0.001) errors.push(`PBI-47b 槍の軌跡が後ろほど薄くない ${JSON.stringify(on)}`);
+    if (nf.timeout || nf.rearA !== nf.frontA || nf.streakA !== on.streakA || nf.tick !== on.tick || !nf.any) errors.push(`PBI-47b streakFade OFF で S027 の一様な帯にならない ${JSON.stringify(nf)}`);
+    if (sf.timeout || !(sf.rearA > on.rearA && sf.rearA < sf.frontA)) errors.push(`PBI-47b スライダー scStreakFade が効かない ${JSON.stringify(sf)}`);
     const gsr = await run('weapon=greatsword&greatswordCharge=1', true);
     console.log(`smoke: PBI-46b 390px ON ${str(on)} / 部品 OFF ${str(off)} / scFxStrength=2 scFxPitch=20 ${str(sl)} / 大剣突撃 fx=${gsr.any} -> screenshots/smoke-spear-charge-fx-{on,off}-390.png`);
     if (on.timeout || !on.charging || on.pitch !== 10 || !(on.tipY < 0.6 && on.tipY > 0) || !(on.tipFwd > 2) || !(on.dust >= 2) || !(on.dustA > 0) || !(Math.abs(on.streak - on.traveled) < 0.05) || !(on.streakA > 0)) errors.push(`PBI-46b 突撃中に構え・土煙・軌跡が見えない ${JSON.stringify(on)}`);
@@ -1391,6 +1400,80 @@ try {
     if (!on.hsOn || on.hits !== on.carried * 2 || on.hs !== on.carried * 2 || on.hud !== `hits: ${on.hits}` || !(on.dmg > 0)) errors.push(`PBI-58 大剣の突撃の hits が敵数 x 2 と違う ${JSON.stringify(on)}`);
     if (off.charges !== 0 || !(off.pMoved < want / 2) || off.swings < 1 || off.tick !== on.tick || off.y.some((y) => y !== 0)) errors.push(`PBI-47 greatswordCharge OFF で従来（押下 = 攻撃・突進なし）と違う ${JSON.stringify(off)}`);
     console.log(`smoke: PBI-47 greatswordCharge ON hold ${on.firedTick - START}t -> reach ${on.traveled}m (player moved ${on.pMoved}m) carried ${on.carried} enemies, carried dist ${JSON.stringify(on.dist)}m, launch maxY ${on.maxY}m (y@+${AIR_TICKS}t ${on.y.join('/')}), off-path moved ${on.moved[2]}m | PBI-58 hits ${on.hits} (carried ${on.carried} x2) hitStreak +${on.hs} (layer ${on.hsOn}) HUD "${on.hud}" dmg ${on.dmg} | layer OFF mid-air y ${offAir.yBefore.join('/')} -> +1t ${offAir.y1.join('/')} -> landed after ${offAir.fallTicks}t | OFF hits ${off.hits} | OFF same tick ${off.tick}: charges ${off.charges} moved ${off.pMoved}m swings ${off.swings} -> screenshots/smoke-greatsword-charge.png, smoke-greatsword-charge-off.png`);
+    await gp.close();
+  });
+  // PBI-47b: 大剣の突撃の見せ方（部品 gcUpperArc / gcAirMark / gcLaunchLift）。390px・tick 送りで、切り上げ（突撃の終わり）から SHOT_TICKS 後の同 tick に止めて撮る。
+  // ON: 縦の弧・影と高さ線が見え、打ち上げの最高点 = launchHeight。部品 OFF: 何も出ず、打ち上げは S027（初速 launchUp）。gcLaunchH / gcLaunchStop で高さ・切り上げのヒットストップが変わる。
+  // ヒット数は PBI-58 のまま（2 体 x 2 = 4）。撮った後に再開して着地まで進め、最高点と切り上げのヒットストップ step（stoppedSteps の増分）を読む
+  T(async () => {
+    const gp = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    gp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(greatswordChargeFx): ${m.text()}`); });
+    gp.on('pageerror', (e) => errors.push(`pageerror(greatswordChargeFx): ${e.message}`));
+    const START = 10; const SHOT_TICKS = 18; const MAX_TICKS = 500;
+    const run = (q) => gp.goto(`${pathToFileURL(html).href}?weapon=greatsword&greatswordCharge=1&hitStreak=1&hitFeedback=1&hitReaction=1&fixedClock=1&smokeHold=1&${q}`).then(() => gp.evaluate(({ START, SHOT_TICKS, MAX_TICKS }) => new Promise((res) => {
+      const g = window.__gfl; const gc = window.__greatswordCharge; const fx = window.__greatswordChargeFx; const P = window.__player.position; const E = window.__enemies; const cam = window.__camera;
+      const cv = document.querySelector('canvas'); const r = cv.getBoundingClientRect();
+      // 横向きの突撃なら縦の弧が正面から見える。390px は横が狭いので、プレイヤーを左へ寄せてから右やや奥の地面（画面の右半分・攻撃域より上）を押す
+      P.x -= 2; const tx = P.x + 2.8; const tz = P.z - 0.6;
+      const v = new P.constructor(tx, 0, tz).project(cam); const cx = r.left + ((v.x + 1) / 2) * r.width; const cy = r.top + ((1 - v.y) / 2) * r.height;
+      const len = Math.hypot(tx - P.x, tz - P.z);
+      const dx = (tx - P.x) / len; const dz = (tz - P.z) / len; const nx = dz; const nz = -dx;
+      const at = (a, l) => [P.x + dx * a + nx * l, P.z + dz * a + nz * l];
+      // 押す瞬間は敵を遠ざけておく（押した点の近くの敵は拾い上げ = 通常攻撃に取られる）。押した後に進路の 2 体を置く
+      const place = [at(1.6, 0.3), at(2.4, -0.6)];
+      E.forEach((e, i) => e.root.position.set(P.x - 30 - i * 4, 0, P.z + 30));
+      const placeOnPath = () => E.forEach((e, i) => { if (place[i]) e.root.position.set(place[i][0], 0, place[i][1]); });
+      const ptr = (type) => (type === 'pointerdown' ? cv : window).dispatchEvent(new PointerEvent(type, { pointerId: 9, pointerType: 'touch', button: 0, clientX: cx, clientY: cy, bubbles: true }));
+      const h0 = g.hits; let pressed = false; let released = false; let firedTick = -1; let endTick = -1; let lastTick = -1; let stop0 = 0;
+      const f = () => {
+        if (g.tick !== lastTick) {
+          lastTick = g.tick;
+          if (!pressed && g.tick >= START) { pressed = true; ptr('pointerdown'); placeOnPath(); }
+          if (pressed && firedTick < 0 && gc.charges > 0) firedTick = g.tick;
+          if (firedTick >= 0 && !released) { released = true; ptr('pointerup'); }
+          if (firedTick >= 0 && endTick < 0 && !gc.charging) { endTick = g.tick; stop0 = g.stoppedSteps; }
+          if (endTick >= 0 && g.tick >= endTick + SHOT_TICKS) {
+            g.simPaused = true; g.freezeFx = true;
+            return res({ tick: g.tick, endTick, stop0, press: [Math.round(cx), Math.round(cy)], launches: gc.launches, carried: gc.carriedCount, hits: g.hits - h0, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '',
+              y: E.slice(0, 2).map((e) => +e.root.position.y.toFixed(3)), vy: +gc.lastLaunchVy.toFixed(3),
+              arcA: +fx.arcAlpha.toFixed(3), arcTop: +fx.arcTopY.toFixed(3), marks: fx.markCount, markTop: +fx.markTopY.toFixed(3), shadowR: +fx.shadowMinR.toFixed(3), any: fx.anyVisible });
+          }
+          if (g.tick > MAX_TICKS) return res({ timeout: true, charges: gc.charges, endTick });
+        }
+        window.__smokeRaf(f);
+      };
+      f();
+    }), { START, SHOT_TICKS, MAX_TICKS }));
+    // 撮った後: 再開して 2 体とも着地するまで進め、最高点と切り上げ後に止めた step 数を読む
+    const land = (o) => gp.evaluate((stop0) => new Promise((res) => {
+      const g = window.__gfl; const gc = window.__greatswordCharge; const E = window.__enemies; const t0 = g.tick; let last = t0;
+      g.simPaused = false; g.freezeFx = false;
+      const f = () => {
+        if (g.tick !== last) {
+          last = g.tick;
+          if (E.slice(0, 2).every((e) => e.root.position.y === 0) || g.tick - t0 > 300) { g.simPaused = true; g.freezeFx = true; return res({ peak: +gc.maxLaunchY.toFixed(3), stop: g.stoppedSteps - stop0, lastStop: gc.lastLaunchStop }); }
+        }
+        window.__smokeRaf(f);
+      };
+      f();
+    }), o.stop0);
+    const shot = async (q, title, file) => {
+      const o = await run(q);
+      if (!o.timeout) {
+        await shotLabel(gp, `${title}\ntick ${o.tick}（切り上げ +${o.tick - o.endTick}t）初速 ${o.vy}m/s\n敵の高さ ${o.y.join(' / ')}m  影/高さ線 ${o.marks} 本 (最高 ${o.markTop}m 影 r ${o.shadowR}m)\n縦の軌跡 上端 ${o.arcTop}m 不透明度 ${o.arcA}  hits ${o.hits}`);
+        await gp.screenshot({ path: resolve(root, `screenshots/${file}`) });
+        Object.assign(o, await land(o));
+      }
+      return o;
+    };
+    const on = await shot('', 'PBI-47b 大剣突撃 切り上げの見せ方 ON', 'smoke-greatsword-charge-fx-on-390.png');
+    const off = await shot('gcUpperArc=0&gcAirMark=0&gcLaunchLift=0', 'PBI-47b 部品 OFF（S027）同 tick', 'smoke-greatsword-charge-fx-off-390.png');
+    const sl = await shot('gcLaunchH=3.5&gcLaunchStop=16', 'PBI-47b gcLaunchH=3.5 gcLaunchStop=16', 'smoke-greatsword-charge-fx-slider-390.png');
+    const str = (o) => `tick ${o.tick} vy ${o.vy} y ${o.y?.join('/')} peak ${o.peak}m launchStop ${o.stop} (req ${o.lastStop}) hits ${o.hits} "${o.hud}" | arc top ${o.arcTop}m a ${o.arcA} | marks ${o.marks} top ${o.markTop}m shadow r ${o.shadowR}`;
+    console.log(`smoke: PBI-47b 390px ON ${str(on)} / 部品 OFF ${str(off)} / gcLaunchH=3.5 gcLaunchStop=16 ${str(sl)} -> screenshots/smoke-greatsword-charge-fx-{on,off,slider}-390.png`);
+    if (on.timeout || on.launches !== 1 || on.carried !== 2 || on.hits !== 4 || on.hud !== 'hits: 4' || !(on.arcA > 0.2) || !(on.arcTop > 2) || on.marks !== 2 || !(on.markTop > 0.5) || !(Math.abs(on.peak - 2.2) < 0.01) || on.stop !== 8) errors.push(`PBI-47b 切り上げの軌跡・影/高さ線・打ち上げ高さ 2.2m・ヒットストップ 8 が出ない ${JSON.stringify(on)}`);
+    if (off.timeout || off.any || off.arcA !== 0 || off.marks !== 0 || off.vy !== 7 || off.tick !== on.tick || off.hits !== 4 || off.stop !== 8 || !(off.peak < 1.3)) errors.push(`PBI-47b 部品 OFF で S027 の見た目・高さ（初速 7）にならない ${JSON.stringify(off)}`);
+    if (sl.timeout || !(Math.abs(sl.peak - 3.5) < 0.01) || sl.stop !== 16 || sl.lastStop !== 16 || sl.hits !== 4 || !(sl.vy > on.vy)) errors.push(`PBI-47b スライダー gcLaunchH/gcLaunchStop が効かない ${JSON.stringify(sl)}`);
     await gp.close();
   });
   // PBI-52 (4)(5): パリィの窓（正直な窓 + 嘘の手前上乗せ）を URL とスライダーで変えると窓の tick 数が変わる。

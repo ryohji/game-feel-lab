@@ -35,6 +35,7 @@ import { GuardFx } from './game/guardFx';
 import { SlamFx } from './game/slamFx';
 import { SpearCharge, GREATSWORD_MODE } from './game/spearCharge';
 import { SpearChargeFx } from './game/spearChargeFx';
+import { GreatswordChargeFx } from './game/greatswordChargeFx';
 import { onHit } from './engine/events';
 
 const app = document.getElementById('app')!;
@@ -199,7 +200,9 @@ const greatswordCharge = new SpearCharge(scene, chargeDeps, GREATSWORD_MODE);
 input.setGroundClaim((e) => spearCharge.claim(e) || greatswordCharge.claim(e));
 // PBI-46b: 槍の突撃の見せ方（層 spearCharge の部品 chargeStance / chargeDust。大剣の突撃には付けない）
 const spearChargeFx = new SpearChargeFx(scene, player.root, spearCharge);
-Object.assign(window, { __spearCharge: spearCharge, __greatswordCharge: greatswordCharge, __spearChargeFx: spearChargeFx });
+// PBI-47b: 大剣の突撃の見せ方（層 greatswordCharge の部品 gcUpperArc / gcAirMark / gcLaunchLift）
+const greatswordChargeFx = new GreatswordChargeFx(scene, greatswordCharge);
+Object.assign(window, { __spearCharge: spearCharge, __greatswordCharge: greatswordCharge, __spearChargeFx: spearChargeFx, __greatswordChargeFx: greatswordChargeFx });
 // テスト用: 槍の突きが遠い敵に届くかを smoke で確かめる（向きと敵位置）
 Object.assign(window, { __player: player, __enemies: enemies });
 
@@ -266,6 +269,11 @@ createLayerPanel(app, [{
   label: () => spearChargeFx.label(p),
   onClick: () => spearChargeFx.toggle(p),
   value: () => onOff(spearChargeFx.partOn(p)),
+})), ...greatswordChargeFx.ids().map((p) => ({
+  id: p,
+  label: () => greatswordChargeFx.label(p),
+  onClick: () => greatswordChargeFx.toggle(p),
+  value: () => onOff(greatswordChargeFx.partOn(p)),
 })), {
   id: 'hitStopMode',
   label: () => HIT_STOP.modeLabels[hitStop.mode],
@@ -438,6 +446,7 @@ const loop = startLoop({
     debug.trailTwin = twinTrail.active;
     slamFx.update(realDt, debug.freezeFx);
     spearChargeFx.update(realDt, debug.freezeFx);
+    greatswordChargeFx.update(realDt, debug.freezeFx);
     debug.trailOuter = trail.outerRadius;
     debug.trailReach = trail.lineReach;
     tapAttack.update(realDt, debug.freezeFx);
