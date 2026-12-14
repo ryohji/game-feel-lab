@@ -70,8 +70,8 @@ try {
   const before = await L();
   if (!before) errors.push('window.__layers がない');
   else {
-    // 既定 ON はベースラインの修正として入れた層だけ（PBI-36 attackFacingLock, PBI-39b tapAttack）
-    const defaultOnIds = ['attackFacingLock', 'tapAttack'];
+    // 既定 ON はベースラインの修正として入れた層だけ（PBI-36 attackFacingLock, PBI-39b tapAttack, PBI-39c lunge）
+    const defaultOnIds = ['attackFacingLock', 'tapAttack', 'lunge'];
     if (Object.entries(before).some(([id, on]) => on !== defaultOnIds.includes(id))) errors.push(`既定の ON/OFF が想定と違う: ${JSON.stringify(before)}`);
     await page.click('button[data-layer="hitFeedback"]');
     const after = await L();
@@ -1037,6 +1037,52 @@ try {
     if (wn.v !== 0.3 || !wn.q.includes('tapRadius=0.3') || ww.v !== 1.2) errors.push(`PBI-39b tapRadius の URL 復元が合わない ${JSON.stringify({ wn, ww })}`);
     if (wn.picked !== null || ww.picked !== ww.id) errors.push(`PBI-39b 吸着半径が拾い上げに効かない narrow=${wn.picked} wide=${ww.picked}`);
     console.log(`smoke: tapAttack radius url 0.3 -> picked=${wn.picked} / 1.2 -> picked=${ww.picked} (0.7m 横をタップ)`);
+  }
+  // PBI-39c: 間合い詰め（層 lunge）。狙った敵が間合いの外なら踏み込んで当てる。槍=踏み込んで当たる、ハンマー=詰めない、OFF=39b と同じ（その場で振る）
+  {
+    const lungeRun = async (weapon, on, dist) => {
+      const tp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+      tp.on('pageerror', (e) => errors.push(`pageerror(lunge): ${e.message}`));
+      await tp.goto(`${pathToFileURL(html).href}?weapon=${weapon}&lunge=${on ? 1 : 0}`);
+      await tp.waitForTimeout(800);
+      // 狙う敵を右（+x）へ dist 離して置き、他の敵は左（-x）の当たらない距離へ寄せる。カメラが敵の配置に合わせて動くので待ってから画面座標を取る
+      await tp.evaluate((dist) => {
+        if (window.__ai.enabled) window.__ai.toggle();
+        const p = window.__player.position;
+        window.__enemies.forEach((e, i) => { e.root.position.set(p.x + (i === 0 ? dist : -6), 0, p.z + (i === 0 ? 0 : (i - 3) * 1.2)); });
+      }, dist);
+      await tp.waitForTimeout(600);
+      const t = await tp.evaluate(() => {
+        const p = window.__player.position;
+        const e = window.__enemies[0];
+        return { id: e.id, x0: p.x, z0: p.z, hits: window.__gfl.hits, lunges: window.__combat.lunges, ...window.__tapAttack.screenPoint(e) };
+      });
+      if (!(t.x > 0 && t.x < 960 && t.y > 0 && t.y < 540)) errors.push(`PBI-39c ${weapon} 狙う敵が画面外 ${JSON.stringify(t)}`);
+      await tp.mouse.click(t.x, t.y);
+      await tp.waitForTimeout(1500);
+      const r = await tp.evaluate(() => { const p = window.__player.position; const e = window.__enemies[0]; return { hits: window.__gfl.hits, lunges: window.__combat.lunges, lungeD: window.__combat.lastLungeDistance, snap: window.__combat.lastLungeSnap, target: window.__combat.targetEnemy?.id ?? null, x: p.x, z: p.z, gap: Math.hypot(e.root.position.x - p.x, e.root.position.z - p.z) }; });
+      await tp.close();
+      return { t, r, moved: Math.hypot(r.x - t.x0, r.z - t.z0), hits: r.hits - t.hits, lunges: r.lunges - t.lunges };
+    };
+    const DIST = 5.6; // 槍の突き判定 4.2 の外、LUNGE.spear.distance 2.6 で届く距離
+    const sOn = await lungeRun('spear', true, DIST);
+    const sOff = await lungeRun('spear', false, DIST);
+    const hOn = await lungeRun('hammer', true, 4.5);
+    if (sOn.lunges !== 1 || !(sOn.r.lungeD > 1) || !(sOn.hits > 0) || sOn.r.target !== sOn.t.id) errors.push(`PBI-39c 槍で離れた敵をタップしても踏み込んで当たらない ${JSON.stringify(sOn)}`);
+    if (sOff.lunges !== 0 || sOff.moved > 1e-6 || sOff.hits !== 0) errors.push(`PBI-39c 層 lunge OFF で 39b と違う（踏み込んだ/当たった） ${JSON.stringify(sOff)}`);
+    if (hOn.lunges !== 0 || hOn.moved > 1e-6 || hOn.hits !== 0) errors.push(`PBI-39c ハンマーが間合いを詰めた ${JSON.stringify(hOn)}`);
+    console.log(`smoke: lunge spear ON dist=${DIST} lunge=${sOn.r.lungeD.toFixed(3)} (snap ${sOn.r.snap.toFixed(3)}) moved=${sOn.moved.toFixed(3)} gap=${sOn.r.gap.toFixed(3)} hits+${sOn.hits} | OFF moved=${sOff.moved.toFixed(3)} hits+${sOff.hits} | hammer ON moved=${hOn.moved.toFixed(3)} lunges=${hOn.lunges} hits+${hOn.hits}`);
+    // URL 復元: 槍の踏み込み距離を 0.5 に絞ると届かず、吸着 lungeSnap 2 で届く
+    const u = async (q) => {
+      const tp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+      await tp.goto(`${pathToFileURL(html).href}?${q}`);
+      await tp.waitForTimeout(300);
+      const r = await tp.evaluate(() => ({ d: window.__tuning.get('lungeSpearDist'), s: window.__tuning.get('lungeSnap'), q: window.__urlState.query() }));
+      await tp.close();
+      return r;
+    };
+    const ur = await u('weapon=spear&lungeSpearDist=0.5&lungeSnap=1.5');
+    if (ur.d !== 0.5 || ur.s !== 1.5 || !ur.q.includes('lungeSpearDist=0.5')) errors.push(`PBI-39c 間合い詰めの URL 復元が合わない ${JSON.stringify(ur)}`);
   }
   // スマホ幅・タッチ: 調整値パネルを閉じた状態/開いた状態で、右下タップで攻撃が出る（パネルがタップを吸わない）
   const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });

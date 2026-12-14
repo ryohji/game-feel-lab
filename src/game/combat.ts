@@ -13,12 +13,15 @@
 // hold が押し続け溜め（ハンマー）なら押していた時間を溜めに数える。step.power のある段（ハンマーの短押し）はその強さで hit に載せる。
 // 敵タップで攻撃（PBI-39b。層 tapAttack）: tryStart(target) に敵を渡すと、その敵の方向へ体を向け直し、攻撃の向き固定（lockedFacing）の開始値にする。
 // 振りの途中のタップは先行入力と一緒に狙いも持ち、次の段/押下の開始時に向き直る。狙った敵は targetEnemy で参照できる（39c の間合い詰め用）。
+// 間合い詰め（PBI-39c。層 lunge）: 狙った敵（targetEnemy）が段の間合い（arc = 半径、line = 長さ）の外で、武器の lunge.maxRange 以内なら、
+// 溜め/振りの前に敵へ踏み込む（LUNGE.stopRatio まで、最大 lunge.distance、lunge.speed m/s）。終端でまだ届かなければ LUNGE.snap まで吸着し、敵へ向き直ってから振る。
 // motion.multiHit（二刀。PBI-16a）: 振りを count 拍に等分し、拍ごとに半径内の各敵へ 1 回ずつ当てる（フレームが拍を飛ばしても取りこぼさない）。
 import { currentWeapon } from '../weapons';
 import type { WeaponDef } from '../weapons';
 import type { AttackStep, HoldMoves } from '../weapons/types';
 import { events } from '../engine/events';
 import { layers } from '../engine/layers';
+import { LUNGE } from '../tuning';
 import type { ChainStepFeel } from '../weapons/types';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
@@ -74,6 +77,13 @@ export class Combat {
   targetEnemy: Enemy | null = null;
   /** 先行入力と一緒に持っている狙い（振りの途中の敵タップ） */
   private pendingTarget: Enemy | null = null;
+  /** 間合い詰めの最中か・残りの踏み込み距離（m） */
+  private lunging = false;
+  private lungeLeft = 0;
+  /** 間合い詰めを始めた回数・直前の踏み込み距離（吸着込み）・そのうち吸着した距離（smoke 用） */
+  lunges = 0;
+  lastLungeDistance = 0;
+  lastLungeSnap = 0;
 
   constructor(private player: Player, private enemies: Enemy[]) {}
 
@@ -97,7 +107,7 @@ export class Combat {
 
   /** 振りの途中か硬直中（武器の見た目の差し替えを待つ） */
   get isSwinging(): boolean {
-    return this.pressing || this.charging || this.windupLeft > 0 || this.swinging || this.recoveryLeft > 0;
+    return this.pressing || this.lunging || this.charging || this.windupLeft > 0 || this.swinging || this.recoveryLeft > 0;
   }
 
   /** 攻撃入力。振りの途中/硬直中は、連携のある武器なら先行入力として持つ（ない武器は無視） */
@@ -128,7 +138,11 @@ export class Combat {
   private aim(target: Enemy | null): void {
     this.targetEnemy = target;
     this.pendingTarget = null;
-    if (!target) return;
+    if (target) this.faceTo(target);
+  }
+
+  /** 敵の方向へ player.facing と lockedFacing を向ける */
+  private faceTo(target: Enemy): void {
     const p = this.player.position;
     const dx = target.root.position.x - p.x;
     const dz = target.root.position.z - p.z;
@@ -198,6 +212,13 @@ export class Combat {
     this.chargedSwing = this.step.power !== undefined;
     this.charged = 0;
     this.setChargeRatio(0);
+    if (this.startLunge()) return;
+    this.beginPhase();
+  }
+
+  /** 段の溜め/振りを始める（間合い詰めがあれば詰め終わってから） */
+  private beginPhase(): void {
+    if (!this.step) return;
     this.windupLeft = this.step.motion.windup ?? 0;
     const charge = this.step.motion.charge;
     if (charge && layers.isOn(charge.layer) && this.windupLeft > 0) {
@@ -213,6 +234,76 @@ export class Combat {
       return;
     }
     this.beginSwing();
+  }
+
+  /** 段の間合い（arc = 半径、line = 長さ。プレイヤー中心から） */
+  private reachOf(step: AttackStep): number {
+    return step.hitShape.kind === 'arc' ? step.hitShape.radius : step.hitShape.length;
+  }
+
+  /** 狙った敵との水平距離 */
+  private distTo(e: Enemy): number {
+    const p = this.player.position;
+    return Math.hypot(e.root.position.x - p.x, e.root.position.z - p.z);
+  }
+
+  /** 層 lunge ON で狙った敵が間合いの外（かつ上限以内）なら間合い詰めを始める。始めたら true */
+  private startLunge(): boolean {
+    this.lunging = false;
+    this.lastLungeDistance = 0;
+    this.lastLungeSnap = 0;
+    const w = this.weapon.lunge;
+    const e = this.targetEnemy;
+    if (!layers.isOn('lunge') || !w || w.distance <= 0 || !e || !this.step) return false;
+    const reach = this.reachOf(this.step);
+    const d = this.distTo(e);
+    if (d <= reach || d > w.maxRange) return false;
+    this.lungeLeft = Math.min(d - reach * LUNGE.stopRatio, w.distance);
+    this.lunges++;
+    this.lunging = true;
+    this.swinging = false;
+    this.charging = false;
+    this.windupLeft = 0;
+    return true;
+  }
+
+  /** 敵へ向かって踏み込む。距離を使い切るか止まる位置に着いたら、届かない分を吸着して向き直り、溜め/振りへ */
+  private updateLunge(dt: number): void {
+    const e = this.targetEnemy;
+    const w = this.weapon.lunge;
+    if (!e || !w || !this.step) {
+      this.lunging = false;
+      this.beginPhase();
+      return;
+    }
+    const stop = this.reachOf(this.step) * LUNGE.stopRatio;
+    const moved = this.moveToward(e, Math.min(this.lungeLeft, w.speed * dt), stop);
+    this.lungeLeft -= moved;
+    this.lastLungeDistance += moved;
+    if (this.lungeLeft > Number.EPSILON && this.distTo(e) > stop + Number.EPSILON) return;
+    // 嘘: 終端でまだ止まる位置の外なら snap まで吸い付く（空振りさせない）
+    const snapped = this.moveToward(e, LUNGE.snap, stop);
+    this.lastLungeSnap = snapped;
+    this.lastLungeDistance += snapped;
+    this.lunging = false;
+    this.lungeLeft = 0;
+    this.faceTo(e);
+    this.startAngle = this.lockedFacing + (this.step.motion.startOffset ?? 0);
+    this.player.swordPivot.rotation.y = this.startAngle;
+    this.beginPhase();
+  }
+
+  /** 敵へ向かって最大 max だけ進む（敵との距離が stop を割らない範囲）。進んだ距離を返す */
+  private moveToward(e: Enemy, max: number, stop: number): number {
+    const p = this.player.position;
+    const dx = e.root.position.x - p.x;
+    const dz = e.root.position.z - p.z;
+    const d = Math.hypot(dx, dz);
+    const m = Math.max(0, Math.min(max, d - stop));
+    if (m <= 0 || d < Number.EPSILON) return 0;
+    p.x += (dx / d) * m;
+    p.z += (dz / d) * m;
+    return m;
   }
 
   /** 振り始め（溜めのない武器は入力と同時。溜めのある武器は溜め明け） */
@@ -291,6 +382,10 @@ export class Combat {
     if (this.bufferLeft > 0) this.bufferLeft = Math.max(0, this.bufferLeft - dt);
     if (this.pressing) {
       this.updatePress(dt, held);
+      return;
+    }
+    if (this.lunging) {
+      this.updateLunge(dt);
       return;
     }
     if (this.charging && this.step) {

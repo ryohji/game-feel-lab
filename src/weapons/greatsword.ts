@@ -1,5 +1,5 @@
 // 大剣（仮）: 切替 UI の動作確認用の 2 本目。値はすべて tuning.ts の GREATSWORD / GREATSWING を参照する。
-import { GREATSWING, GREATSWORD } from '../tuning';
+import { GREATSWING, GREATSWORD, LUNGE } from '../tuning';
 import type { WeaponDef } from './types';
 
 export const greatsword: WeaponDef = {
@@ -15,5 +15,6 @@ export const greatsword: WeaponDef = {
     return GREATSWING.damage;
   },
   model: GREATSWORD,
+  lunge: LUNGE.greatsword,
   layerDefaults: GREATSWING.layerDefaults,
 };

@@ -127,4 +127,13 @@ export interface WeaponDef {
   chain?: WeaponChain;
   /** 短押し/長押しの技（省略 = 押した時間で技が変わらない） */
   holdMoves?: HoldMoves;
+  /** 間合い詰め（PBI-39c。層 lunge）。値は tuning.ts の LUNGE（スライダーで直接書き換わる）。省略 = 詰めない */
+  lunge?: LungeDef;
+}
+
+/** 間合い詰めの武器ごとの値: distance = 1 回の最大距離(m)、speed = 速さ(m/s)、maxRange = 詰める対象になる敵との距離の上限(m) */
+export interface LungeDef {
+  distance: number;
+  speed: number;
+  maxRange: number;
 }

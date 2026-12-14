@@ -371,6 +371,8 @@ export const LAYERS = [
   { id: 'holdMoves', label: '短押し/長押しの技', defaultOn: false },
   /** 敵タップで攻撃（PBI-39b）: スマホは敵をタップ、PC は敵をクリックすると、その敵の方向へ向き直って振る（攻撃の向き固定の開始値）。敵以外のタップ/クリックは従来どおり。OFF = S013（マウスは無視、タップは左右の領域どおり）。全武器 */
   { id: 'tapAttack', label: '敵タップで攻撃', defaultOn: true },
+  /** 間合い詰め（PBI-39c）: 敵タップで狙った敵が武器の間合い（判定の半径/長さ）の外なら、振る前にその敵へ踏み込む。距離・速さ・上限は武器ごと（LUNGE）。OFF = 39b（その場で振る）。全武器（ハンマーは既定で詰めない） */
+  { id: 'lunge', label: '間合い詰め', defaultOn: true },
 ] as const;
 
 /** 敵タップで攻撃（PBI-39b） */
@@ -397,6 +399,29 @@ export const TAP_ATTACK = {
     y: 0.03,
     segments: 32,
   },
+};
+
+/**
+ * 間合い詰め（PBI-39c。層 lunge）。狙った敵（敵タップ）との距離が段の間合い（arc = 半径、line = 長さ）を超えていれば、振る前に踏み込む。
+ * 止まる位置 = 敵から 間合い x stopRatio。踏み込む距離 = min(必要な距離, distance)。敵が maxRange より遠ければ詰めない（その場で振る）。
+ * 嘘: 踏み込み終端でまだ間合いの外なら、snap(m) までその場で敵へ吸着して空振りさせない。
+ * 武器ごと: distance = 1 回の踏み込みの最大距離(m)、speed = 踏み込む速さ(m/s)、maxRange = 詰める対象になる敵との距離の上限(m)。distance 0 = 詰めない
+ */
+export const LUNGE = {
+  /** 止まる位置（間合いに対する割合。1 未満で間合いの内側に入り込む） */
+  stopRatio: 0.8,
+  /** 踏み込み終端の吸着量（m）。スライダー lungeSnap */
+  snap: 0.5,
+  /** 槍: 長く速く */
+  spear: { distance: 2.6, speed: 18, maxRange: 8 },
+  /** 大剣: 短く重く（遅い） */
+  greatsword: { distance: 1.0, speed: 6, maxRange: 4.6 },
+  /** 剣: 中 */
+  sword: { distance: 1.6, speed: 12, maxRange: 4.4 },
+  /** 二刀: 中 */
+  twin: { distance: 1.6, speed: 12, maxRange: 3.8 },
+  /** ハンマー: 詰めない（その場で叩く） */
+  hammer: { distance: 0, speed: 8, maxRange: 0 },
 };
 
 /** 短押し/長押し（PBI-37）。押した時間が threshold 秒未満で離せば短押し技、threshold に達したら長押し技（ハンマーは HAMMER_SWING.chargeMin を使う） */
@@ -917,6 +942,23 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'twinBladeHue', label: '二刀 刃の色相(度)', target: TWIN, key: 'hue', min: 0, max: 360, step: 5 },
   { id: 'twinTrailWidth', label: '二刀 軌跡の幅(刃比)', target: TWIN, key: 'trailWidth', min: 0.1, max: 1, step: 0.05 },
   { id: 'tapRadius', label: '敵タップ 吸着半径(m)', target: TAP_ATTACK, key: 'radius', min: 0.3, max: 2.5, step: 0.05 },
+  { id: 'lungeSpearDist', label: '間合い詰め 槍 距離(m)', target: LUNGE.spear, key: 'distance', min: 0, max: 5, step: 0.05 },
+  { id: 'lungeSpearSpeed', label: '間合い詰め 槍 速さ(m/s)', target: LUNGE.spear, key: 'speed', min: 1, max: 40, step: 0.5 },
+  { id: 'lungeSpearMax', label: '間合い詰め 槍 上限(m)', target: LUNGE.spear, key: 'maxRange', min: 0, max: 12, step: 0.1 },
+  { id: 'lungeGreatswordDist', label: '間合い詰め 大剣 距離(m)', target: LUNGE.greatsword, key: 'distance', min: 0, max: 5, step: 0.05 },
+  { id: 'lungeGreatswordSpeed', label: '間合い詰め 大剣 速さ(m/s)', target: LUNGE.greatsword, key: 'speed', min: 1, max: 40, step: 0.5 },
+  { id: 'lungeGreatswordMax', label: '間合い詰め 大剣 上限(m)', target: LUNGE.greatsword, key: 'maxRange', min: 0, max: 12, step: 0.1 },
+  { id: 'lungeSwordDist', label: '間合い詰め 剣 距離(m)', target: LUNGE.sword, key: 'distance', min: 0, max: 5, step: 0.05 },
+  { id: 'lungeSwordSpeed', label: '間合い詰め 剣 速さ(m/s)', target: LUNGE.sword, key: 'speed', min: 1, max: 40, step: 0.5 },
+  { id: 'lungeSwordMax', label: '間合い詰め 剣 上限(m)', target: LUNGE.sword, key: 'maxRange', min: 0, max: 12, step: 0.1 },
+  { id: 'lungeTwinDist', label: '間合い詰め 二刀 距離(m)', target: LUNGE.twin, key: 'distance', min: 0, max: 5, step: 0.05 },
+  { id: 'lungeTwinSpeed', label: '間合い詰め 二刀 速さ(m/s)', target: LUNGE.twin, key: 'speed', min: 1, max: 40, step: 0.5 },
+  { id: 'lungeTwinMax', label: '間合い詰め 二刀 上限(m)', target: LUNGE.twin, key: 'maxRange', min: 0, max: 12, step: 0.1 },
+  { id: 'lungeHammerDist', label: '間合い詰め ハンマー 距離(m)', target: LUNGE.hammer, key: 'distance', min: 0, max: 5, step: 0.05 },
+  { id: 'lungeHammerSpeed', label: '間合い詰め ハンマー 速さ(m/s)', target: LUNGE.hammer, key: 'speed', min: 1, max: 40, step: 0.5 },
+  { id: 'lungeHammerMax', label: '間合い詰め ハンマー 上限(m)', target: LUNGE.hammer, key: 'maxRange', min: 0, max: 12, step: 0.1 },
+  { id: 'lungeSnap', label: '間合い詰め 終端の吸着(m)', target: LUNGE, key: 'snap', min: 0, max: 2, step: 0.05 },
+  { id: 'lungeStop', label: '間合い詰め 止まる位置(間合い比)', target: LUNGE, key: 'stopRatio', min: 0.3, max: 1, step: 0.05 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

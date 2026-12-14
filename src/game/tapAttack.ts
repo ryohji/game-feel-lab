@@ -45,7 +45,8 @@ export class TapAttack {
       const p = e.root.position;
       this.a.set(p.x, p.y, p.z);
       this.b.set(p.x, p.y + enemyHeight(), p.z);
-      const d = Math.sqrt(this.ray.ray.distanceSqToSegment(this.a, this.b));
+      // 視線が縦軸をほぼ通ると距離の 2 乗が浮動小数の誤差で僅かに負になり、sqrt が NaN になって拾えない（PBI-39c で発見）→ 0 で下限を切る
+      const d = Math.sqrt(Math.max(0, this.ray.ray.distanceSqToSegment(this.a, this.b)));
       if (d <= bestD) { best = e; bestD = d; }
     }
     if (best) this.lastPickDistance = bestD;
