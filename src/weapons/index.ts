@@ -42,6 +42,17 @@ export function markTouched(id: string): void {
   touched.add(id);
 }
 
+/**
+ * スライダーで値を設定したら呼ぶ（PBI-48: 33c の残）。今の武器の既定値と同じ値に戻したら「未変更」に戻し、
+ * 以後の武器切替でその武器の既定値に追従させる（違う値なら markTouched と同じ）
+ */
+export function markSliderSet(d: (typeof TUNING_SLIDERS)[number]): void {
+  const def = weaponDefault(current, d);
+  const v = d.target[d.key] as number;
+  if (def !== undefined && Math.abs(v - def) < d.step / 2) touched.delete(d.id);
+  else touched.add(d.id);
+}
+
 /** 全値を未変更扱いに戻す */
 export function clearTouched(): void {
   touched.clear();

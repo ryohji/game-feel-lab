@@ -89,6 +89,12 @@ export class Combat {
   lunges = 0;
   lastLungeDistance = 0;
   lastLungeSnap = 0;
+  /** 今の狙いがソフトエイムで選んだ敵（タップした敵以外）か（PBI-48。間合い詰めに LUNGE.softAimScale を掛ける） */
+  targetBySoftAim = false;
+  /** 直前の振りで移動の勢いの踏み込みが実際に動かした距離（m。smoke 用。PBI-48） */
+  lastSurgeMoved = 0;
+  /** 直前の間合い詰めに掛けた倍率（1 = タップ/層 softAim OFF。smoke 用） */
+  lastLungeScale = 1;
   /** 結びつき（PBI-36b）: 体の回頭中/保持中か・回頭の開始角・経過・揃うまでの tick 数 */
   private bodyActive = false;
   private turnFrom = 0;
@@ -168,6 +174,7 @@ export class Combat {
     this.pendingTarget = null;
     const soft = this.softAim(target);
     this.targetEnemy = soft ? soft.target : target;
+    this.targetBySoftAim = !!soft && !!soft.target && !soft.tapped;
     if (this.targetEnemy) this.faceTo(this.targetEnemy, soft && !soft.tapped ? SOFT_AIM.strength : 1);
     if (soft) {
       this.lastSoftAim.afterDeg = this.player.facing / (Math.PI / 180);
@@ -314,6 +321,7 @@ export class Combat {
   /** 移動の勢いの踏み込みを始める（振り始め。層 momentumLink ON で前へ動いていた時だけ） */
   private startSurge(): void {
     this.lastMomentumStep = 0;
+    this.lastSurgeMoved = 0;
     if (!layers.isOn('momentumLink') || this.momentumSpeed <= 0) return;
     const a = this.attackFacing;
     this.surgeDirX = Math.cos(a);
@@ -333,6 +341,7 @@ export class Combat {
     const d = (ease(this.surgeElapsed / this.surgeDuration) - ease(t0)) * this.surgeDistance;
     this.player.position.x += this.surgeDirX * d;
     this.player.position.z += this.surgeDirZ * d;
+    this.lastSurgeMoved += d;
   }
 
   /** 段の溜め/振りを始める（間合い詰めがあれば詰め終わってから） */
@@ -371,13 +380,18 @@ export class Combat {
     this.lunging = false;
     this.lastLungeDistance = 0;
     this.lastLungeSnap = 0;
+    this.lastLungeScale = 1;
     const w = this.weapon.lunge;
     const e = this.targetEnemy;
     if (!layers.isOn('lunge') || !w || w.distance <= 0 || !e || !this.step) return false;
     const reach = this.reachOf(this.step);
     const d = this.distTo(e);
     if (d <= reach || d > w.maxRange) return false;
-    this.lungeLeft = Math.min(d - reach * LUNGE.stopRatio, w.distance);
+    // ソフトエイムで選んだ敵（タップ以外）は LUNGE.softAimScale 倍だけ詰める（0 = 詰めない。PBI-48）
+    const scale = this.targetBySoftAim ? Math.max(0, LUNGE.softAimScale) : 1;
+    this.lastLungeScale = scale;
+    if (scale <= 0) return false;
+    this.lungeLeft = Math.min(d - reach * LUNGE.stopRatio, w.distance) * scale;
     this.lunges++;
     this.lunging = true;
     this.swinging = false;
@@ -401,7 +415,7 @@ export class Combat {
     this.lastLungeDistance += moved;
     if (this.lungeLeft > Number.EPSILON && this.distTo(e) > stop + Number.EPSILON) return;
     // 嘘: 終端でまだ止まる位置の外なら snap まで吸い付く（空振りさせない）
-    const snapped = this.moveToward(e, LUNGE.snap, stop);
+    const snapped = this.moveToward(e, LUNGE.snap * this.lastLungeScale, stop);
     this.lastLungeSnap = snapped;
     this.lastLungeDistance += snapped;
     this.lunging = false;

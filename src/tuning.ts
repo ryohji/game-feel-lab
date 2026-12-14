@@ -468,6 +468,11 @@ export const LUNGE = {
   stopRatio: 0.8,
   /** 踏み込み終端の吸着量（m）。スライダー lungeSnap */
   snap: 0.5,
+  /**
+   * ソフトエイム（層 softAim）で選んだ敵（タップした敵以外）へ詰める距離の倍率（PBI-48 / Q-6）。
+   * 0 = タップした敵だけ詰める、1 = タップと同じ（S016 の挙動）。スライダー lungeSoftAimScale
+   */
+  softAimScale: 1,
   /** 槍: 長く速く */
   spear: { distance: 2.6, speed: 18, maxRange: 8 },
   /** 大剣: 短く重く（遅い） */
@@ -1046,6 +1051,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'lungeHammerSpeed', label: '間合い詰め ハンマー 速さ(m/s)', target: LUNGE.hammer, key: 'speed', min: 1, max: 40, step: 0.5 },
   { id: 'lungeHammerMax', label: '間合い詰め ハンマー 上限(m)', target: LUNGE.hammer, key: 'maxRange', min: 0, max: 12, step: 0.1 },
   { id: 'lungeSnap', label: '間合い詰め 終端の吸着(m)', target: LUNGE, key: 'snap', min: 0, max: 2, step: 0.05 },
+  { id: 'lungeSoftAimScale', label: '間合い詰め ソフトエイム対象の倍率', target: LUNGE, key: 'softAimScale', min: 0, max: 1, step: 0.05 },
   { id: 'lungeStop', label: '間合い詰め 止まる位置(間合い比)', target: LUNGE, key: 'stopRatio', min: 0.3, max: 1, step: 0.05 },
   { id: 'softAimAngle', label: 'ソフトエイム 角度(度)', target: SOFT_AIM, key: 'angleDeg', min: 0, max: 90, step: 1 },
   { id: 'softAimRange', label: 'ソフトエイム 距離(m)', target: SOFT_AIM, key: 'range', min: 0, max: 12, step: 0.1 },

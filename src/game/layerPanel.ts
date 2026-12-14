@@ -4,7 +4,7 @@
 import { LAYERS, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U } from '../tuning';
 import { layers } from '../engine/layers';
 import { applyState, captureDefaults, encodeState, shareUrl, type ShareableOption } from './urlState';
-import { markLayerTouched, markTouched, onWeaponChange, resetToWeaponDefaults } from '../weapons';
+import { markLayerTouched, markSliderSet, onWeaponChange, resetToWeaponDefaults } from '../weapons';
 
 /** 層トグル以外の切替ボタン（例: ヒットストップの停止モード） */
 export interface PanelOption {
@@ -193,7 +193,7 @@ function createTuningSliders(
       input.value = String(v);
       text.textContent = `${def.label}: ${Number.isInteger(def.step) ? v : v.toFixed(T.valueDigits)}`;
     };
-    input.addEventListener('input', () => { def.target[def.key] = Number(input.value); markTouched(def.id); refresh(); });
+    input.addEventListener('input', () => { def.target[def.key] = Number(input.value); markSliderSet(def); refresh(); });
     refreshers.push(refresh);
     refresh();
     row.append(text, input);
