@@ -73,6 +73,8 @@ export interface AttackStep {
   backstep?: boolean;
   /** 固定の強さ（0..1。ダメージに掛け、hit に power として載せる）。省略 = 1（溜め武器は溜めで決まる）。ハンマーの短押し技 */
   power?: number;
+  /** 突進（PBI-37b。二刀の突進斬り）: 振り始めから duration 秒で向きへ distance m 進む（移動の勢いの踏み込みに足す）。省略 = なし */
+  dash?: { distance: number; duration: number };
 }
 
 /** 短押し/長押しの技（PBI-37）。層 holdMoves ON の時だけ: 押した時間が threshold 秒未満で離せば tap、threshold に達したら hold */
@@ -81,6 +83,8 @@ export interface HoldMoves {
   hold: AttackStep;
   /** しきい値（秒） */
   threshold: number;
+  /** PBI-37b: true なら短押しは武器の連携（chain）の段を連打で進める（二刀の剣舞）。chain がなければ tap */
+  tapChain?: boolean;
 }
 
 /** 退き・キャンセル猶予・入力バッファ。layer が ON の時だけ効く（OFF なら連携は従来どおり） */

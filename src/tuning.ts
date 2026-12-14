@@ -548,7 +548,7 @@ export const LAYERS = [
   { id: 'comboChain', label: '剣・大剣 連続コンボ', defaultOn: false },
   /** 攻撃の向き固定（PBI-36）: 攻撃開始時の向きを、振り・連携の段・硬直・連携猶予のあいだ使い続ける（移動入力では回らない）。OFF = 段ごとに player.facing を読み直す（S013）。全武器 */
   { id: 'attackFacingLock', label: '攻撃の向き固定', defaultOn: true },
-  /** 短押し/長押しで技を変える（PBI-37）: 槍 短押し=突き/長押し=払い（連携の自動の払いはなし）、ハンマー 短押し=溜めなしの速い一撃/長押し=溜め振り（しきい値は chargeMin と共用）。OFF = S013。holdMoves を持つ武器だけ */
+  /** 短押し/長押しで技を変える（PBI-37）: 槍 短押し=突き/長押し=払い（連携の自動の払いはなし）、ハンマー 短押し=溜めなしの速い一撃/長押し=溜め振り（しきい値は chargeMin と共用）。PBI-37b: 剣 横薙ぎ/溜め回転斬り、大剣 縦斬り/溜め横薙ぎ、二刀 剣舞/突進斬り（HOLD_MOVES_WEAPONS）。OFF = S013。holdMoves を持つ武器だけ */
   { id: 'holdMoves', label: '短押し/長押しの技', defaultOn: false },
   /** 敵タップで攻撃（PBI-39b）: スマホは敵をタップ、PC は敵をクリックすると、その敵の方向へ向き直って振る（攻撃の向き固定の開始値）。敵以外のタップ/クリックは従来どおり。OFF = S013（マウスは無視、タップは左右の領域どおり）。全武器 */
   { id: 'tapAttack', label: '敵タップで攻撃', defaultOn: true },
@@ -684,6 +684,28 @@ export const LUNGE = {
 export const HOLD_MOVES = {
   /** しきい値（秒）。スライダー holdThreshold */
   threshold: 0.2,
+};
+
+/**
+ * 短押し/長押しの技の他武器への割り当て（PBI-37b。層 holdMoves ON の時だけ。仮値。しきい値は HOLD_MOVES.threshold と共用）。
+ * 剣・大剣の段は COMBO_CHAIN の段と同じ形（arcDeg / startOffsetDeg / duration / recovery / radiusScale / damageScale / windup / windupBackDeg / easeIn）。
+ * 長押しの windup は「しきい値まで押した後の溜め」（見た目は後ろへ引く）。OFF = S013（各武器の従来の振り・連携）
+ */
+export const HOLD_MOVES_WEAPONS = {
+  /** 剣: 短押し=横薙ぎ（向きを中心に 150 度）、長押し=溜め回転斬り（一回転・少し広く・大ダメージ） */
+  sword: {
+    tap: { arcDeg: 150, startOffsetDeg: -75, duration: 0.2, recovery: 0.05, radiusScale: 1, damageScale: 1, windup: 0, windupBackDeg: 0, easeIn: 1 },
+    hold: { arcDeg: 360, startOffsetDeg: 0, duration: 0.35, recovery: 0.2, radiusScale: 1.15, damageScale: 2, windup: 0.15, windupBackDeg: 40, easeIn: 1.5 },
+  },
+  /** 大剣: 短押し=縦斬り（slam: 頭上 raiseDeg → 前方 landDeg、判定は前方 forward 先の半径 radius の円）、長押し=溜め横薙ぎ */
+  greatsword: {
+    tap: { duration: 0.35, recovery: 0.15, raiseDeg: 100, landDeg: -15, easeIn: 1.8, forward: 2.2, radius: 1.2, damageScale: 1.3 },
+    hold: { arcDeg: 200, startOffsetDeg: -100, duration: 0.45, recovery: 0.3, radiusScale: 1.1, damageScale: 2, windup: 0.3, windupBackDeg: 50, easeIn: 2.2 },
+  },
+  /** 小剣二刀: 短押し=剣舞（層 twinCombo の段を連打で進める。OFF なら従来の 1 段）、長押し=突進斬り（前へ dashDistance m を dashDuration 秒で進みながら扇） */
+  twin: {
+    hold: { arcDeg: 120, startOffsetDeg: -60, duration: 0.3, recovery: 0.2, radiusScale: 1.1, damageScale: 2, dashDistance: 3, dashDuration: 0.25 },
+  },
 };
 
 /**

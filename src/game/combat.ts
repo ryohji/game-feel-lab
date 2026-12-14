@@ -9,7 +9,7 @@
 // chain を持たない武器（剣・大剣・ハンマー）は従来どおり 1 段・硬直 0・振りの途中の入力は無視。
 // chain.step の層が ON（槍の 'spearStep'）なら: 先行入力は inputBuffer 秒で失効、硬直の残りが cancelWindow 以下で
 // 先行入力があれば硬直を切り上げて次の段へ、backstep の段は振り終わりに後方へ退く。層 OFF なら 14a と同じ。
-// 層 holdMoves（PBI-37）ON で WeaponDef.holdMoves を持つ武器（槍・ハンマー）: 押した瞬間は技を決めず、threshold 秒未満で離せば tap、
+// 層 holdMoves（PBI-37）ON で WeaponDef.holdMoves を持つ武器（槍・ハンマー。PBI-37b で剣・大剣・二刀も）: 押した瞬間は技を決めず、threshold 秒未満で離せば tap、
 // 押し続けて threshold に達したら hold の段を出す（連携の自動の次段はなし。振りの途中の入力は先行入力として次の押下になる）。
 // hold が押し続け溜め（ハンマー）なら押していた時間を溜めに数える。step.power のある段（ハンマーの短押し）はその強さで hit に載せる。
 // 敵タップで攻撃（PBI-39b。層 tapAttack）: tryStart(target) に敵を渡すと、その敵の方向へ体を向け直し、攻撃の向き固定（lockedFacing）の開始値にする。
@@ -82,6 +82,9 @@ export class Combat {
   /** 短押し/長押しの判定待ち（層 holdMoves）と、押している秒数 */
   private pressing = false;
   private pressT = 0;
+  /** PBI-37b（HoldMoves.tapChain）: この押下が短押しなら出す連携の段と、直前に短押しで出した連携の段（-1 = なし） */
+  private pressChainNext = 0;
+  private tapChainLast = -1;
   /** 今（または直前）の攻撃で狙った敵（敵タップ。PBI-39b）。タップなしで始めた攻撃では null */
   targetEnemy: Enemy | null = null;
   /** 先行入力と一緒に持っている狙い（振りの途中の敵タップ） */
@@ -217,9 +220,11 @@ export class Combat {
     }
     this.aim(target);
     const w = currentWeapon();
-    if (this.holdOf(w)) {
+    const hm = this.holdOf(w);
+    if (hm) {
+      const next = hm.tapChain && w === this.weapon && this.linkLeft > 0 && this.tapChainLast >= 0 ? this.tapChainLast + 1 : 0;
       this.weapon = w;
-      this.beginPress();
+      this.beginPress(next);
       return;
     }
     const chained = this.linkLeft > 0 && w === this.weapon && !!w.chain;
@@ -238,6 +243,7 @@ export class Combat {
     this.bufferLeft = 0;
     this.linkLeft = 0;
     this.pendingTarget = null;
+    this.tapChainLast = -1;
     this.backElapsed = this.backDuration;
     this.surgeElapsed = this.surgeDuration;
     this.endBodyTurn();
@@ -304,9 +310,10 @@ export class Combat {
   }
 
   /** 押下の開始: 離すか threshold に達するまで技を決めない。向きは押した時に固定（層 attackFacingLock） */
-  private beginPress(): void {
+  private beginPress(chainNext = 0): void {
     this.pressing = true;
     this.pressT = 0;
+    this.pressChainNext = chainNext;
     this.bufferLeft = 0;
     this.linkLeft = 0;
     this.player.setWeaponModel(this.weapon.model);
@@ -321,7 +328,16 @@ export class Combat {
     const long = held && this.pressT >= h.threshold;
     if (held && !long) return;
     this.pressing = false;
-    this.runStep(long ? h.hold : h.tap, long ? 1 : 0, !layers.isOn('attackFacingLock'));
+    // PBI-37b: tapChain の短押しは連携の段を連打で進める（二刀の剣舞。連携がなければ tap）
+    const chain = !long && h.tapChain && this.weapon.chain ? stepsOf(this.weapon) : null;
+    if (chain && chain.length > 0) {
+      const i = this.pressChainNext % chain.length;
+      this.runStep(chain[i], i, !layers.isOn('attackFacingLock'));
+      this.tapChainLast = i;
+    } else {
+      this.runStep(long ? h.hold : h.tap, long ? 1 : 0, !layers.isOn('attackFacingLock'));
+      this.tapChainLast = -1;
+    }
     // 長押しが押し続け溜めなら、押していた時間を溜めに数える（S013 の押した瞬間からの溜めと同じ強さになる）
     if (long && this.charging) this.charged = Math.min(this.pressT, this.step!.motion.windup ?? 0);
     // 間合い詰めに入ったなら、押していた時間は詰め終わりの溜めに数える
@@ -402,18 +418,20 @@ export class Combat {
     this.player.bodyHeld = false;
   }
 
-  /** 移動の勢いの踏み込みを始める（振り始め。層 momentumLink ON で前へ動いていた時だけ） */
+  /** 移動の勢いの踏み込みを始める（振り始め。層 momentumLink ON で前へ動いていた時だけ）。段に dash（PBI-37b 突進斬り）があればその距離を足す */
   private startSurge(): void {
     this.lastMomentumStep = 0;
     this.lastSurgeMoved = 0;
-    if (!layers.isOn('momentumLink') || this.momentumSpeed <= 0) return;
+    const dash = this.step?.dash;
+    const momentum = layers.isOn('momentumLink') && this.momentumSpeed > 0 ? this.momentumSpeed * MOMENTUM.stepCoef : 0;
+    if (!dash && momentum <= 0) return;
     const a = this.attackFacing;
     this.surgeDirX = Math.cos(a);
     this.surgeDirZ = -Math.sin(a);
-    this.surgeDistance = this.momentumSpeed * MOMENTUM.stepCoef;
-    this.surgeDuration = Math.max(MOMENTUM.stepTime, Number.EPSILON);
+    this.surgeDistance = momentum + (dash?.distance ?? 0);
+    this.surgeDuration = Math.max(dash ? Math.max(dash.duration, momentum > 0 ? MOMENTUM.stepTime : 0) : MOMENTUM.stepTime, Number.EPSILON);
     this.surgeElapsed = 0;
-    this.lastMomentumStep = this.surgeDistance;
+    this.lastMomentumStep = momentum;
   }
 
   /** 移動の勢いの踏み込みを進める（イーズアウト） */
@@ -701,7 +719,7 @@ export class Combat {
   private endRecovery(): void {
     if (this.bufferLeft > 0 && this.holdOf(this.weapon)) {
       this.aim(this.pendingTarget);
-      this.beginPress();
+      this.beginPress(this.tapChainLast >= 0 ? this.tapChainLast + 1 : 0);
       return;
     }
     if (this.bufferLeft > 0 && this.weapon.chain) {
