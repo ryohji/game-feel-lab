@@ -578,9 +578,18 @@ try {
     if (!ui.hintVisible || ui.hintOver.length || !ui.hintText.includes('回避') || !ui.hintText.includes('ガード') || ui.hint.r > 390) errors.push(`PBI-49 防御ボタンの操作説明が見えない/重なる ${JSON.stringify({ hint: ui.hint, over: ui.hintOver, text: ui.hintText })}`);
     await mp.screenshot({ path: resolve(root, 'screenshots/smoke-hp-defense-390.png') });
     const box2 = await mp.locator(sel).boundingBox();
+    // 揺れ止め（S020 QA）: 壁時計 1 回の読み取りだと、待ちが長引くとガード確定後・短いと満ち前を読んで落ちる。
+    // 押す前に防御が待機に戻るのを待ち、押している間は毎フレーム背景を見て満ち表示を 1 度でも出したかで判定する
+    await mp.waitForFunction(() => window.__gfl.defState === 'idle', null, { timeout: 2000, polling: 'raf' }).catch(() => {});
+    await mp.evaluate((s) => {
+      window.__holdFillSeen = '';
+      const el = document.querySelector(s);
+      const tick = () => { const bg = el.style.background; if (bg.includes('conic-gradient')) window.__holdFillSeen = bg; if (!window.__holdFillSeen) requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    }, sel);
     await mp.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2); await mp.mouse.down();
-    await mp.waitForTimeout(DEF.hold * 1000 * 0.5);
-    const fillMid = await mp.evaluate((s) => document.querySelector(s).style.background, sel);
+    await mp.waitForFunction(() => !!window.__holdFillSeen, null, { timeout: 2000, polling: 'raf' }).catch(() => {});
+    const fillMid = await mp.evaluate(() => window.__holdFillSeen);
     await mp.screenshot({ path: resolve(root, 'screenshots/smoke-defense-hold-390.png') });
     await mp.mouse.up();
     if (!fillMid.includes('conic-gradient')) errors.push(`PBI-49 押し続け中の満ち表示が出ない ${fillMid}`);

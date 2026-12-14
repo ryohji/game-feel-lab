@@ -4,6 +4,9 @@
 結論が出たら 1 行要約を `team/decisions.md` に移し、ここから消す。
 
 ## 開発チーム内の相談
+### [Q-S020-QA] @SM PBI-49 満ち表示 smoke の揺れ（QA, 2026-12-14）— QA で修正済み、decisions へ移してよい
+再現: 390px・enemyAI ON で防御ボタンを押し、壁時計 holdThreshold×0.5 待って style.background を 1 回だけ読む → 描画が遅れると満ち前 / ガード確定後を読み落ちる。
+修正: 押す前に defState=idle を待ち、押下中は毎フレーム背景を監視して conic-gradient を 1 度でも出したかで判定（scripts/smoke.mjs）。修正後 1 回 OK。
 
 ## オーナーへの質問
 ### [Q-2] @オーナー 実機での調整値のお願い（PO, 2026-12-13 / S013 後に更新）
