@@ -99,7 +99,7 @@ export const WEAPON = {
   urlKey: 'weapon',
 };
 
-/** 大剣（仮）: 切替確認用の 2 本目。剣より長く重い（遅い・広い・強い） */
+/** 大剣: 剣より長く重い（遅い・広い・強い） */
 export const GREATSWORD = {
   color: 0x8f6a3a,
   length: 2.4,
@@ -114,6 +114,18 @@ export const GREATSWING = {
   arc: Math.PI * 2,
   radius: 3.0,
   damage: 2,
+  /**
+   * 振り始めの重さ（PBI-38a。層 greatswordWeight が ON の時だけ）。
+   * windup = 入力から振り始めまでの予備動作（秒。判定なし。ハンマーの windup と同じ仕組み）。スライダー greatswordWindup
+   * windupBackDeg = 予備動作の間に後ろへ引く角度（度。見た目だけ）。スライダー greatswordWindupBack
+   * easeIn = 振りの加速カーブの指数（掃いた割合 = 経過割合^easeIn。1 = 等速、大きいほど前半遅く後半速い）。スライダー greatswordEaseIn
+   * windup 0・easeIn 1 で S013 と同じ（層 OFF と同じ）
+   */
+  windup: 0.22,
+  windupBackDeg: 30,
+  easeIn: 2,
+  /** 大剣を持っている時の層の既定（PBI-16c と同じ仕組み）。振り始めの重さは大剣では既定 ON */
+  layerOn: { greatswordWeight: true } as Partial<Record<LayerId, boolean>>,
   /** 切替時に適用する調整値（TUNING_SLIDERS の id → 値）。重い手応え寄り */
   layerDefaults: { hitStopFirst: 6, knockbackSpeed: 10, shakeTrauma: 0.55 } as Record<string, number>,
 };
@@ -363,6 +375,8 @@ export const LAYERS = [
   { id: 'hammerCharge', label: 'ハンマー 押し続け溜め', defaultOn: false },
   /** 層4 カメラアングル（PBI-07a/07b）: ヒット時の微ズーム + 俯瞰/寄りの視点切替。OFF = ズームなし・S011 の視点 */
   { id: 'cameraAngle', label: '層4 カメラアングル', defaultOn: false },
+  /** 大剣の振り始めの重さ（PBI-38a）: 予備動作（後ろへ引く溜め）+ 前半遅く後半速い加速カーブ。OFF = S013（すぐ振る・等速）。大剣だけ。全体の既定は OFF、大剣に切り替えると ON（GREATSWING.layerOn） */
+  { id: 'greatswordWeight', label: '大剣 振り始めの重さ', defaultOn: false },
   /** 二刀の剣舞コンボ（PBI-16b）: 連打で 3 段につながる。OFF = 16a と同じ 1 入力 1 回の多段。他武器には効かない。全体の既定は OFF、二刀に切り替えると ON（TWIN_MOVES.layerOn。PBI-16c） */
   { id: 'twinCombo', label: '二刀 剣舞コンボ', defaultOn: false },
   /** 攻撃の向き固定（PBI-36）: 攻撃開始時の向きを、振り・連携の段・硬直・連携猶予のあいだ使い続ける（移動入力では回らない）。OFF = 段ごとに player.facing を読み直す（S013）。全武器 */
@@ -1187,6 +1201,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'spearSweepDeg', label: '槍 払いの扇角(度)', target: SPEAR_MOVES.sweep, key: 'arcDeg', min: 30, max: 360, step: 5 },
   { id: 'spearThrustRecovery', label: '槍 突きの硬直(s)', target: SPEAR_MOVES.thrust, key: 'recovery', min: 0, max: 0.6, step: 0.01 },
   { id: 'spearSweepRecovery', label: '槍 払いの硬直(s)', target: SPEAR_MOVES.sweep, key: 'recovery', min: 0, max: 0.8, step: 0.01 },
+  { id: 'greatswordWindup', label: '大剣 予備動作(s)', target: GREATSWING, key: 'windup', min: 0, max: 0.8, step: 0.01 },
+  { id: 'greatswordWindupBack', label: '大剣 予備動作の引き(度)', target: GREATSWING, key: 'windupBackDeg', min: 0, max: 90, step: 1 },
+  { id: 'greatswordEaseIn', label: '大剣 加速カーブ(指数)', target: GREATSWING, key: 'easeIn', min: 1, max: 4, step: 0.1 },
   { id: 'hammerWindup', label: 'ハンマー 溜め上限(s)', target: HAMMER_SWING, key: 'windup', min: 0, max: 1.5, step: 0.05 },
   { id: 'hammerChargeMin', label: 'ハンマー 最小溜め(s)', target: HAMMER_SWING, key: 'chargeMin', min: 0, max: 1, step: 0.01 },
   { id: 'holdThreshold', label: '長押しのしきい値(s)', target: HOLD_MOVES, key: 'threshold', min: 0.05, max: 0.8, step: 0.01 },

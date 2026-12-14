@@ -1005,7 +1005,7 @@ try {
     console.log(`smoke: url33c one-change ${changed.join(' ')}`);
     await up.close();
   }
-  // 武器切替（PBI-12b）PC: Q キーで大剣（仮）→ メッシュ作り直し・layerDefaults 適用・URL に載る。もう一度 Q で剣に戻り値も戻る
+  // 武器切替（PBI-12b）PC: Q キーで大剣 → メッシュ作り直し・layerDefaults 適用・URL に載る。もう一度 Q で剣に戻り値も戻る
   {
     const wp = await browser.newPage({ viewport: { width: 960, height: 540 } });
     wp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(weapon): ${m.text()}`); });
@@ -1077,10 +1077,48 @@ try {
     await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&hitFeedback=1`);
     await wp.waitForTimeout(300);
     await wp.keyboard.press('Space');
-    await wp.waitForTimeout(200);
+    await wp.waitForTimeout(450); // PBI-38a: 予備動作（greatswordWindup）の後に振る
     const tr = await wp.evaluate(() => ({ outer: window.__gfl.trailOuter, n: window.__gfl.trail }));
     await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-trail.png') });
     if (!(tr.outer > trSword) || !(tr.n > 0)) errors.push(`大剣の軌跡が大剣の寸法にならない sword=${trSword} greatsword=${JSON.stringify(tr)}`);
+    // PBI-38a: 大剣の振り始めの重さ。tick 固定（1/60 s）で combat.update を直接回して決定的に測る:
+    // 判定開始の遅れ（入力 → swing の tick 数）と、軌跡の角速度（振りの前半/後半の平均、度/s）
+    {
+      const measure = async (query) => {
+        await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword${query}`);
+        await wp.waitForFunction(() => window.__gfl?.weaponLength > 0, null, { timeout: 3000 }).catch(() => {});
+        return wp.evaluate(() => {
+          const dt = 1 / 60;
+          const c = window.__combat;
+          const pivot = window.__player.swordPivot;
+          if (window.__ai?.enabled) window.__ai.toggle();
+          c.cancel();
+          const s0 = c.swings;
+          c.tryStart(null);
+          let startTick = s0 !== c.swings ? 0 : -1;
+          const angles = [];
+          let a0 = pivot.rotation.y;
+          for (let t = 1; t <= 240 && c.isSwinging; t++) {
+            c.update(dt);
+            if (startTick < 0 && c.swings !== s0) { startTick = t; a0 = pivot.rotation.y; }
+            else if (startTick >= 0 && pivot.visible) angles.push(pivot.rotation.y - a0);
+          }
+          const n = angles.length;
+          const half = Math.floor(n / 2);
+          const deg = 180 / Math.PI;
+          const w1 = (angles[half - 1] / half / dt) * deg;
+          const w2 = ((angles[n - 1] - angles[half - 1]) / (n - half) / dt) * deg;
+          return { startTick, n, w1: Math.round(w1), w2: Math.round(w2), angles: angles.map((a) => Math.round(a * 1e4) / 1e4).join() };
+        });
+      };
+      const heavy = await measure('');
+      const off = await measure('&greatswordWeight=0');
+      const zero = await measure('&greatswordWindup=0&greatswordEaseIn=1');
+      console.log(`smoke: PBI-38a 大剣 判定開始 ${heavy.startTick} tick（OFF ${off.startTick} / windup0 ${zero.startTick}）角速度 前半 ${heavy.w1}°/s 後半 ${heavy.w2}°/s（OFF ${off.w1}/${off.w2}）`);
+      if (!(heavy.startTick > off.startTick)) errors.push(`PBI-38a 大剣の判定開始が予備動作ぶん遅れない ${JSON.stringify({ heavy: heavy.startTick, off: off.startTick })}`);
+      if (!(heavy.w1 < heavy.w2)) errors.push(`PBI-38a 大剣の角速度が前半遅く後半速くない ${JSON.stringify(heavy)}`);
+      if (zero.startTick !== off.startTick || zero.angles !== off.angles) errors.push(`PBI-38a windup 0・easeIn 1 で層 OFF（S013）と挙動が違う ${JSON.stringify({ zero, off })}`);
+    }
     // PBI-14a: 槍は Q のサイクルに入る（剣 → 大剣 → 槍 → ハンマー）。突きは剣・大剣の半径の外の敵に届き、続けて入力で払いが出る
     await wp.goto(pathToFileURL(html).href);
     await wp.waitForTimeout(300);

@@ -1,12 +1,21 @@
-// 大剣（仮）: 切替 UI の動作確認用の 2 本目。値はすべて tuning.ts の GREATSWORD / GREATSWING を参照する。
+// 大剣: 長く重い 1 回転の振り。値はすべて tuning.ts の GREATSWORD / GREATSWING を参照する。
+// PBI-38a: 層 greatswordWeight ON なら予備動作（後ろへ引く windup、ハンマーと同じ仕組み）の後、前半遅く後半速い加速カーブ（easeIn）で振る。
+// OFF = S013（すぐ振る・等速）。毎回読むのでスライダー/URL の値が次の振りから効く。
 import { GREATSWING, GREATSWORD, LUNGE } from '../tuning';
-import type { WeaponDef } from './types';
+import { layers } from '../engine/layers';
+import type { WeaponDef, WeaponMotion } from './types';
+
+const DEG = Math.PI / 180;
+/** 振り始めの重さの層 */
+const WEIGHT_LAYER = 'greatswordWeight' as const;
 
 export const greatsword: WeaponDef = {
   id: 'greatsword',
-  label: '大剣（仮）',
-  get motion() {
-    return { duration: GREATSWING.duration, arc: GREATSWING.arc };
+  label: '大剣',
+  get motion(): WeaponMotion {
+    const base = { duration: GREATSWING.duration, arc: GREATSWING.arc };
+    if (!layers.isOn(WEIGHT_LAYER)) return base;
+    return { ...base, windup: GREATSWING.windup, windupBack: GREATSWING.windupBackDeg * DEG, easeIn: GREATSWING.easeIn };
   },
   get hitShape() {
     return { kind: 'arc' as const, radius: GREATSWING.radius };
@@ -17,4 +26,5 @@ export const greatsword: WeaponDef = {
   model: GREATSWORD,
   lunge: LUNGE.greatsword,
   layerDefaults: GREATSWING.layerDefaults,
+  layerOn: GREATSWING.layerOn,
 };

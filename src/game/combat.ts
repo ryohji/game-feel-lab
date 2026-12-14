@@ -596,7 +596,7 @@ export class Combat {
       const { duration, arc, thrust = 0, recovery = 0 } = this.step.motion;
       this.elapsed = Math.min(this.elapsed + dt, duration);
       const progress = this.elapsed / duration;
-      const swept = progress * arc;
+      const swept = Math.pow(progress, this.step.motion.easeIn ?? 1) * arc;
       this.player.swordPivot.rotation.y = this.startAngle + swept;
       const shape = this.step.hitShape;
       const extend = shape.kind === 'line' ? Math.min(1, progress / Math.max(shape.extendRatio, Number.EPSILON)) : 1;
