@@ -506,6 +506,7 @@ export const MAGIC_RAPID = {
  *   溜め切り（s = stages）は粒の色が fullColor・大きさ fullScale 倍。
  * - 層 magicRecoil（発射反動）: 1 発ごとに杖を手元へ distance m 押し戻し（returnTime 秒で戻る）、画面を細かく揺らす（CameraShake.kick。cameraShake 層とは別）。
  * - 層 magicImpact（着弾の手応え）: 着弾ごとに hitStopSteps step 止め（1 回の連射で maxStopPerBurst step まで）、着弾点に sparkCount 個の火花（sparkColor）。
+ * スライダー（PBI-18d。URL も同じ id）: magicImpactStep / magicImpactMax / magicRecoilDist / magicRecoilKick / magicMoteStages。既定は S031 の値のまま
  */
 export const MAGIC_FX = {
   motes: {
@@ -2048,6 +2049,11 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'hammerSlamFxStrength', label: 'ハンマー 叩きつけの見せ方の強さ', target: HAMMER_SLAM_FX, key: 'strength', min: 0, max: 2, step: 0.05 },
   { id: 'hammerSlamTrailLife', label: 'ハンマー 叩きつけの軌跡の寿命(s)', target: HAMMER_SLAM_FX, key: 'trailLife', min: 0.05, max: 1.5, step: 0.05 },
   { id: 'hammerSlamTrailSide', label: 'ハンマー 叩きつけの軌跡の横幅(m)', target: HAMMER_SLAM_FX, key: 'trailSideWidth', min: 0, max: 1.5, step: 0.05 },
+  { id: 'magicImpactStep', label: '魔法 着弾の止め(step/発)', target: MAGIC_FX.impact, key: 'hitStopSteps', min: 0, max: 8, step: 1 },
+  { id: 'magicImpactMax', label: '魔法 着弾の止め上限(step/連射)', target: MAGIC_FX.impact, key: 'maxStopPerBurst', min: 0, max: 30, step: 1 },
+  { id: 'magicRecoilDist', label: '魔法 発射反動の押し戻し(m)', target: MAGIC_FX.recoil, key: 'distance', min: 0, max: 0.4, step: 0.01 },
+  { id: 'magicRecoilKick', label: '魔法 発射反動の揺れ(加算)', target: MAGIC_FX.recoil, key: 'shakeKick', min: 0, max: 1, step: 0.05 },
+  { id: 'magicMoteStages', label: '魔法 溜めの粒の段数', target: MAGIC_FX.motes, key: 'stages', min: 1, max: 8, step: 1 },
   { id: 'hammerSlamTrailWidth', label: 'ハンマー 叩きつけの軌跡の幅(m)', target: HAMMER_SLAM_FX, key: 'trailWidth', min: 0.1, max: 1.5, step: 0.05 },
   { id: 'hammerSlamTrailExtend', label: 'ハンマー 叩きつけの軌跡の外への伸び(m)', target: HAMMER_SLAM_FX, key: 'trailOuterExtend', min: 0, max: 1, step: 0.05 },
   { id: 'hammerSlamTrailShift', label: 'ハンマー 叩きつけの軌跡の横ずらし(m)', target: HAMMER_SLAM_FX, key: 'trailSideShift', min: -1.5, max: 1.5, step: 0.05 },

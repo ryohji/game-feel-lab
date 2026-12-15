@@ -27,28 +27,23 @@ export class MagicFx {
   sparksEmitted = 0;
   private readonly moteMeshes: THREE.Mesh[] = [];
   private readonly moteMat: THREE.MeshBasicMaterial;
+  private readonly moteGeo: THREE.SphereGeometry;
   private readonly sparks: HitSparks;
   private spin = 0;
   private burst: object | null = null;
   private readonly tip = new THREE.Vector3();
 
   constructor(
-    scene: THREE.Scene,
+    private readonly scene: THREE.Scene,
     private readonly magic: MagicRapid,
     private readonly player: Player,
     private readonly shake: CameraShake,
     private readonly hitStop: (steps: number) => void,
   ) {
     const m = F.motes;
-    const geo = new THREE.SphereGeometry(1, m.segments, m.segments);
+    this.moteGeo = new THREE.SphereGeometry(1, m.segments, m.segments);
     this.moteMat = new THREE.MeshBasicMaterial({ color: m.color });
-    const n = m.baseMotes + m.stages * m.motesPerStage;
-    for (let i = 0; i < n; i++) {
-      const mesh = new THREE.Mesh(geo, this.moteMat);
-      mesh.visible = false;
-      scene.add(mesh);
-      this.moteMeshes.push(mesh);
-    }
+    this.ensureMotes(MagicFx.motesOf(m.stages));
     this.sparks = new HitSparks(scene, false);
     magic.onFire = () => this.fire();
     magic.onImpact = (x, y, z) => this.impact(x, y, z);
@@ -107,6 +102,16 @@ export class MagicFx {
     this.sparksEmitted += Math.round(f.sparkCount);
   }
 
+  /** 粒のメッシュを n 個まで用意する（PBI-18d: 段数スライダーで増えた分を足す。減らす時は余りを隠すだけ） */
+  private ensureMotes(n: number): void {
+    while (this.moteMeshes.length < n) {
+      const mesh = new THREE.Mesh(this.moteGeo, this.moteMat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.moteMeshes.push(mesh);
+    }
+  }
+
   private hideMotes(): void {
     for (const m of this.moteMeshes) m.visible = false;
     this.motes = 0;
@@ -143,6 +148,7 @@ export class MagicFx {
     }
     const m = F.motes;
     this.stage = MagicFx.stageOf(this.magic.chargeRatio);
+    this.ensureMotes(MagicFx.motesOf(this.stage));
     this.motes = Math.min(this.moteMeshes.length, MagicFx.motesOf(this.stage));
     const full = this.stage >= m.stages;
     this.moteMat.color.setHex(full ? m.fullColor : m.color);
