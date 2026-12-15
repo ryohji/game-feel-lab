@@ -581,6 +581,17 @@ export const WHIP_HOLD = {
   /** 解放: 輪が広がる倍率・消えるまでの秒数 */
   releaseScale: 1.8,
   releaseTime: 0.2,
+  /**
+   * 拘束の印（PBI-17b4。層 whipHold の部品。whipVisual OFF でも出る）: 拘束中の敵の足元に平らな輪を敷く。
+   * markAlpha = 不透明度（0 = 部品 OFF。スライダー whipHoldMark、URL も同じ id）。輪の内径・外径は敵の半径の倍率、markLift = 床からの高さ(m)。
+   * 脈は線の輪と同じ（pulseHz / warnHz / pulseAmount）
+   */
+  markAlpha: 0.75,
+  markColor: 0xffb020,
+  markInnerMul: 1.25,
+  markOuterMul: 1.75,
+  markLift: 0.02,
+  markSegments: 32,
 };
 
 /**
@@ -618,9 +629,13 @@ export const WHIP_FX = {
 /**
  * 鞭の曲がりの見た目（PBI-17b3。層 whipVisual の中だけ）: 根元の角度からの遅れを見た目だけ curveVisualMul 倍する。
  * 1.0 = S029 の曲がり（判定と同じ遅れ）。判定・whipLag・先端の届く距離は変えない。スライダー whipCurveVisual（URL も同じ id）
+ * PBI-17b4: 絡む線の太さ（m。断面の幅と厚みの両方。17b3 は 0.05 で 390px だと細すぎた）。スライダー whipTetherThickness（URL も同じ id）。
+ * hideBodyWhileTethered = 線を張っている間（引き寄せ〜拘束の終わり）は鞭本体（仮の直線メッシュ・しなりの節）を隠して線と重ねない
  */
 export const WHIP_VISUAL = {
   curveVisualMul: 1.0,
+  tetherThickness: 0.12,
+  hideBodyWhileTethered: true,
 };
 
 /**
@@ -628,10 +643,8 @@ export const WHIP_VISUAL = {
  * 引き寄せ中（combat.bindTarget）に出す。17b2 の拘束中も同じ部品に対象を渡して使う（WhipTether.update の target）。
  */
 export const WHIP_TETHER = {
-  /** 線の色・太さ（m。断面の幅と厚み） */
+  /** 線と輪の色（線の太さは PBI-17b4 から WHIP_VISUAL.tetherThickness） */
   color: 0x9a5b34,
-  width: 0.05,
-  thickness: 0.05,
   /** 輪: 本数・敵の半径に対する輪の半径の倍率・輪の太さ（m）・一番下の輪の高さ（敵の背丈に対する割合）・輪どうしの間隔（同） */
   ringCount: 2,
   ringRadiusMul: 1.15,
@@ -2015,6 +2028,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'magicBoltSpeed', label: '魔法 弾速(m/s)', target: MAGIC_RAPID, key: 'speed', min: 4, max: 40, step: 1 },
   { id: 'magicBoltRange', label: '魔法 弾の届く距離(m)', target: MAGIC_RAPID, key: 'range', min: 2, max: 20, step: 0.5 },
   { id: 'whipCurveVisual', label: '鞭 曲がりの見た目(倍)', target: WHIP_VISUAL, key: 'curveVisualMul', min: 0, max: 2, step: 0.05 },
+  { id: 'whipTetherThickness', label: '鞭 絡む線の太さ(m)', target: WHIP_VISUAL, key: 'tetherThickness', min: 0.01, max: 0.3, step: 0.01 },
+  { id: 'whipHoldMark', label: '鞭 拘束の印(不透明度,0=OFF)', target: WHIP_HOLD, key: 'markAlpha', min: 0, max: 1, step: 0.05 },
   { id: 'spearThrustRecovery', label: '槍 突きの硬直(s)', target: SPEAR_MOVES.thrust, key: 'recovery', min: 0, max: 0.6, step: 0.01 },
   { id: 'spearSweepRecovery', label: '槍 払いの硬直(s)', target: SPEAR_MOVES.sweep, key: 'recovery', min: 0, max: 0.8, step: 0.01 },
   { id: 'greatswordWindup', label: '大剣 予備動作(s)', target: GREATSWING, key: 'windup', min: 0, max: 0.8, step: 0.01 },

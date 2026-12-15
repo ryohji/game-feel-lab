@@ -63,6 +63,17 @@ export class WhipFx {
     pivot.parent?.add(this.group);
   }
 
+  /** 鞭本体（仮の直線メッシュ・しなりの節と先端の光）を隠しているか（PBI-17b4。smoke 用） */
+  bodyHidden = false;
+
+  /** PBI-17b4: 絡む線を張っている間は本体を隠す（update の後に毎フレーム呼ぶ。false なら update の決めた見た目のまま） */
+  hideBody(hide: boolean): void {
+    this.bodyHidden = hide;
+    if (!hide) return;
+    this.weaponMesh().visible = false;
+    this.group.visible = false;
+  }
+
   /** 描画フレームごと（実時間 dt）。freeze 中は残像を加齢しない */
   update(dt: number, freeze = false): void {
     const on = layers.isOn(LAYER);

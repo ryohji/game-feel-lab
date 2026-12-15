@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE } from './tuning';
+import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
 import { Player } from './game/player';
@@ -35,6 +35,7 @@ import { GuardFx } from './game/guardFx';
 import { SlamFx } from './game/slamFx';
 import { WhipFx } from './game/whipFx';
 import { WhipTether } from './game/whipTether';
+import { WhipHoldMark } from './game/whipHoldMark';
 import { SpearCharge, GREATSWORD_MODE } from './game/spearCharge';
 import { SpearChargeFx } from './game/spearChargeFx';
 import { GreatswordChargeFx } from './game/greatswordChargeFx';
@@ -120,6 +121,9 @@ const whipFx = new WhipFx(scene, player.swordPivot, () => player.sword, () => co
 // 鞭の絡む線と巻き付いた輪（PBI-17b3。層 whipVisual）: 手元（武器の回転軸）から引き寄せ中の敵まで。17b2 の拘束も target に渡して流用する
 const whipTether = new WhipTether(scene, (out) => player.swordPivot.getWorldPosition(out));
 Object.assign(window, { __whipTether: whipTether });
+// 拘束の印（PBI-17b4。層 whipHold の部品）: 拘束中の敵の足元の輪。whipVisual OFF でも出る
+const whipHoldMark = new WhipHoldMark(scene);
+Object.assign(window, { __whipHoldMark: whipHoldMark });
 (window as unknown as { __camera: THREE.PerspectiveCamera }).__camera = camera; // PBI-53b smoke: 軌跡・影・予兆円の画面上の位置を出す
 const sfx = new Sfx();
 (window as unknown as { __sfx: typeof sfx }).__sfx = sfx;
@@ -462,6 +466,8 @@ const loop = startLoop({
     magicFx.update(realDt, debug.freezeFx);
     whipFx.update(realDt, debug.freezeFx); // 汎用の軌跡より先（同じフレームで active を決める）
     whipTether.update(realDt, (combat.bindTarget ?? combat.heldTarget)?.root ?? null, debug.freezeFx, combat.holdState);
+    whipFx.hideBody(whipTether.active && WHIP_VISUAL.hideBodyWhileTethered); // PBI-17b4: 線を張っている間は本体を隠す
+    whipHoldMark.update(combat.heldTarget?.root ?? null, combat.holdState);
     trail.update(realDt, debug.freezeFx);
     debug.trail = trail.active;
     twinTrail.update(realDt, debug.freezeFx);

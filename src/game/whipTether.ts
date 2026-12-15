@@ -2,9 +2,10 @@
 // 対象は呼び出し側が渡す（今は引き寄せ中の敵 = combat.bindTarget。17b2 の拘束中の敵も同じく target に渡せば出る）。
 // 線の敵側の端は対象の足元の真上（x/z が一致）・一番下の輪の高さ。層 OFF・対象なしでは何も出さない。
 // PBI-17b2（層 whipHold）: 固定中（hold を渡す）は輪が脈打ち（残りわずかで速く）、固定が解けた瞬間に線が消えて輪が広がりながら消える（ほどける）。
-// 値はすべて tuning.ts の WHIP_TETHER / WHIP_HOLD / ENEMIES（毎回読む）。
+// PBI-17b4: 線は引き寄せの後も拘束が終わるまで張ったまま（main が bindTarget ?? heldTarget を渡す）。太さは WHIP_VISUAL.tetherThickness。
+// 値はすべて tuning.ts の WHIP_TETHER / WHIP_HOLD / WHIP_VISUAL / ENEMIES（毎回読む）。
 import * as THREE from 'three';
-import { ENEMIES, WHIP_HOLD as H, WHIP_TETHER as T } from '../tuning';
+import { ENEMIES, WHIP_HOLD as H, WHIP_TETHER as T, WHIP_VISUAL as V } from '../tuning';
 import { layers } from '../engine/layers';
 
 const LAYER = 'whipVisual';
@@ -91,7 +92,7 @@ export class WhipTether {
     this.mid.addVectors(this.from, this.to).multiplyScalar(0.5);
     this.line.position.copy(this.mid);
     this.line.quaternion.setFromUnitVectors(this.xAxis, this.dir.divideScalar(len));
-    this.line.scale.set(len, T.thickness, T.width);
+    this.line.scale.set(len, V.tetherThickness, V.tetherThickness);
   }
 
   /** 固定が解けた後: 輪を releaseScale 倍へ広げながら releaseTime 秒で消す（線は出さない） */
@@ -129,6 +130,12 @@ export class WhipTether {
   debugEnds(): { from: [number, number, number]; to: [number, number, number] } | null {
     if (!this.active) return null;
     return { from: this.from.toArray() as [number, number, number], to: this.to.toArray() as [number, number, number] };
+  }
+
+  /** smoke 用: 線の中点（ワールド座標）と太さ(m) */
+  debugLine(): { mid: [number, number, number]; thickness: number } | null {
+    if (!this.active) return null;
+    return { mid: this.mid.toArray() as [number, number, number], thickness: this.line.scale.z };
   }
 
   /** smoke 用: 見えている輪の数 */
