@@ -3099,6 +3099,89 @@ try {
       errors.push(`PBI-17b3 層 OFF で線が出る/引き寄せ・判定が変わる ${JSON.stringify(off)}`);
     console.log(`smoke: PBI-17b3 whip tether 390px tick ${on.tick}: active ${on.active} rings ${on.rings} end ${JSON.stringify(on.end)} enemy ${JSON.stringify(on.enemy)} endErr ${on.endErr}m handErr ${on.handErr}m dist ${on.dist}m scr ${JSON.stringify(on.scr)} binds ${on.binds} hits ${on.hits} HUD "${on.hud}" | midway OFF+1f ${JSON.stringify(on.offNow)} | layer OFF tick ${off.tick} active ${off.active} dist ${off.dist}m binds ${off.binds} hits ${off.hits} -> screenshots/smoke-whip-tether-390.png, smoke-whip-tether-390-off.png`);
   });
+  // PBI-18a: 魔法連射（層 magicCharge。魔法では既定 ON）。Q 6 回で魔法。前方 5m の敵 1 体へ、溜め短（4 tick）/溜め切り（90 tick）で押して離し、
+  // 弾数・連射時間（1 発目から最後の発までの tick）・間隔を出す。着弾ごと（毎 tick）に hits・hitStreak の増分が着弾数と一致し、HUD が hits と一致するかを見る。
+  // スライダー magicMaxBolts → URL、URL（magicMaxBolts / magicMaxBurst）の復元で溜め切りの弾数・連射時間が変わる。層 OFF = 1 押し 1 発（溜めなし）
+  T(async () => {
+    const { wp, W } = await weaponPage(true);
+    const run = async (holdTicks) => {
+      const st = await wp.evaluate(() => {
+        if (window.__ai.enabled) window.__ai.toggle();
+        const p = window.__player.position;
+        window.__player.facing = 0;
+        window.__enemies.forEach((e, i) => {
+          if (i === 0) e.root.position.set(p.x + 5, e.root.position.y, p.z);
+          else e.root.position.set(p.x + 40 + i * 5, e.root.position.y, p.z + 40);
+        });
+        const g = window.__gfl;
+        const m = window.__magic;
+        const log = { bad: [], firstFire: -1, lastFire: -1, hitTicks: 0, hsSum: 0 };
+        window.__magicLog = log;
+        let prev = { f: m.fired, mh: m.hits, h: g.hits, hs: window.__hitStreak.count };
+        window.__smokeEach(() => {
+          if (window.__magicLog !== log) return false;
+          const now = { f: m.fired, mh: m.hits, h: g.hits, hs: window.__hitStreak.count };
+          if (now.f > prev.f) { if (log.firstFire < 0) log.firstFire = g.tick; log.lastFire = g.tick; }
+          const k = now.mh - prev.mh;
+          const hud = document.querySelector('[data-ui="hud"]')?.textContent ?? '';
+          if (k > 0) { log.hitTicks++; log.hsSum += now.hs - prev.hs; }
+          // hitStreak は猶予切れで 0 に戻る（着弾のない tick）ので、着弾のあった tick の増分だけを比べる
+          if (now.h - prev.h !== k || (k > 0 && window.__layers.isOn('hitStreak') && now.hs - prev.hs !== k) || hud !== `hits: ${g.hits}`) log.bad.push({ tick: g.tick, k, dh: now.h - prev.h, dhs: now.hs - prev.hs, hud });
+          prev = now;
+          return true;
+        });
+        return { f0: m.fired, mh0: m.hits, h0: g.hits, s0: g.swings };
+      });
+      await wp.keyboard.down('Space');
+      await wp.waitTicks(holdTicks);
+      const charge = await wp.evaluate(() => window.__gfl.charge);
+      await wp.keyboard.up('Space');
+      await wp.waitForFunction(() => !window.__magic.busy && window.__magic.activeBolts === 0, null, { timeout: 6000 }).catch(() => {});
+      return wp.evaluate(([st, charge]) => {
+        const m = window.__magic;
+        const g = window.__gfl;
+        const log = window.__magicLog;
+        window.__magicLog = null;
+        const b = m.lastBurst ?? {};
+        return { layer: window.__layers.isOn('magicCharge'), charge: +charge.toFixed(3), ratio: +(b.ratio ?? 0).toFixed(3), count: b.count, burst: +(b.burst ?? 0).toFixed(3), interval: +(b.interval ?? 0).toFixed(3),
+          fired: m.fired - st.f0, bolts: m.hits - st.mh0, hits: g.hits - st.h0, hs: log.hsSum, swings: g.swings - st.s0,
+          fireTicks: log.lastFire - log.firstFire, hitTicks: log.hitTicks, bad: log.bad.slice(0, 3), hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', gh: g.hits };
+      }, [st, charge]);
+    };
+    const fmt = (x) => `n=${x.count} fired=${x.fired} burst=${x.burst}s(${x.fireTicks}t) iv=${x.interval}s r=${x.ratio} hits=${x.hits} hs=${x.hs} HUD="${x.hud}"`;
+    const okRun = (x) => x.fired === x.count && x.bolts === x.fired && x.hits === x.fired && x.hs === x.fired && x.bad.length === 0 && x.hud === `hits: ${x.gh}` && x.swings === 1;
+    try {
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1`);
+      await wp.waitForTimeout(300);
+      for (let i = 0; i < 6; i++) await wp.keyboard.press('KeyQ');
+      await wp.waitForTimeout(100);
+      const wk = await W();
+      if (wk.id !== 'magic' || !wk.label.includes('魔法') || new URLSearchParams(wk.q).get('weapon') !== 'magic') errors.push(`PBI-18a Q 6 回で魔法にならない ${JSON.stringify(wk)}`);
+      const short = await run(4);
+      const long = await run(90);
+      await wp.screenshot({ path: resolve(root, 'screenshots/smoke-magic.png') });
+      if (!short.layer || !okRun(short) || !okRun(long)) errors.push(`PBI-18a 着弾ごとに hits・hitStreak・HUD が弾数と一致しない short ${JSON.stringify(short)} long ${JSON.stringify(long)}`);
+      if (!(long.count > short.count && long.fireTicks > short.fireTicks && long.ratio === 1 && long.charge === 1)) errors.push(`PBI-18a 溜め短/長で弾数・連射時間が変わらない short ${fmt(short)} long ${fmt(long)}`);
+      // スライダー → URL
+      await wp.evaluate(() => { const el = document.querySelector('input[data-tuning="magicMaxBolts"]'); el.value = '20'; el.dispatchEvent(new Event('input')); });
+      const slid = await run(90);
+      const uq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
+      if (slid.count !== 20 || !okRun(slid) || uq.get('magicMaxBolts') !== '20' || uq.get('weapon') !== 'magic') errors.push(`PBI-18a スライダー magicMaxBolts=20 が弾数・URL に載らない ${fmt(slid)} q=${uq}`);
+      // URL の復元
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1&weapon=magic&magicMaxBolts=6&magicMaxBurst=0.6`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'magic', null, { timeout: 3000 }).catch(() => {});
+      const url = await run(90);
+      if (url.count !== 6 || Math.abs(url.burst - 0.6) > 1e-6 || !okRun(url) || !(url.fireTicks < long.fireTicks)) errors.push(`PBI-18a URL の magicMaxBolts/magicMaxBurst で溜め切りが変わらない ${fmt(url)}`);
+      // 層 OFF = 1 押し 1 発（溜めなし）。URL でも層トグルでも
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1&weapon=magic&magicCharge=0`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'magic', null, { timeout: 3000 }).catch(() => {});
+      const off = await run(90);
+      if (off.layer || off.count !== 1 || off.charge !== 0 || !okRun(off)) errors.push(`PBI-18a 層 magicCharge OFF で 1 押し 1 発に戻らない ${fmt(off)} charge=${off.charge}`);
+      console.log(`smoke: PBI-18a magic short(4t) ${fmt(short)} | long(90t) ${fmt(long)} | slider maxBolts=20 ${fmt(slid)} q=${uq} | URL maxBolts=6 maxBurst=0.6 ${fmt(url)} | magicCharge=0 ${fmt(off)} -> screenshots/smoke-magic.png`);
+    } finally {
+      await wp.close();
+    }
+  });
   // PBI-17b2: 鞭の拘束・固定（層 whipHold。鞭では既定 ON）。敵 AI ON・引き寄せ 0m（whipPullDistance=0）で前方 4.4m の敵を長押しで拘束し、
   // 拘束した tick から敵の位置が初めて変わる tick までを数える（固定 tick）。拘束時間 1.5s/0.6s（URL whipHoldTime）で固定 tick が変わり、層 OFF ではすぐ動く。
   // 固定中は AI が攻撃しない・輪が脈打つ、解放で輪がほどける。途中で層 OFF → 1 tick 後に解放。ヒット数・HUD も一致を見る
@@ -3324,10 +3407,12 @@ try {
     if (lay.scroll && lay.fade !== 'bottom') errors.push(`960x540 で層列がはみ出すのにスクロールの目印がない fade=${lay.fade}`);
     // PBI-52 (3) / PBI-54: 960x540 で武器系・防御系グループ（既定は閉じる）のどちらを開いても、開いたグループの層と右の層列の層が列のスクロールなしで全部見える
     const grp0 = await hp.evaluate(() => ({ parryShown: document.querySelector('button[data-layer="parry"]').style.display !== 'none', comboShown: document.querySelector('button[data-layer="comboChain"]').style.display !== 'none' }));
-    // PBI-56: 層リストは tuning の LAYER_PANEL.layerGroups（window.__layerGroups）から取る（武器系は hitStreak・spearCharge・greatswordCharge・whipVisual・whipHold・magicCharge を含め 13 件。PBI-46/47/17a2/17b2/18a）
+    // PBI-56: 層リストは tuning の LAYER_PANEL.layerGroups（window.__layerGroups）から取る（武器系は hitStreak・spearCharge・greatswordCharge を含め 10 件。PBI-46/47。PBI-18a: 960x540 の列に収めるため鞭・魔法の固有層 whipVisual・whipHold・magicCharge は武器固有グループへ）
     const groupDefs = await hp.evaluate(() => (window.__layerGroups ?? []).map((g) => [g.option, g.panel, [...g.layers]]));
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
-    if (!wg || wg[2].length !== 13 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge') || !wg[2].includes('whipVisual') || !wg[2].includes('whipHold') || !wg[2].includes('magicCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 13 件（hitStreak・spearCharge・greatswordCharge・whipVisual・whipHold・magicCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
+    const xg = groupDefs.find(([o]) => o === 'weaponExtraGroup');
+    if (!wg || wg[2].length !== 10 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 10 件（hitStreak・spearCharge・greatswordCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
+    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge') errors.push(`PBI-18a 武器固有グループ（whipVisual・whipHold・magicCharge）が tuning から取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {
       await hp.click(`button[data-option="${opt}"]`);
       const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {
@@ -3339,6 +3424,7 @@ try {
       if (bad.length || grp0.parryShown || grp0.comboShown) errors.push(`PBI-54 960x540 で ${opt} を開いても層が全部映らない/閉じていても出ている ${JSON.stringify({ grp0, bad })}`);
       console.log(`smoke: PBI-54 960x540 ${opt} opened: group visible ${want.filter((v) => ids.includes(v.id) && v.ok).length}/${ids.length}, right column visible ${want.filter((v) => v.col === 'layers' && v.ok).length}/${want.filter((v) => v.col === 'layers').length} (hidden: ${bad.join(',') || 'none'})`);
       if (opt === 'defenseGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-pc-540.png') });
+      else if (opt === 'weaponExtraGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-weapon-extra-pc-540.png') });
       else await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-weapon-pc-540.png') });
       await hp.click(`button[data-option="${opt}"]`); // 閉じて元の配置に戻す（以降の計測は従来どおり）
     }
