@@ -2,12 +2,14 @@
 // 溜めの割合 r = 押した秒数 / chargeTime（0..1）→ 弾数・連射時間（MAGIC_RAPID の min〜max を r で補間）、間隔 = 連射時間 / (弾数 − 1)。
 // 1 発目は離した step で撃ち、以降は間隔ごと（step の端数は持ち越すので、フレームが粗くても弾数・連射時間は変わらない）。
 // 弾は撃った瞬間の向き（player.facing）へまっすぐ飛び、通り道（前 step の位置からの線分）が hitRadius 以内を通った最初の敵 1 体に当たって消える。
+// 狙い（PBI-18c）: aimMode 1 なら毎発、向きから ±aimMaxDeg・range 以内の最寄りの敵へ弾の向きを寄せる（0 = 向きのまま。体は回さない）。
 // 層 OFF = 1 押しで offBolts 発（溜めなし。r = 0 の連射時間）。見た目（玉・弾の球）は仮（PBI-18b で決める）。値はすべて tuning.ts の MAGIC_RAPID（毎回読む）。
 import * as THREE from 'three';
 import { MAGIC_RAPID as M } from '../tuning';
 import { layers } from '../engine/layers';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
+import { angleDiff } from './softAim';
 
 const LAYER = 'magicCharge';
 
@@ -43,6 +45,8 @@ export class MagicRapid {
   /** 撃った弾の累計・着弾の累計 */
   fired = 0;
   hits = 0;
+  /** 敵へ寄せて撃った弾の累計（PBI-18c。smoke 用） */
+  aimed = 0;
   lastBurst: BurstRecord | null = null;
   private charging = false;
   private charged = 0;
@@ -132,8 +136,30 @@ export class MagicRapid {
     }
   }
 
-  private spawn(): void {
+  /** 毎発の弾の向き（PBI-18c）: aimMode 1 なら ±aimMaxDeg・range 以内の最寄りの敵の方向、なければ（または 0 なら）プレイヤーの向き */
+  private aimDir(): number {
     const f = this.player.facing;
+    if (Math.round(M.aimMode) !== 1) return f;
+    const p = this.player.position;
+    const max = (M.aimMaxDeg * Math.PI) / 180;
+    let best = f;
+    let bestD = Infinity;
+    for (const e of this.enemies) {
+      const ux = e.root.position.x - p.x;
+      const uy = -(e.root.position.z - p.z);
+      const d = Math.hypot(ux, uy);
+      if (d > M.range || d >= bestD) continue;
+      const a = Math.atan2(uy, ux);
+      if (Math.abs(angleDiff(f, a)) > max) continue;
+      best = a;
+      bestD = d;
+    }
+    if (bestD < Infinity) this.aimed++;
+    return best;
+  }
+
+  private spawn(): void {
+    const f = this.aimDir();
     // 数学平面の向き: ワールド x = cos, 画面上（-z）= sin
     const dx = Math.cos(f);
     const dz = -Math.sin(f);

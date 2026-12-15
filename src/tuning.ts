@@ -487,6 +487,14 @@ export const MAGIC_RAPID = {
   forward: 0.6,
   height: 0.9,
   damage: 1,
+  /**
+   * 連射の狙い（PBI-18c。softAim の角度ずれ angleDiff を流用）: aimMode 0 = 毎発プレイヤーの向き（既定、S030 のまま）/
+   * 1 = 毎発、向きから ±aimMaxDeg 以内かつ range 以内の最寄りの敵へ弾の向きを寄せる（体の向きは変えない。候補がなければ向きのまま）。
+   * スライダー magicAimMode / magicAimMax（URL も同じ id）
+   */
+  aimMode: 0,
+  /** 寄せ角の上限（度。向きから左右それぞれ。これより外の敵には寄せない） */
+  aimMaxDeg: 40,
   /** 弾の見た目（仮）: 球の半径・色・分割数 */
   boltRadius: 0.12,
   boltColor: 0xc4b5fd,
@@ -2030,6 +2038,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'magicMaxBurst', label: '魔法 連射時間(溜め切り,s)', target: MAGIC_RAPID, key: 'maxBurst', min: 0, max: 4, step: 0.05 },
   { id: 'magicBoltSpeed', label: '魔法 弾速(m/s)', target: MAGIC_RAPID, key: 'speed', min: 4, max: 40, step: 1 },
   { id: 'magicBoltRange', label: '魔法 弾の届く距離(m)', target: MAGIC_RAPID, key: 'range', min: 2, max: 20, step: 0.5 },
+  { id: 'magicAimMode', label: '魔法 狙い(0=向き,1=最寄りの敵)', target: MAGIC_RAPID, key: 'aimMode', min: 0, max: 1, step: 1 },
+  { id: 'magicAimMax', label: '魔法 狙いの寄せ角の上限(度)', target: MAGIC_RAPID, key: 'aimMaxDeg', min: 0, max: 90, step: 1 },
   { id: 'whipCurveVisual', label: '鞭 曲がりの見た目(倍)', target: WHIP_VISUAL, key: 'curveVisualMul', min: 0, max: 2, step: 0.05 },
   { id: 'whipTetherThickness', label: '鞭 絡む線の太さ(m)', target: WHIP_VISUAL, key: 'tetherThickness', min: 0.01, max: 0.3, step: 0.01 },
   { id: 'whipHoldMark', label: '鞭 拘束の印(不透明度,0=OFF)', target: WHIP_HOLD, key: 'markAlpha', min: 0, max: 1, step: 0.05 },
