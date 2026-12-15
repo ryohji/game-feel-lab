@@ -1,6 +1,6 @@
-status: done
-sprint: 039
-started_at: 2026-12-15T08:52Z
+status: in_progress
+sprint: 040
+started_at: 2026-12-15T09:53Z
 last_run: 2026-12-15
-next: Sprint 040 を計画。候補: PBI-65（195k・smoke の時間短縮。S039 最終コードの中央値 211.9s = 207.1/211.9/212.1）→ PBI-10a3（195k・段差とコヨーテタイム、短押しの下限 0.2m）= 390k。3 件目は入れない。続きは PBI-19a → PBI-19b。PBI-65 は変更前後を 3 回ずつ計るので、その計測は SM がシェルで回し、Dev は smoke を最大 2 回に。QA は 120k で見込み、Dev 2 件の合計が 250k を超えたら QA の項目を減らす。PO は 65k。層のグループは武器固有 10・武器系 10・防御・移動 10・レーザー・爆発 8 件（12 件で一杯）。Dev 指示には smoke の実行制限（timeout 600000・フォアグラウンド・最大 2 回・連結しない・並列/常駐なし、1 回約 3 分半）、新しい節は使い捨てスクリプトで先に確かめて最終コードで全体を通す、所要時間も報告、node_modules が空なら npm ci、smokeHold を使い keyup を tick 送りより先に、直す箇所の上限数、件数行の変化は想定内として報告、他節の数値行は前後比較で不変確認、tuning.ts 外の調整値なし、中間プッシュ、960x540 で確認、を入れる。ローカル main が古い時は git checkout -B main origin/main（浅い clone で履歴が分かれて見えるだけ）
+next: S040 T1（PBI-65、Dev-Engine）から。計測の基準は 1f7d1c8 のコード
 blocked: なし（Q-3 の返事待ち。(b) 運用: started_at から 2 時間以内の in_progress は後発が何もせず終わる）
