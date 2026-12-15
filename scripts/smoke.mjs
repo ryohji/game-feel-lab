@@ -81,6 +81,15 @@ const tickify = (p) => {
   }), [pred.toString(), arg ?? null, o.timeout ? ticks(o.timeout) : smokeTicks.untilDefaultTicks]).then((ok) => (ok ? true : Promise.reject(new Error(`tick timeout: ${pred}`))));
   return p;
 };
+/**
+ * PBI-60: tickify していない（実時間で進む）ページで、押し続けの長さを ms 相当の __gfl.tick 数（SMOKE_TICKS.ticksPerMs）で待つ。
+ * 実時間の待ちは負荷で描画フレームが詰まると 1 フレームの step 上限（LOOP.maxStepsPerFrame）で tick が足りず溜めが届かないことがあった
+ */
+const holdFor = (p, ms) => p.evaluate((n) => new Promise((res) => {
+  const t0 = window.__gfl.tick;
+  const f = () => (window.__gfl.tick - t0 >= n ? res() : (window.__smokeRaf || requestAnimationFrame)(f));
+  f();
+}), Math.round(ms * smokeTicks.ticksPerMs));
 const runTasks = async () => {
   const lanes = Number(process.env.SMOKE_LANES) || smokeRun.lanes || 1;
   const bufs = tasks.map(() => []);
@@ -633,7 +642,7 @@ try {
     const cx = box ? box.x + box.width / 2 : 0;
     const cy = box ? box.y + box.height / 2 : 0;
     await mp.mouse.move(cx, cy); await mp.mouse.down();
-    await mp.waitForTimeout(350);
+    await holdFor(mp, 350); // PBI-60: 押し続けは tick で数える
     const mMid = await mp.evaluate(() => window.__gfl.defState);
     await mp.mouse.up();
     await mp.waitForTimeout(100);
@@ -2373,7 +2382,7 @@ try {
         await wp.waitForTimeout(800);
         const tapLog = await wp.evaluate(() => window.__holdLog.slice());
         await wp.keyboard.down('Space');
-        await wp.waitForTimeout(th * 1000 + 200);
+        await holdFor(wp, th * 1000 + 200); // PBI-60
         await wp.keyboard.up('Space');
         await wp.waitForTimeout(800);
         const holdLog = (await wp.evaluate(() => { const l = window.__holdLog.slice(); window.__holdLog = null; return l; })).slice(tapLog.length);
@@ -2504,7 +2513,7 @@ try {
         const tap = await wp.evaluate(() => window.__hm37b.slice());
         const p1 = await wp.evaluate(() => ({ x: window.__player.position.x, z: window.__player.position.z, idx: window.__combat.stepIndex }));
         await wp.keyboard.down('Space');
-        await wp.waitForTimeout(450);
+        await holdFor(wp, 450); // PBI-60
         await wp.keyboard.up('Space');
         await wp.waitForTimeout(1500);
         const hold = (await wp.evaluate(() => { const l = window.__hm37b.slice(); window.__hm37b = null; return l; })).slice(tap.length);
@@ -2555,7 +2564,7 @@ try {
         if (!(hd.d < 2.6)) errors.push(`ハンマーの半径内に敵がいない d=${hd.d}`);
         // PBI-15c: 押し続けで溜め、離して振る。溜め上限を過ぎても押している間は振らない。溜め切り = power 1
         await wp.keyboard.down('Space');
-        await wp.waitForTimeout(hd.windup * 1000 + 250);
+        await holdFor(wp, hd.windup * 1000 + 250); // PBI-60: 実時間だと負荷で溜め切りに届かないことがあった
         const mid = await wp.evaluate(() => ({ swings: window.__gfl.swings, hits: window.__gfl.hits, charge: window.__gfl.charge }));
         if (mid.swings !== hd.swings || mid.hits !== hd.hits) errors.push(`ハンマーの溜め（押している間）に振り/ヒットが出た ${JSON.stringify(mid)}`);
         if (mid.charge !== 1) errors.push(`ハンマーが溜め切りにならない charge=${mid.charge}`);
@@ -2589,7 +2598,7 @@ try {
         await wp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
         await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); });
         await wp.keyboard.down('Space');
-        await wp.waitForTimeout(200);
+        await holdFor(wp, 200); // PBI-60
         await wp.keyboard.up('Space');
         const ringSeen = await wp.waitForFunction(() => window.__shockwave.ringRadius > 1, null, { timeout: 3000, polling: 'raf' }).then(() => true, () => false);
         await wp.evaluate(() => { window.__gfl.freezeFx = true; });
@@ -2617,7 +2626,7 @@ try {
             return window.__gfl.hits;
           });
           await wp.keyboard.down('Space');
-          await wp.waitForTimeout(holdMs);
+          await holdFor(wp, holdMs); // PBI-60
           await wp.keyboard.up('Space');
           const hit = await wp.waitForFunction((h) => window.__gfl.hits > h, b, { timeout: 2500, polling: 'raf' }).then(() => true, () => false);
           await wp.waitForTimeout(600);
@@ -3321,7 +3330,7 @@ try {
       const run = async (hold) => {
         const st = await setup();
         const before = await dists();
-        if (hold) { await wp.keyboard.down('Space'); await wp.waitForTimeout(400); await wp.keyboard.up('Space'); } else await wp.keyboard.press('Space');
+        if (hold) { await wp.keyboard.down('Space'); await holdFor(wp, 400); await wp.keyboard.up('Space'); } else await wp.keyboard.press('Space'); // PBI-60: 長押しは tick で数える
         await wp.waitForTimeout(1000);
         const after = await dists();
         const end = await wp.evaluate(() => ({ hits: window.__gfl.hits, binds: window.__combat.binds, swings: window.__gfl.swings, shape: window.__gfl.hitShape, bind: window.__combat.lastBind, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', holdMoves: window.__layers.isOn('holdMoves'), pull: window.__tuning.get('whipPullDistance') }));
@@ -3895,7 +3904,7 @@ try {
     const cdp = await ctx.newCDPSession(hp2);
     const s0 = await hp2.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); return { swings: window.__gfl.swings, windup: window.__tuning.get('hammerWindup') }; });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 360, y: 650 }] });
-    await hp2.waitForTimeout(s0.windup * 1000 + 250);
+    await holdFor(hp2, s0.windup * 1000 + 250); // PBI-60: 実時間の待ちだと並列の負荷で charge<1 になることがあった
     const held = await hp2.evaluate(() => ({ swings: window.__gfl.swings, charge: window.__gfl.charge }));
     await hp2.screenshot({ path: resolve(root, 'screenshots/smoke-hammer-mobile.png') });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
