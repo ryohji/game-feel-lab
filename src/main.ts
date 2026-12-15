@@ -41,6 +41,7 @@ import { SpearChargeFx } from './game/spearChargeFx';
 import { GreatswordChargeFx } from './game/greatswordChargeFx';
 import { MagicRapid } from './game/magicRapid';
 import { BowShot } from './game/bowShot';
+import { LaserSweep } from './game/laserSweep';
 import { MagicFx } from './game/magicFx';
 import { BowFx } from './game/bowFx';
 import { onHit } from './engine/events';
@@ -99,6 +100,10 @@ Object.assign(window, { __magic: magic });
 const bow = new BowShot(scene, player, enemies);
 combat.attachBow(bow);
 Object.assign(window, { __bow: bow });
+// レーザー（PBI-27a。層 laserSweep）: 押し続けで照射し、向きを変えると薙ぐ。当たりは combat のヒット数・hit イベントに数える
+const laser = new LaserSweep(scene, player, enemies);
+combat.attachLaser(laser);
+Object.assign(window, { __laser: laser });
 const hud = createHud(app);
 
 // --- 敵タップで攻撃（PBI-39b。層 tapAttack）: 敵をタップ/クリックするとその敵へ向き直って振る。狙った敵は combat.targetEnemy ---

@@ -562,6 +562,55 @@ export const BOW_SHOT = {
   layerOn: { bowDraw: true, bowStage: true, bowRecoil: true, bowImpact: true } as Partial<Record<LayerId, boolean>>,
 };
 
+/** レーザーの杖（PBI-27a）の見た目（仮） */
+export const LASER = {
+  color: 0x334155,
+  length: 1,
+  width: 0.1,
+  thickness: 0.1,
+  handleOffset: 0.2,
+  height: 0.9,
+};
+
+/**
+ * レーザー（PBI-27a。新武器の判定・動き。層 laserSweep。game/laserSweep.ts）: 押し続けの間だけ照射し（最大 duration 秒）、
+ * ビームの向きがプレイヤーの向きを turnSpeedDeg 度/秒で追うので、移動/向きの入力で横に薙ぐ。なぞった敵には触れた瞬間と、触れている間 hitInterval 秒おきに当たる。
+ * 当たりはヒット数・hit イベント（hitStreak・コンボ）に数える。層 OFF = 1 押しで単発の直線弾（最初の敵 1 体に当たって消える）。
+ * スライダー laserDuration / laserTurnSpeed / laserHitInterval / laserWidth（URL も同じ id）
+ */
+export const LASER_SWEEP = {
+  /** 押し続けで照射できる最大の秒数 */
+  duration: 1.5,
+  /** 旋回速度（度/秒。ビームがプレイヤーの向きを追う速さ） */
+  turnSpeedDeg: 100,
+  /** 同じ敵に続けて当たる間隔（秒） */
+  hitInterval: 0.25,
+  /** ビームの太さ（m。見た目と判定で共通。判定は敵の体の半径 ENEMIES.radius を足す） */
+  width: 0.3,
+  /** ビームの長さ（m。根元から。層 OFF の弾の届く距離も同じ） */
+  range: 9,
+  /** ビームの根元: プレイヤー中心から向きへ forward m・高さ height m */
+  forward: 0.6,
+  height: 0.9,
+  /** 1 回の当たりのダメージ */
+  damage: 1,
+  /** 照射の後（層 OFF は撃った後）の硬直（秒） */
+  recovery: 0.3,
+  /** 判定の刻み（度）: 1 step の回転がこれを超えたら刻んで調べる（速い薙ぎで敵を飛び越さない） */
+  maxStepDeg: 2,
+  /** 時刻の比較の誤差よけ（秒。step の積算の丸め） */
+  timeEpsilon: 1e-6,
+  /** 層 OFF の弾の速さ（m/s）・球の分割数（半径は width / 2） */
+  boltSpeed: 16,
+  boltSegments: 8,
+  /** ビームと弾の色（仮） */
+  color: 0x67e8f9,
+  /** 切替時に適用する調整値（TUNING_SLIDERS の id → 値）。手応えの仮値は PBI-27b */
+  layerDefaults: {} as Record<string, number>,
+  /** レーザーを持っている時の層の既定: 薙ぎ払い（laserSweep）は既定 ON */
+  layerOn: { laserSweep: true } as Partial<Record<LayerId, boolean>>,
+};
+
 /**
  * 弓の見た目と手応え（PBI-26b。game/bowFx.ts）。層ごとに ON/OFF（OFF = 26a の素の挙動。矢の届く距離・速さ・ダメージ・hits は変わらない）。
  * - 層 bowStage（溜め段階）: 仮の棒を弓の形に替え、溜めの割合 r で弦を引く（弓幹もしなる）。地面の照準線 2 本が spreadDeg から 0 へ収束し、長さは今放った時の届く距離。
@@ -1035,6 +1084,8 @@ export const LAYERS = [
   { id: 'bowRecoil', label: '弓 発射反動', defaultOn: false },
   /** 弓の着弾の手応え（PBI-26b。BOW_FX.impact）: 遠くへ当てるほど大きいヒットストップ・ノックバック・揺れ・火花と輪。弓だけ。OFF = 26a */
   { id: 'bowImpact', label: '弓 着弾の手応え', defaultOn: false },
+  /** レーザーの薙ぎ払い（PBI-27a。LASER_SWEEP）: 押し続けで照射し、向きを変えるとビームが遅れて薙ぐ。レーザーだけ。全体の既定は OFF、レーザーに切り替えると ON。OFF = 単発の直線弾 */
+  { id: 'laserSweep', label: 'レーザー 薙ぎ払い', defaultOn: false },
 ] as const;
 
 /**
@@ -1504,7 +1555,7 @@ export const LAYER_PANEL = {
     /** PBI-18a: 武器系が 13 件で 960x540 の列に収まらないので、鞭・魔法の固有の層を別の列へ（並びは 層列 → 武器系 → 武器固有 → 防御系） */
     {
       option: 'weaponExtraGroup', panel: 'layersWeaponExtra',
-      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact'] as readonly string[],
+      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact', 'laserSweep'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
     {
@@ -2221,6 +2272,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'bowImpactPush', label: '弓 遠い着弾の押し(倍)', target: BOW_FX.impact, key: 'pushFarMul', min: 0, max: 3, step: 0.05 },
   { id: 'bowRecoilDist', label: '弓 溜め切りの反動の押し戻し(m)', target: BOW_FX.recoil, key: 'distanceMax', min: 0, max: 1, step: 0.02 },
   { id: 'bowRecoilKick', label: '弓 溜め切りの反動の揺れ(加算)', target: BOW_FX.recoil, key: 'shakeKickMax', min: 0, max: 1, step: 0.05 },
+  { id: 'laserDuration', label: 'レーザー 照射時間(s)', target: LASER_SWEEP, key: 'duration', min: 0.2, max: 5, step: 0.1 },
+  { id: 'laserTurnSpeed', label: 'レーザー 旋回速度(度/s)', target: LASER_SWEEP, key: 'turnSpeedDeg', min: 10, max: 720, step: 10 },
+  { id: 'laserHitInterval', label: 'レーザー ヒット間隔(s)', target: LASER_SWEEP, key: 'hitInterval', min: 0.05, max: 1, step: 0.05 },
+  { id: 'laserWidth', label: 'レーザー 太さ(m)', target: LASER_SWEEP, key: 'width', min: 0.1, max: 2, step: 0.05 },
   { id: 'hammerSlamTrailWidth', label: 'ハンマー 叩きつけの軌跡の幅(m)', target: HAMMER_SLAM_FX, key: 'trailWidth', min: 0.1, max: 1.5, step: 0.05 },
   { id: 'hammerSlamTrailExtend', label: 'ハンマー 叩きつけの軌跡の外への伸び(m)', target: HAMMER_SLAM_FX, key: 'trailOuterExtend', min: 0, max: 1, step: 0.05 },
   { id: 'hammerSlamTrailShift', label: 'ハンマー 叩きつけの軌跡の横ずらし(m)', target: HAMMER_SLAM_FX, key: 'trailSideShift', min: -1.5, max: 1.5, step: 0.05 },

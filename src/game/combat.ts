@@ -40,12 +40,15 @@ import type { Player } from './player';
 import type { Enemy } from './enemies';
 import type { MagicRapid } from './magicRapid';
 import type { BowShot } from './bowShot';
+import type { LaserSweep } from './laserSweep';
 
-/** 振らずに撃つ武器（魔法連射 PBI-18a・弓 PBI-26a）の共通の形 */
+/** 振らずに撃つ武器（魔法連射 PBI-18a・弓 PBI-26a・レーザー PBI-27a）の共通の形 */
 interface Shooter {
   readonly busy: boolean;
   readonly isCharging: boolean;
   readonly activeBolts: number;
+  /** 武器を向ける角度（省略 = プレイヤーの向き。レーザーはビームの向き） */
+  readonly angle?: number;
   fired: number;
   press(): void;
   cancel(): void;
@@ -184,6 +187,8 @@ export class Combat {
   magic: MagicRapid | null = null;
   /** 弓（PBI-26a）。attachBow で渡す。なければ弓の押下は無視 */
   bow: BowShot | null = null;
+  /** レーザー（PBI-27a）。attachLaser で渡す。なければレーザーの押下は無視 */
+  laser: LaserSweep | null = null;
 
   constructor(private player: Player, private enemies: Enemy[]) {}
 
@@ -207,9 +212,18 @@ export class Combat {
     b.onCharge = (r) => this.setChargeRatio(r);
   }
 
-  /** 魔法連射（溜め・連射・硬直）・弓（引き絞り・硬直）の最中か */
+  /** レーザー（PBI-27a）をつなぐ: 当たりをヒット数・hit イベントに（押す向きはビームの向き） */
+  attachLaser(l: LaserSweep): void {
+    this.laser = l;
+    l.onBeamHit = (e) => {
+      this.startAngle = l.angle;
+      this.registerExternalHit(e, l.damage * this.damageScale(e.id));
+    };
+  }
+
+  /** 魔法連射（溜め・連射・硬直）・弓（引き絞り・硬直）・レーザー（照射・硬直）の最中か */
   private get magicBusy(): boolean {
-    return !!this.magic?.busy || !!this.bow?.busy;
+    return !!this.magic?.busy || !!this.bow?.busy || !!this.laser?.busy;
   }
 
   /** 今の段の倍率なしのダメージ（smoke 用。パリィ反撃の倍率の確認。PBI-43） */
@@ -317,7 +331,7 @@ export class Combat {
     }
     this.aim(target);
     const w = currentWeapon();
-    const shooter: Shooter | null = w.rapidFire ? this.magic : w.bowShot ? this.bow : null;
+    const shooter: Shooter | null = w.rapidFire ? this.magic : w.bowShot ? this.bow : w.laserBeam ? this.laser : null;
     if (shooter) {
       this.weapon = w;
       this.step = null;
@@ -347,6 +361,7 @@ export class Combat {
   cancel(): void {
     this.magic?.cancel();
     this.bow?.cancel();
+    this.laser?.cancel();
     this.pressing = false;
     this.lunging = false;
     this.charging = false;
@@ -772,14 +787,14 @@ export class Combat {
     this.updatePull(dt);
     this.updateHold(dt);
     this.updateBodyTurn(dt);
-    for (const s of [this.magic, this.bow] as (Shooter | null)[]) {
+    for (const s of [this.magic, this.bow, this.laser] as (Shooter | null)[]) {
       if (!s || !(s.busy || s.activeBolts > 0)) continue;
       const wasBusy = s.busy;
       const wasCharging = s.isCharging;
       s.update(dt, held);
       if (wasCharging && !s.isCharging) this.swings++;
       if (s.busy) {
-        this.player.swordPivot.rotation.y = this.startAngle = this.player.facing;
+        this.player.swordPivot.rotation.y = this.startAngle = s.angle ?? this.player.facing;
         return;
       }
       if (wasBusy) this.player.swordPivot.visible = false;

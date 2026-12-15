@@ -1714,7 +1714,7 @@ try {
       await nudge(-1);
       const back = await S();
       const lap = [];
-      for (let i = 0; i < 8; i++) { // PBI-17a1: 鞭を足して 6 武器、PBI-18a: 魔法を足して 7 武器、PBI-26a: 弓を足して 8 武器で一周
+      for (let i = 0; i < 9; i++) { // PBI-17a1: 鞭を足して 6 武器、PBI-18a: 魔法を足して 7 武器、PBI-26a: 弓を足して 8 武器、PBI-27a: レーザーを足して 9 武器で一周
         const prevW = (await S()).w;
         await up.keyboard.press('KeyQ');
         await up.waitForFunction((x) => window.__gfl?.weapon !== x, prevW, { timeout: 3000 }).catch(() => {});
@@ -1806,7 +1806,8 @@ try {
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ'); // PBI-17a1: 二刀 → 鞭
       await wp.keyboard.press('KeyQ'); // PBI-18a: 鞭 → 魔法
-      await wp.keyboard.press('KeyQ'); // PBI-26a: 魔法 → 弓 → 剣
+      await wp.keyboard.press('KeyQ'); // PBI-26a: 魔法 → 弓
+      await wp.keyboard.press('KeyQ'); // PBI-27a: 弓 → レーザー → 剣
       const midLen = await wp.evaluate(() => window.__gfl.weaponLength);
       await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-pc.png') });
       await wp.waitForTimeout(700);
@@ -1831,7 +1832,8 @@ try {
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ'); // 大剣 → 槍 → ハンマー → 二刀 → 鞭（PBI-17a1）
       await wp.keyboard.press('KeyQ'); // 鞭 → 魔法（PBI-18a）
-      await wp.keyboard.press('KeyQ'); // 魔法 → 弓 → 剣（PBI-26a）
+      await wp.keyboard.press('KeyQ'); // 魔法 → 弓（PBI-26a）
+      await wp.keyboard.press('KeyQ'); // PBI-27a: 弓 → レーザー → 剣
       await wp.waitForTimeout(100);
       const w6 = await W();
       if (w5.id !== 'greatsword' || w5.kb !== kbUser || w5.hs !== 6) errors.push(`大剣へ切替でユーザー値が上書きされた/未変更値に既定が当たらない ${JSON.stringify(w5)}`);
@@ -2818,7 +2820,8 @@ try {
         await wp.keyboard.press('KeyQ');
         await wp.keyboard.press('KeyQ'); // PBI-17a1: 二刀 → 鞭
         await wp.keyboard.press('KeyQ'); // PBI-18a: 鞭 → 魔法
-        await wp.keyboard.press('KeyQ'); // PBI-26a: 魔法 → 弓 → 剣
+        await wp.keyboard.press('KeyQ'); // PBI-26a: 魔法 → 弓
+        await wp.keyboard.press('KeyQ'); // PBI-27a: 弓 → レーザー → 剣
         await wp.waitForTimeout(100);
         const back = await wp.evaluate(() => ({ w: window.__gfl.weapon, on: window.__layers.isOn('twinCombo'), q: window.__urlState.query() }));
         if (back.w !== 'sword' || back.on || back.q !== '') errors.push(`二刀から剣に戻すと twinCombo/URL が S013 に戻らない ${JSON.stringify(back)}`);
@@ -3381,6 +3384,101 @@ try {
       if (!(base15.hits === 0 && base15.ratio < 1 && sl15.ratio === 1 && sl15.range === 20 && sl15.speed === 40 && sl15.dmg === 6 && sl15.lastDmg === 6 && sl15.hits === 1 && sl5.range < early5.range && sl5.speed < early5.speed && sl5.hits === 0)) errors.push(`PBI-26c 溜め時間・射程・速さ・倍率のスライダーが効かない base ${fmt(base15)} | sl ${fmt(sl15)} | early ${fmt(sl5)}`);
       if (!Object.entries(params).every(([k, v]) => sq.get(k) === v)) errors.push(`PBI-26c スライダーが URL に往復しない q=${sq}`);
       console.log(`smoke: PBI-26c bow bowDraw=0 @10m offRatio=0 ${fmt(offs[0])} | 0.5 ${fmt(offs[1])} | 1 ${fmt(offs[2])} | 40t@15m default ${fmt(base15)} -> sliders ${fmt(sl15)} | 1t@5m sliders ${fmt(sl5)} | q="${sq}"`);
+    } finally {
+      await wp.close();
+    }
+  });
+  // PBI-27a: レーザー（層 laserSweep。レーザーでは既定 ON）。Q 8 回でレーザー。横並び 3 体（前方 5m、横 ±3.5m = 向き -35°/0°/+35°）を、
+  // 向き -60° で照射を始めてから上キーを 2 tick 押して +90° へ 1.5s（90 tick）で薙ぎ、敵ごとの当たり tick・角度を出す（毎 tick で hits・hitStreak の増分と HUD が一致するか）。
+  // 向きを変えなければ 1 体にヒット間隔ごと、早離し（24 tick）で照射が止まる、旋回速度 URL で薙げる範囲が変わる、層 OFF = 単発の直線弾（手前の 1 体だけ）。既定 URL は weapon=laser のみ
+  T(async () => {
+    const { wp, W } = await weaponPage(true);
+    const run = async ({ at, from, turn, holdTicks, shot }) => {
+      const st = await wp.evaluate(({ at, from }) => {
+        if (window.__ai.enabled) window.__ai.toggle();
+        const p = window.__player.position;
+        window.__player.facing = from * Math.PI / 180;
+        window.__enemies.forEach((e, i) => {
+          const q = at[i] ?? [40 + i * 5, 40];
+          e.root.position.set(p.x + q[0], e.root.position.y, p.z + q[1]);
+        });
+        const g = window.__gfl;
+        const l = window.__laser;
+        const log = { bad: [], hsSum: 0, fire: 0, t0: g.tick, seq: [] };
+        window.__laserLog = log;
+        l.onImpact = (h) => log.seq.push({ id: h.enemy.id.replace('enemy-', ''), tick: g.tick - log.t0, deg: Math.round(l.angle * 180 / Math.PI) });
+        let prev = { lh: l.hits, h: g.hits, hs: window.__hitStreak.count };
+        window.__smokeEach(() => {
+          if (window.__laserLog !== log) return false;
+          const now = { lh: l.hits, h: g.hits, hs: window.__hitStreak.count };
+          const k = now.lh - prev.lh;
+          const hud = document.querySelector('[data-ui="hud"]')?.textContent ?? '';
+          if (l.isFiring) log.fire++;
+          if (k > 0) log.hsSum += now.hs - prev.hs;
+          if (now.h - prev.h !== k || (k > 0 && now.hs - prev.hs !== k) || hud !== `hits: ${g.hits}`) log.bad.push({ tick: g.tick, k, dh: now.h - prev.h, hud });
+          prev = now;
+          return true;
+        });
+        return { f0: l.fired, lh0: l.hits, h0: g.hits, s0: g.swings };
+      }, { at, from });
+      await wp.keyboard.down('Space');
+      await wp.waitTicks(2);
+      if (turn) {
+        await wp.keyboard.down('KeyW');
+        await wp.waitTicks(2);
+        await wp.keyboard.up('KeyW');
+      }
+      if (shot) {
+        await wp.waitTicks(shot);
+        await wp.screenshot({ path: resolve(root, 'screenshots/smoke-laser.png') });
+      }
+      await wp.waitTicks(holdTicks - 2 - (turn ? 2 : 0) - (shot ?? 0));
+      await wp.keyboard.up('Space');
+      await wp.waitForFunction(() => !window.__laser.busy && window.__laser.activeBolts === 0 && !window.__hitStop.active, null, { timeout: 6000 }).catch(() => {});
+      return wp.evaluate((st) => {
+        const l = window.__laser;
+        const g = window.__gfl;
+        const log = window.__laserLog;
+        window.__laserLog = null;
+        return { layer: window.__layers.isOn('laserSweep'), fired: l.fired - st.f0, beam: l.hits - st.lh0, hits: g.hits - st.h0, hs: log.hsSum, swings: g.swings - st.s0, fireTicks: log.fire, seq: log.seq, ids: log.seq.map((s) => s.id).join(),
+          bad: log.bad.slice(0, 3), hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', gh: g.hits };
+      }, st);
+    };
+    const fmt = (x) => `[${x.seq.map((s) => `e${s.id}@${s.tick}t/${s.deg}deg`).join(' ')}] fire=${x.fireTicks}t hits=${x.hits} hs=${x.hs} HUD="${x.hud}"`;
+    const ok = (x) => x.fired === 1 && x.swings === 1 && x.beam === x.hits && x.hs === x.hits && x.seq.length === x.hits && x.bad.length === 0 && x.hud === `hits: ${x.gh}`;
+    const open = async (q) => {
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1&weapon=laser${q}`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'laser', null, { timeout: 3000 }).catch(() => {});
+      return new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
+    };
+    const row = { at: [[5, 3.5], [5, 0], [5, -3.5]], from: -60, turn: true, holdTicks: 110 };
+    const line = { at: [[4, 0], [6, 0]], from: 0, turn: false, holdTicks: 110 };
+    try {
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1`);
+      await wp.waitForTimeout(300);
+      for (let i = 0; i < 8; i++) await wp.keyboard.press('KeyQ');
+      await wp.waitForTimeout(100);
+      const wk = await W();
+      if (wk.id !== 'laser' || !wk.label.includes('レーザー') || new URLSearchParams(wk.q).get('weapon') !== 'laser') errors.push(`PBI-27a Q 8 回でレーザーにならない ${JSON.stringify(wk)}`);
+      const sweep = await run({ ...row, shot: 40 });
+      const dwell = await run({ ...line, at: [[4, 0]] });
+      const early = await run({ ...line, at: [[4, 0]], holdTicks: 24 });
+      const slowQ = await open('&laserTurnSpeed=50');
+      const slow = await run(row);
+      await open('&laserSweep=0');
+      const off = await run(line);
+      const offRow = await run(row);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=laser`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'laser', null, { timeout: 3000 }).catch(() => {});
+      const defQ = await wp.evaluate(() => window.__urlState.query());
+      const all = [sweep, dwell, early, slow, off, offRow];
+      if (!all.every(ok)) errors.push(`PBI-27a 当たりごとに hits・hitStreak・HUD が一致しない ${JSON.stringify(all)}`);
+      if (!(sweep.layer && sweep.ids === '0,1,2' && sweep.fireTicks === 90)) errors.push(`PBI-27a 1.5s の薙ぎで横並び 3 体に順に当たらない ${fmt(sweep)}`);
+      if (!(dwell.hits === 6 && dwell.fireTicks === 90 && early.hits === 2 && early.fireTicks < dwell.fireTicks)) errors.push(`PBI-27a ヒット間隔・早離しの停止が効かない dwell ${fmt(dwell)} early ${fmt(early)}`);
+      if (!(slow.ids === '0,1' && slowQ.get('laserTurnSpeed') === '50')) errors.push(`PBI-27a 旋回速度 laserTurnSpeed=50 が薙ぎ・URL に効かない ${fmt(slow)} q=${slowQ}`);
+      if (!(!off.layer && off.ids === '0' && off.fireTicks === 0 && offRow.hits === 0)) errors.push(`PBI-27a 層 laserSweep OFF で単発の直線弾にならない line ${fmt(off)} row ${fmt(offRow)}`);
+      if (defQ !== 'weapon=laser') errors.push(`PBI-27a 既定 URL に触っていない値が出る q=${defQ}`);
+      console.log(`smoke: PBI-27a laser sweep 3 in a row ${fmt(sweep)} | no turn ${fmt(dwell)} | early(24t) ${fmt(early)} | turnSpeed=50 ${fmt(slow)} | laserSweep=0 line(4m,6m) ${fmt(off)} row ${fmt(offRow)} | default q="${defQ}" -> screenshots/smoke-laser.png`);
     } finally {
       await wp.close();
     }
@@ -3950,7 +4048,7 @@ try {
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
     const xg = groupDefs.find(([o]) => o === 'weaponExtraGroup');
     if (!wg || wg[2].length !== 10 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 10 件（hitStreak・spearCharge・greatswordCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
-    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw,bowStage,bowRecoil,bowImpact') errors.push(`PBI-18a/18b/26a/26b 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw・bowStage・bowRecoil・bowImpact）が tuning から取れない ${JSON.stringify(groupDefs)}`);
+    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw,bowStage,bowRecoil,bowImpact,laserSweep') errors.push(`PBI-18a/18b/26a/26b 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw・bowStage・bowRecoil・bowImpact・laserSweep）が tuning から取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {
       await hp.click(`button[data-option="${opt}"]`);
       const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {
