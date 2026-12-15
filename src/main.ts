@@ -39,6 +39,7 @@ import { SpearCharge, GREATSWORD_MODE } from './game/spearCharge';
 import { SpearChargeFx } from './game/spearChargeFx';
 import { GreatswordChargeFx } from './game/greatswordChargeFx';
 import { MagicRapid } from './game/magicRapid';
+import { MagicFx } from './game/magicFx';
 import { onHit } from './engine/events';
 
 const app = document.getElementById('app')!;
@@ -224,6 +225,9 @@ Object.assign(window, { __player: player, __enemies: enemies });
 // --- 層3a: カメラシェイク（cameraShake 層が ON のときだけ反応） ---
 const shake = new CameraShake(camera);
 (window as unknown as { __shake: typeof shake }).__shake = shake;
+// 魔法連射の見た目（PBI-18b。層 magicMotes / magicRecoil / magicImpact）: 溜め段階の光の粒・発射反動・着弾の小ヒットストップと火花
+const magicFx = new MagicFx(scene, magic, player, shake, (steps) => hitStop.add(steps));
+Object.assign(window, { __magicFx: magicFx });
 // --- 層4: カメラアングル（前半）ヒット時の微ズーム（cameraAngle 層が ON のときだけ） ---
 const zoom = new CameraZoom(camera);
 // --- 層4: カメラアングル（後半）俯瞰 / 寄りの視点切替（cameraAngle 層が ON のときだけ。OFF で S011 の視点へ即戻す） ---
@@ -455,6 +459,7 @@ const loop = startLoop({
     lastRender = now;
     if (!debug.freezeFx) sparks.update(realDt);
     debug.sparks = sparks.active;
+    magicFx.update(realDt, debug.freezeFx);
     whipFx.update(realDt, debug.freezeFx); // 汎用の軌跡より先（同じフレームで active を決める）
     whipTether.update(realDt, (combat.bindTarget ?? combat.heldTarget)?.root ?? null, debug.freezeFx, combat.holdState);
     trail.update(realDt, debug.freezeFx);

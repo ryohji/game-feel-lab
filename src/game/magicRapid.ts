@@ -36,6 +36,10 @@ export class MagicRapid {
   onBoltHit: (e: Enemy) => void = () => {};
   /** 溜めの割合の通知（武器の玉の見た目） */
   onCharge: (r: number) => void = () => {};
+  /** 1 発撃った通知（PBI-18b の発射反動。見た目だけ） */
+  onFire: () => void = () => {};
+  /** 着弾の通知（PBI-18b の着弾の手応え。弾が敵に当たった位置。onBoltHit の直前） */
+  onImpact: (x: number, y: number, z: number) => void = () => {};
   /** 撃った弾の累計・着弾の累計 */
   fired = 0;
   hits = 0;
@@ -141,6 +145,7 @@ export class MagicRapid {
     this.scene.add(mesh);
     this.bolts.push(b);
     this.fired++;
+    this.onFire();
   }
 
   /** held = 攻撃を押し続けているか */
@@ -181,6 +186,7 @@ export class MagicRapid {
         if (t < bestT) { bestT = t; best = e; }
       }
       if (best) {
+        this.onImpact(b.x + b.dx * bestT, M.height, b.z + b.dz * bestT);
         this.remove(i);
         this.hits++;
         this.onBoltHit(best);

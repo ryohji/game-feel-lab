@@ -491,10 +491,54 @@ export const MAGIC_RAPID = {
   boltRadius: 0.12,
   boltColor: 0xc4b5fd,
   boltSegments: 8,
-  /** 切替時に適用する調整値（PBI-18b で決める。今は空 = tuning.ts の初期値） */
-  layerDefaults: {} as Record<string, number>,
-  /** 魔法を持っている時の層の既定: 溜め連射（magicCharge）は既定 ON */
-  layerOn: { magicCharge: true } as Partial<Record<LayerId, boolean>>,
+  /**
+   * 切替時に適用する調整値（PBI-18b。仮値）: 小魔弾は 1 押しで最大 12 発当たるので、1 発ごとの汎用の揺れ（cameraShake の加算）と
+   * ノックバック初速を小さくする（剣の 0.35 / 既定のまま だと連射で画面が揺れ続け、敵が射程外へ押し出される）
+   */
+  layerDefaults: { shakeTrauma: 0.06, knockbackSpeed: 2 } as Record<string, number>,
+  /** 魔法を持っている時の層の既定: 溜め連射（magicCharge）と見た目の 3 層（PBI-18b）は既定 ON */
+  layerOn: { magicCharge: true, magicMotes: true, magicRecoil: true, magicImpact: true } as Partial<Record<LayerId, boolean>>,
+};
+
+/**
+ * 魔法連射の見た目（PBI-18b。game/magicFx.ts）。層ごとに ON/OFF（OFF = 18a の素の挙動。判定・弾数・hits は変わらない）。
+ * - 層 magicMotes（溜め段階の光の粒）: 溜めの割合 r を stages 段に分け、段 s（0..stages）で baseMotes + s × motesPerStage 個の粒が杖の先を回る。
+ *   溜め切り（s = stages）は粒の色が fullColor・大きさ fullScale 倍。
+ * - 層 magicRecoil（発射反動）: 1 発ごとに杖を手元へ distance m 押し戻し（returnTime 秒で戻る）、画面を細かく揺らす（CameraShake.kick。cameraShake 層とは別）。
+ * - 層 magicImpact（着弾の手応え）: 着弾ごとに hitStopSteps step 止め（1 回の連射で maxStopPerBurst step まで）、着弾点に sparkCount 個の火花（sparkColor）。
+ */
+export const MAGIC_FX = {
+  motes: {
+    stages: 4,
+    baseMotes: 1,
+    motesPerStage: 2,
+    /** 粒の半径（m）・杖の先からの回る半径（m）・回る速さ（rad/s）・上下の揺れ（m） */
+    radius: 0.045,
+    orbit: 0.3,
+    spin: 6,
+    bob: 0.05,
+    color: 0xc4b5fd,
+    fullColor: 0xf0abfc,
+    fullScale: 1.6,
+    segments: 6,
+    /** 段の境目の比較の誤差よけ（r × stages の丸め） */
+    epsilon: 1e-6,
+  },
+  recoil: {
+    /** 押し戻す距離（m。杖が手元へ下がる）と戻るまでの秒数（線形） */
+    distance: 0.12,
+    returnTime: 0.09,
+    /** 1 発ごとの揺れのトラウマ加算・上限・減衰（1/s）。揺れ量は CAMERA_SHAKE の exponent・maxOffset・maxAngle で決まる */
+    shakeKick: 0.3,
+    shakeMax: 0.45,
+    shakeDecayPerSec: 5,
+  },
+  impact: {
+    hitStopSteps: 2,
+    maxStopPerBurst: 10,
+    sparkCount: 6,
+    sparkColor: 0xd8b4fe,
+  },
 };
 
 /**
@@ -817,6 +861,12 @@ export const LAYERS = [
   { id: 'whipHold', label: '鞭 拘束・固定', defaultOn: false },
   /** 魔法の溜め連射（PBI-18a）: 押し続けで溜め、離すと溜め量に応じた弾数・連射時間で小魔弾を撃ち続ける（MAGIC_RAPID）。魔法だけ。全体の既定は OFF、魔法に切り替えると ON。OFF = 1 押し 1 発 */
   { id: 'magicCharge', label: '魔法 溜め連射', defaultOn: false },
+  /** 魔法の溜め段階の光の粒（PBI-18b。MAGIC_FX.motes）: 溜め段階ごとに杖の先を回る粒が増える。魔法だけ。魔法に切り替えると ON。OFF = 18a（玉の色・大きさだけ） */
+  { id: 'magicMotes', label: '魔法 溜めの光粒', defaultOn: false },
+  /** 魔法の発射反動（PBI-18b。MAGIC_FX.recoil）: 1 発ごとに杖が手元へ小さく下がり、画面が細かく揺れる。魔法だけ。OFF = 18a */
+  { id: 'magicRecoil', label: '魔法 発射反動', defaultOn: false },
+  /** 魔法の着弾の手応え（PBI-18b。MAGIC_FX.impact）: 着弾ごとに小ヒットストップと火花。魔法だけ。OFF = 18a */
+  { id: 'magicImpact', label: '魔法 着弾の手応え', defaultOn: false },
 ] as const;
 
 /**
@@ -1286,7 +1336,7 @@ export const LAYER_PANEL = {
     /** PBI-18a: 武器系が 13 件で 960x540 の列に収まらないので、鞭・魔法の固有の層を別の列へ（並びは 層列 → 武器系 → 武器固有 → 防御系） */
     {
       option: 'weaponExtraGroup', panel: 'layersWeaponExtra',
-      layers: ['whipVisual', 'whipHold', 'magicCharge'] as readonly string[],
+      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
     {

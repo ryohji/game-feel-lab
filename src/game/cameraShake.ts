@@ -21,6 +21,9 @@ function valueNoise(t: number, seed: number): number {
 
 export class CameraShake {
   trauma = 0;
+  /** 発射反動の細かい揺れ（PBI-18b。層 magicRecoil が kick で足す。cameraShake 層とは別に効く。上限・減衰は呼ぶ側の値） */
+  kickTrauma = 0;
+  private kickDecay = 0;
   /** 直近フレームの揺れ量（オフセット長 + 回転角の絶対値）。0 なら基準どおり */
   amount = 0;
   private time = 0;
@@ -50,18 +53,28 @@ export class CameraShake {
   /** 揺れを止め、カメラを基準へ即座に戻す */
   reset(): void {
     this.trauma = 0;
+    this.kickTrauma = 0;
     this.amount = 0;
     this.camera.position.copy(this.basePos);
     this.camera.quaternion.copy(this.baseQuat);
   }
 
+  /** 細かい揺れを足す（PBI-18b 発射反動。呼ぶ側が層を判定する）: kickTrauma += amount（max で頭打ち）、decayPerSec で減衰 */
+  kick(amount: number, max: number, decayPerSec: number): void {
+    this.kickTrauma = Math.min(max, this.kickTrauma + amount);
+    this.kickDecay = decayPerSec;
+  }
+
   update(realDt: number): void {
-    if (!layers.isOn('cameraShake') || this.trauma <= 0) {
+    // kickTrauma が 0 の間は S030 と同じ（cameraShake OFF なら基準へ戻す）
+    const base = layers.isOn('cameraShake') ? this.trauma : 0;
+    if (base <= 0 && this.kickTrauma <= 0) {
       if (this.amount !== 0 || this.trauma !== 0) this.reset();
       return;
     }
+    if (!layers.isOn('cameraShake')) this.trauma = 0;
     this.time += realDt;
-    const k = Math.pow(this.trauma, S.exponent);
+    const k = Math.pow(Math.min(S.maxTrauma, base + this.kickTrauma), S.exponent);
     const t = this.time * S.noiseFrequency;
     const ox = valueNoise(t, S.seeds[0]) * S.maxOffset * k;
     const oy = valueNoise(t, S.seeds[1]) * S.maxOffset * k;
@@ -73,6 +86,7 @@ export class CameraShake {
     this.camera.rotateZ(roll);
     this.amount = Math.hypot(ox, oy) + Math.abs(roll);
     this.trauma = Math.max(0, this.trauma - S.decayPerSec * realDt);
+    this.kickTrauma = Math.max(0, this.kickTrauma - this.kickDecay * realDt);
   }
 
   /** カメラが基準からどれだけずれているか（スモーク確認用） */
