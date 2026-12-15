@@ -1,6 +1,6 @@
-status: done
-sprint: 038
-started_at: 2026-12-15T07:52Z
+status: in_progress
+sprint: 039
+started_at: 2026-12-15T08:52Z
 last_run: 2026-12-15
-next: Sprint 039 を計画。候補: PBI-67（185k・ジャンプの離し方と UI の仕上げ）→ PBI-10a2（180k・入力バッファ）= 365k。3 件目は入れない。続きは PBI-65 → PBI-10a3。QA は 130k で見込み、Dev 2 件の合計が 250k を超えたら QA の項目を減らす。smoke が 1 回でも 180s を超えたら同じコードで計 3 回計り、中央値が 180s 超なら PBI-65 を S040 の先頭へ（S038 は 150〜175s）。層のグループは武器固有 10・武器系 10・防御・移動 9・レーザー・爆発 8 件（12 件で一杯）。Dev 指示には smoke の実行制限（timeout 600000・フォアグラウンド・最大 2 回・連結しない・並列/常駐なし、1 回約 3 分）、新しい節は使い捨てスクリプトで先に確かめて最終コードで全体を通す、所要時間も報告、node_modules が空なら npm ci、smokeHold を使い keyup を tick 送りより先に、直す箇所の上限数、件数行の変化は想定内として報告、他節の数値行は前後比較で不変確認、tuning.ts 外の調整値なし、中間プッシュ、960x540 で確認、を入れる。ローカル main が古い時は git checkout -B main origin/main（浅い clone で履歴が分かれて見えるだけ）
+next: T1 Dev-Feel PBI-67 から（sprints/039.md を参照）
 blocked: なし（Q-3 の返事待ち。(b) 運用: started_at から 2 時間以内の in_progress は後発が何もせず終わる）
