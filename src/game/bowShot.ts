@@ -1,7 +1,7 @@
 // 弓（PBI-26a。層 bowDraw）: 押してつがえ、押し続けで引き絞り（溜め 0..1）、離して 1 本放つ。18a（MagicRapid）の押し続け溜め・弾の仕組みを流用。
 // 溜めの割合 r = 押した秒数 / drawTime（0..1）→ 届く距離・矢の速さ・ダメージ（BOW_SHOT の min〜max を r で補間）。
 // 矢は放った瞬間の向き（player.facing）へまっすぐ飛び、通り道（前 step の位置からの線分）が hitRadius 以内を通った最初の敵 1 体に当たって消える。
-// 層 OFF = 押した瞬間に溜めなしの即射（r = offRatio）。見た目（細い箱の矢）は仮（PBI-26b で決める）。値はすべて tuning.ts の BOW_SHOT（毎回読む）。
+// 層 OFF = 押した瞬間に溜めなしの即射（r = offRatio）。溜め段階・反動・着弾の手応えは game/bowFx.ts（PBI-26b）。値はすべて tuning.ts の BOW_SHOT（毎回読む）。
 import * as THREE from 'three';
 import { BOW_SHOT as B } from '../tuning';
 import { layers } from '../engine/layers';
@@ -30,6 +30,17 @@ export interface ShotRecord {
   damage: number;
 }
 
+/** 着弾 1 回: 当たった敵・着弾点・矢の向き（ワールド x/z）・飛んだ距離（m） */
+export interface ArrowImpact {
+  enemy: Enemy;
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dz: number;
+  traveled: number;
+}
+
 const lerp = (a: number, b: number, r: number): number => a + (b - a) * r;
 
 export class BowShot {
@@ -39,8 +50,8 @@ export class BowShot {
   onCharge: (r: number) => void = () => {};
   /** 放った通知（PBI-26b の反動用） */
   onFire: () => void = () => {};
-  /** 着弾の通知（PBI-26b の着弾の手応え用。onArrowHit の直前） */
-  onImpact: (x: number, y: number, z: number) => void = () => {};
+  /** 着弾の通知（PBI-26b の着弾の手応え用。onArrowHit の直後 = 汎用のノックバックを上書きできる） */
+  onImpact: (hit: ArrowImpact) => void = () => {};
   /** 放った矢の累計・着弾の累計 */
   fired = 0;
   hits = 0;
@@ -63,6 +74,11 @@ export class BowShot {
 
   get isCharging(): boolean {
     return this.charging;
+  }
+
+  /** 今の溜めの割合（引き絞っていない時 0） */
+  get chargeRatio(): number {
+    return this.charging ? this.ratio() : 0;
   }
 
   /** 飛んでいる矢の数 */
@@ -145,10 +161,10 @@ export class BowShot {
         if (t < bestT) { bestT = t; best = e; }
       }
       if (best) {
-        this.onImpact(a.x + a.dx * bestT, B.height, a.z + a.dz * bestT);
         this.remove(i);
         this.hits++;
         this.onArrowHit(best, a.damage);
+        this.onImpact({ enemy: best, x: a.x + a.dx * bestT, y: B.height, z: a.z + a.dz * bestT, dx: a.dx, dz: a.dz, traveled: a.traveled + bestT });
         continue;
       }
       a.x += a.dx * step;

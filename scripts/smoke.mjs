@@ -3319,7 +3319,8 @@ try {
       await wp.waitTicks(holdTicks);
       const charge = await wp.evaluate(() => window.__gfl.charge);
       await wp.keyboard.up('Space');
-      await wp.waitForFunction(() => !window.__bow.busy && window.__bow.activeBolts === 0, null, { timeout: 6000 }).catch(() => {});
+      // PBI-26b: 着弾のヒットストップ（層 bowImpact）が終わるまで待つ（止まっている間の押下は明けまで届かず、次の 1 本を数え損ねる）
+      await wp.waitForFunction(() => !window.__bow.busy && window.__bow.activeBolts === 0 && !window.__hitStop.active, null, { timeout: 6000 }).catch(() => {});
       return wp.evaluate(([st, charge]) => {
         const b = window.__bow;
         const g = window.__gfl;
@@ -3359,6 +3360,112 @@ try {
     } finally {
       await wp.close();
     }
+  });
+  // PBI-26b: 弓の見た目と手応え（層 bowStage / bowRecoil / bowImpact。弓では既定 ON）。390px・固定クロック。上向きの敵 1 体へ
+  // 溜め 2・30・50・70 tick でスクショ（弦・照準・段の色）→ 離して反動のスクショ → 着弾の 4 tick 後で止めてスクショ。遠く（溜め切り 9.5m）と近く（早離し 3m）で着弾の差を出す。
+  // 層ごとに OFF でその層の数値だけが 0 になり、全層 OFF で矢・hits・HUD・敵の押され方が汎用の値（26a の素）に戻る
+  T(async () => {
+    const run = async (q, { dist = 9.5, hold = 70, tag = null } = {}) => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      const pg = tickify(await ctx.newPage());
+      pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(bow390${q}): ${m.text()}`); });
+      pg.on('pageerror', (e) => errors.push(`pageerror(bow390${q}): ${e.message}`));
+      const shot = (name) => (tag ? pg.screenshot({ path: resolve(root, `screenshots/smoke-bow-390-${name}${tag}.png`) }) : null);
+      try {
+        await pg.goto(`${pathToFileURL(html).href}?weapon=bow&softAim=0&cameraAngle=1&cameraShake=0${q}`);
+        await pg.waitForFunction(() => window.__gfl?.weapon === 'bow', null, { timeout: 3000 }).catch(() => {});
+        const st = await pg.evaluate((dist) => {
+          if (window.__ai?.enabled) window.__ai.toggle();
+          const p = window.__player.position;
+          window.__player.facing = Math.PI / 2; // 画面の上向き（縦長の画面に収まる）
+          window.__enemies.forEach((e, i) => {
+            if (i === 0) e.root.position.set(p.x, e.root.position.y, p.z - dist);
+            else e.root.position.set(p.x + 40 + i * 5, e.root.position.y, p.z + 40);
+          });
+          const g = window.__gfl;
+          const fx = window.__bowFx;
+          const b = window.__bow;
+          const log = { maxShake: 0, maxRecoil: 0 };
+          window.__bow26b = log;
+          window.__smokeEach(() => {
+            if (window.__bow26b !== log) return false;
+            log.maxShake = Math.max(log.maxShake, window.__shake.amount);
+            log.maxRecoil = Math.max(log.maxRecoil, fx.recoil);
+            return true;
+          });
+          return { f0: b.fired, bh0: b.hits, h0: g.hits, ss0: g.stoppedSteps, k0: fx.kicks, is0: fx.impactStops, sp0: fx.sparksEmitted, z0: window.__enemies[0].root.position.z };
+        }, dist);
+        await pg.waitTicks(60); // 視点の寄せが終わってから（スクショの縮尺をそろえる）
+        const look = () => pg.evaluate(() => { const fx = window.__bowFx; return { s: fx.stage, pull: +fx.pull.toFixed(3), aim: +fx.aimDeg.toFixed(1), shape: fx.shapeVisible }; });
+        const draw = [];
+        await pg.keyboard.down('Space');
+        let held = 0;
+        for (const [t, name] of [[2, 'draw-start'], [30, 'draw-mid'], [50, 'draw-mid2'], [70, 'draw-full']]) {
+          if (t > hold) break;
+          await pg.waitTicks(t - held);
+          held = t;
+          draw.push({ t, ...(await look()) });
+          await shot(name);
+        }
+        await pg.waitTicks(hold - held);
+        await pg.keyboard.up('Space'); // 離す入力を先に届けてから tick を送る
+        await pg.waitTicks(3);
+        const rel = await pg.evaluate(() => ({ recoil: +window.__bowFx.recoil.toFixed(3), fired: window.__bow.fired }));
+        await shot('release');
+        const impact = await pg.evaluate((bh0) => new Promise((res) => {
+          const g = window.__gfl;
+          let n = 0;
+          const f = () => {
+            if (g.pauseAtTick < 0 && window.__bow.hits > bh0) g.pauseAtTick = g.tick + 4;
+            if (g.simPaused) return res({ sparks: window.__bowFx.sparkActive, ring: window.__bowFx.ringVisible });
+            if (n++ > 300) return res({ timeout: true });
+            window.__smokeRaf(f);
+          };
+          f();
+        }), st.bh0);
+        if (!impact.timeout) await shot(`impact-${dist > 5 ? 'far' : 'near'}`);
+        await pg.evaluate(() => { const g = window.__gfl; g.pauseAtTick = -1; g.simPaused = false; g.freezeFx = false; });
+        await pg.waitTicks(90); // 押し出し・反動・揺れが終わるまで
+        return await pg.evaluate(([st, draw, rel, impact]) => {
+          const b = window.__bow;
+          const g = window.__gfl;
+          const fx = window.__bowFx;
+          const log = window.__bow26b;
+          window.__bow26b = null;
+          const r3 = (x) => Math.round(x * 1000) / 1000;
+          return { layers: ['bowStage', 'bowRecoil', 'bowImpact'].map((id) => (window.__layers.isOn(id) ? 1 : 0)).join(''), draw, rel: rel.recoil, impact, shot: b.lastShot,
+            fired: b.fired - st.f0, arrows: b.hits - st.bh0, hits: g.hits - st.h0, gh: g.hits, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '',
+            stops: fx.impactStops - st.is0, stopped: g.stoppedSteps - st.ss0, flew: r3(fx.lastImpact?.dist ?? 0), pushed: r3(st.z0 - window.__enemies[0].root.position.z), sparks: fx.sparksEmitted - st.sp0,
+            kicks: fx.kicks - st.k0, recoilPeak: r3(log.maxRecoil), shake: r3(log.maxShake), endRecoil: fx.recoil, endKick: window.__shake.kickTrauma, ring: fx.ringVisible, shape: fx.shapeVisible, q: window.__urlState.query() };
+        }, [st, draw, rel, impact]);
+      } finally {
+        await ctx.close();
+      }
+    };
+    const near = { dist: 3, hold: 2 };
+    const off3 = '&bowStage=0&bowRecoil=0&bowImpact=0';
+    const on = await run('', { tag: '-on' });
+    const onNear = await run('', { ...near, tag: '-on-near' });
+    const off = await run(off3, { tag: '-off' });
+    const offNear = await run(off3, near);
+    const offS = await run('&bowStage=0');
+    const offR = await run('&bowRecoil=0');
+    const offI = await run('&bowImpact=0');
+    const same = (a, b) => JSON.stringify([a.shot, a.fired, a.arrows, a.hits, a.hud]) === JSON.stringify([b.shot, b.fired, b.arrows, b.hits, b.hud]) && a.hits === 1 && a.hud === `hits: ${a.gh}`;
+    const fmt = (x) => `[${x.layers}] hits=${x.hits} HUD="${x.hud}" draw ${x.draw.map((d) => `${d.t}t:s${d.s}/pull${d.pull}/aim${d.aim}`).join(' ')} recoil=${x.recoilPeak}m kicks=${x.kicks} shake=${x.shake} stops=${x.stops}(sim ${x.stopped}) pushed=${x.pushed}m sparks=${x.sparks}`;
+    if (on.layers !== '111' || off.layers !== '000') errors.push(`PBI-26b 弓で見た目の 3 層が既定 ON にならない/URL で OFF にならない on=${on.layers} off=${off.layers}`);
+    if (on.draw.length !== 4 || !on.draw.every((d, i) => d.shape && (i === 0 || (d.s > on.draw[i - 1].s && d.pull > on.draw[i - 1].pull && d.aim < on.draw[i - 1].aim))) || on.draw[3].aim !== 0 || on.draw[3].s !== 3)
+      errors.push(`PBI-26b 溜め段階で弦が引かれない/照準が収束しない ${JSON.stringify(on.draw)}`);
+    if (!(on.kicks === 1 && on.rel > 0 && on.recoilPeak > onNear.recoilPeak && onNear.recoilPeak > 0 && on.endRecoil === 0 && on.endKick === 0)) errors.push(`PBI-26b 反動が出ない/溜めで大きくならない/戻らない far ${fmt(on)} near ${fmt(onNear)} end ${on.endRecoil}/${on.endKick}`);
+    if (on.impact.timeout || !on.impact.ring || !(on.impact.sparks > 0) || on.stopped !== on.stops || !(on.stops > onNear.stops && onNear.stops > 0 && on.pushed > onNear.pushed && on.pushed > off.pushed && on.sparks > onNear.sparks) || on.ring)
+      errors.push(`PBI-26b 遠くの着弾が近くより重くならない far ${fmt(on)} | near ${fmt(onNear)} | ${JSON.stringify(on.impact)}`);
+    if (![off, offS, offR, offI].every((x) => same(on, x)) || !same(onNear, offNear)) errors.push(`PBI-26b 層 OFF で矢・hits・HUD が変わる on ${fmt(on)} | off ${fmt(off)} | S ${fmt(offS)} | R ${fmt(offR)} | I ${fmt(offI)}`);
+    const noStage = (x) => !x.shape && x.draw.every((d) => !d.shape && d.s === 0 && d.pull === 0 && d.aim === -1);
+    const noRecoil = (x) => x.kicks === 0 && x.recoilPeak === 0;
+    const noImpact = (x) => x.stops === 0 && x.stopped === 0 && x.sparks === 0 && x.pushed === off.pushed;
+    if (!(noStage(off) && noRecoil(off) && noImpact(off) && off.shake === 0 && noStage(offS) && noRecoil(offR) && noImpact(offI))) errors.push(`PBI-26b OFF の層の見た目・止まりが残る off ${fmt(off)} | S ${fmt(offS)} | R ${fmt(offR)} | I ${fmt(offI)}`);
+    if (noStage(offR) || noImpact(offS) || noRecoil(offI)) errors.push(`PBI-26b 1 層だけ OFF で他の層も消える S ${fmt(offS)} | R ${fmt(offR)} | I ${fmt(offI)}`);
+    console.log(`smoke: PBI-26b bow 390px far(70t@9.5m) ${fmt(on)} flew=${on.flew}m | near(2t@3m) ${fmt(onNear)} flew=${onNear.flew}m | all OFF far ${fmt(off)} near ${fmt(offNear)} | bowStage=0 ${fmt(offS)} | bowRecoil=0 ${fmt(offR)} | bowImpact=0 ${fmt(offI)} -> screenshots/smoke-bow-390-draw-{start,mid,mid2,full}-on.png, -release-on.png, -impact-far-on.png, -impact-near-on-near.png, -draw-*-off.png, -impact-far-off.png`);
   });
   // PBI-18b: 魔法連射の見た目（層 magicMotes / magicRecoil / magicImpact。魔法では既定 ON）。390px・固定クロック。上向き 5m の敵 1 体へ
   // 溜め 40 tick（途中の段）と 90 tick（溜め切り）でスクショ、離して最初の着弾の次の tick で止めてスクショ（火花・小ヒットストップ）。
@@ -3807,7 +3914,7 @@ try {
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
     const xg = groupDefs.find(([o]) => o === 'weaponExtraGroup');
     if (!wg || wg[2].length !== 10 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 10 件（hitStreak・spearCharge・greatswordCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
-    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw') errors.push(`PBI-18a/18b/26a 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw）が tuning から取れない ${JSON.stringify(groupDefs)}`);
+    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw,bowStage,bowRecoil,bowImpact') errors.push(`PBI-18a/18b/26a/26b 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw・bowStage・bowRecoil・bowImpact）が tuning から取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {
       await hp.click(`button[data-option="${opt}"]`);
       const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {

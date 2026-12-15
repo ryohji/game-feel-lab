@@ -508,7 +508,7 @@ export const MAGIC_RAPID = {
   layerOn: { magicCharge: true, magicMotes: true, magicRecoil: true, magicImpact: true } as Partial<Record<LayerId, boolean>>,
 };
 
-/** 弓（PBI-26a）の見た目（仮。見せ方・既定値は PBI-26b）: 細長い弓幹。引き絞りで色が変わる */
+/** 弓（PBI-26a）の見た目（仮の棒。層 bowStage ON の間は BOW_FX.stage の弓の形に替わる） */
 export const BOW = {
   color: 0x8b5a2b,
   length: 1.1,
@@ -550,9 +550,94 @@ export const BOW_SHOT = {
   arrowLength: 0.6,
   arrowThickness: 0.04,
   arrowColor: 0xf5f5f4,
-  layerDefaults: {} as Record<string, number>,
-  /** 弓を持っている時の層の既定: 引き絞り（bowDraw）は既定 ON */
-  layerOn: { bowDraw: true } as Partial<Record<LayerId, boolean>>,
+  /**
+   * 切替時に適用する調整値（PBI-26b。仮値）: 汎用の揺れ（cameraShake）は小さめにし、遠い着弾の重さは層 bowImpact の揺れで足す。
+   * ノックバックは層 bowImpact が距離で決めるので、汎用の初速は変えない（層 OFF で 26a と同じ押し方）。着弾は汎用ヒットストップの対象外（hit.charge）
+   */
+  layerDefaults: { shakeTrauma: 0.2 } as Record<string, number>,
+  /** 弓を持っている時の層の既定: 引き絞り（bowDraw）と見た目の 3 層（PBI-26b）は既定 ON */
+  layerOn: { bowDraw: true, bowStage: true, bowRecoil: true, bowImpact: true } as Partial<Record<LayerId, boolean>>,
+};
+
+/**
+ * 弓の見た目と手応え（PBI-26b。game/bowFx.ts）。層ごとに ON/OFF（OFF = 26a の素の挙動。矢の届く距離・速さ・ダメージ・hits は変わらない）。
+ * - 層 bowStage（溜め段階）: 仮の棒を弓の形に替え、溜めの割合 r で弦を引く（弓幹もしなる）。地面の照準線 2 本が spreadDeg から 0 へ収束し、長さは今放った時の届く距離。
+ *   r を stages 段に分けて色を変える（colors[段]。最後 = 溜め切り。照準は 1 本に重なって太くなる）。
+ * - 層 bowRecoil（放った瞬間の反動）: 弓を手元へ押し戻し、画面を揺らす（CameraShake.kick）。どちらも r で min〜max を補間。
+ * - 層 bowImpact（着弾の手応え）: 矢が飛んだ距離 nearDist〜farDist を 0..1 にし、ヒットストップ・ノックバック・揺れ・火花・輪を near〜far で補間。
+ */
+export const BOW_FX = {
+  stage: {
+    stages: 3,
+    /** 段 0..stages の色（弓・弦・矢・照準で共通） */
+    colors: [0x94a3b8, 0x38bdf8, 0xfb923c, 0xfef08a],
+    /** 段の境目の比較の誤差よけ（r × stages の丸め） */
+    epsilon: 1e-6,
+    /** 弓幹: 片側の長さ（m）・節の数・太さ（m）・握りの位置（m。回転軸から前へ） */
+    half: 0.85,
+    limbSegments: 8,
+    limbWidth: 0.09,
+    grip: 1.2,
+    /** 弓幹の先が手元へ反る量（m）と、溜め切りで増える量・片側の長さが縮む割合 */
+    curve: 0.22,
+    curvePull: 0.22,
+    halfShrink: 0.18,
+    /** 弦の太さ（m）・溜め切りで引く距離（m） */
+    stringWidth: 0.04,
+    pull: 0.6,
+    /** つがえた矢の長さ・太さ（m） */
+    arrowLength: 0.95,
+    arrowWidth: 0.06,
+    /** 照準線: 溜め 0 の開き（度。左右それぞれ）・太さ（m）・溜め切りの太さ（m）・地面からの高さ（m）・濃さ・溜め切りの濃さ */
+    spreadDeg: 24,
+    aimWidth: 0.06,
+    aimFullWidth: 0.12,
+    aimHeight: 0.03,
+    aimAlpha: 0.55,
+    aimFullAlpha: 0.9,
+  },
+  recoil: {
+    /** 押し戻す距離（m。溜め 0 / 溜め切り）と戻るまでの秒数（線形） */
+    distanceMin: 0.12,
+    distanceMax: 0.5,
+    returnTime: 0.2,
+    /** 揺れのトラウマ加算（溜め 0 / 溜め切り）・上限・減衰（1/s） */
+    shakeKickMin: 0.15,
+    shakeKickMax: 0.5,
+    shakeMax: 0.6,
+    shakeDecayPerSec: 4,
+  },
+  impact: {
+    /** 矢が飛んだ距離（m）: nearDist 以下 = near の値、farDist 以上 = far の値 */
+    nearDist: 4,
+    farDist: 9,
+    /** ヒットストップ（step） */
+    stopNear: 2,
+    stopFar: 10,
+    /** ノックバックの初速（m/s）・最大移動距離（m）。向きは矢の飛ぶ向き。hitStreak の倍率は初速に掛かる */
+    pushSpeedNear: 6,
+    pushSpeedFar: 28,
+    pushDistNear: 1,
+    pushDistFar: 2.5,
+    /** 揺れのトラウマ加算・上限・減衰（1/s） */
+    shakeKickNear: 0,
+    shakeKickFar: 0.6,
+    shakeMax: 0.7,
+    shakeDecayPerSec: 3,
+    /** 火花の数・色 */
+    sparkNear: 6,
+    sparkFar: 28,
+    sparkColor: 0xfef08a,
+    /** 着弾点の輪（カメラ向き）: 広がり切りの半径（m）・広がり始めの割合・太さの割合・出ている秒数・濃さ・色・分割数 */
+    ringNear: 0.5,
+    ringFar: 1.7,
+    ringStart: 0.35,
+    ringThickness: 0.16,
+    ringTime: 0.3,
+    ringAlpha: 0.95,
+    ringColor: 0xfffbeb,
+    ringSegments: 40,
+  },
 };
 
 /**
@@ -938,6 +1023,12 @@ export const LAYERS = [
   { id: 'magicImpact', label: '魔法 着弾の手応え', defaultOn: false },
   /** 弓の引き絞り（PBI-26a。BOW_SHOT）: 押し続けで引き絞り、溜めで矢の届く距離・速さ・ダメージが伸びる。弓だけ。全体の既定は OFF、弓に切り替えると ON。OFF = 溜めなしの即射 */
   { id: 'bowDraw', label: '弓 引き絞り', defaultOn: false },
+  /** 弓の溜め段階（PBI-26b。BOW_FX.stage）: 弓の形と弦の張り・照準線の収束・段ごとの色。弓だけ。弓に切り替えると ON。OFF = 26a（仮の棒のまま） */
+  { id: 'bowStage', label: '弓 溜め段階', defaultOn: false },
+  /** 弓の反動（PBI-26b。BOW_FX.recoil）: 放った瞬間に弓が手元へ下がり、画面が揺れる（溜めるほど大きい）。弓だけ。OFF = 26a */
+  { id: 'bowRecoil', label: '弓 発射反動', defaultOn: false },
+  /** 弓の着弾の手応え（PBI-26b。BOW_FX.impact）: 遠くへ当てるほど大きいヒットストップ・ノックバック・揺れ・火花と輪。弓だけ。OFF = 26a */
+  { id: 'bowImpact', label: '弓 着弾の手応え', defaultOn: false },
 ] as const;
 
 /**
@@ -1407,7 +1498,7 @@ export const LAYER_PANEL = {
     /** PBI-18a: 武器系が 13 件で 960x540 の列に収まらないので、鞭・魔法の固有の層を別の列へ（並びは 層列 → 武器系 → 武器固有 → 防御系） */
     {
       option: 'weaponExtraGroup', panel: 'layersWeaponExtra',
-      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw'] as readonly string[],
+      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
     {

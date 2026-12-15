@@ -42,6 +42,7 @@ import { GreatswordChargeFx } from './game/greatswordChargeFx';
 import { MagicRapid } from './game/magicRapid';
 import { BowShot } from './game/bowShot';
 import { MagicFx } from './game/magicFx';
+import { BowFx } from './game/bowFx';
 import { onHit } from './engine/events';
 
 const app = document.getElementById('app')!;
@@ -237,6 +238,10 @@ const shake = new CameraShake(camera);
 // 魔法連射の見た目（PBI-18b。層 magicMotes / magicRecoil / magicImpact）: 溜め段階の光の粒・発射反動・着弾の小ヒットストップと火花
 const magicFx = new MagicFx(scene, magic, player, shake, (steps) => hitStop.add(steps));
 Object.assign(window, { __magicFx: magicFx });
+// 弓の見た目と手応え（PBI-26b。層 bowStage / bowRecoil / bowImpact）: 弦の張りと照準の収束・反動・距離で大きくなる着弾
+const bowFx = new BowFx(scene, camera, bow, player, shake, (steps) => hitStop.add(steps),
+  (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed * reaction.knockbackScale(player.id), maxDist));
+Object.assign(window, { __bowFx: bowFx });
 // --- 層4: カメラアングル（前半）ヒット時の微ズーム（cameraAngle 層が ON のときだけ） ---
 const zoom = new CameraZoom(camera);
 // --- 層4: カメラアングル（後半）俯瞰 / 寄りの視点切替（cameraAngle 層が ON のときだけ。OFF で S011 の視点へ即戻す） ---
@@ -474,6 +479,7 @@ const loop = startLoop({
     whipTether.update(realDt, (combat.bindTarget ?? combat.heldTarget)?.root ?? null, debug.freezeFx, combat.holdState);
     whipFx.hideBody(whipTether.active && WHIP_VISUAL.hideBodyWhileTethered); // PBI-17b4: 線を張っている間は本体を隠す
     whipHoldMark.update(combat.heldTarget?.root ?? null, combat.holdState);
+    bowFx.update(realDt, debug.freezeFx); // whipFx（仮の武器メッシュの表示を毎フレーム決める）より後
     trail.update(realDt, debug.freezeFx);
     debug.trail = trail.active;
     twinTrail.update(realDt, debug.freezeFx);
