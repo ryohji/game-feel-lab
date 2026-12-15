@@ -201,6 +201,11 @@ input.setJumpEnabled(() => jump.on);
 /** 跳べるか: 攻撃中・被弾中・防御中（判定待ち含む）・突撃中は跳べない */
 const canJump = (): boolean => !combat.isSwinging && !hurt.stunned && !defense.busy && !spearCharge.charging && !greatswordCharge.charging;
 Object.assign(window, { __jump: jump });
+/** 層 jumpBuffer（PBI-10a2）: 覚えたジャンプと、空中で押してまだ poll されていない押しを捨てる（武器切替・層 OFF・リセット・blur） */
+const forgetJump = (): void => { jump.forget(); if (jump.airborne) input.dropJump(); };
+window.addEventListener('blur', forgetJump);
+onWeaponChange(forgetJump);
+layers.subscribe((id, on) => { if (id === 'jumpBuffer' && !on) forgetJump(); });
 // 層 justEvade（PBI-42）: 回避の無敵（見た目より長い）・すり抜け・ジャスト回避（スロー + 残像）。OFF = 41b の回避のみ
 const justEvade = new JustEvade(scene, playerBody, () => player.position, () => tick);
 let lastEvades = 0;
@@ -320,7 +325,7 @@ const onOff = (on: boolean): string => (on ? URL_SHARE.on : URL_SHARE.off);
 createLayerPanel(app, [{
   id: 'enemyAI',
   label: () => (ai.enabled ? ENEMY_AI.labels.on : ENEMY_AI.labels.off),
-  onClick: () => { ai.toggle(); if (!ai.enabled) { playerHitFlash.clear(); hurt.reset(); justEvade.reset(); guardBounce.reset(); parry.reset(); chargeCounter.reset(); guardFx.clear(); } },
+  onClick: () => { ai.toggle(); if (!ai.enabled) { playerHitFlash.clear(); hurt.reset(); justEvade.reset(); guardBounce.reset(); parry.reset(); chargeCounter.reset(); guardFx.clear(); forgetJump(); } },
   value: () => onOff(ai.enabled),
 }, ...hitFeedbackParts.ids().map((p) => ({
   id: p,
@@ -374,6 +379,7 @@ createLayerPanel(app, [{
   value: () => onOff(reaction.staggerOn),
 }], [{ id: WEAPON.urlKey, value: () => currentWeapon().id, onClick: () => { cycleWeapon(); } },
   { id: CAMERA_VIEW.urlKey, value: () => view.mode, onClick: () => view.toggle() }]);
+app.querySelector('[data-option="tuningReset"]')?.addEventListener('click', forgetJump);
 // ボトムシート（スマホ幅の調整値）展開中は左下の hits 表示をシートの上へ
 const sheet = app.querySelector<HTMLElement>('[data-tuning="body"]');
 if (sheet) hud.avoid(sheet);

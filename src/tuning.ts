@@ -1209,6 +1209,8 @@ export const LAYERS = [
   { id: 'jump', label: 'ジャンプ', defaultOn: false },
   /** 可変ジャンプ（PBI-10a1。JUMP.shortHeight）: 上昇中に離すと低く終わる（押した長さで高さが変わる）。層 jump も ON の時だけ効く。OFF = 押す長さによらず同じ高さ */
   { id: 'jumpVariable', label: '可変ジャンプ', defaultOn: false },
+  /** ジャンプの先行入力（PBI-10a2。JUMP.bufferTime）: 着地の少し前に押したジャンプを覚えておき、着地した tick に跳ぶ。層 jump も ON の時だけ効く。OFF = 空中の押しは捨てる */
+  { id: 'jumpBuffer', label: 'ジャンプ 先行入力', defaultOn: false },
 ] as const;
 
 /**
@@ -1681,10 +1683,10 @@ export const LAYER_PANEL = {
       layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
-    /** PBI-10a1: ジャンプの 2 層もここ（列は増やさない） */
+    /** PBI-10a1: ジャンプの層もここ（列は増やさない。PBI-10a2 で jumpBuffer を追加） */
     {
       option: 'defenseGroup', panel: 'layersDefense',
-      layers: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx', 'jump', 'jumpVariable'] as readonly string[],
+      layers: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx', 'jump', 'jumpVariable', 'jumpBuffer'] as readonly string[],
       labels: { open: '防御・移動 ▲', closed: '防御・移動 ▼' }, defaultOpen: false,
     },
     /** PBI-27c: 武器固有が 14 件で 960x540 の列に収まらないので、レーザーの層を別の列へ（既存の列の位置を変えないよう最後）。PBI-66: 爆発の 4 層もここに集める */
@@ -2114,6 +2116,11 @@ export const JUMP = {
   shortHeight: 0.5,
   /** 離してから頂点までに上がる高さの下限 (m)。shortHeight が 1 tick で上がる高さ以下の時に、離した後の重力が無限にならないように */
   minReleaseRise: 0.01,
+  /**
+   * 先行入力の猶予 (s。層 jumpBuffer ON)。着地のこの秒数前までに空中で押したジャンプは、着地した tick に跳ぶ（tick 整数に切り上げ。既定 6 tick）。
+   * 0 = 覚えない。スライダー jumpBufferTime
+   */
+  bufferTime: 0.1,
   /** 着地とみなす高さ (m)。浮動小数の誤差で着地が 1 tick 遅れないように */
   landEpsilon: 1e-6,
   /** 足元の影（空中だけ）: 半径は体の radiusScale 倍。fadeHeight (m) で minScale / minOpacity（倍率）まで縮む・薄まる */
@@ -2563,6 +2570,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'jumpHeight', label: 'ジャンプ 高さ(m)', target: JUMP, key: 'height', min: 0.2, max: 4, step: 0.05 },
   { id: 'jumpAirTime', label: 'ジャンプ 滞空(s)', target: JUMP, key: 'airTime', min: 0.2, max: 1.5, step: 0.05 },
   { id: 'jumpShort', label: 'ジャンプ 短押しの高さ(m)', target: JUMP, key: 'shortHeight', min: 0.1, max: 4, step: 0.05 },
+  { id: 'jumpBufferTime', label: 'ジャンプ 先行猶予(s)', target: JUMP, key: 'bufferTime', min: 0, max: 0.3, step: 0.01 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

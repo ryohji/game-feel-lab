@@ -93,6 +93,8 @@ export class Input {
 
   /** ジャンプ入力の有効/無効を設定する（PBI-10a1。層 jump） */
   setJumpEnabled(fn: () => boolean): void { this.jumpOn = fn; }
+  /** まだ poll されていないジャンプの押しを捨てる（PBI-10a2。ヒットストップ中は次の poll まで溜まる） */
+  dropJump(): void { this.jumpQueued = false; }
 
   /** ジャンプボタンを繋ぐ（押下=ジャンプ、押している間=押し続け） */
   bindJumpButton(el: HTMLElement): void {

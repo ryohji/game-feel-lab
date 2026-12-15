@@ -230,7 +230,7 @@ export class Defense {
 
 /** スマホの防御ボタン（右下）。層 defense ON の時だけ表示。ラベルは状態（防御/回避/ガード） */
 /** 秒を tick 整数へ（LOOP.fixedDt 単位で切り上げ。浮動小数の誤差 DEFENSE.tickEpsilon は許容） */
-function toTicks(sec: number): number {
+export function toTicks(sec: number): number {
   return Math.max(0, Math.ceil(sec / LOOP.fixedDt - D.tickEpsilon));
 }
 

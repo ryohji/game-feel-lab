@@ -3,12 +3,15 @@
 // - jumpVariable: 上昇中に離すと、頂点まで重力を強める（PBI-67）。頂点を過ぎたら普通の重力。強さは「1 tick で離すと最高点が JUMP.shortHeight になる」ように
 //   踏み切り時に調整値から決めるので、長く押すほど最高点は高く、着地は遅くなる（速さを一気に消さない）。
 // 踏み切り・着地は onJump / onLand（engine/events.ts）で知らせる（10a2 の着地スカッシュ・10b の煙が乗る）。
-// 空中では攻撃・防御の入力を捨てる（filter）。空中攻撃は PBI-19、コヨーテ・先行入力は PBI-10a2。
+// - jumpBuffer: 空中で押したジャンプを JUMP.bufferTime だけ覚え、着地した tick に踏み切る（PBI-10a2）。その tick は足が地面に着いた姿のまま、次の tick から上がる
+//   （着地の次の tick にぴったり押した時と同じ軌道）。着地前に離していたら 1 tick の短押しと同じ高さ。
+// 空中では攻撃・防御の入力を捨てる（filter）。空中攻撃は PBI-19、コヨーテは PBI-10a3。
 import * as THREE from 'three';
 import { JUMP as J, LOOP, MOBILE_PANEL, PLAYER } from '../tuning';
 import { layers } from '../engine/layers';
 import { events } from '../engine/events';
 import type { InputState } from '../engine/input';
+import { toTicks } from './defense';
 import type { Player } from './player';
 
 export class Jump {
@@ -25,6 +28,11 @@ export class Jump {
   private releaseGravity = 0;
   /** 上昇中に離したか（押し直しても戻らない） */
   private released = false;
+  /** 覚えているジャンプの押し（層 jumpBuffer）。age = 押してからの tick、tapped = 押した後に離したか。null = なし */
+  private buffered: { age: number; tapped: boolean } | null = null;
+  /** 覚えた押しで踏み切ったジャンプか / それを最初に上がる tick までに離していたか（その後に押し直しても短押し） */
+  private fromBuffer = false;
+  private tapped = false;
   /** 足元の影（空中だけ出す。着地点の目安） */
   private readonly shadow: THREE.Mesh;
 
@@ -37,7 +45,7 @@ export class Jump {
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.visible = false;
     scene.add(this.shadow);
-    layers.subscribe((id, on) => { if (id === 'jump' && !on) this.reset(); });
+    layers.subscribe((id, on) => { if (on) return; if (id === 'jump') this.reset(); else if (id === 'jumpBuffer') this.forget(); });
   }
 
   get on(): boolean {
@@ -61,9 +69,12 @@ export class Jump {
     if (!this.airborne) {
       if (!s.jumpPressed || !canStart) return;
       this.takeOff();
+    } else {
+      this.remember(s, canStart);
     }
     // 最短の押し = 1 tick（踏み切りの tick は必ず押している扱い）
-    if (this.airTicks > 0 && !s.jumpHeld && this.vy > 0) this.released = true;
+    if (this.airTicks === 0) this.tapped ||= this.fromBuffer && !s.jumpHeld;
+    else if ((!s.jumpHeld || this.tapped) && this.vy > 0) this.released = true;
     // 等加速度の式どおりに進める（step の刻みで最高点・滞空がずれない）。離した後は、頂点が step の途中に来たらそこから普通の重力
     let y = this.height;
     let t = dt;
@@ -76,12 +87,32 @@ export class Jump {
     y = y + this.vy * t - (this.gravity * t * t) / 2;
     this.vy -= this.gravity * t;
     this.airTicks++;
-    if (this.vy < 0 && y <= J.landEpsilon) { this.land(); return; }
+    if (this.vy < 0 && y <= J.landEpsilon) {
+      const b = this.buffered;
+      this.land();
+      if (b) this.takeOff(b);
+      return;
+    }
     this.player.position.y = y;
     this.peak = Math.max(this.peak, y);
   }
 
-  private takeOff(): void {
+  /** 空中の押しを覚える・古くする。攻撃・被弾・防御中（!canStart）は覚えず、覚えていた分も消す */
+  private remember(s: InputState, canStart: boolean): void {
+    const window = layers.isOn('jumpBuffer') && canStart ? toTicks(J.bufferTime) : 0;
+    if (window === 0) { this.buffered = null; return; }
+    if (s.jumpPressed) this.buffered = { age: 0, tapped: false };
+    else if (this.buffered && ++this.buffered.age > window) this.buffered = null;
+    if (this.buffered && !s.jumpHeld) this.buffered.tapped = true;
+  }
+
+  /** 覚えたジャンプの押しを忘れる（層 OFF・武器切替・リセット・blur） */
+  forget(): void {
+    this.buffered = null;
+  }
+
+  /** 踏み切る。buffered = 覚えた押しで着地の tick に跳ぶ時 */
+  private takeOff(buffered: { tapped: boolean } | null = null): void {
     const t = Math.max(J.airTime, LOOP.fixedDt);
     this.vy = (4 * J.height) / t;
     this.gravity = (8 * J.height) / (t * t);
@@ -91,6 +122,8 @@ export class Jump {
     this.releaseGravity = Math.max(this.gravity, (v1 * v1) / (2 * Math.max(J.minReleaseRise, J.shortHeight - y1)));
     this.airborne = true;
     this.released = false;
+    this.fromBuffer = buffered !== null;
+    this.tapped = buffered?.tapped ?? false;
     this.peak = 0;
     this.airTicks = 0;
     this.jumps++;
@@ -119,6 +152,7 @@ export class Jump {
   /** 地上へ戻す（層 OFF は途中でも即。着地イベントは出さない） */
   reset(): void {
     this.airborne = false;
+    this.forget();
     this.vy = 0;
     this.player.position.y = 0;
   }

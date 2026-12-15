@@ -4727,10 +4727,98 @@ try {
       window.__smokeRaf(f);
     }), pressF));
     const tOff = await trace('', true);
-    const tOn = await trace('&jump=1&jumpVariable=1', false);
+    const tOn = await trace('&jump=1&jumpVariable=1&jumpBuffer=1', false);
     const diff = tOff.out.findIndex((v, i) => v !== tOn.out[i]);
     if (diff >= 0 || tOff.btn !== 'none' || tOn.btn === 'none' || tOff.jumps || tOn.jumps || !tOff.hits || !tOff.hurt) errors.push(`PBI-10a1 層 OFF（F 押下）/ ON（跳ばない）で挙動が変わる ${JSON.stringify({ diff, btn: [tOff.btn, tOn.btn], jumps: [tOff.jumps, tOn.jumps], hits: tOff.hits, hurt: tOff.hurt })}`);
     console.log(`smoke: PBI-10a1 空中 dx=${air.dx.toFixed(3)}m/${air.ticks}t 攻撃 ${air.sw} 防御 ${air.def} 着地後の攻撃 ${after} | 跳べた回数 ${no.join(' ')} | 空中で被弾 y=${hit?.y.toFixed(3)}m | OFF=ON(跳ばない) ${diff < 0 ? '一致' : `差 ${diff}`} 400t（hits ${tOff.hits} 被弾 ${tOff.hurt}）`);
+    // PBI-10a2: 層 jumpBuffer。1 回目のジャンプの着地の N tick 前に 2 回目を押す。猶予の内側（N ≤ 猶予）は着地と同じ tick に跳び、外側は跳ばない。離していたら短押しの高さ。押したまま着地しても 3 回目は跳ばない
+    // rel = 押してから離すまでの tick（null = 押したまま）。ev = 押した後、着地の 1 tick 前に起こすこと
+    const bufferedJump = (N, rel, ev = null, act = null) => jp.evaluate(({ N, rel, ev, act }) => new Promise((res) => {
+      const key = (type, code = 'KeyF', shiftKey = false) => window.dispatchEvent(new KeyboardEvent(type, { code, shiftKey }));
+      const click = (id) => document.querySelector(`[data-option="${id}"]`).click();
+      const toggle = (id) => { window.__layers.set(id, false); window.__layers.set(id, true); };
+      const hurt = () => { const P = window.__player.position; window.__hurt.hit({ x: P.x + 1, y: 0, z: P.z }, window.__gfl.tick); };
+      const does = { blur: () => window.dispatchEvent(new Event('blur')), 武器切替: () => key('keydown', 'KeyQ'), '層 OFF': () => toggle('jumpBuffer'), 'jump OFF': () => toggle('jump'), リセット: () => click('tuningReset'), 'AI OFF': () => { click('enemyAI'); click('enemyAI'); }, 被弾: hurt };
+      const j = window.__jump; const P = window.__player.position; const s = { jumps: j.jumps, lands: j.lands };
+      const LAND = 36; // 既定のジャンプの着地 tick
+      let n = 0; let land = 0; let land2 = 0; let jumpAt = 0; let peak = 0; const ys = [];
+      key('keydown');
+      const f = () => {
+        n++; ys.push(P.y);
+        if (!land && j.lands > s.lands) land = n;
+        if (!land2 && j.lands > s.lands + 1) land2 = n;
+        if (!jumpAt && j.jumps > s.jumps + 1) jumpAt = n;
+        if (land) peak = Math.max(peak, P.y);
+        if (n === 20) key('keyup'); // 頂点の後に離す（1 回目は可変でも最高点まで）
+        if (act === '被弾中' && n === LAND - 1 - N) hurt();
+        if (n === LAND - 1 - N) key('keydown');
+        if (rel !== null && n === LAND - 1 - N + rel) key('keyup');
+        if (ev && n === LAND - 2) does[ev]();
+        if (n < 200 && (j.airborne || n < (land2 || LAND) + 8)) { window.__smokeRaf(f); return; }
+        key('keyup'); key('keyup', 'KeyQ');
+        window.__smokeRaf(() => res({ land, jumpAt, land2, peak, jumps: j.jumps - s.jumps, ys: ys.join() }));
+      };
+      window.__smokeRaf(f);
+    }), { N, rel, ev, act });
+    const buf = [];
+    for (const [name, q, W] of [['既定 0.1s', '', 6], ['URL 0.05s', '&jumpBufferTime=0.05', 3]]) {
+      await jp.goto(url(`jump=1&jumpVariable=1&jumpBuffer=1${q}`));
+      for (const [how, rel, top] of [['押したまま', null, 1.2], ['着地前に離す', 0, 0.5]]) {
+        const out = [];
+        for (let N = 0; N <= W + 2; N++) {
+          const r = await bufferedJump(N, rel);
+          const inside = N <= W;
+          if (r.land !== 36 || r.jumpAt !== (inside ? 36 : 0) || r.jumps !== (inside ? 2 : 1) || Math.abs(r.peak - (inside ? top : 0)) > 2e-3) errors.push(`PBI-10a2 ${name} ${how} 着地の ${N}t 前の押しの結果が違う ${JSON.stringify({ ...r, ys: undefined })}`);
+          out.push(`${N}t前:${r.jumpAt ? `${r.jumpAt}t に跳ぶ ${r.peak.toFixed(3)}m` : '跳ばない'}`);
+        }
+        buf.push(`${name} ${how} ${out.join(' ')}`);
+      }
+    }
+    console.log(`smoke: PBI-10a2 着地(36t)の N tick 前の押し ${buf.join(' | ')}`);
+    // 層 OFF = 猶予 0（高さの列が tick ごとに同じ・2 回目は跳ばない）。覚えた押しは消える・攻撃/被弾/防御中の押しは覚えない
+    const runs = {};
+    for (const [name, q] of [['OFF', ''], ['猶予 0', '&jumpBuffer=1&jumpBufferTime=0']]) {
+      await jp.goto(url(`jump=1&jumpVariable=1${q}`));
+      runs[name] = [];
+      for (const N of [0, 1, 6]) runs[name].push(await bufferedJump(N, null));
+    }
+    const sameOff = JSON.stringify(runs.OFF) === JSON.stringify(runs['猶予 0']);
+    if (!sameOff || runs.OFF.some((r) => r.jumps !== 1)) errors.push(`PBI-10a2 層 OFF と猶予 0 が違う、または跳ぶ ${JSON.stringify({ sameOff, jumps: runs.OFF.map((r) => r.jumps) })}`);
+    const gone = [];
+    for (const ev of [null, 'blur', '武器切替', '層 OFF', 'jump OFF', 'リセット', 'AI OFF', '被弾', '被弾中']) {
+      await jp.goto(url('jump=1&jumpBuffer=1&defense=1&playerHurt=1&enemyAI=0'));
+      const r = await bufferedJump(3, null, ev === '被弾中' ? null : ev, ev === '被弾中' ? ev : null);
+      if (r.jumps !== (ev ? 1 : 2)) errors.push(`PBI-10a2 ${ev ?? '何もしない'} で覚えた押しの扱いが違う ${JSON.stringify({ ...r, ys: undefined })}`);
+      gone.push(`${ev ?? '何もしない'} ${r.jumps - 1}`);
+    }
+    // 攻撃・防御の終わる 2 tick 前の押し（1 回目は終わる tick を測るだけ）。猶予を最大にしても、終わった後に跳ばない
+    const busyPress = (state, at) => jp.evaluate(({ state, at }) => new Promise((res) => {
+      const key = (type, code, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(type, { code, shiftKey }));
+      const j0 = window.__jump.jumps;
+      let n = 0; let end = 0; let was = false;
+      key('keydown', 'Space', state !== 'attack');
+      if (state !== 'guard') key('keyup', 'Space');
+      const f = () => {
+        n++;
+        const busy = window.__combat.isSwinging || window.__defense.busy;
+        if (was && !busy && !end) end = n;
+        was ||= busy;
+        if (n === 20) key('keyup', 'Space');
+        if (n === at) key('keydown', 'KeyF');
+        if (n < 300 && (!end || n < end + 25)) { window.__smokeRaf(f); return; }
+        key('keyup', 'KeyF');
+        window.__smokeRaf(() => res({ end, jumps: window.__jump.jumps - j0 }));
+      };
+      window.__smokeRaf(f);
+    }), { state, at });
+    await jp.goto(url('jump=1&jumpBuffer=1&jumpBufferTime=0.3&defense=1&enemyAI=0'));
+    for (const state of ['attack', 'guard', 'evade']) {
+      const { end } = await busyPress(state, 0);
+      const r = await busyPress(state, end - 3);
+      if (!end || r.end !== end || r.jumps) errors.push(`PBI-10a2 ${state} 中の押しを覚えている ${JSON.stringify({ end, r })}`);
+      gone.push(`${state}(${end}t で終わる) ${r.jumps}`);
+    }
+    console.log(`smoke: PBI-10a2 OFF=猶予 0 ${sameOff ? '一致' : '差'} | 2 回目のジャンプ ${gone.join(' ')}`);
     await jp.close();
     // ボタン: 防御ボタン・説明・HP・ボトムシートなど他の UI と重ならない。390px はタップの長さで高さが変わる
     const ui = [];
