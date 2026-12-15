@@ -167,6 +167,8 @@ export interface WeaponDef {
   holdMoves?: HoldMoves;
   /** 間合い詰め（PBI-39c。層 lunge）。値は tuning.ts の LUNGE（スライダーで直接書き換わる）。省略 = 詰めない */
   lunge?: LungeDef;
+  /** 魔法連射（PBI-18a）: 振らずに溜め→連射の小魔弾を撃つ（game/magicRapid.ts。値は MAGIC_RAPID）。省略 = 振る武器 */
+  rapidFire?: boolean;
 }
 
 /** 間合い詰めの武器ごとの値: distance = 1 回の最大距離(m)、speed = 速さ(m/s)、maxRange = 詰める対象になる敵との距離の上限(m) */

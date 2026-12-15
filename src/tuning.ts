@@ -445,6 +445,58 @@ export const WHIP_SWING = {
   layerOn: { whipVisual: true, holdMoves: true, whipHold: true } as Partial<Record<LayerId, boolean>>,
 };
 
+/** 魔法の杖（PBI-18a）の見た目（仮。見せ方・既定値は PBI-18b）: 細い柄 + 先端の玉。溜めで玉が光る */
+export const MAGIC = {
+  color: 0x6b5a8e,
+  length: 1.3,
+  width: 0.06,
+  thickness: 0.06,
+  handleOffset: 0.25,
+  height: 0.9,
+  head: { color: 0x7dd3fc, length: 0.22, width: 0.22, thickness: 0.22 },
+  charge: { chargeColor: 0xa78bfa, fullColor: 0xf0abfc, emissiveMax: 1, grow: 0.6 },
+};
+
+/**
+ * 魔法連射（PBI-18a。新武器の判定・動き。層 magicCharge）: 押し続けで溜め（chargeTime 秒で溜め切り）、離すと小魔弾を撃ち続ける。
+ * 溜めの割合 r（0..1）→ 弾数 = round(minBolts + (maxBolts − minBolts) × r)、連射時間（1 発目から最後の発まで）= minBurst + (maxBurst − minBurst) × r、
+ * 間隔 = 連射時間 / (弾数 − 1)。弾は撃った瞬間の向き（player.facing）へ speed m/s で range m まで飛び、最初に hitRadius 以内に入った敵 1 体に当たって消える。
+ * 着弾ごとにヒット数・hit イベント（hitStreak・コンボ）に数える。層 OFF = 1 押し 1 発（offBolts 発・溜めなし）。
+ * スライダー magicChargeTime / magicMinBolts / magicMaxBolts / magicMinBurst / magicMaxBurst / magicBoltSpeed / magicBoltRange（URL も同じ id）
+ */
+export const MAGIC_RAPID = {
+  /** 溜め切りまでの秒数 */
+  chargeTime: 1.2,
+  /** 溜め 0（すぐ離す）と溜め切りの弾数 */
+  minBolts: 2,
+  maxBolts: 12,
+  /** 溜め 0 と溜め切りの連射時間（秒。1 発目から最後の発まで） */
+  minBurst: 0.15,
+  maxBurst: 1.5,
+  /** 層 OFF の 1 押しの弾数 */
+  offBolts: 1,
+  /** 撃ち終わり後の硬直（秒） */
+  recovery: 0.15,
+  /** 発射時刻の比較の誤差よけ（秒。step の積算の丸め誤差で 1 step 遅れないように） */
+  timeEpsilon: 1e-6,
+  /** 弾の速さ（m/s）・届く距離（m）・当たる半径（m。弾と敵の中心の水平距離） */
+  speed: 16,
+  range: 9,
+  hitRadius: 0.6,
+  /** 弾の出る位置: プレイヤー中心から向きへ forward m・高さ height m */
+  forward: 0.6,
+  height: 0.9,
+  damage: 1,
+  /** 弾の見た目（仮）: 球の半径・色・分割数 */
+  boltRadius: 0.12,
+  boltColor: 0xc4b5fd,
+  boltSegments: 8,
+  /** 切替時に適用する調整値（PBI-18b で決める。今は空 = tuning.ts の初期値） */
+  layerDefaults: {} as Record<string, number>,
+  /** 魔法を持っている時の層の既定: 溜め連射（magicCharge）は既定 ON */
+  layerOn: { magicCharge: true } as Partial<Record<LayerId, boolean>>,
+};
+
 /**
  * 鞭の拘束・引き寄せ（PBI-17b1。層 holdMoves の鞭の長押し。短押し = WHIP_SWING の払い。しきい値は HOLD_MOVES.threshold と共用）。
  * 向きへまっすぐ打ち出す細い線（hitShape 'line'）で、範囲に入った敵のうち一番近い 1 体だけを絡め取り、
@@ -763,6 +815,8 @@ export const LAYERS = [
   { id: 'whipVisual', label: '鞭 しなりの見た目', defaultOn: false },
   /** 鞭の拘束・固定（PBI-17b2）: 拘束で絡め取った敵を引き寄せ後も WHIP_HOLD.duration 秒その場に固定（敵 AI・ノックバックで動かない）。拘束中は輪が脈打ち、解放で輪がほどける（whipVisual の線の上）。鞭だけ。全体の既定は OFF、鞭に切り替えると ON。OFF = S029/17b3 */
   { id: 'whipHold', label: '鞭 拘束・固定', defaultOn: false },
+  /** 魔法の溜め連射（PBI-18a）: 押し続けで溜め、離すと溜め量に応じた弾数・連射時間で小魔弾を撃ち続ける（MAGIC_RAPID）。魔法だけ。全体の既定は OFF、魔法に切り替えると ON。OFF = 1 押し 1 発 */
+  { id: 'magicCharge', label: '魔法 溜め連射', defaultOn: false },
 ] as const;
 
 /**
@@ -1226,7 +1280,7 @@ export const LAYER_PANEL = {
   layerGroups: [
     {
       option: 'weaponGroup', panel: 'layersWeapon',
-      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge', 'greatswordCharge', 'whipVisual', 'whipHold'] as readonly string[],
+      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge', 'greatswordCharge', 'whipVisual', 'whipHold', 'magicCharge'] as readonly string[],
       labels: { open: '武器系 ▲', closed: '武器系 ▼' }, defaultOpen: false,
     },
     {
@@ -1897,6 +1951,13 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'whipTipGlow', label: '鞭 先端の光(不透明度)', target: WHIP_FX, key: 'tipAlpha', min: 0, max: 1, step: 0.05 },
   { id: 'whipTipSize', label: '鞭 先端の光の大きさ(m)', target: WHIP_FX, key: 'tipRadius', min: 0.05, max: 0.5, step: 0.01 },
   { id: 'whipTipTrailLife', label: '鞭 先端の残像(s)', target: WHIP_FX, key: 'trailLife', min: 0, max: 0.3, step: 0.01 },
+  { id: 'magicChargeTime', label: '魔法 溜め切り(s)', target: MAGIC_RAPID, key: 'chargeTime', min: 0.2, max: 3, step: 0.05 },
+  { id: 'magicMinBolts', label: '魔法 弾数(溜め0)', target: MAGIC_RAPID, key: 'minBolts', min: 1, max: 10, step: 1 },
+  { id: 'magicMaxBolts', label: '魔法 弾数(溜め切り)', target: MAGIC_RAPID, key: 'maxBolts', min: 1, max: 30, step: 1 },
+  { id: 'magicMinBurst', label: '魔法 連射時間(溜め0,s)', target: MAGIC_RAPID, key: 'minBurst', min: 0, max: 2, step: 0.05 },
+  { id: 'magicMaxBurst', label: '魔法 連射時間(溜め切り,s)', target: MAGIC_RAPID, key: 'maxBurst', min: 0, max: 4, step: 0.05 },
+  { id: 'magicBoltSpeed', label: '魔法 弾速(m/s)', target: MAGIC_RAPID, key: 'speed', min: 4, max: 40, step: 1 },
+  { id: 'magicBoltRange', label: '魔法 弾の届く距離(m)', target: MAGIC_RAPID, key: 'range', min: 2, max: 20, step: 0.5 },
   { id: 'whipCurveVisual', label: '鞭 曲がりの見た目(倍)', target: WHIP_VISUAL, key: 'curveVisualMul', min: 0, max: 2, step: 0.05 },
   { id: 'spearThrustRecovery', label: '槍 突きの硬直(s)', target: SPEAR_MOVES.thrust, key: 'recovery', min: 0, max: 0.6, step: 0.01 },
   { id: 'spearSweepRecovery', label: '槍 払いの硬直(s)', target: SPEAR_MOVES.sweep, key: 'recovery', min: 0, max: 0.8, step: 0.01 },

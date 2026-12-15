@@ -25,6 +25,8 @@
 // 向きを SOFT_AIM.strength の割合だけその敵へ回す（タップした敵なら真っすぐ）。選んだ敵は targetEnemy（間合い詰めの対象）。層 OFF = 39b/39c のまま（補正 0）。
 // 拘束（PBI-17b1。AttackStep.bind。鞭の長押し）: 判定に入った敵のうち一番近い 1 体だけに当て（1 振りで 1 体）、bind.duration 秒でプレイヤーの方へ
 // bind.distance m 引き寄せる（bind.stop より近くへは引かない）。hit は bind 付き（ノックバックしない）。引き寄せは振りが終わっても最後まで進める。
+// 魔法連射（PBI-18a。WeaponDef.rapidFire）: 振らずに MagicRapid（attachMagic で渡す）へ押下・押し続けを渡す。溜め・連射・硬直の間は isSwinging。
+// 着弾は registerExternalHit と同じくヒット数・hit イベント（hitStreak・コンボ）に数える（ダメージ倍率 damageScale 込み）。
 // motion.multiHit（二刀。PBI-16a）: 振りを count 拍に等分し、拍ごとに半径内の各敵へ 1 回ずつ当てる（フレームが拍を飛ばしても取りこぼさない）。
 import { currentWeapon } from '../weapons';
 import type { WeaponDef } from '../weapons';
@@ -36,6 +38,7 @@ import { angleDiff, chooseAimTarget, type AimScore } from './softAim';
 import type { ChainStepFeel } from '../weapons/types';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
+import type { MagicRapid } from './magicRapid';
 
 const TAU = Math.PI * 2;
 /** 鞭の見た目（仮）を置く距離の割合 */
@@ -165,8 +168,25 @@ export class Combat {
   /** 今（または直前）の振りが専用モーションに置き換わったか（smoke 用。PBI-40c） */
   motionOverridden = false;
   swingAim: () => Enemy | null = () => null;
+  /** 魔法連射（PBI-18a）。attachMagic で渡す。なければ魔法の押下は無視 */
+  magic: MagicRapid | null = null;
 
   constructor(private player: Player, private enemies: Enemy[]) {}
+
+  /** 魔法連射（PBI-18a）をつなぐ: 着弾をヒット数・hit イベントに、溜めを武器の玉の見た目に */
+  attachMagic(m: MagicRapid): void {
+    this.magic = m;
+    m.onBoltHit = (e) => {
+      this.startAngle = this.player.facing;
+      this.registerExternalHit(e, m.damage * this.damageScale(e.id));
+    };
+    m.onCharge = (r) => this.setChargeRatio(r);
+  }
+
+  /** 魔法連射の最中（溜め・連射・硬直）か */
+  private get magicBusy(): boolean {
+    return !!this.magic?.busy;
+  }
 
   /** 今の段の倍率なしのダメージ（smoke 用。パリィ反撃の倍率の確認。PBI-43） */
   get baseDamage(): number {
@@ -259,7 +279,7 @@ export class Combat {
 
   /** 振りの途中か硬直中（武器の見た目の差し替えを待つ） */
   get isSwinging(): boolean {
-    return this.pressing || this.lunging || this.charging || this.windupLeft > 0 || this.swinging || this.recoveryLeft > 0;
+    return this.pressing || this.lunging || this.charging || this.windupLeft > 0 || this.swinging || this.recoveryLeft > 0 || this.magicBusy;
   }
 
   /** 攻撃入力。振りの途中/硬直中は、連携のある武器なら先行入力として持つ（ない武器は無視） */
@@ -273,6 +293,19 @@ export class Combat {
     }
     this.aim(target);
     const w = currentWeapon();
+    if (w.rapidFire && this.magic) {
+      this.weapon = w;
+      this.step = null;
+      this.linkLeft = 0;
+      this.player.setWeaponModel(w.model);
+      this.startAngle = this.lockedFacing = this.player.facing;
+      this.player.swordPivot.visible = true;
+      this.player.swordPivot.rotation.y = this.startAngle;
+      const before = this.magic.fired;
+      this.magic.press();
+      if (this.magic.fired > before) this.swings++;
+      return;
+    }
     const hm = this.holdOf(w);
     if (hm) {
       const next = hm.tapChain && w === this.weapon && this.linkLeft > 0 && this.tapChainLast >= 0 ? this.tapChainLast + 1 : 0;
@@ -287,6 +320,7 @@ export class Combat {
 
   /** 攻撃を途中で打ち切る（PBI-41b。防御へのキャンセル）。溜め・間合い詰め・振り・硬直・先行入力・連携の猶予・踏み込みをすべて止める */
   cancel(): void {
+    this.magic?.cancel();
     this.pressing = false;
     this.lunging = false;
     this.charging = false;
@@ -712,6 +746,17 @@ export class Combat {
     this.updatePull(dt);
     this.updateHold(dt);
     this.updateBodyTurn(dt);
+    if (this.magic && (this.magicBusy || this.magic.activeBolts > 0)) {
+      const wasBusy = this.magicBusy;
+      const wasCharging = this.magic.isCharging;
+      this.magic.update(dt, held);
+      if (wasCharging && !this.magic.isCharging) this.swings++;
+      if (this.magicBusy) {
+        this.player.swordPivot.rotation.y = this.startAngle = this.player.facing;
+        return;
+      }
+      if (wasBusy) this.player.swordPivot.visible = false;
+    }
     if (this.bufferLeft > 0) this.bufferLeft = Math.max(0, this.bufferLeft - dt);
     if (this.pressing) {
       this.updatePress(dt, held);

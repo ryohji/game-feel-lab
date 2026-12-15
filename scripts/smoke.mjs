@@ -1693,7 +1693,7 @@ try {
       await nudge(-1);
       const back = await S();
       const lap = [];
-      for (let i = 0; i < 6; i++) { // PBI-17a1: 鞭を足して 6 武器で一周
+      for (let i = 0; i < 7; i++) { // PBI-17a1: 鞭を足して 6 武器、PBI-18a: 魔法を足して 7 武器で一周
         const prevW = (await S()).w;
         await up.keyboard.press('KeyQ');
         await up.waitForFunction((x) => window.__gfl?.weapon !== x, prevW, { timeout: 3000 }).catch(() => {});
@@ -1783,7 +1783,8 @@ try {
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ');
-      await wp.keyboard.press('KeyQ'); // PBI-17a1: 二刀 → 鞭 → 剣
+      await wp.keyboard.press('KeyQ'); // PBI-17a1: 二刀 → 鞭
+      await wp.keyboard.press('KeyQ'); // PBI-18a: 鞭 → 魔法 → 剣
       const midLen = await wp.evaluate(() => window.__gfl.weaponLength);
       await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-pc.png') });
       await wp.waitForTimeout(700);
@@ -1806,7 +1807,8 @@ try {
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ');
-      await wp.keyboard.press('KeyQ'); // 大剣 → 槍 → ハンマー → 二刀 → 鞭 → 剣（PBI-17a1）
+      await wp.keyboard.press('KeyQ'); // 大剣 → 槍 → ハンマー → 二刀 → 鞭（PBI-17a1）
+      await wp.keyboard.press('KeyQ'); // 鞭 → 魔法 → 剣（PBI-18a）
       await wp.waitForTimeout(100);
       const w6 = await W();
       if (w5.id !== 'greatsword' || w5.kb !== kbUser || w5.hs !== 6) errors.push(`大剣へ切替でユーザー値が上書きされた/未変更値に既定が当たらない ${JSON.stringify(w5)}`);
@@ -2791,7 +2793,8 @@ try {
         await wp.goto(`${pathToFileURL(html).href}?weapon=twin`);
         await wp.waitForFunction(() => window.__gfl?.weapon === 'twin', null, { timeout: 3000 }).catch(() => {});
         await wp.keyboard.press('KeyQ');
-        await wp.keyboard.press('KeyQ'); // PBI-17a1: 二刀 → 鞭 → 剣
+        await wp.keyboard.press('KeyQ'); // PBI-17a1: 二刀 → 鞭
+        await wp.keyboard.press('KeyQ'); // PBI-18a: 鞭 → 魔法 → 剣
         await wp.waitForTimeout(100);
         const back = await wp.evaluate(() => ({ w: window.__gfl.weapon, on: window.__layers.isOn('twinCombo'), q: window.__urlState.query() }));
         if (back.w !== 'sword' || back.on || back.q !== '') errors.push(`二刀から剣に戻すと twinCombo/URL が S013 に戻らない ${JSON.stringify(back)}`);
@@ -3321,10 +3324,10 @@ try {
     if (lay.scroll && lay.fade !== 'bottom') errors.push(`960x540 で層列がはみ出すのにスクロールの目印がない fade=${lay.fade}`);
     // PBI-52 (3) / PBI-54: 960x540 で武器系・防御系グループ（既定は閉じる）のどちらを開いても、開いたグループの層と右の層列の層が列のスクロールなしで全部見える
     const grp0 = await hp.evaluate(() => ({ parryShown: document.querySelector('button[data-layer="parry"]').style.display !== 'none', comboShown: document.querySelector('button[data-layer="comboChain"]').style.display !== 'none' }));
-    // PBI-56: 層リストは tuning の LAYER_PANEL.layerGroups（window.__layerGroups）から取る（武器系は hitStreak・spearCharge・greatswordCharge・whipVisual・whipHold を含め 12 件。PBI-46/47/17a2/17b2）
+    // PBI-56: 層リストは tuning の LAYER_PANEL.layerGroups（window.__layerGroups）から取る（武器系は hitStreak・spearCharge・greatswordCharge・whipVisual・whipHold・magicCharge を含め 13 件。PBI-46/47/17a2/17b2/18a）
     const groupDefs = await hp.evaluate(() => (window.__layerGroups ?? []).map((g) => [g.option, g.panel, [...g.layers]]));
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
-    if (!wg || wg[2].length !== 12 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge') || !wg[2].includes('whipVisual') || !wg[2].includes('whipHold')) errors.push(`PBI-56 武器系グループの層リストが tuning から 12 件（hitStreak・spearCharge・greatswordCharge・whipVisual・whipHold 含む）取れない ${JSON.stringify(groupDefs)}`);
+    if (!wg || wg[2].length !== 13 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge') || !wg[2].includes('whipVisual') || !wg[2].includes('whipHold') || !wg[2].includes('magicCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 13 件（hitStreak・spearCharge・greatswordCharge・whipVisual・whipHold・magicCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {
       await hp.click(`button[data-option="${opt}"]`);
       const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {

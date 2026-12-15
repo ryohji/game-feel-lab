@@ -38,6 +38,7 @@ import { WhipTether } from './game/whipTether';
 import { SpearCharge, GREATSWORD_MODE } from './game/spearCharge';
 import { SpearChargeFx } from './game/spearChargeFx';
 import { GreatswordChargeFx } from './game/greatswordChargeFx';
+import { MagicRapid } from './game/magicRapid';
 import { onHit } from './engine/events';
 
 const app = document.getElementById('app')!;
@@ -86,6 +87,10 @@ const player = new Player();
 scene.add(player.root);
 const enemies = spawnEnemies(scene, player.position);
 const combat = new Combat(player, enemies);
+// 魔法連射（PBI-18a。層 magicCharge）: 押し続けで溜め、離すと小魔弾を撃ち続ける。着弾は combat のヒット数・hit イベントに数える
+const magic = new MagicRapid(scene, player, enemies);
+combat.attachMagic(magic);
+Object.assign(window, { __magic: magic });
 const hud = createHud(app);
 
 // --- 敵タップで攻撃（PBI-39b。層 tapAttack）: 敵をタップ/クリックするとその敵へ向き直って振る。狙った敵は combat.targetEnemy ---
