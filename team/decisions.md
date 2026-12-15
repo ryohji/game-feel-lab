@@ -50,3 +50,4 @@
 - 2026-12-15 PO（S031）: 18b の layerDefaults（魔法で magicMotes/Recoil/Impact）・止め 2step/上限 10・粒の段 4 を既定に確定（オーナー実機の感想で見直す）。スライダーは PBI-18d（80k）で足す
 - 2026-12-15 PO（S031）: 17b4 の拘束印は別の層にせず whipHold の部品（不透明度スライダー 0=OFF）のまま確定（S030 知見: 効果層が最小限の伝え方を持つ）。1.0s で線が約 1m と短いのは引き寄せ（最短 1.2m）の結果なので仕様とする
 - 2026-12-15 PO（S031）: 弓 PBI-26 を 26a 仕組み（130k、18a の溜め・弾を流用）/26b 見た目・既定値（150k）に分割し、依存のある PBI-19 より上へ
+- 2026-12-15 Q-4/Q-5 解決（Dev-Engine, PBI-61）: 18b は keyup を hitShot の tick 送りより先に、playerHurt OFF ページを tick 送り（startsIn=0.800 固定）、damageNumbers texts の揺らぎは Math.random → 固定クロック時のみ DAMAGE_NUMBERS.fixedClockSeed でシード固定（texts ["12","17"]）。smoke 3 回連続 0 errors・数値行 128 行すべて一致
