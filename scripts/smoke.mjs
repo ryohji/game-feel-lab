@@ -1713,7 +1713,7 @@ try {
       await nudge(-1);
       const back = await S();
       const lap = [];
-      for (let i = 0; i < 7; i++) { // PBI-17a1: 鞭を足して 6 武器、PBI-18a: 魔法を足して 7 武器で一周
+      for (let i = 0; i < 8; i++) { // PBI-17a1: 鞭を足して 6 武器、PBI-18a: 魔法を足して 7 武器、PBI-26a: 弓を足して 8 武器で一周
         const prevW = (await S()).w;
         await up.keyboard.press('KeyQ');
         await up.waitForFunction((x) => window.__gfl?.weapon !== x, prevW, { timeout: 3000 }).catch(() => {});
@@ -1804,7 +1804,8 @@ try {
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ'); // PBI-17a1: 二刀 → 鞭
-      await wp.keyboard.press('KeyQ'); // PBI-18a: 鞭 → 魔法 → 剣
+      await wp.keyboard.press('KeyQ'); // PBI-18a: 鞭 → 魔法
+      await wp.keyboard.press('KeyQ'); // PBI-26a: 魔法 → 弓 → 剣
       const midLen = await wp.evaluate(() => window.__gfl.weaponLength);
       await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-pc.png') });
       await wp.waitForTimeout(700);
@@ -1828,7 +1829,8 @@ try {
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ');
       await wp.keyboard.press('KeyQ'); // 大剣 → 槍 → ハンマー → 二刀 → 鞭（PBI-17a1）
-      await wp.keyboard.press('KeyQ'); // 鞭 → 魔法 → 剣（PBI-18a）
+      await wp.keyboard.press('KeyQ'); // 鞭 → 魔法（PBI-18a）
+      await wp.keyboard.press('KeyQ'); // 魔法 → 弓 → 剣（PBI-26a）
       await wp.waitForTimeout(100);
       const w6 = await W();
       if (w5.id !== 'greatsword' || w5.kb !== kbUser || w5.hs !== 6) errors.push(`大剣へ切替でユーザー値が上書きされた/未変更値に既定が当たらない ${JSON.stringify(w5)}`);
@@ -2814,7 +2816,8 @@ try {
         await wp.waitForFunction(() => window.__gfl?.weapon === 'twin', null, { timeout: 3000 }).catch(() => {});
         await wp.keyboard.press('KeyQ');
         await wp.keyboard.press('KeyQ'); // PBI-17a1: 二刀 → 鞭
-        await wp.keyboard.press('KeyQ'); // PBI-18a: 鞭 → 魔法 → 剣
+        await wp.keyboard.press('KeyQ'); // PBI-18a: 鞭 → 魔法
+        await wp.keyboard.press('KeyQ'); // PBI-26a: 魔法 → 弓 → 剣
         await wp.waitForTimeout(100);
         const back = await wp.evaluate(() => ({ w: window.__gfl.weapon, on: window.__layers.isOn('twinCombo'), q: window.__urlState.query() }));
         if (back.w !== 'sword' || back.on || back.q !== '') errors.push(`二刀から剣に戻すと twinCombo/URL が S013 に戻らない ${JSON.stringify(back)}`);
@@ -3281,6 +3284,82 @@ try {
       await wp.close();
     }
   });
+  // PBI-26a: 弓（層 bowDraw。弓では既定 ON）。Q 7 回で弓。前方 dist m の敵 1 体へ、押し続け holdTicks tick → 離して 1 本放ち、
+  // 溜めの割合・届く距離・速さ・ダメージ・着弾数を出す。溜め切りで 10m 先に当たり、早離し（4 tick）は届かない。着弾の tick に hits・hitStreak の増分と HUD が一致するか。
+  // 層 OFF（URL bowDraw=0）= 押した瞬間に溜めなしの即射。既定 URL は weapon=bow のみ
+  T(async () => {
+    const { wp, W } = await weaponPage(true);
+    const run = async (dist, holdTicks) => {
+      const st = await wp.evaluate((dist) => {
+        if (window.__ai.enabled) window.__ai.toggle();
+        const p = window.__player.position;
+        window.__player.facing = 0;
+        window.__enemies.forEach((e, i) => {
+          if (i === 0) e.root.position.set(p.x + dist, e.root.position.y, p.z);
+          else e.root.position.set(p.x + 40 + i * 5, e.root.position.y, p.z + 40);
+        });
+        const g = window.__gfl;
+        const b = window.__bow;
+        const log = { bad: [], hsSum: 0 };
+        window.__bowLog = log;
+        let prev = { bh: b.hits, h: g.hits, hs: window.__hitStreak.count };
+        window.__smokeEach(() => {
+          if (window.__bowLog !== log) return false;
+          const now = { bh: b.hits, h: g.hits, hs: window.__hitStreak.count };
+          const k = now.bh - prev.bh;
+          const hud = document.querySelector('[data-ui="hud"]')?.textContent ?? '';
+          if (k > 0) log.hsSum += now.hs - prev.hs;
+          if (now.h - prev.h !== k || (k > 0 && now.hs - prev.hs !== k) || hud !== `hits: ${g.hits}`) log.bad.push({ tick: g.tick, k, dh: now.h - prev.h, hud });
+          prev = now;
+          return true;
+        });
+        return { f0: b.fired, bh0: b.hits, h0: g.hits, s0: g.swings };
+      }, dist);
+      await wp.keyboard.down('Space');
+      await wp.waitTicks(holdTicks);
+      const charge = await wp.evaluate(() => window.__gfl.charge);
+      await wp.keyboard.up('Space');
+      await wp.waitForFunction(() => !window.__bow.busy && window.__bow.activeBolts === 0, null, { timeout: 6000 }).catch(() => {});
+      return wp.evaluate(([st, charge]) => {
+        const b = window.__bow;
+        const g = window.__gfl;
+        const log = window.__bowLog;
+        window.__bowLog = null;
+        const s = b.lastShot ?? {};
+        return { layer: window.__layers.isOn('bowDraw'), charge: +charge.toFixed(3), ratio: +(s.ratio ?? -1).toFixed(3), range: +(s.range ?? 0).toFixed(2), speed: +(s.speed ?? 0).toFixed(1), dmg: s.damage, lastDmg: g.lastHitDamage,
+          fired: b.fired - st.f0, arrows: b.hits - st.bh0, hits: g.hits - st.h0, hs: log.hsSum, swings: g.swings - st.s0, bad: log.bad.slice(0, 3), hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', gh: g.hits };
+      }, [st, charge]);
+    };
+    const fmt = (x) => `r=${x.ratio} range=${x.range}m v=${x.speed} dmg=${x.dmg} fired=${x.fired} hits=${x.hits} HUD="${x.hud}"`;
+    const ok = (x) => x.fired === 1 && x.arrows === x.hits && x.hs === x.hits && x.bad.length === 0 && x.hud === `hits: ${x.gh}` && x.swings === 1;
+    try {
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1`);
+      await wp.waitForTimeout(300);
+      for (let i = 0; i < 7; i++) await wp.keyboard.press('KeyQ');
+      await wp.waitForTimeout(100);
+      const wk = await W();
+      if (wk.id !== 'bow' || !wk.label.includes('弓') || new URLSearchParams(wk.q).get('weapon') !== 'bow') errors.push(`PBI-26a Q 7 回で弓にならない ${JSON.stringify(wk)}`);
+      const full10 = await run(10, 70);
+      const early10 = await run(10, 4);
+      const early5 = await run(5, 4);
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1&weapon=bow&bowDraw=0`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'bow', null, { timeout: 3000 }).catch(() => {});
+      const off10 = await run(10, 70);
+      const off5 = await run(5, 70);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=bow`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'bow', null, { timeout: 3000 }).catch(() => {});
+      const defQ = await wp.evaluate(() => window.__urlState.query());
+      const all = [full10, early10, early5, off10, off5];
+      if (!all.every(ok)) errors.push(`PBI-26a 1 押し 1 本・着弾ごとに hits・hitStreak・HUD が一致しない ${JSON.stringify(all)}`);
+      if (!(full10.layer && full10.ratio === 1 && full10.charge === 1 && full10.hits === 1 && full10.lastDmg === full10.dmg)) errors.push(`PBI-26a 溜め切りで 10m 先の敵に当たらない ${fmt(full10)} lastDmg=${full10.lastDmg}`);
+      if (!(early10.hits === 0 && early10.ratio < 1 && early10.range < full10.range && early10.speed < full10.speed && early10.dmg < full10.dmg && early5.hits === 1)) errors.push(`PBI-26a 早離しが 10m に届く/近くに当たらない/溜めで伸びない early10 ${fmt(early10)} early5 ${fmt(early5)}`);
+      if (!(!off10.layer && off10.ratio === 0 && off10.charge === 0 && off10.hits === 0 && off5.hits === 1)) errors.push(`PBI-26a 層 bowDraw OFF で溜めなしの即射にならない off10 ${fmt(off10)} off5 ${fmt(off5)}`);
+      if (defQ !== 'weapon=bow') errors.push(`PBI-26a 既定 URL に触っていない値が出る q=${defQ}`);
+      console.log(`smoke: PBI-26a bow full(70t)@10m ${fmt(full10)} | early(4t)@10m ${fmt(early10)} | early(4t)@5m ${fmt(early5)} | bowDraw=0 @10m ${fmt(off10)} @5m ${fmt(off5)} | default q="${defQ}"`);
+    } finally {
+      await wp.close();
+    }
+  });
   // PBI-18b: 魔法連射の見た目（層 magicMotes / magicRecoil / magicImpact。魔法では既定 ON）。390px・固定クロック。上向き 5m の敵 1 体へ
   // 溜め 40 tick（途中の段）と 90 tick（溜め切り）でスクショ、離して最初の着弾の次の tick で止めてスクショ（火花・小ヒットストップ）。
   // 溜め段階ごとの粒の数・着弾のヒットストップ step・反動の押し戻し/揺れを出す。層ごとに OFF で着弾数・hits・HUD が全層 OFF（18a の素）と一致し、その層の数値が 0
@@ -3728,7 +3807,7 @@ try {
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
     const xg = groupDefs.find(([o]) => o === 'weaponExtraGroup');
     if (!wg || wg[2].length !== 10 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 10 件（hitStreak・spearCharge・greatswordCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
-    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact') errors.push(`PBI-18a/18b 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact）が tuning から取れない ${JSON.stringify(groupDefs)}`);
+    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw') errors.push(`PBI-18a/18b/26a 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw）が tuning から取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {
       await hp.click(`button[data-option="${opt}"]`);
       const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {
