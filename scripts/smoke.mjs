@@ -337,7 +337,8 @@ try {
   });
   // 敵 AI（PBI-13b）: 新しいページで AI ON → 予兆→攻撃でプレイヤーに被弾表示 → 層2 ON で予兆中に斬ると攻撃が潰れる
   T(async () => {
-    const ap = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    // PBI-62: 待ちを tick 送りに（旧: 実時間の待ちで、斬る瞬間に予兆中の敵が回ごとに変わった）
+    const ap = tickify(await browser.newPage({ viewport: { width: 960, height: 540 } }));
     ap.on('console', (m) => { if (m.type() === 'error') errors.push(`console(ai): ${m.text()}`); });
     ap.on('pageerror', (e) => errors.push(`pageerror(ai): ${e.message}`));
     await ap.goto(pathToFileURL(html).href);
@@ -4000,7 +4001,7 @@ try {
   // PBI-07b 層4 視点切替: OFF = S011 の姿勢。ON で俯瞰/寄りを切替（PC はキー V、スマホは画面ボタン）。
   // 各視点で落ち着いてから撮影し、プレイヤーと敵 6 体が画面内（NDC |x|,|y| ≤ 1）にあることを数値で確かめる。OFF で S011 の姿勢に完全に戻る。
   const checkViews = async (newPage, tag, touch) => {
-    const vp = await newPage();
+    const vp = tickify(await newPage()); // PBI-62: tick 送り（旧: 実時間の rAF ポーリングで、条件を満たしてから読むまでの tick 数がぶれ fov が揺れた）
     vp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(view ${tag}): ${m.text()}`); });
     vp.on('pageerror', (e) => errors.push(`pageerror(view ${tag}): ${e.message}`));
     await vp.goto(pathToFileURL(html).href);
@@ -4027,9 +4028,10 @@ try {
       const mode = await vp.evaluate(() => window.__cameraView.mode);
       if (mode !== want) errors.push(`${tag}: ${touch ? 'ボタン' : 'V キー'}で視点が ${want} にならない (${mode})`);
       // PBI-55c: 目標（target）は描画フレームで計算し直すので、切替直後は古い目標との差が小さいまま。2 フレーム進めてから落ち着きを待つ（並列の負荷で即 true になり寄る前に測っていた）
-      await vp.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await vp.waitTicks(2);
       const settled = await vp.waitForFunction(() => window.__cameraView.settle < 0.005, null, { timeout: 3000, polling: 'raf' }).then(() => true, () => false);
       if (!settled) errors.push(`${tag}: 視点 ${want} が落ち着かない`);
+      await vp.waitForTimeout(500); // PBI-62: 差が 0.005 を切った後の残りも詰めて、整定後の値を読む（旧: fov 69.97 / 69.98）
       // PBI-07c: 縦長の寄りは「剣の一回転斬りの円（SWING.radius）+ 内側 3 体」を収める（外側 3 体は画面外でよい）
       const r = await vp.evaluate(({ total }) => {
         const v = window.__cameraView;
