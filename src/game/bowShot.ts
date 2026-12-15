@@ -7,6 +7,7 @@ import { BOW_SHOT as B } from '../tuning';
 import { layers } from '../engine/layers';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
+import type { Flight } from './blastFx';
 
 const LAYER = 'bowDraw';
 
@@ -84,6 +85,11 @@ export class BowShot {
   /** 飛んでいる矢の数 */
   get activeBolts(): number {
     return this.arrows.length;
+  }
+
+  /** 飛んでいる矢（PBI-28b の予兆用。読むだけ） */
+  get flights(): Flight[] {
+    return this.arrows.map(({ x, z, dx, dz, traveled, range, speed }) => ({ x, z, dx, dz, traveled, range, speed, hitRadius: B.hitRadius }));
   }
 
   private ratio(): number {

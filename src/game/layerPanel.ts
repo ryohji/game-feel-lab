@@ -81,16 +81,30 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
       }
     }
   };
+  // スクロールの目印（PBI-33。PBI-28b でグループの列にも）: 続きがある側の端をフェードさせる。スクロール・リサイズ・開閉・武器切替で塗り直す
+  const fadeColumns = [list, ...groups.map((g) => g.col)];
+  const paintFade = (el: HTMLElement) => {
+    const more = el.scrollHeight - el.clientHeight;
+    const top = el.scrollTop > P.scrollEndSlackPx;
+    const bottom = more - el.scrollTop > P.scrollEndSlackPx;
+    el.dataset.fade = top && bottom ? 'both' : top ? 'top' : bottom ? 'bottom' : 'none';
+    const mask = top || bottom
+      ? `linear-gradient(to bottom, ${top ? 'transparent' : '#000'} 0, #000 ${top ? P.scrollFade : '0px'}, #000 calc(100% - ${bottom ? P.scrollFade : '0px'}), ${bottom ? 'transparent' : '#000'} 100%)`
+      : '';
+    el.style.maskImage = mask;
+    el.style.setProperty('-webkit-mask-image', mask);
+  };
+  for (const el of fadeColumns) el.addEventListener('scroll', () => paintFade(el), { passive: true });
   // PBI-64: 左の武器ボタンの横幅に掛かるほど左へ伸びたグループの列は、ボタンの上で止めて列内スクロールにする（掛からない列は従来の高さ）
   const weaponButton = parent.querySelector<HTMLElement>('button[data-option="weaponSwitch"]');
   const fitGroups = () => {
-    if (!weaponButton) return;
-    const w = weaponButton.getBoundingClientRect();
-    for (const { col } of groups) {
+    const w = weaponButton?.getBoundingClientRect();
+    if (w) for (const { col } of groups) {
       const c = col.getBoundingClientRect();
       const covers = c.left < w.right && c.right > w.left;
       col.style.maxHeight = covers ? `min(${P.listMaxHeight}, ${w.top - c.top}px - ${P.gap})` : P.listMaxHeight;
     }
+    fadeColumns.forEach(paintFade);
   };
   // スマホ幅だけ出す「層 ▲/▼」: 層・部品ボタン列を 1 タップで折りたたむ
   const mq = mobileQuery();
@@ -116,7 +130,6 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
       if (!g.open) for (const b of g.btns) b.style.display = 'none';
     }
     fitGroups();
-    paintFade();
   };
   for (const g of groups) g.toggle.addEventListener('click', () => { g.open = !g.open; paintButtons(); g.toggle.blur(); });
   layersToggle.addEventListener('click', () => { layersOpen = !layersOpen; paintButtons(); layersToggle.blur(); });
@@ -166,27 +179,13 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   cols.appendChild(list);
   box.appendChild(cols);
   placeColumns();
-  // スクロールの目印（PBI-33）: 続きがある側の端をフェードさせる。スクロール・リサイズ・開閉で塗り直す
-  const paintFade = () => {
-    const more = list.scrollHeight - list.clientHeight;
-    const top = list.scrollTop > P.scrollEndSlackPx;
-    const bottom = more - list.scrollTop > P.scrollEndSlackPx;
-    list.dataset.fade = top && bottom ? 'both' : top ? 'top' : bottom ? 'bottom' : 'none';
-    const mask = top || bottom
-      ? `linear-gradient(to bottom, ${top ? 'transparent' : '#000'} 0, #000 ${top ? P.scrollFade : '0px'}, #000 calc(100% - ${bottom ? P.scrollFade : '0px'}), ${bottom ? 'transparent' : '#000'} 100%)`
-      : '';
-    list.style.maskImage = mask;
-    list.style.setProperty('-webkit-mask-image', mask);
-  };
-  list.addEventListener('scroll', paintFade, { passive: true });
-  window.addEventListener('resize', () => { fitGroups(); paintFade(); });
+  window.addEventListener('resize', fitGroups);
   onWeaponChange(fitGroups); // 武器名の長さでボタンの幅が変わる（ボタンの表示は先に更新済み）
   // スライダー表示中は層・部品ボタンを隠し、パネルを右上に収める（右下の攻撃タップ領域を空ける）
   box.appendChild(createTuningSliders(currentQuery, (open) => { tuningOpen = open; paintButtons(); }));
   paintButtons();
   parent.appendChild(box);
-  fitGroups();
-  paintFade(); // DOM に載ってから寸法が決まる
+  fitGroups(); // DOM に載ってから寸法が決まる
 }
 
 const btnStyle = (): Partial<CSSStyleDeclaration> => ({

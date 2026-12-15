@@ -3292,6 +3292,8 @@ try {
   // 層 OFF は直撃 1 体だけ。スライダー 4 本の URL で値が変わる。剣は層 ON/OFF で同じ（毎 tick の hits・全敵の位置）
   // PBI-28a2: 爆風の遅れと外向きの押し（層 blastWave。既定 OFF）。同じ配置で、炸裂からの命中 tick（ヒットストップで止まった step を除く）が ceil(距離 / 速さ) の近い順、
   // 当たった後に動いた向きと「着弾点 → 敵」の内積（out）・「プレイヤー → 敵」の内積（pl）。速さ 0 = 同時で外向き、押し 0 = 遅れだけ、層 OFF = 同時でプレイヤーから離れる向き。待ちの途中の割り込み（mid）も見る
+  // PBI-28b: 爆発の見た目（層 blastTelegraph / blastVisual。既定 OFF）。同じ配置で、層 ON/OFF の毎 tick の hits・全敵の位置が同じ。予兆は弾の飛行中だけ出て着弾点と一致し、
+  // 輪の半径は毎 tick 爆風の front と同じ（遅れなしは blastRingSpeed）。12 連続の炸裂でも maxBursts 組まで、終われば全部消える。390px で予兆→炸裂→爆風を撮る
   T(async () => {
     const { wp } = await weaponPage(true);
     const run = async (q, holdTicks, mid = '') => {
@@ -3304,7 +3306,8 @@ try {
         const at = sword ? { 2: [1.4, 0], 3: [1.4, 1.5] } : { 0: [4, -2.5], 1: [4, 3.6], 2: [4, 0], 3: [4, 1.5] }; // 剣は届く距離に置く（__gfl.weapon は最初の tick まで剣のままなので URL で決める）
         window.__enemies.forEach((e, i) => { const [x, z] = at[i] ?? [40 + i * 5, 40]; e.root.position.set(p.x + x, e.root.position.y, p.z + z); });
         const g = window.__gfl; const c = window.__combat;
-        const log = { hits: [], bad: [], sig: [], t0: g.tick, burst: null };
+        const fx = window.__blastFx;
+        const log = { hits: [], bad: [], sig: [], t0: g.tick, burst: null, fx: [] };
         window.__blastLog = log;
         const reg = c.registerExternalHit.bind(c);
         c.registerExternalHit = (e, damage) => {
@@ -3314,7 +3317,8 @@ try {
           log.hits.push({ id: e.id, d, dmg: g.lastHitDamage, target: g.lastHitTarget, tick: g.tick, stop: g.stoppedSteps, x: r.x, z: r.z });
         };
         const h0 = g.hits;
-        window.__blast.onBurst = (b) => { log.burst = { tick: g.tick, stop: g.stoppedSteps, x: b.x, z: b.z, radius: b.radius, speed: b.speed, px: p.x, pz: p.z }; };
+        const burst0 = window.__blast.onBurst; // PBI-28b の見た目につながっている
+        window.__blast.onBurst = (b) => { burst0(b); log.burst = { tick: g.tick, stop: g.stoppedSteps, x: b.x, z: b.z, radius: b.radius, speed: b.speed, px: p.x, pz: p.z }; };
         log.dirs = () => log.hits.map((h) => {
           const b = log.burst; const e = window.__enemies.find((v) => v.id === h.id); if (!b || !e) return null;
           const unit = (x, z) => { const l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
@@ -3331,6 +3335,8 @@ try {
         window.__smokeEach(() => {
           const hud = document.querySelector('[data-ui="hud"]')?.textContent ?? '';
           if (hud !== `hits: ${g.hits}` || (g.weapon !== 'sword' && g.hits - h0 !== log.hits.length)) log.bad.push({ tick: g.tick, h: g.hits - h0, n: log.hits.length, hud });
+          const a = fx.active[0]; const m = fx.telegraphs[0];
+          if (a || m) log.fx.push({ mark: m ? [m.x, m.z] : null, ...fx.visible, stop: g.stoppedSteps, front: a?.front, wave: a?.burst.front, age: a?.age });
           if (!acted && log.burst && g.tick >= log.burst.tick + 2) { acted = true; acts[mid](); }
           log.sig.push(`${g.hits}:${window.__enemies.map((e) => e.root.position.toArray().map((v) => v.toFixed(4)).join()).join('|')}`);
           return true;
@@ -3344,7 +3350,7 @@ try {
         const log = window.__blastLog; const g = window.__gfl; const t = (id) => window.__tuning.get(id);
         const hits = [...log.hits].sort((a, b) => a.d - b.d);
         return { on: window.__layers.isOn('blast'), burst: log.burst, left: window.__blast.waves.length, weapon: g.weapon, dirs: log.dirs().filter(Boolean).sort((a, b) => a.d - b.d), hits, ticks: new Set(log.hits.map((h) => h.tick)).size, bad: log.bad.slice(0, 3), sig: log.sig.join(';'), gh: g.hits, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '',
-          blasts: window.__blast.count, base: g.weapon === 'bow' ? window.__bow.lastShot?.damage : window.__magic.damage, R: t('blastRadius'), P: t('blastPower'), E: t('blastEdge'), C: t('blastCurve'), q: window.__urlState.query() };
+          fx: log.fx, fxShown: window.__blastFx.shown, fxLeft: window.__blastFx.visible, blasts: window.__blast.count, base: g.weapon === 'bow' ? window.__bow.lastShot?.damage : window.__magic.damage, R: t('blastRadius'), P: t('blastPower'), E: t('blastEdge'), C: t('blastCurve'), q: window.__urlState.query() };
       });
     };
     const fmt = (x) => `base=${x.base} blasts=${x.blasts} [${x.hits.map((h) => `${h.id}${h.d < 0 ? '' : ` ${h.d.toFixed(2)}m`} dmg=${h.dmg}`).join(', ')}] hits=${x.gh} HUD="${x.hud}"`;
@@ -3398,6 +3404,44 @@ try {
       console.log(`smoke: PBI-28a2 blastWave magic ON ${fd(wv)} hits=${wv.gh} HUD="${wv.hud}" | OFF ${fd(mOn)} | bow(80t) ON ${fd(wBow)} | OFF ${fd(bOn)}`);
       console.log(`smoke: PBI-28a2 blastWave speed=0 ${fd(wNoDelay)} | push=0 ${fd(wNoPush)} | blast OFF same=${wOnly.sig === mOff.sig}`);
       console.log(`smoke: PBI-28a2 blastWave mid(+2t) hitStop10 ${fd(stop)} | weapon->${weapon.weapon} ${fd(weapon)} | waveOff ${fd(waveOff)} | blastOff ${fd(blastOff)} | gone ${fd(gone)}`);
+      // PBI-28b
+      const fq = '&blastTelegraph=1&blastVisual=1';
+      const fWave = await run(`${mq}&blastWave=1${fq}`, 2);
+      const fStill = await run(`${mq}${fq}&blastRingSpeed=30`, 2);
+      const fBow = await run(`&weapon=bow&blast=1&blastWave=1${fq}`, 80);
+      const fOnly = await run(`&weapon=magic&magicCharge=0${fq}`, 2);
+      const fxOk = (x, off, speed) => {
+        const marks = x.fx.filter((f) => f.mark); const bursts = x.fx.filter((f) => f.front !== undefined); const spread = bursts.filter((f) => f.front > 0 && f.front < x.burst.radius);
+        return x.sig === off.sig && x.fxShown === 1 && !x.fxLeft.cores && !x.fxLeft.rings && !x.fxLeft.marks && marks.length > 3 && marks.every((f) => f.front === undefined && Math.hypot(f.mark[0] - x.burst.x, f.mark[1] - x.burst.z) < 0.01)
+          && bursts[0].cores === 1 && bursts[0].rings === 0 && spread.length > 3 && spread.every((f) => Math.abs(f.front - (speed ? speed * f.age : f.wave)) < 1e-6) && Math.max(...bursts.map((f) => f.front)) === x.burst.radius;
+      };
+      const fxf = (x, off) => `same=${x.sig === off.sig} marks=${x.fx.filter((f) => f.mark).length}t bursts=${x.fx.filter((f) => f.front !== undefined).length}t front=[${x.fx.filter((f) => f.front > 0).slice(0, 4).map((f) => f.front.toFixed(2)).join()}..] left=${Object.values(x.fxLeft).join('/')}`;
+      if (!fxOk(fWave, wv) || !fxOk(fStill, mOn, 30) || !fxOk(fBow, wBow)) errors.push(`PBI-28b 見た目の層が挙動を変える/予兆が着弾点とずれる/輪が爆風と合わない/消え残る wave ${fxf(fWave, wv)} still ${fxf(fStill, mOn)} bow ${fxf(fBow, wBow)}`);
+      if (fOnly.sig !== mOff.sig || fOnly.fx.length || fOnly.fxShown) errors.push(`PBI-28b 層 blast OFF で見た目が出る/挙動が変わる ${fxf(fOnly, mOff)}`);
+      if (wv.fx.length || wv.fxShown) errors.push('PBI-28b 見た目の層 OFF で予兆・炸裂が出る');
+      await wp.setViewportSize({ width: 390, height: 844 });
+      await wp.goto(`${pathToFileURL(html).href}?softAim=0&hitReaction=1${mq}&blastWave=1${fq}`);
+      await wp.evaluate(() => {
+        if (window.__ai.enabled) window.__ai.toggle();
+        const p = window.__player.position; window.__player.facing = Math.PI / 2;
+        const at = [[-2.2, -4.5], [3.6, -4], [0, -4], [1.5, -4]];
+        window.__enemies.forEach((e, i) => { const [x, z] = at[i] ?? [40 + i * 5, 40]; e.root.position.set(p.x + x, e.root.position.y, p.z + z); });
+      });
+      await wp.keyboard.down('Space'); await wp.waitTicks(2); await wp.keyboard.up('Space');
+      for (const [name, cond] of [['telegraph', () => window.__blastFx.telegraphs[0]?.progress > 0.5], ['burst', () => window.__blastFx.visible.cores > 0], ['ring', () => window.__blastFx.active[0]?.front > 1.9]]) {
+        await wp.waitForFunction(cond, null, { timeout: 1500 });
+        await wp.screenshot({ path: resolve(root, `screenshots/smoke-blast-${name}-390.png`) });
+      }
+      const crowd = async (n) => wp.evaluate((n) => { for (let i = 0; i < n; i++) window.__blast.onBurst({ x: 0, z: -4, radius: 3, speed: 0, age: 0, front: 0 }); return window.__blastFx.active.length; }, n);
+      const seen = () => wp.evaluate(() => Object.values(window.__blastFx.visible).join('/'));
+      const cap = await crowd(12);
+      await wp.waitTicks(3); const during = await seen();
+      await wp.waitTicks(60); const after = await seen();
+      await crowd(3); await wp.waitTicks(3);
+      await wp.evaluate(() => window.__layers.set('blastVisual', false)); await wp.waitTicks(1);
+      const off = await seen();
+      if (cap !== 6 || during !== '6/6/0' || after !== '0/0/0' || off !== '0/0/0') errors.push(`PBI-28b 炸裂の上限・片付けがおかしい cap=${cap} during=${during} after=${after} off=${off}`);
+      console.log(`smoke: PBI-28b blastFx magic ${fxf(fWave, wv)} | no delay speed30 ${fxf(fStill, mOn)} | bow ${fxf(fBow, wBow)} | blast OFF ${fxf(fOnly, mOff)} | 12 bursts cap=${cap} during=${during} after=${after} layerOff=${off} -> screenshots/smoke-blast-{telegraph,burst,ring}-390.png`);
     } finally {
       await wp.close();
     }
@@ -4356,7 +4400,7 @@ try {
     const groupDefs = await hp.evaluate(() => (window.__layerGroups ?? []).map((g) => [g.option, g.panel, [...g.layers]]));
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
     const xg = groupDefs.find(([o]) => o === 'weaponExtraGroup');
-    if (!wg || wg[2].length !== 10 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 10 件（hitStreak・spearCharge・greatswordCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
+    if (!wg || wg[2].length !== 12 || !wg[2].includes('blastTelegraph') || !wg[2].includes('blastVisual') || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 12 件（hitStreak・spearCharge・greatswordCharge・blastTelegraph・blastVisual 含む）取れない ${JSON.stringify(groupDefs)}`);
     if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw,bowStage,bowRecoil,bowImpact,blast,blastWave') errors.push(`PBI-18a/18b/26a/26b/28a1/28a2 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw・bowStage・bowRecoil・bowImpact・blast・blastWave）が tuning から取れない ${JSON.stringify(groupDefs)}`);
     const lg = groupDefs.find(([o]) => o === 'laserGroup');
     if (!lg || lg[2].join() !== 'laserSweep,laserImpact,laserPulse,laserScorch') errors.push(`PBI-27c レーザーのグループ（laserSweep・laserImpact・laserPulse・laserScorch）が tuning から取れない ${JSON.stringify(groupDefs)}`);
@@ -4462,7 +4506,19 @@ try {
       }
       if (missed.length) errors.push(`PBI-64 960x540 全グループ全開で届かない層ボタンがある ${missed.join(',')}`);
       reach = `${ids.length - missed.length}/${ids.length}`;
-      await gp.evaluate(() => document.querySelectorAll('[data-panel]').forEach((c) => { c.scrollTop = 0; }));
+      // PBI-28b: 列ごとに、続きがある側の端だけフェードする（上端・中ほど・下端へ送って見る。はみ出さない列は none・mask なし）
+      const fades = await gp.evaluate(async () => {
+        const cols = [...document.querySelectorAll('[data-panel]')].filter((c) => c.dataset.fade); const out = Object.fromEntries(cols.map((c) => [c.dataset.panel, [c.scrollHeight - c.clientHeight]]));
+        for (const k of [0.5, 1, 0]) {
+          for (const c of cols) c.scrollTop = k * (c.scrollHeight - c.clientHeight);
+          await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+          for (const c of cols) out[c.dataset.panel].push(c.dataset.fade + (c.style.maskImage ? '' : '-'));
+        }
+        return out;
+      });
+      const fadeBad = Object.entries(fades).filter(([, [more, ...f]]) => f.join() !== (more > 4 ? 'both,top,bottom' : 'none-,none-,none-'));
+      if (fadeBad.length || Object.keys(fades).length !== groups.length + 1 || !Object.values(fades).some(([more]) => more > 4)) errors.push(`PBI-28b 960x540 全開で列の端のフェードが続きと合わない ${JSON.stringify(fades)}`);
+      console.log(`smoke: PBI-28b 960x540 laser 全開の列のフェード（はみ出し px, 中ほど, 下端, 上端） ${JSON.stringify(fades)}`);
       await gp.screenshot({ path: resolve(root, 'screenshots/smoke-panel-overlap-pc-540.png') });
     }
     console.log(`smoke: PBI-64 960x540 全グループ全開の武器ボタンの重なり率 ${out.join(' / ')}、スクロールして押せた層ボタン ${reach} -> screenshots/smoke-panel-overlap-pc-540.png`);

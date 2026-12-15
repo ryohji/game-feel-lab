@@ -534,6 +534,46 @@ export const BLAST = {
     /** 着弾点からこの距離（m）以内の敵は外向きが定まらないので、弾の来た向き（プレイヤー → 着弾点）へ押す */
     centerRadius: 0.3,
   },
+  /** 予兆（PBI-28b。層 blastTelegraph。blast も ON の時だけ）: 飛んでいる弾が着弾しそうな点の床に、爆風の半径の輪 + 着弾に向けて縮む輪。命中は遅らせない。スライダー blastMarkOpacity */
+  telegraph: {
+    /** 敵の攻撃予兆（橙）・爆風の輪（橙〜黄）と見分けるため青系にする */
+    color: 0x5eead4,
+    opacity: 0.7,
+    /** 外側の輪（爆風の届く範囲）と、縮む輪の太さ（m）・床からの高さ（m） */
+    edgeWidth: 0.07,
+    closingWidth: 0.18,
+    height: 0.025,
+    /** 着弾点がこの距離（m）以内の弾は 1 つにまとめる（連射で同じ敵を狙う時に輪が重ならない）。同時に出す数の上限 */
+    mergeDistance: 0.8,
+    maxMarks: 4,
+  },
+  /** 炸裂と爆風の輪（PBI-28b。層 blastVisual。blast も ON の時だけ）。時間はシミュレーションの秒（ヒットストップ中は止まる）。スライダー blastCoreRadius / blastRingWidth / blastRingSpeed */
+  visual: {
+    /** 炸裂の玉: 膨らみ切った半径（m）・出始めの大きさ（割合）・消えるまで（秒）・色・濃さ・高さ（m）・分割数 */
+    coreRadius: 0.9,
+    coreStart: 0.45,
+    coreTime: 0.13,
+    coreColor: 0xfff1b8,
+    coreOpacity: 0.85,
+    coreHeight: 0.9,
+    coreSegments: 16,
+    /** 破片の数と色（HitSparks を流用） */
+    sparkCount: 10,
+    sparkColor: 0xffb454,
+    /** 床の輪: 太さ（m）・色・濃さ・床からの高さ（m）・分割数 */
+    ringWidth: 0.4,
+    ringColor: 0xff9a3c,
+    ringOpacity: 0.9,
+    ringHeight: 0.035,
+    ringSegments: 48,
+    /** 遅れなし（層 blastWave OFF か blastSpeed = 0）の時に輪が広がる速さ（m/s）。遅れありの時は当たり側の BLAST.wave.speed に合わせ、この値は使わない */
+    ringSpeed: 18,
+    /** 端まで広がった輪が消えるまで（秒） */
+    ringFade: 0.12,
+    /** 同時に出す炸裂の上限（超えたら一番古いものを替える）と、新しい炸裂 1 回ごとに古いものへ掛ける濃さ */
+    maxBursts: 6,
+    crowdDim: 0.6,
+  },
 };
 
 /** 弓（PBI-26a）の見た目（仮の棒。層 bowStage ON の間は BOW_FX.stage の弓の形に替わる） */
@@ -1153,6 +1193,9 @@ export const LAYERS = [
   { id: 'blast', label: '魔法・弓 爆発', defaultOn: false },
   /** 爆風の伝わり方（PBI-28a2。BLAST.wave）: 爆風が着弾点から広がって遠い敵ほど遅れて届き、着弾点から外向きに押す。層 blast も ON の時だけ効く。既定は OFF（どの武器でも）。OFF = 28a1（同時・プレイヤーから離れる向き） */
   { id: 'blastWave', label: '爆発 爆風の広がり', defaultOn: false },
+  /** 爆発の見た目（PBI-28b。BLAST.telegraph / BLAST.visual）: 飛んでいる弾の着弾点の予兆、炸裂の玉と広がる輪。当たり・時刻は変えない。層 blast も ON の時だけ出る。既定は OFF */
+  { id: 'blastTelegraph', label: '爆発 予兆', defaultOn: false },
+  { id: 'blastVisual', label: '爆発 炸裂と輪', defaultOn: false },
   /** レーザーの薙ぎ払い（PBI-27a。LASER_SWEEP）: 押し続けで照射し、向きを変えるとビームが遅れて薙ぐ。レーザーだけ。全体の既定は OFF、レーザーに切り替えると ON。OFF = 単発の直線弾 */
   { id: 'laserSweep', label: 'レーザー 薙ぎ払い', defaultOn: false },
   /** レーザーの当たりの手応え（PBI-27b。LASER_FX.impact）: 当たりごとに小ヒットストップ（1 照射で上限あり）と火花。レーザーだけ。レーザーに切り替えると ON。OFF = 27a */
@@ -1622,8 +1665,9 @@ export const LAYER_PANEL = {
    */
   layerGroups: [
     {
+      // PBI-28b: 爆発の見た目 2 層もここ（武器固有は 12 件で 960x540 の列が一杯）
       option: 'weaponGroup', panel: 'layersWeapon',
-      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge', 'greatswordCharge'] as readonly string[],
+      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge', 'greatswordCharge', 'blastTelegraph', 'blastVisual'] as readonly string[],
       labels: { open: '武器系 ▲', closed: '武器系 ▼' }, defaultOpen: false,
     },
     /** PBI-18a: 武器系が 13 件で 960x540 の列に収まらないので、鞭・魔法の固有の層を別の列へ（並びは 層列 → 武器系 → 武器固有 → 防御系） */
@@ -2354,6 +2398,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'blastCurve', label: '爆発 減衰の曲げ(1=直線)', target: BLAST, key: 'curve', min: 0.5, max: 4, step: 0.1 },
   { id: 'blastSpeed', label: '爆風 速さ(m/s,0=遅れなし)', target: BLAST.wave, key: 'speed', min: 0, max: 40, step: 1 },
   { id: 'blastPush', label: '爆風 外への押し(倍,0=従来)', target: BLAST.wave, key: 'push', min: 0, max: 8, step: 0.5 },
+  { id: 'blastMarkOpacity', label: '爆発 予兆の濃さ', target: BLAST.telegraph, key: 'opacity', min: 0.1, max: 1, step: 0.05 },
+  { id: 'blastCoreRadius', label: '爆発 炸裂の玉(m)', target: BLAST.visual, key: 'coreRadius', min: 0.2, max: 3, step: 0.1 },
+  { id: 'blastRingWidth', label: '爆風 輪の太さ(m)', target: BLAST.visual, key: 'ringWidth', min: 0.05, max: 1.5, step: 0.05 },
+  { id: 'blastRingSpeed', label: '爆風 輪の速さ(遅れなし時)', target: BLAST.visual, key: 'ringSpeed', min: 4, max: 60, step: 1 },
   { id: 'bowImpactStop', label: '弓 遠い着弾の止め(step)', target: BOW_FX.impact, key: 'stopFar', min: 0, max: 20, step: 1 },
   { id: 'bowImpactPush', label: '弓 遠い着弾の押し(倍)', target: BOW_FX.impact, key: 'pushFarMul', min: 0, max: 3, step: 0.05 },
   { id: 'bowRecoilDist', label: '弓 溜め切りの反動の押し戻し(m)', target: BOW_FX.recoil, key: 'distanceMax', min: 0, max: 1, step: 0.02 },

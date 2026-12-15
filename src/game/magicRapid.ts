@@ -9,6 +9,7 @@ import { MAGIC_RAPID as M } from '../tuning';
 import { layers } from '../engine/layers';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
+import type { Flight } from './blastFx';
 import { angleDiff } from './softAim';
 
 const LAYER = 'magicCharge';
@@ -86,6 +87,11 @@ export class MagicRapid {
   /** 飛んでいる弾の数 */
   get activeBolts(): number {
     return this.bolts.length;
+  }
+
+  /** 飛んでいる弾（PBI-28b の予兆用。読むだけ） */
+  get flights(): Flight[] {
+    return this.bolts.map(({ x, z, dx, dz, traveled }) => ({ x, z, dx, dz, traveled, range: M.range, speed: M.speed, hitRadius: M.hitRadius }));
   }
 
   private ratio(): number {
