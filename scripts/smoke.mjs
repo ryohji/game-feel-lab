@@ -59,7 +59,33 @@ const rawLog = console.log;
 console.log = (...a) => { const buf = logStore.getStore(); if (buf) buf.push(a); else rawLog(...a); };
 const tasks = [];
 /** heavy = 長い節。先に流して並行の偏りを減らす */
-const T = (fn, heavy = false) => { tasks.push({ fn, heavy }); };
+const T = (fn, heavy = false) => { tasks.push({ fn, heavy, line: /smoke[^/]*\.mjs:(\d+)/.exec(new Error().stack.split('\n')[2])?.[1], ms: 0 }); };
+/**
+ * PBI-65: 末尾に出す合計。loads = goto/reload、shots = screenshot、ticks = tick 送り（fixedClock=1&smokeHold=1）の読み込みで進んだ __gfl.tick。
+ * 実時間で進むページの tick は回ごとに揺れるので数えない。tick は次の読み込み・閉じる直前に読む
+ */
+const totals = { loads: 0, shots: 0, ticks: 0 };
+const countPage = (p) => {
+  let held = false;
+  const flush = async () => { if (!held) return; held = false; totals.ticks += await p.evaluate(() => window.__gfl?.tick ?? 0).catch(() => 0); };
+  const load = (f) => async (...a) => { await flush(); totals.loads++; const r = await f(...a); held = /[?&]fixedClock=1/.test(p.url()) && /[?&]smokeHold=1/.test(p.url()); return r; };
+  p.goto = load(p.goto.bind(p));
+  p.reload = load(p.reload.bind(p));
+  const { screenshot, close } = p;
+  p.screenshot = (...a) => { totals.shots++; return screenshot.apply(p, a); };
+  p.close = async (...a) => { await flush(); return close.apply(p, a); };
+  return { p, flush };
+};
+// browser.newPage も内部で newContext → newPage を通るので、ここだけで全ページを数える
+const newContext0 = browser.newContext.bind(browser);
+browser.newContext = async (...o) => {
+  const c = await newContext0(...o);
+  const pages = [];
+  const { newPage, close } = c;
+  c.newPage = async (...a) => { const e = countPage(await newPage.apply(c, a)); pages.push(e); return e.p; };
+  c.close = async (...a) => { for (const e of pages) await e.flush(); return close.apply(c, a); };
+  return c;
+};
 let smokeRun = {};
 let smokeTicks = {};
 /**
@@ -109,7 +135,9 @@ const runTasks = async () => {
   await Promise.all([...Array(lanes)].map(async () => {
     while (next < order.length) {
       const i = order[next++];
+      const t0 = Date.now();
       await logStore.run(bufs[i], () => tasks[i].fn()).catch((e) => errors.push(`節 ${i} で例外: ${e?.stack || e}`));
+      tasks[i].ms = Date.now() - t0;
     }
   }));
   bufs.forEach((b) => b.forEach((a) => rawLog(...a)));
@@ -5502,12 +5530,21 @@ try {
   await browser.close();
 }
 
+// PBI-65: SMOKE_PROFILE=1 の時だけ、長い節の上位 10 件（番号・smoke.mjs の行・秒）を出す。数を変える時は SMOKE_PROFILE=20 など
+if (process.env.SMOKE_PROFILE) {
+  const n = Number(process.env.SMOKE_PROFILE) > 1 ? Number(process.env.SMOKE_PROFILE) : 10;
+  console.log(`smoke: profile 節 ${tasks.length} 件、合計 ${(tasks.reduce((a, t) => a + t.ms, 0) / 1000).toFixed(1)}s`);
+  tasks.map((t, i) => ({ ...t, i })).sort((a, b) => b.ms - a.ms).slice(0, n).forEach((t) => console.log(`smoke: profile ${(t.ms / 1000).toFixed(1)}s 節 ${t.i} L${t.line}${t.heavy ? ' heavy' : ''}`));
+}
+const totalsLine = () => `smoke: totals loads=${totals.loads} shots=${totals.shots} ticks=${totals.ticks}`;
 const elapsedLine = () => { const sec = (Date.now() - smokeStart) / 1000; return `smoke: elapsed ${sec.toFixed(1)}s (lanes=${Number(process.env.SMOKE_LANES) || smokeRun.lanes || 1}, 目安 ${smokeRun.budgetSec ?? '-'}s${sec > (smokeRun.budgetSec ?? Infinity) ? ' 超過' : ''})`; };
 if (errors.length) {
   console.error(`smoke: FAIL (${errors.length} errors)`);
   errors.forEach((e) => console.error('  ' + e));
+  console.log(totalsLine());
   console.log(elapsedLine());
   process.exit(1);
 }
 console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-just-evade.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-hammer-slam-390.png, screenshots/smoke-hammer-slamfx-on-390.png, screenshots/smoke-hammer-slamfx-off-390.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png, screenshots/smoke-hit-streak.png');
+console.log(totalsLine());
 console.log(elapsedLine());
