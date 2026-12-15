@@ -209,16 +209,21 @@ export class Combat {
     b.onCharge = (r) => this.setChargeRatio(r);
   }
 
-  /** 爆発（PBI-28a1）をつなぐ: 爆風が届いた敵ごとにヒット数・hit イベントに */
+  /** 爆発（PBI-28a1）をつなぐ: 爆風が届いた敵ごとにヒット数・hit イベントに。遅れて届いた分（PBI-28a2）は「直前に当てた敵」を奪わない（28a1 と同じく着弾点に最も近い敵のまま） */
   attachBlast(b: Blast): void {
     this.blast = b;
-    b.onBlastHit = (e, damage) => this.registerExternalHit(e, damage * this.damageScale(e.id));
+    b.onBlastHit = (e, damage, _distance, delayed) => {
+      const [last, at] = [this.lastHitEnemy, this.lastHitAt];
+      this.registerExternalHit(e, damage * this.damageScale(e.id));
+      if (delayed) [this.lastHitEnemy, this.lastHitAt] = [last, at];
+    };
   }
 
   /** 魔法・弓の弾の着弾: 層 blast ON なら着弾点で炸裂（直撃した敵も爆風で数える）、OFF なら直撃の 1 体だけ */
   private projectileHit(e: Enemy, damage: number, x: number, z: number): void {
     this.startAngle = this.player.facing;
-    if (this.blast?.active) this.blast.explode(x, z, damage);
+    const p = this.player.position;
+    if (this.blast?.active) this.blast.explode(x, z, damage, e, x - p.x, z - p.z);
     else this.registerExternalHit(e, damage * this.damageScale(e.id));
   }
 

@@ -3290,11 +3290,13 @@ try {
   // PBI-28a1: 爆発の範囲攻撃（層 blast。既定 OFF）。tick 送り（smokeHold）。前方 4m の直撃 1 体 + 横 1.5m / 2.5m の 2 体 + 半径外（横 3.6m）の 1 体へ魔法 1 発・弓 1 本。
   // 炸裂の中心からの距離と 1 体ごとのダメージを出す: 近い順に大きく、式（中心 power → 端 edgeRatio）どおり、半径外は 0、全員同じ tick。毎 tick の hits と HUD が一致。
   // 層 OFF は直撃 1 体だけ。スライダー 4 本の URL で値が変わる。剣は層 ON/OFF で同じ（毎 tick の hits・全敵の位置）
+  // PBI-28a2: 爆風の遅れと外向きの押し（層 blastWave。既定 OFF）。同じ配置で、炸裂からの命中 tick（ヒットストップで止まった step を除く）が ceil(距離 / 速さ) の近い順、
+  // 当たった後に動いた向きと「着弾点 → 敵」の内積（out）・「プレイヤー → 敵」の内積（pl）。速さ 0 = 同時で外向き、押し 0 = 遅れだけ、層 OFF = 同時でプレイヤーから離れる向き。待ちの途中の割り込み（mid）も見る
   T(async () => {
     const { wp } = await weaponPage(true);
-    const run = async (q, holdTicks) => {
+    const run = async (q, holdTicks, mid = '') => {
       await wp.goto(`${pathToFileURL(html).href}?softAim=0&hitReaction=1${q}`);
-      await wp.evaluate((sword) => {
+      await wp.evaluate(([sword, mid]) => {
         if (window.__ai.enabled) window.__ai.toggle();
         const p = window.__player.position;
         window.__player.facing = 0;
@@ -3302,23 +3304,38 @@ try {
         const at = sword ? { 2: [1.4, 0], 3: [1.4, 1.5] } : { 0: [4, -2.5], 1: [4, 3.6], 2: [4, 0], 3: [4, 1.5] }; // 剣は届く距離に置く（__gfl.weapon は最初の tick まで剣のままなので URL で決める）
         window.__enemies.forEach((e, i) => { const [x, z] = at[i] ?? [40 + i * 5, 40]; e.root.position.set(p.x + x, e.root.position.y, p.z + z); });
         const g = window.__gfl; const c = window.__combat;
-        const log = { hits: [], bad: [], sig: [], t0: g.tick };
+        const log = { hits: [], bad: [], sig: [], t0: g.tick, burst: null };
         window.__blastLog = log;
         const reg = c.registerExternalHit.bind(c);
         c.registerExternalHit = (e, damage) => {
           const o = window.__blast.last; const r = e.root.position;
           const d = o ? Math.hypot(r.x - o.x, r.z - o.z) : -1;
           reg(e, damage);
-          log.hits.push({ id: e.id, d, dmg: g.lastHitDamage, target: g.lastHitTarget, tick: g.tick });
+          log.hits.push({ id: e.id, d, dmg: g.lastHitDamage, target: g.lastHitTarget, tick: g.tick, stop: g.stoppedSteps, x: r.x, z: r.z });
         };
         const h0 = g.hits;
+        window.__blast.onBurst = (b) => { log.burst = { tick: g.tick, stop: g.stoppedSteps, x: b.x, z: b.z, radius: b.radius, speed: b.speed, px: p.x, pz: p.z }; };
+        log.dirs = () => log.hits.map((h) => {
+          const b = log.burst; const e = window.__enemies.find((v) => v.id === h.id); if (!b || !e) return null;
+          const unit = (x, z) => { const l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
+          const mx = e.root.position.x - h.x; const mz = e.root.position.z - h.z;
+          const [ux, uz] = unit(mx, mz); const [ox, oz] = unit(h.x - b.x, h.z - b.z); const [ax, az] = unit(h.x - b.px, h.z - b.pz);
+          return { id: h.id, wait: h.tick - b.tick - (h.stop - b.stop), stop: h.stop - b.stop, d: h.d, moved: Math.hypot(mx, mz), out: ux * ox + uz * oz, pl: ux * ax + uz * az };
+        });
+        // 待ちの途中（炸裂の 2 tick 後）の割り込み
+        const acts = {
+          stop: () => window.__hitStop.add(10), weapon: () => document.querySelector('button[data-option="weaponSwitch"]').click(),
+          waveOff: () => window.__layers.set('blastWave', false), blastOff: () => window.__layers.set('blast', false), gone: () => window.__enemies.splice(0, 1),
+        };
+        let acted = !mid;
         window.__smokeEach(() => {
           const hud = document.querySelector('[data-ui="hud"]')?.textContent ?? '';
           if (hud !== `hits: ${g.hits}` || (g.weapon !== 'sword' && g.hits - h0 !== log.hits.length)) log.bad.push({ tick: g.tick, h: g.hits - h0, n: log.hits.length, hud });
+          if (!acted && log.burst && g.tick >= log.burst.tick + 2) { acted = true; acts[mid](); }
           log.sig.push(`${g.hits}:${window.__enemies.map((e) => e.root.position.toArray().map((v) => v.toFixed(4)).join()).join('|')}`);
           return true;
         });
-      }, q.includes('weapon=sword'));
+      }, [q.includes('weapon=sword'), mid]);
       await wp.keyboard.down('Space');
       await wp.waitTicks(holdTicks);
       await wp.keyboard.up('Space');
@@ -3326,7 +3343,7 @@ try {
       return wp.evaluate(() => {
         const log = window.__blastLog; const g = window.__gfl; const t = (id) => window.__tuning.get(id);
         const hits = [...log.hits].sort((a, b) => a.d - b.d);
-        return { on: window.__layers.isOn('blast'), hits, ticks: new Set(log.hits.map((h) => h.tick)).size, bad: log.bad.slice(0, 3), sig: log.sig.join(';'), gh: g.hits, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '',
+        return { on: window.__layers.isOn('blast'), burst: log.burst, left: window.__blast.waves.length, weapon: g.weapon, dirs: log.dirs().filter(Boolean).sort((a, b) => a.d - b.d), hits, ticks: new Set(log.hits.map((h) => h.tick)).size, bad: log.bad.slice(0, 3), sig: log.sig.join(';'), gh: g.hits, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '',
           blasts: window.__blast.count, base: g.weapon === 'bow' ? window.__bow.lastShot?.damage : window.__magic.damage, R: t('blastRadius'), P: t('blastPower'), E: t('blastEdge'), C: t('blastCurve'), q: window.__urlState.query() };
       });
     };
@@ -3350,6 +3367,37 @@ try {
       if (!sOn.on || sOff.on || sOn.sig !== sOff.sig || sOn.blasts !== 0 || sOff.gh < 1) errors.push(`PBI-28a1 剣で層 blast の ON/OFF が挙動を変える hits ${sOn.gh}/${sOff.gh}`);
       console.log(`smoke: PBI-28a1 blast magic ON ${fmt(mOn)} | OFF ${fmt(mOff)} | bow(80t) ON ${fmt(bOn)} | OFF ${fmt(bOff)}`);
       console.log(`smoke: PBI-28a1 blast outside(enemy-1) hits magic=${mOn.hits.filter((h) => h.id === 'enemy-1').length} bow=${bOn.hits.filter((h) => h.id === 'enemy-1').length} | radius=2 power=10 edge=0.5 curve=2 ${fmt(tuned)} | sword ON/OFF same=${sOn.sig === sOff.sig} (${sOn.sig.split(';').length} ticks, hits ${sOn.gh}/${sOff.gh})`);
+      // PBI-28a2
+      const mq = '&weapon=magic&magicCharge=0&blast=1';
+      const wv = await run(`${mq}&blastWave=1`, 2);
+      const wBow = await run('&weapon=bow&blast=1&blastWave=1', 80);
+      const wNoDelay = await run(`${mq}&blastWave=1&blastSpeed=0`, 2);
+      const wNoPush = await run(`${mq}&blastWave=1&blastPush=0`, 2);
+      const wOnly = await run('&weapon=magic&magicCharge=0&blastWave=1', 2);
+      const midRun = {};
+      for (const m of ['stop', 'weapon', 'waveOff', 'blastOff', 'gone']) midRun[m] = await run(`${mq}&blastWave=1`, 2, m);
+      const fd = (x) => x.dirs.map((v) => `${v.id} ${v.d.toFixed(2)}m +${v.wait}t${v.stop ? `(stop ${v.stop})` : ''} out=${v.out.toFixed(2)} pl=${v.pl.toFixed(2)} moved=${v.moved.toFixed(2)}`).join(', ');
+      const due = (x, i) => (i === 0 || !x.burst.speed ? 0 : Math.ceil((x.dirs[i].d / x.burst.speed) * 60));
+      const hitsOk = (x, ids = all3) => x.bad.length === 0 && x.left === 0 && x.blasts === 1 && x.dirs.map((v) => v.id).join() === ids && x.gh === x.hits.length && x.hud === `hits: ${x.gh}` && x.hits.every((h) => h.dmg === want(x, h.d));
+      const timed = (x) => x.dirs.every((v, i) => v.wait === due(x, i) && (i === 0 || !x.burst.speed || v.wait > x.dirs[i - 1].wait));
+      const outward = (x) => x.dirs.slice(1).every((v) => v.out > 0.99 && v.pl < 0.95); // 先頭 = 直撃（中心付近は弾の向き）
+      const inward = (x) => x.dirs.every((v) => v.pl > 0.99);
+      const forward = (x) => x.dirs[0].pl > 0.99;
+      if (!hitsOk(wv) || !timed(wv) || !outward(wv) || !forward(wv) || wv.burst.speed !== 12 || wv.burst.radius !== 3) errors.push(`PBI-28a2 爆風が近い順に遅れて届かない/外向きに押さない/hits・HUD 不一致 ${fd(wv)} ${JSON.stringify([wv.burst, wv.bad, wv.left])}`);
+      if (!hitsOk(wBow) || !timed(wBow) || !outward(wBow) || !forward(wBow)) errors.push(`PBI-28a2 弓で爆風が近い順に遅れて届かない/外向きに押さない ${fd(wBow)} ${JSON.stringify([wBow.burst, wBow.bad, wBow.left])}`);
+      if (!hitsOk(wNoDelay) || wNoDelay.ticks !== 1 || !timed(wNoDelay) || !outward(wNoDelay)) errors.push(`PBI-28a2 blastSpeed=0 で同時・外向きにならない ${fd(wNoDelay)}`);
+      if (!hitsOk(wNoPush) || !timed(wNoPush) || !inward(wNoPush)) errors.push(`PBI-28a2 blastPush=0 で遅れだけ（プレイヤーから離れる向き）にならない ${fd(wNoPush)}`);
+      if (!hitsOk(mOn) || mOn.ticks !== 1 || !inward(mOn) || !inward(bOn)) errors.push(`PBI-28a2 層 blastWave OFF で 28a1 の同時・プレイヤーから離れる向きに戻らない magic ${fd(mOn)} bow ${fd(bOn)}`);
+      if (!okOff(wOnly) || wOnly.sig !== mOff.sig) errors.push(`PBI-28a2 層 blast OFF で blastWave が挙動を変える ${fmt(wOnly)}`);
+      const { stop, weapon, waveOff, blastOff, gone } = midRun;
+      if (!hitsOk(stop) || !timed(stop) || stop.dirs.slice(1).some((v, i) => v.stop !== wv.dirs[i + 1].stop + 10)) errors.push(`PBI-28a2 ヒットストップ中に爆風が止まらない ${fd(stop)}`);
+      const same = (a, b) => JSON.stringify(a.dirs) === JSON.stringify(b.dirs);
+      if (!hitsOk({ ...weapon, base: wv.base }) || !same(weapon, wv) || weapon.weapon === 'magic') errors.push(`PBI-28a2 待ちの間の武器切替で命中が変わる weapon=${weapon.weapon} ${fd(weapon)} ${JSON.stringify(weapon.bad)}`);
+      if (!hitsOk(waveOff) || waveOff.dirs.slice(1).some((v) => v.wait + v.stop !== 3 || v.pl < 0.99)) errors.push(`PBI-28a2 待ちの間の層 blastWave OFF で残りが次の tick に届かない ${fd(waveOff)}`);
+      if (!hitsOk(blastOff, 'enemy-2') || !hitsOk(gone, 'enemy-2,enemy-3')) errors.push(`PBI-28a2 待ちの間の層 blast OFF/敵の消滅で残りが消えない blastOff ${fd(blastOff)} gone ${fd(gone)}`);
+      console.log(`smoke: PBI-28a2 blastWave magic ON ${fd(wv)} hits=${wv.gh} HUD="${wv.hud}" | OFF ${fd(mOn)} | bow(80t) ON ${fd(wBow)} | OFF ${fd(bOn)}`);
+      console.log(`smoke: PBI-28a2 blastWave speed=0 ${fd(wNoDelay)} | push=0 ${fd(wNoPush)} | blast OFF same=${wOnly.sig === mOff.sig}`);
+      console.log(`smoke: PBI-28a2 blastWave mid(+2t) hitStop10 ${fd(stop)} | weapon->${weapon.weapon} ${fd(weapon)} | waveOff ${fd(waveOff)} | blastOff ${fd(blastOff)} | gone ${fd(gone)}`);
     } finally {
       await wp.close();
     }
@@ -4309,7 +4357,7 @@ try {
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
     const xg = groupDefs.find(([o]) => o === 'weaponExtraGroup');
     if (!wg || wg[2].length !== 10 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 10 件（hitStreak・spearCharge・greatswordCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
-    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw,bowStage,bowRecoil,bowImpact,blast') errors.push(`PBI-18a/18b/26a/26b/28a1 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw・bowStage・bowRecoil・bowImpact・blast）が tuning から取れない ${JSON.stringify(groupDefs)}`);
+    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw,bowStage,bowRecoil,bowImpact,blast,blastWave') errors.push(`PBI-18a/18b/26a/26b/28a1/28a2 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw・bowStage・bowRecoil・bowImpact・blast・blastWave）が tuning から取れない ${JSON.stringify(groupDefs)}`);
     const lg = groupDefs.find(([o]) => o === 'laserGroup');
     if (!lg || lg[2].join() !== 'laserSweep,laserImpact,laserPulse,laserScorch') errors.push(`PBI-27c レーザーのグループ（laserSweep・laserImpact・laserPulse・laserScorch）が tuning から取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {

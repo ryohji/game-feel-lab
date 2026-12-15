@@ -253,6 +253,8 @@ Object.assign(window, { __magicFx: magicFx });
 const bowFx = new BowFx(scene, camera, bow, player, shake, (steps) => hitStop.add(steps),
   (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed * reaction.knockbackScale(player.id), maxDist));
 Object.assign(window, { __bowFx: bowFx });
+// 爆風の外向きの押し（PBI-28a2。層 blastWave）
+blast.push = (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed * reaction.knockbackScale(player.id), maxDist);
 // レーザーの手応え（PBI-27b。層 laserImpact）: 当たりごとの小ヒットストップ（1 照射で上限あり）と火花。見た目（PBI-27c。層 laserPulse / laserScorch）: 太さの脈動と地面の焦げ跡
 const laserFx = new LaserFx(scene, laser, player.position, (steps) => hitStop.add(steps));
 Object.assign(window, { __laserFx: laserFx });
@@ -410,6 +412,7 @@ const loop = startLoop({
     }
     pendingAttack = false;
     pendingTarget = null;
+    blast.updateSim(dt); // PBI-28a2: combat より先（炸裂した tick は進めない）。ヒットストップ中は呼ばれない
     combat.update(dt, state.attackHeld);
     shockwave.updateSim(dt);
     reaction.updateSim(dt);

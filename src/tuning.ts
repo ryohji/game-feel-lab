@@ -522,6 +522,18 @@ export const BLAST = {
   edgeRatio: 0.2,
   /** 減衰の曲げ（1 = 直線、大きいほど中心から急に落ちる） */
   curve: 1,
+  /**
+   * 爆風の伝わり方（PBI-28a2。層 blastWave。層 blast も ON の時だけ効く）。スライダー blastSpeed / blastPush。OFF = 全員同時・プレイヤーから離れる向き（28a1）。
+   * speed = 0 で向きだけ、push = 0 で遅れだけの効果になる（分けて比べるため）
+   */
+  wave: {
+    /** 爆風の広がる速さ（m/s）。直撃した敵は着弾の tick、ほかは距離 / speed 秒後に届く。0 = 遅れなし（全員同時） */
+    speed: 12,
+    /** 着弾点から外向きに押す強さ（KNOCKBACK.speed と maxDistance の何倍か）。0 = 外向きに押さない（28a1 の向きと強さのまま） */
+    push: 2,
+    /** 着弾点からこの距離（m）以内の敵は外向きが定まらないので、弾の来た向き（プレイヤー → 着弾点）へ押す */
+    centerRadius: 0.3,
+  },
 };
 
 /** 弓（PBI-26a）の見た目（仮の棒。層 bowStage ON の間は BOW_FX.stage の弓の形に替わる） */
@@ -1139,6 +1151,8 @@ export const LAYERS = [
   { id: 'bowImpact', label: '弓 着弾の手応え', defaultOn: false },
   /** 爆発の範囲攻撃（PBI-28a1。BLAST）: 魔法・弓の弾の着弾点で炸裂し、半径内の敵全員へ距離で減衰したダメージ。魔法・弓だけ。既定は OFF（どの武器でも）。OFF = 直撃の 1 体だけ */
   { id: 'blast', label: '魔法・弓 爆発', defaultOn: false },
+  /** 爆風の伝わり方（PBI-28a2。BLAST.wave）: 爆風が着弾点から広がって遠い敵ほど遅れて届き、着弾点から外向きに押す。層 blast も ON の時だけ効く。既定は OFF（どの武器でも）。OFF = 28a1（同時・プレイヤーから離れる向き） */
+  { id: 'blastWave', label: '爆発 爆風の広がり', defaultOn: false },
   /** レーザーの薙ぎ払い（PBI-27a。LASER_SWEEP）: 押し続けで照射し、向きを変えるとビームが遅れて薙ぐ。レーザーだけ。全体の既定は OFF、レーザーに切り替えると ON。OFF = 単発の直線弾 */
   { id: 'laserSweep', label: 'レーザー 薙ぎ払い', defaultOn: false },
   /** レーザーの当たりの手応え（PBI-27b。LASER_FX.impact）: 当たりごとに小ヒットストップ（1 照射で上限あり）と火花。レーザーだけ。レーザーに切り替えると ON。OFF = 27a */
@@ -1615,7 +1629,7 @@ export const LAYER_PANEL = {
     /** PBI-18a: 武器系が 13 件で 960x540 の列に収まらないので、鞭・魔法の固有の層を別の列へ（並びは 層列 → 武器系 → 武器固有 → 防御系） */
     {
       option: 'weaponExtraGroup', panel: 'layersWeaponExtra',
-      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact', 'blast'] as readonly string[],
+      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact', 'blast', 'blastWave'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
     {
@@ -2338,6 +2352,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'blastPower', label: '爆発 中心の威力(弾の倍)', target: BLAST, key: 'power', min: 1, max: 20, step: 0.5 },
   { id: 'blastEdge', label: '爆発 端の威力(中心比)', target: BLAST, key: 'edgeRatio', min: 0, max: 1, step: 0.05 },
   { id: 'blastCurve', label: '爆発 減衰の曲げ(1=直線)', target: BLAST, key: 'curve', min: 0.5, max: 4, step: 0.1 },
+  { id: 'blastSpeed', label: '爆風 速さ(m/s,0=遅れなし)', target: BLAST.wave, key: 'speed', min: 0, max: 40, step: 1 },
+  { id: 'blastPush', label: '爆風 外への押し(倍,0=従来)', target: BLAST.wave, key: 'push', min: 0, max: 8, step: 0.5 },
   { id: 'bowImpactStop', label: '弓 遠い着弾の止め(step)', target: BOW_FX.impact, key: 'stopFar', min: 0, max: 20, step: 1 },
   { id: 'bowImpactPush', label: '弓 遠い着弾の押し(倍)', target: BOW_FX.impact, key: 'pushFarMul', min: 0, max: 3, step: 0.05 },
   { id: 'bowRecoilDist', label: '弓 溜め切りの反動の押し戻し(m)', target: BOW_FX.recoil, key: 'distanceMax', min: 0, max: 1, step: 0.02 },
