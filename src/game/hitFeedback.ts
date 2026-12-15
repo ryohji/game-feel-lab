@@ -16,7 +16,7 @@ export class HitStop {
   mode: HitStopMode = HIT_STOP.defaultMode;
 
   constructor() {
-    onSwing(() => { this.usedThisSwing = 0; });
+    onSwing(() => this.beginAttack());
     onHit(({ power, charge }) => {
       // 突撃のヒット（PBI-58）は突撃側が自前のヒットストップを足す（S027 の止まり方のまま）
       if (!hitFeedbackParts.isOn('hitStop') || charge) return;
@@ -29,6 +29,11 @@ export class HitStop {
       this.remaining += add;
     });
     hitFeedbackParts.onOff('hitStop', () => { this.remaining = 0; });
+  }
+
+  /** 1 回の攻撃の始まり: 止める step 数の上限を数え直す（振り始め・ジャンプ叩きつけの着地 PBI-19a2） */
+  beginAttack(): void {
+    this.usedThisSwing = 0;
   }
 
   /** 停止モードを 'all' ⇔ 'keepMove' で切り替える */

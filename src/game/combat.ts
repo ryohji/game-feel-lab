@@ -33,7 +33,7 @@ import type { WeaponDef } from '../weapons';
 import type { AttackStep, HoldMoves } from '../weapons/types';
 import { events } from '../engine/events';
 import { layers } from '../engine/layers';
-import { LUNGE, MOMENTUM, PLAYER, SOFT_AIM, WHIP_HOLD, WHIP_SWING } from '../tuning';
+import { JUMP_SLAM, LUNGE, MOMENTUM, PLAYER, SOFT_AIM, WHIP_HOLD, WHIP_SWING } from '../tuning';
 import { angleDiff, chooseAimTarget, type AimScore } from './softAim';
 import type { ChainStepFeel } from '../weapons/types';
 import type { Player } from './player';
@@ -1094,12 +1094,21 @@ export class Combat {
     });
   }
 
-  /** 振り以外のヒット（PBI-58: 突撃の弾き・串刺し・切り上げ）を通常の攻撃と同じくヒット数・hit イベント（ダメージ・hitStreak など）に数える */
-  registerExternalHit(e: Enemy, damage: number): void {
+  /** ジャンプ叩きつけの着地（PBI-19a2）: 足元の半径内の敵へ 1 回ずつ当てる。高さの差は見ない（checkHits と同じく x/z だけ）。振りではないので振りの倍率は掛けない */
+  slamHit(): void {
+    this.startAngle = this.player.facing + (this.step?.motion.startOffset ?? 0); // attackFacing（押す向きの前方寄せ）= 今の向き
+    const p = this.player.position;
+    for (const e of this.enemies) {
+      if (Math.hypot(e.root.position.x - p.x, e.root.position.z - p.z) <= JUMP_SLAM.radius) this.registerExternalHit(e, JUMP_SLAM.damage, false);
+    }
+  }
+
+  /** 振り以外のヒット（PBI-58: 突撃の弾き・串刺し・切り上げ）を通常の攻撃と同じくヒット数・hit イベント（ダメージ・hitStreak など）に数える。charge = ヒットストップは呼ぶ側が持つ */
+  registerExternalHit(e: Enemy, damage: number, charge = true): void {
     this.hits++;
     this.lastHitEnemy = e;
     this.lastHitAt = this.clock;
     const { x, y, z } = e.root.position;
-    events.emit('hit', { attackerId: this.player.id, targetId: e.id, point: { x, y, z }, damage: Math.max(1, Math.round(damage)), charge: true });
+    events.emit('hit', { attackerId: this.player.id, targetId: e.id, point: { x, y, z }, damage: Math.max(1, Math.round(damage)), charge: charge || undefined });
   }
 }

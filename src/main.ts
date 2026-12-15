@@ -195,12 +195,14 @@ Object.assign(window, { __hurt: hurt });
 const defense = new Defense(player, combat, () => hurt.stunned, () => tick);
 input.setDefenseEnabled(() => layers.isOn('defense'));
 Object.assign(window, { __defense: defense });
-// 層 jump / jumpVariable（PBI-10a1）: ジャンプ（F / ジャンプボタン）。空中は横移動だけ（攻撃・防御の入力は捨てる。層 jumpSlam なら攻撃で急降下）。敵の当たりは高さを見ない。OFF = 跳ばない
+// 層 jump / jumpVariable（PBI-10a1）: ジャンプ（F / ジャンプボタン）。空中は横移動だけ（攻撃・防御の入力は捨てる。層 jumpSlam なら攻撃で急降下）。敵の攻撃の当たりは高さを見ない。OFF = 跳ばない
 const jump = new Jump(scene, player);
 input.setJumpEnabled(() => jump.on);
 /** 跳べるか: 攻撃中・被弾中・防御中（判定待ち含む）・突撃中は跳べない */
 const canJump = (): boolean => !combat.isSwinging && !hurt.stunned && !defense.busy && !spearCharge.charging && !greatswordCharge.charging;
 Object.assign(window, { __jump: jump });
+// PBI-19a2: 急降下の着地で足元の敵に当てる。止め・のけぞり・音などは他の攻撃と同じ hit イベントで動く
+jump.onSlamLand = () => { hitStop.beginAttack(); combat.slamHit(); };
 /** 層 jumpBuffer（PBI-10a2）: 覚えたジャンプと、空中で押してまだ poll されていない押しを捨てる（武器切替・層 OFF・リセット・blur） */
 const forgetJump = (): void => { jump.forget(); if (jump.airborne) input.dropJump(); };
 window.addEventListener('blur', forgetJump);

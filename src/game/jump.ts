@@ -7,7 +7,7 @@
 //   （着地の次の tick にぴったり押した時と同じ軌道）。着地前に離していたら 1 tick の短押しと同じ高さ。
 // - jumpStep: 練習用の段差（PBI-10a3。jumpStep.ts）。上がり下がりは update、横の押し戻しと縁から落ち始める判定は、その tick の移動を全部済ませた後の settle で行う。
 // - coyote: 跳ばずに縁を離れて落ちている間、JUMP.coyoteTime だけは押した tick に跳べる（PBI-10a3）。跳んで離れた時・1 度跳んだ後は猶予なし。
-// - jumpSlam: 空中で攻撃を押すと急降下する（PBI-19a1。全武器共通、当たりなし）。降りる速さは JUMP_SLAM.speed（普通に落ちる方が速ければそちら = 押さない時より遅く着地しない）。
+// - jumpSlam: 空中で攻撃を押すと急降下する（PBI-19a1。全武器共通）。急降下のまま着地した tick に onSlamLand を 1 回呼ぶ（PBI-19a2。当たりは combat.slamHit。普通の着地では呼ばない）。降りる速さは JUMP_SLAM.speed（普通に落ちる方が速ければそちら = 押さない時より遅く着地しない）。
 //   踏み切りと同じ tick の攻撃と、踏み切りから JUMP_SLAM.grace 以内の上昇中の攻撃（PBI-19a3）は、頂点まで待ってから降りる（先行入力の踏み切りは、足がまだ地面にある次の tick を 0 と数える）。待つ間に猶予の外でもう一度押したら、その場で降りる。急降下中は攻撃・防御・コヨーテのジャンプを受けない（先行入力は着地の tick に跳ぶ）。被弾・武器切替・層 OFF で普通の落下に戻る。
 // 空中では攻撃・防御の入力を捨てる（filter）。攻撃の押しは層 jumpSlam ON の時だけ、捨てる前に控えて急降下に使う。
 import * as THREE from 'three';
@@ -33,6 +33,8 @@ export class Jump {
   /** 急降下中か / 頂点を待っている急降下があるか（ジャンプと攻撃の同時押し） */
   slamming = false;
   slamQueued = false;
+  /** 急降下で着地した tick に呼ぶ（足元は着地点に置いた後、先行入力の踏み切りより前） */
+  onSlamLand: () => void = () => {};
   /** この tick に空中で攻撃が押されたか（filter が控え、update が使う） */
   private slamPressed = false;
   /** 上向きの速さ (m/s) と、踏み切り時に決めた重力 (m/s²) */
@@ -213,11 +215,13 @@ export class Jump {
   }
 
   private land(ground: number): void {
-    const speed = this.slamming ? Math.max(-this.vy, JUMP_SLAM.speed) : -this.vy;
+    const slammed = this.slamming;
+    const speed = slammed ? Math.max(-this.vy, JUMP_SLAM.speed) : -this.vy;
     this.reset();
     this.player.position.y = ground;
     this.lands++;
     events.emit('land', { entityId: this.player.id, speed });
+    if (slammed) this.onSlamLand();
   }
 
   /** 描画: 足元の影。高いほど小さく薄い */

@@ -5075,7 +5075,7 @@ try {
     console.log(`smoke: PBI-10a3 ${shots.join(' / ')} -> screenshots/smoke-jump-step-{land,edge}.png`);
     await p.close();
   });
-  // PBI-19a1: 層の列「ジャンプ」グループと、層 jumpSlam（空中で攻撃を押すと急降下。当たりは付けない）
+  // PBI-19a1: 層の列「ジャンプ」グループと、層 jumpSlam（空中で攻撃を押すと急降下。当たりは PBI-19a2 の節）
   T(async () => {
     const errorsOn = (p, tag) => { p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(${tag}): ${m.text()}`); }); p.on('pageerror', (e) => errors.push(`pageerror(${tag}): ${e.message}`)); };
     const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
@@ -5283,6 +5283,72 @@ try {
     if (fromUrl !== '0.15,0.15') errors.push(`PBI-19a3 URL の slamGrace が往復しない ${fromUrl}`);
     await p.close();
     console.log(`smoke: PBI-19a3 同時押しの猶予（最高点/着地）${table.join(' | ')} | 連打 ${brief(mash)} | ヒットストップ中 ${stops.join(' ')} | 段差 0.9m ${step.join(' ')}`);
+  });
+  // PBI-19a2: 急降下で着地した tick に、足元の半径 slamRadius 内の敵へ 1 回ずつ当たる（高さの差は見ない）
+  T(async () => {
+    const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamRadius): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(slamRadius): ${e.message}`));
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpStep=1&slamRadius=2.5`);
+    await p.waitTicks(1);
+    const fromUrl = await p.evaluate(() => [Number(document.querySelector('input[data-tuning="slamRadius"]').value), new URLSearchParams(window.__urlState.query()).get('slamRadius')].join());
+    // atk = 踏み切りから何 tick 後に攻撃を押すか（2 tick で離す。null = 押さない）。around = 足元からの距離の列（敵を等角度に置く。なければ初期配置、残りの敵は遠くへ）
+    // hits = [tick, 当たった数] の列、stop = ヒットストップで止まった step、move = 敵の最大の移動 (m)
+    const run = (o) => p.evaluate((o) => new Promise((res) => {
+      const P = window.__player.position; const j = window.__jump; const G = window.__gfl; const E = window.__enemies.map((e) => e.root.position);
+      const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+      window.__slamHome ??= E.map((e) => e.clone());
+      if (o.radius) { const i = document.querySelector('input[data-tuning="slamRadius"]'); i.value = o.radius; i.dispatchEvent(new Event('input')); }
+      for (const [k, v] of Object.entries(o.on || {})) window.__layers.set(k, v);
+      P.set(...(o.at || [0, 0, 0])); j.lastX = P.x; j.lastZ = P.z;
+      E.forEach((e, i) => { const d = o.around?.[i]; const a = 0.3 + (i * Math.PI) / 3; if (!o.around) e.copy(window.__slamHome[i]); else if (d === undefined) e.set(50 + i, 0, 50); else e.set(P.x + Math.cos(a) * d, 0, P.z + Math.sin(a) * d); });
+      const e0 = E.map((e) => e.clone()); const c = [j.lands, j.slams, G.stoppedSteps, window.__sfx?.requested?.hit ?? 0]; let last = G.hits; let n = 0; const r = { land: 0, y: 0, hits: [], move: 0 };
+      const fire = (m) => { if (m === 1) key(1, 'KeyF'); if (m === 3 + o.atk && o.atk !== null) key(0, 'Space'); if (m === 1 + o.atk && o.atk !== null) key(1, 'Space'); };
+      const f = () => {
+        n++;
+        if (!r.land && j.lands > c[0]) { r.land = n; r.y = P.y; }
+        if (G.hits !== last) { r.hits.push([n, G.hits - last]); last = G.hits; }
+        E.forEach((e, i) => { r.move = Math.max(r.move, e.distanceTo(e0[i])); });
+        if (n === 50) { key(0, 'KeyF'); key(0, 'Space'); res({ ...r, slams: j.slams - c[1], stop: G.stoppedSteps - c[2], sfx: (window.__sfx?.requested?.hit ?? 0) - c[3], left: j.airborne || j.slamming }); return; }
+        fire(n + 1);
+        window.__smokeRaf(f);
+      };
+      fire(1);
+      window.__smokeRaf(f);
+    }), o);
+    /** 着地の tick にだけ want 体へ当たったか（want = 0 なら 1 度も当たらない） */
+    const ok = (r, want, y = 0) => !r.left && r.y === y && r.land > 0 && JSON.stringify(r.hits) === (want ? JSON.stringify([[r.land, want]]) : '[]');
+    // 踏み切り後 1〜35t の 1 tick 刻み（初期配置で半径 2.1m 以内は 2 体）。押さない着地と層 OFF は 0
+    const table = [];
+    for (let t = 1; t <= 35; t++) {
+      const r = await run({ atk: t, radius: 2.1 });
+      if (r.slams !== 1 || !ok(r, 2)) errors.push(`PBI-19a2 踏み切り後 ${t}t の急降下の当たりが違う ${JSON.stringify(r)}`);
+      table.push(r.hits.reduce((s, h) => s + h[1], 0));
+    }
+    const plain = await run({ atk: null });
+    const off = await run({ atk: 12, on: { jumpSlam: false } });
+    if (!ok(plain, 0) || !ok(off, 0)) errors.push(`PBI-19a2 普通の着地・層 OFF で当たる ${JSON.stringify([plain, off])}`);
+    // 半径 5 点: 初期配置と、境目の ±0.05m に 3 体ずつ（床・段差 0.9m の上）
+    const radii = [];
+    for (const [radius, want] of [[0.5, 0], [1.8, 1], [2.1, 2], [3.1, 4], [4, 6]]) {
+      const around = [0, 1, 2, 3, 4, 5].map((i) => radius + (i % 2 ? 0.05 : -0.05));
+      const r = await run({ atk: 12, radius, on: { jumpSlam: true } });
+      const floor = await run({ atk: 12, at: [2.5, 0, 1], around });
+      const step = await run({ atk: 12, at: [0, 0.9, -6], around });
+      if (!ok(r, want) || !ok(floor, 3) || !ok(step, 3, 0.9)) errors.push(`PBI-19a2 半径 ${radius}m の当たりが違う ${JSON.stringify([r, floor, step])}`);
+      radii.push(`${radius}m ${[r, floor, step].map((q) => q.hits[0]?.[1] ?? 0).join('/')}`);
+    }
+    // 既存のヒットの層: 敵 1 体で、止め（1 ヒット = 3 step。続けて 2 回目も同じ）・のけぞり・音がそれぞれの層だけで動く
+    const layersOn = [];
+    const one = async (on) => { const r = await run({ atk: 12, radius: 2.1, around: [1.5], on: { hitFeedback: false, hitReaction: false, sfx: false, ...on } }); if (!ok(r, 1)) errors.push(`PBI-19a2 敵 1 体への当たりが 1 回でない ${JSON.stringify(r)}`); return [r.stop, r.move > 0.1 ? 1 : 0, r.sfx].join(); };
+    for (const [name, on, want] of [['OFF', {}, '0,0,0'], ['止め', { hitFeedback: true }, '3,0,0'], ['止め 2 回目', { hitFeedback: true }, '3,0,0'], ['のけぞり', { hitReaction: true }, '0,1,0'], ['音', { sfx: true }, '0,0,1']]) {
+      const got = await one(on);
+      if (got !== want) errors.push(`PBI-19a2 ヒットの層「${name}」の動きが違う ${got}（期待 ${want}）`);
+      layersOn.push(`${name} ${got}`);
+    }
+    if (fromUrl !== '2.5,2.5') errors.push(`PBI-19a2 URL の slamRadius が往復しない ${fromUrl}`);
+    await p.close();
+    console.log(`smoke: PBI-19a2 叩きつけの当たり 1〜35t の攻撃 → ${table.join('')} 体 | 押さない/層 OFF ${[plain, off].map((r) => r.hits.length).join('/')} | 半径（初期配置/床の境目/段差の境目）${radii.join(' ')} | 止め,のけぞり,音 ${layersOn.join(' / ')}`);
   });
   // PBI-07b 層4 視点切替: OFF = S011 の姿勢。ON で俯瞰/寄りを切替（PC はキー V、スマホは画面ボタン）。
   // 各視点で落ち着いてから撮影し、プレイヤーと敵 6 体が画面内（NDC |x|,|y| ≤ 1）にあることを数値で確かめる。OFF で S011 の姿勢に完全に戻る。

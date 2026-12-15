@@ -1215,7 +1215,7 @@ export const LAYERS = [
   { id: 'jumpStep', label: 'ジャンプ 段差', defaultOn: false },
   /** コヨーテタイム（PBI-10a3。JUMP.coyoteTime）: 跳ばずに縁を離れた後も、猶予の間は跳べる。層 jump・jumpStep も ON の時だけ意味がある。OFF = 縁を離れた次の tick から跳べない */
   { id: 'coyote', label: 'コヨーテタイム', defaultOn: false },
-  /** ジャンプ叩きつけ（PBI-19a1。JUMP_SLAM）: 空中で攻撃を押すと急降下する（全武器共通。当たりはまだない）。ジャンプと攻撃の同時押し（猶予 JUMP_SLAM.grace 以内のずれを含む）は頂点で降りる。層 jump も ON の時だけ効く。OFF = 空中の攻撃は捨てる */
+  /** ジャンプ叩きつけ（PBI-19a1。JUMP_SLAM）: 空中で攻撃を押すと急降下する（全武器共通）、着地で足元の半径 JUMP_SLAM.radius 内の敵に当たる（PBI-19a2）。ジャンプと攻撃の同時押し（猶予 JUMP_SLAM.grace 以内のずれを含む）は頂点で降りる。層 jump も ON の時だけ効く。OFF = 空中の攻撃は捨てる */
   { id: 'jumpSlam', label: 'ジャンプ 叩きつけ', defaultOn: false },
 ] as const;
 
@@ -2169,6 +2169,13 @@ export const JUMP_SLAM = {
    * 指が少しずれても低い所で降りないように。0 = 同じ tick に押した時だけ待つ。スライダー slamGrace
    */
   grace: 0.08,
+  /**
+   * 着地の当たり（PBI-19a2）: 急降下で着地した tick に、足元から x/z の距離が radius (m) 以内の敵（中心で測る）へ 1 回ずつ当てる。スライダー slamRadius
+   * 高さの差は見ない（他の攻撃と同じ。段差 0.9m の上の足元は、床の敵の体 1.6m の中ほどの高さ）。
+   */
+  radius: 2.1,
+  /** 威力（全武器共通。剣の 1 振り = 1）。振りごとの倍率（パリィ反撃・返し技・締め技）は掛けない */
+  damage: 2,
 };
 
 /**
@@ -2619,6 +2626,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'coyoteTime', label: 'コヨーテ 猶予(s)', target: JUMP, key: 'coyoteTime', min: 0, max: 0.3, step: 0.01 },
   { id: 'slamSpeed', label: '叩きつけ 降りる速さ(m/s)', target: JUMP_SLAM, key: 'speed', min: 10, max: 40, step: 1 },
   { id: 'slamGrace', label: '叩きつけ 同時猶予(s)', target: JUMP_SLAM, key: 'grace', min: 0, max: 0.15, step: 0.01 },
+  { id: 'slamRadius', label: '叩きつけ 当たりの半径(m)', target: JUMP_SLAM, key: 'radius', min: 0.5, max: 4, step: 0.1 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 
