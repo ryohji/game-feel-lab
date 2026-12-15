@@ -4491,6 +4491,7 @@ try {
       if (opt === 'defenseGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-pc-540.png') });
       else if (opt === 'weaponExtraGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-weapon-extra-pc-540.png') });
       else if (opt === 'laserGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-laser-pc-540.png') });
+      else if (opt === 'jumpGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-pc-540.png') });
       else await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-weapon-pc-540.png') });
       await hp.click(`button[data-option="${opt}"]`); // 閉じて元の配置に戻す（以降の計測は従来どおり）
     }
@@ -4909,7 +4910,7 @@ try {
       };
       await checkHp('通常');
       if (width > 600) {
-        const toggles = ['weaponGroup', 'weaponExtraGroup', 'defenseGroup', 'laserGroup'];
+        const toggles = ['weaponGroup', 'weaponExtraGroup', 'defenseGroup', 'laserGroup', 'jumpGroup'];
         for (const id of toggles) await bp.click(`button[data-option="${id}"]`);
         await checkHp('グループ全開');
         for (const id of toggles) await bp.click(`button[data-option="${id}"]`);

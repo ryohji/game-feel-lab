@@ -145,6 +145,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
       font: P.font, padding: P.padding, minHeight: P.minHeight,
       border: P.border, borderRadius: P.radius, cursor: 'pointer',
       touchAction: 'manipulation', userSelect: 'none', pointerEvents: 'auto',
+      flexShrink: '0', // 全グループを開いて名前が 2 行に折り返しても、行を潰さず列のスクロールで見せる（PBI-19a1）
     });
     const paint = () => {
       const on = layers.isOn(def.id);
@@ -176,7 +177,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     list.appendChild(btn);
     firstOption ??= btn;
   }
-  // 右から 層列 → 武器系 → 武器固有 → 防御系 → レーザー・爆発（layerGroups の順に右から左へ）
+  // 右から 層列 → 武器系 → 武器固有 → 防御系 → レーザー・爆発 → ジャンプ（layerGroups の順に右から左へ）
   for (const g of [...groups].reverse()) cols.appendChild(g.col);
   cols.appendChild(list);
   box.appendChild(cols);

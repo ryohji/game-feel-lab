@@ -1672,7 +1672,7 @@ export const LAYER_PANEL = {
   scrollEndSlackPx: 2,
   /**
    * 層の開閉グループ（PBI-52 防御系 / PBI-54 武器系）: PC 幅（MOBILE_PANEL.maxWidth より広い）では、グループごとに層列の左へもう 1 列（先頭が開閉ボタン）。
-   * 並びは右から 層列 → 武器系 → 武器固有（PBI-18a）→ 防御系 → レーザー・爆発（PBI-27c / PBI-66）。スマホ幅（390px）は 1 列のまま、層列の最後の層の後に同じ順で開閉ボタン + 層を並べる。
+   * 並びは右から 層列 → 武器系 → 武器固有（PBI-18a）→ 防御系 → レーザー・爆発（PBI-27c / PBI-66）→ ジャンプ（PBI-19a1）。スマホ幅（390px）は 1 列のまま、層列の最後の層の後に同じ順で開閉ボタン + 層を並べる。
    * 既定は閉じる（画面右上の敵・タップ攻撃の領域を空け、960x540 で右の層列を画面内に収める）。option / panel は smoke が参照する data 属性
    */
   layerGroups: [
@@ -1687,17 +1687,22 @@ export const LAYER_PANEL = {
       layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
-    /** PBI-10a1: ジャンプの層もここ（列は増やさない。PBI-10a2 で jumpBuffer、PBI-10a3 で jumpStep / coyote を追加。12 件で一杯） */
     {
       option: 'defenseGroup', panel: 'layersDefense',
-      layers: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx', 'jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote'] as readonly string[],
-      labels: { open: '防御・移動 ▲', closed: '防御・移動 ▼' }, defaultOpen: false,
+      layers: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx'] as readonly string[],
+      labels: { open: '防御 ▲', closed: '防御 ▼' }, defaultOpen: false,
     },
     /** PBI-27c: 武器固有が 14 件で 960x540 の列に収まらないので、レーザーの層を別の列へ（既存の列の位置を変えないよう最後）。PBI-66: 爆発の 4 層もここに集める */
     {
       option: 'laserGroup', panel: 'layersLaser',
       layers: ['blast', 'blastWave', 'blastTelegraph', 'blastVisual', 'laserSweep', 'laserImpact', 'laserPulse', 'laserScorch'] as readonly string[],
       labels: { open: 'レーザー・爆発 ▲', closed: 'レーザー・爆発 ▼' }, defaultOpen: false,
+    },
+    /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */
+    {
+      option: 'jumpGroup', panel: 'layersJump',
+      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote'] as readonly string[],
+      labels: { open: 'ジャンプ ▲', closed: 'ジャンプ ▼' }, defaultOpen: false,
     },
   ],
 };
