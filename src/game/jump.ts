@@ -7,9 +7,11 @@
 //   （着地の次の tick にぴったり押した時と同じ軌道）。着地前に離していたら 1 tick の短押しと同じ高さ。
 // - jumpStep: 練習用の段差（PBI-10a3。jumpStep.ts）。上がり下がりは update、横の押し戻しと縁から落ち始める判定は、その tick の移動を全部済ませた後の settle で行う。
 // - coyote: 跳ばずに縁を離れて落ちている間、JUMP.coyoteTime だけは押した tick に跳べる（PBI-10a3）。跳んで離れた時・1 度跳んだ後は猶予なし。
-// 空中では攻撃・防御の入力を捨てる（filter）。空中攻撃は PBI-19。
+// - jumpSlam: 空中で攻撃を押すと急降下する（PBI-19a1。全武器共通、当たりなし）。降りる速さは JUMP_SLAM.speed（普通に落ちる方が速ければそちら = 押さない時より遅く着地しない）。
+//   踏み切りと同じ tick の攻撃は頂点まで待ってから降りる（先行入力の踏み切りは、足がまだ地面にある次の tick まで）。急降下中は攻撃・防御・コヨーテのジャンプを受けない（先行入力は着地の tick に跳ぶ）。被弾・武器切替・層 OFF で普通の落下に戻る。
+// 空中では攻撃・防御の入力を捨てる（filter）。攻撃の押しは層 jumpSlam ON の時だけ、捨てる前に控えて急降下に使う。
 import * as THREE from 'three';
-import { JUMP as J, LOOP, MOBILE_PANEL, PLAYER } from '../tuning';
+import { JUMP as J, JUMP_SLAM, LOOP, MOBILE_PANEL, PLAYER } from '../tuning';
 import { layers } from '../engine/layers';
 import { events } from '../engine/events';
 import type { InputState } from '../engine/input';
@@ -26,6 +28,13 @@ export class Jump {
   airTicks = 0;
   /** 跳ばずに縁から落ちた回数（smoke 用。その時の airTicks は落ち始めからの tick） */
   falls = 0;
+  /** 急降下を始めた回数（smoke 用） */
+  slams = 0;
+  /** 急降下中か / 頂点を待っている急降下があるか（ジャンプと攻撃の同時押し） */
+  slamming = false;
+  slamQueued = false;
+  /** この tick に空中で攻撃が押されたか（filter が控え、update が使う） */
+  private slamPressed = false;
   /** 上向きの速さ (m/s) と、踏み切り時に決めた重力 (m/s²) */
   private vy = 0;
   private gravity = 0;
@@ -59,7 +68,7 @@ export class Jump {
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.visible = false;
     scene.add(this.shadow);
-    layers.subscribe((id, on) => { if (on) return; if (id === 'jump') this.reset(); else if (id === 'jumpBuffer') this.forget(); });
+    layers.subscribe((id, on) => { if (on) return; if (id === 'jump') this.reset(); else if (id === 'jumpBuffer') this.forget(); else if (id === 'jumpSlam') this.cancelSlam(); });
   }
 
   get on(): boolean {
@@ -71,8 +80,9 @@ export class Jump {
     return this.player.position.y;
   }
 
-  /** 空中では攻撃・防御の入力を捨てる（地上ならそのまま返す） */
+  /** 空中では攻撃・防御の入力を捨てる（地上ならそのまま返す）。攻撃の押しは急降下用に控える（層 jumpSlam） */
   filter(s: InputState): InputState {
+    this.slamPressed = this.airborne && s.attackPressed && layers.isOn('jumpSlam');
     if (!this.airborne) return s;
     return { ...s, attackPressed: false, attackTarget: null, attackHeld: false, defensePressed: false, defenseHeld: false };
   }
@@ -80,13 +90,20 @@ export class Jump {
   /** 1 step 進める。canStart = 攻撃中・被弾中・防御中でない */
   update(dt: number, s: InputState, canStart: boolean): void {
     if (!this.on) return;
+    const slamPressed = this.slamPressed;
+    this.slamPressed = false;
     if (!this.airborne) {
       if (!s.jumpPressed || !canStart) return;
       this.takeOff();
-    } else if (this.falling && s.jumpPressed && canStart && layers.isOn('coyote') && this.airTicks < toTicks(J.coyoteTime)) {
+      this.slamQueued = s.attackPressed && layers.isOn('jumpSlam');
+    } else if (this.falling && !this.slamming && s.jumpPressed && canStart && layers.isOn('coyote') && this.airTicks < toTicks(J.coyoteTime)) {
       this.takeOff();
+      this.slamQueued = slamPressed;
     } else {
       this.remember(s, canStart);
+      if (!canStart) this.cancelSlam();
+      else if (slamPressed && this.airTicks === 0) this.slamQueued = true; // 先行入力で踏み切った直後でまだ足が地面 = 同時押し
+      else if (!this.slamming && (slamPressed || (this.slamQueued && this.vy <= 0))) this.startSlam();
     }
     // 最短の押し = 1 tick（踏み切りの tick は必ず押している扱い）
     if (this.airTicks === 0) this.tapped ||= this.fromBuffer && !s.jumpHeld;
@@ -103,6 +120,7 @@ export class Jump {
     }
     y = y + this.vy * t - (this.gravity * t * t) / 2;
     this.vy -= this.gravity * t;
+    if (this.slamming) y = Math.min(y, from - JUMP_SLAM.speed * dt);
     this.airTicks++;
     const ground = this.step.ground(this.player.position.x, this.player.position.z, from);
     if (this.vy < 0 && y <= ground + J.landEpsilon) {
@@ -153,6 +171,21 @@ export class Jump {
     this.buffered = null;
   }
 
+  /** 急降下を始める。上昇中ならその場で上昇をやめる */
+  private startSlam(): void {
+    this.slamming = true;
+    this.slamQueued = false;
+    this.vy = Math.min(this.vy, 0);
+    this.slams++;
+  }
+
+  /** 急降下と、待っている急降下をやめて普通の落下に戻す（被弾・武器切替・層 OFF・着地） */
+  cancelSlam(): void {
+    this.slamming = false;
+    this.slamQueued = false;
+    this.slamPressed = false;
+  }
+
   /** 踏み切る。buffered = 覚えた押しで着地の tick に跳ぶ時 */
   private takeOff(buffered: { tapped: boolean } | null = null): void {
     const t = Math.max(J.airTime, LOOP.fixedDt);
@@ -175,7 +208,7 @@ export class Jump {
   }
 
   private land(ground: number): void {
-    const speed = -this.vy;
+    const speed = this.slamming ? Math.max(-this.vy, JUMP_SLAM.speed) : -this.vy;
     this.reset();
     this.player.position.y = ground;
     this.lands++;
@@ -199,6 +232,7 @@ export class Jump {
   reset(): void {
     this.airborne = false;
     this.falling = false;
+    this.cancelSlam();
     this.forget();
     this.vy = 0;
     this.player.position.y = 0;

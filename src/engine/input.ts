@@ -95,6 +95,8 @@ export class Input {
   setJumpEnabled(fn: () => boolean): void { this.jumpOn = fn; }
   /** まだ poll されていないジャンプの押しを捨てる（PBI-10a2。ヒットストップ中は次の poll まで溜まる） */
   dropJump(): void { this.jumpQueued = false; }
+  /** まだ poll されていない攻撃の押しを捨てる（PBI-19a1。空中での武器切替） */
+  dropAttack(): void { this.attackQueued = false; this.queuedTarget = null; }
 
   /** ジャンプボタンを繋ぐ（押下=ジャンプ、押している間=押し続け） */
   bindJumpButton(el: HTMLElement): void {
