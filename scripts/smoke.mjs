@@ -3191,6 +3191,104 @@ try {
       await wp.close();
     }
   });
+  // PBI-18b: 魔法連射の見た目（層 magicMotes / magicRecoil / magicImpact。魔法では既定 ON）。390px・固定クロック。上向き 5m の敵 1 体へ
+  // 溜め 40 tick（途中の段）と 90 tick（溜め切り）でスクショ、離して最初の着弾の次の tick で止めてスクショ（火花・小ヒットストップ）。
+  // 溜め段階ごとの粒の数・着弾のヒットストップ step・反動の押し戻し/揺れを出す。層ごとに OFF で着弾数・hits・HUD が全層 OFF（18a の素）と一致し、その層の数値が 0
+  T(async () => {
+    const run = async (q, shots) => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      const pg = tickify(await ctx.newPage());
+      pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(magic390${q}): ${m.text()}`); });
+      pg.on('pageerror', (e) => errors.push(`pageerror(magic390${q}): ${e.message}`));
+      try {
+        await pg.goto(`${pathToFileURL(html).href}?weapon=magic&softAim=0&cameraAngle=1&cameraShake=0${q}`);
+        await pg.waitForFunction(() => window.__gfl?.weapon === 'magic', null, { timeout: 3000 }).catch(() => {});
+        const st = await pg.evaluate(() => {
+          if (window.__ai?.enabled) window.__ai.toggle();
+          const p = window.__player.position;
+          window.__player.facing = Math.PI / 2; // 画面の上向き（縦長の画面に収まる）
+          window.__enemies.forEach((e, i) => {
+            if (i === 0) e.root.position.set(p.x, e.root.position.y, p.z - 5);
+            else e.root.position.set(p.x + 40 + i * 5, e.root.position.y, p.z + 40);
+          });
+          const g = window.__gfl;
+          const fx = window.__magicFx;
+          const m = window.__magic;
+          const log = { stages: {}, maxDev: 0, maxRecoil: 0, firstFire: -1, lastFire: -1, firstHit: -1 };
+          window.__magic18b = log;
+          let fired = m.fired;
+          window.__smokeEach(() => {
+            if (window.__magic18b !== log) return false;
+            if (m.isCharging && log.stages[fx.stage] === undefined) log.stages[fx.stage] = fx.motes;
+            log.maxDev = Math.max(log.maxDev, window.__shake.amount);
+            log.maxRecoil = Math.max(log.maxRecoil, fx.recoil);
+            if (m.fired > fired) { if (log.firstFire < 0) log.firstFire = g.tick; log.lastFire = g.tick; fired = m.fired; }
+            return true;
+          });
+          return { f0: m.fired, mh0: m.hits, h0: g.hits, ss0: g.stoppedSteps, k0: fx.kicks, is0: fx.impactStops, sp0: fx.sparksEmitted };
+        });
+        await pg.keyboard.down('Space');
+        await pg.waitTicks(40);
+        const mid = await pg.evaluate(() => ({ stage: window.__magicFx.stage, motes: window.__magicFx.motes }));
+        if (shots) await pg.screenshot({ path: resolve(root, 'screenshots/smoke-magic-390-charge-mid.png') });
+        await pg.waitTicks(50);
+        const full = await pg.evaluate(() => ({ stage: window.__magicFx.stage, motes: window.__magicFx.motes, charge: +window.__gfl.charge.toFixed(3) }));
+        if (shots) await pg.screenshot({ path: resolve(root, `screenshots/smoke-magic-390-charge-full${shots === 'off' ? '-off' : ''}.png`) });
+        // 最初の着弾で止める（着弾の step の次の tick = ヒットストップ中）
+        const hitShot = pg.evaluate((mh0) => new Promise((res) => {
+          const g = window.__gfl;
+          let n = 0;
+          const f = () => {
+            if (g.pauseAtTick < 0 && window.__magic.hits > mh0) g.pauseAtTick = g.tick + 1;
+            if (g.simPaused) return res({ tick: g.tick, sparks: window.__magicFx.sparkActive, stops: window.__magicFx.burstStops });
+            if (n++ > 600) return res({ timeout: true });
+            (window.__smokeRaf || requestAnimationFrame)(f);
+          };
+          f();
+        }), st.mh0);
+        await pg.keyboard.up('Space');
+        const impact = await hitShot;
+        if (shots && !impact.timeout) await pg.screenshot({ path: resolve(root, `screenshots/smoke-magic-390-impact${shots === 'off' ? '-off' : ''}.png`) });
+        await pg.evaluate(() => { const g = window.__gfl; g.pauseAtTick = -1; g.simPaused = false; g.freezeFx = false; });
+        await pg.waitForFunction(() => !window.__magic.busy && window.__magic.activeBolts === 0, null, { timeout: 6000 }).catch(() => {});
+        await pg.waitTicks(30); // 押し戻し・揺れが戻るまで
+        return await pg.evaluate(([st, mid, full, impact]) => {
+          const m = window.__magic;
+          const g = window.__gfl;
+          const fx = window.__magicFx;
+          const log = window.__magic18b;
+          window.__magic18b = null;
+          const r3 = (x) => Math.round(x * 1000) / 1000;
+          return { layers: ['magicMotes', 'magicRecoil', 'magicImpact'].map((id) => (window.__layers.isOn(id) ? 1 : 0)).join(''), mid, full, impact, stages: log.stages,
+            count: m.lastBurst?.count, fired: m.fired - st.f0, bolts: m.hits - st.mh0, hits: g.hits - st.h0, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', gh: g.hits,
+            stopped: g.stoppedSteps - st.ss0, impactStops: fx.impactStops - st.is0, burstStops: fx.burstStops, sparks: fx.sparksEmitted - st.sp0,
+            kicks: fx.kicks - st.k0, recoilPeak: r3(log.maxRecoil), shakeDev: r3(log.maxDev), fireTicks: log.lastFire - log.firstFire, endRecoil: fx.recoil, endKick: window.__shake.kickTrauma };
+        }, [st, mid, full, impact]);
+      } finally {
+        await ctx.close();
+      }
+    };
+    const on = await run('', 'on');
+    const allOff = await run('&magicMotes=0&magicRecoil=0&magicImpact=0', 'off');
+    const offM = await run('&magicMotes=0', null);
+    const offR = await run('&magicRecoil=0', null);
+    const offI = await run('&magicImpact=0', null);
+    const same = (a, b) => a.count === b.count && a.fired === b.fired && a.bolts === b.bolts && a.hits === b.hits && a.hud === `hits: ${a.gh}` && b.hud === `hits: ${b.gh}` && a.gh === b.gh;
+    const fmt = (x) => `[${x.layers}] n=${x.count} bolts=${x.bolts} hits=${x.hits} HUD="${x.hud}" motes(mid s${x.mid.stage}=${x.mid.motes}, full s${x.full.stage}=${x.full.motes}) stops=${x.impactStops}(sim ${x.stopped}) sparks=${x.sparks} kicks=${x.kicks} recoil=${x.recoilPeak}m shake=${x.shakeDev} fireTicks=${x.fireTicks}`;
+    const stageList = Object.entries(on.stages).map(([s, n]) => `s${s}=${n}`).join(' ');
+    if (on.layers !== '111' || allOff.layers !== '000') errors.push(`PBI-18b 魔法で見た目の 3 層が既定 ON にならない/URL で OFF にならない on=${on.layers} off=${allOff.layers}`);
+    const st = Object.keys(on.stages).map(Number);
+    const motesUp = st.every((s, i) => i === 0 || on.stages[s] > on.stages[st[i - 1]]);
+    if (st.length < 3 || !motesUp || !(on.full.motes > on.mid.motes && on.mid.motes > 0) || on.full.charge !== 1) errors.push(`PBI-18b 溜め段階で粒の数が増えない ${stageList} mid ${JSON.stringify(on.mid)} full ${JSON.stringify(on.full)}`);
+    if (on.impact.timeout || !(on.impact.sparks > 0) || !(on.impactStops > 0) || on.stopped !== on.impactStops || !(on.sparks > 0)) errors.push(`PBI-18b 着弾で小ヒットストップ・火花が出ない ${JSON.stringify(on.impact)} ${fmt(on)}`);
+    if (!(on.kicks === on.fired && on.recoilPeak > 0 && on.shakeDev > 0 && on.endRecoil === 0 && on.endKick === 0)) errors.push(`PBI-18b 発射反動（押し戻し・揺れ）が出ない/戻らない ${fmt(on)} end ${on.endRecoil}/${on.endKick}`);
+    if (!same(on, allOff) || !same(offM, allOff) || !same(offR, allOff) || !same(offI, allOff)) errors.push(`PBI-18b 層 OFF で着弾数・hits・HUD が 18a の素と一致しない on ${fmt(on)} | off ${fmt(allOff)} | M ${fmt(offM)} | R ${fmt(offR)} | I ${fmt(offI)}`);
+    if (allOff.full.motes !== 0 || allOff.impactStops !== 0 || allOff.stopped !== 0 || allOff.sparks !== 0 || allOff.kicks !== 0 || allOff.recoilPeak !== 0 || allOff.shakeDev !== 0 || (allOff.impact.sparks ?? 0) !== 0)
+      errors.push(`PBI-18b 全層 OFF で見た目が残る ${fmt(allOff)}`);
+    if (offM.full.motes !== 0 || offM.mid.motes !== 0 || offR.kicks !== 0 || offR.recoilPeak !== 0 || offR.shakeDev !== 0 || offI.impactStops !== 0 || offI.stopped !== 0 || offI.sparks !== 0 || offI.fireTicks !== allOff.fireTicks)
+      errors.push(`PBI-18b 層ごとの OFF でその層の見た目・止まりが残る M ${fmt(offM)} | R ${fmt(offR)} | I ${fmt(offI)} | off ${fmt(allOff)}`);
+    console.log(`smoke: PBI-18b magic 390px motes by stage ${stageList} | ON ${fmt(on)} impact@tick ${on.impact.tick} sparks ${on.impact.sparks} | all OFF ${fmt(allOff)} | magicMotes=0 ${fmt(offM)} | magicRecoil=0 ${fmt(offR)} | magicImpact=0 ${fmt(offI)} -> screenshots/smoke-magic-390-charge-mid.png, -charge-full.png, -impact.png, -charge-full-off.png, -impact-off.png`);
+  });
   // PBI-17b2: 鞭の拘束・固定（層 whipHold。鞭では既定 ON）。敵 AI ON・引き寄せ 0m（whipPullDistance=0）で前方 4.4m の敵を長押しで拘束し、
   // 拘束した tick から敵の位置が初めて変わる tick までを数える（固定 tick）。拘束時間 1.5s/0.6s（URL whipHoldTime）で固定 tick が変わり、層 OFF ではすぐ動く。
   // 固定中は AI が攻撃しない・輪が脈打つ、解放で輪がほどける。途中で層 OFF → 1 tick 後に解放。ヒット数・HUD も一致を見る
@@ -3421,7 +3519,7 @@ try {
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
     const xg = groupDefs.find(([o]) => o === 'weaponExtraGroup');
     if (!wg || wg[2].length !== 10 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 10 件（hitStreak・spearCharge・greatswordCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
-    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge') errors.push(`PBI-18a 武器固有グループ（whipVisual・whipHold・magicCharge）が tuning から取れない ${JSON.stringify(groupDefs)}`);
+    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact') errors.push(`PBI-18a/18b 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact）が tuning から取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {
       await hp.click(`button[data-option="${opt}"]`);
       const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {

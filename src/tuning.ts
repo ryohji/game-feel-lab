@@ -513,13 +513,13 @@ export const MAGIC_FX = {
     baseMotes: 1,
     motesPerStage: 2,
     /** 粒の半径（m）・杖の先からの回る半径（m）・回る速さ（rad/s）・上下の揺れ（m） */
-    radius: 0.045,
-    orbit: 0.3,
+    radius: 0.07,
+    orbit: 0.34,
     spin: 6,
     bob: 0.05,
-    color: 0xc4b5fd,
+    color: 0xede9fe,
     fullColor: 0xf0abfc,
-    fullScale: 1.6,
+    fullScale: 1.4,
     segments: 6,
     /** 段の境目の比較の誤差よけ（r × stages の丸め） */
     epsilon: 1e-6,
