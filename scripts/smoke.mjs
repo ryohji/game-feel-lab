@@ -90,6 +90,16 @@ const holdFor = (p, ms) => p.evaluate((n) => new Promise((res) => {
   const f = () => (window.__gfl.tick - t0 >= n ? res() : (window.__smokeRaf || requestAnimationFrame)(f));
   f();
 }), Math.round(ms * smokeTicks.ticksPerMs));
+/**
+ * PBI-61: holdFor と同じく __gfl.tick で数える待ち。1 tick ずつ進めて pred を見る（上限 ms 相当の tick。満たしたら true）。
+ * ?fixedClock=1&smokeHold=1 のページなら __smokeRaf の同期送りで、条件を満たした最初の tick で止まる
+ */
+const tickUntil = (p, pred, ms) => p.evaluate(([src, n]) => new Promise((res) => {
+  const fn = (0, eval)(`(${src})`);
+  const t0 = window.__gfl.tick;
+  const f = () => { let ok = false; try { ok = fn(); } catch { ok = false; } if (ok) res(true); else if (window.__gfl.tick - t0 >= n) res(false); else (window.__smokeRaf || requestAnimationFrame)(f); };
+  f();
+}), [pred.toString(), Math.round(ms * smokeTicks.ticksPerMs)]);
 const runTasks = async () => {
   const lanes = Number(process.env.SMOKE_LANES) || smokeRun.lanes || 1;
   const bufs = tasks.map(() => []);
@@ -364,13 +374,14 @@ try {
     hp.on('pageerror', (e) => errors.push(`pageerror(hurt): ${e.message}`));
     const pos = () => hp.evaluate(() => ({ x: window.__player.position.x, z: window.__player.position.z }));
     // OFF: 当たっても位置・傾き・入力はそのまま、HP 非表示。予兆中は threats() に判定の予定が出る
-    await hp.goto(`${pathToFileURL(html).href}?enemyAI=1`);
+    // PBI-61: OFF 側も tick 送り（?fixedClock=1&smokeHold=1）。予兆が始まった最初の tick で threats() を読む（旧: 実時間の rAF 待ちで startsIn が 1 tick ぶれた）
+    await hp.goto(`${pathToFileURL(html).href}?enemyAI=1&fixedClock=1&smokeHold=1`);
     const p0 = await pos();
-    await hp.waitForFunction(() => window.__gfl.aiTelegraph > 0, null, { timeout: 6000, polling: 'raf' }).catch(() => {});
+    await tickUntil(hp, () => window.__gfl.aiTelegraph > 0, 6000);
     const th = await hp.evaluate(() => window.__ai.threats()[0] ?? null);
     if (!th || th.phase !== 'telegraph' || !(th.startsIn > 0) || !(th.endsIn > th.startsIn) || !(th.reach > 0)) errors.push(`PBI-41a threats() が予兆の予定を返さない ${JSON.stringify(th)}`);
-    const offHit = await hp.waitForFunction(() => window.__gfl.playerHits > 0, null, { timeout: 6000, polling: 'raf' }).then(() => true, () => false);
-    await hp.waitForTimeout(300);
+    const offHit = await tickUntil(hp, () => window.__gfl.playerHits > 0, 6000);
+    await holdFor(hp, 300);
     const off = await hp.evaluate(() => ({ ...window.__gfl, hpShown: document.querySelector('[data-ui="hp"]').style.display !== 'none' }));
     const p1 = await pos();
     if (!offHit) errors.push('PBI-41a playerHurt OFF で敵の攻撃が届かない（S016 と違う）');
@@ -3234,7 +3245,9 @@ try {
         await pg.waitTicks(50);
         const full = await pg.evaluate(() => ({ stage: window.__magicFx.stage, motes: window.__magicFx.motes, charge: +window.__gfl.charge.toFixed(3) }));
         if (shots) await pg.screenshot({ path: resolve(root, `screenshots/smoke-magic-390-charge-full${shots === 'off' ? '-off' : ''}.png`) });
-        // 最初の着弾で止める（着弾の step の次の tick = ヒットストップ中）
+        // 最初の着弾で止める（着弾の step の次の tick = ヒットストップ中）。PBI-61: 離す入力を先に届けてから tick を送る
+        // （旧: hitShot の 600 tick 同期送りが keyup より先に回り、押したまま上限に達して timeout になることがあった）
+        await pg.keyboard.up('Space');
         const hitShot = pg.evaluate((mh0) => new Promise((res) => {
           const g = window.__gfl;
           let n = 0;
@@ -3246,7 +3259,6 @@ try {
           };
           f();
         }), st.mh0);
-        await pg.keyboard.up('Space');
         const impact = await hitShot;
         if (shots && !impact.timeout) await pg.screenshot({ path: resolve(root, `screenshots/smoke-magic-390-impact${shots === 'off' ? '-off' : ''}.png`) });
         await pg.evaluate(() => { const g = window.__gfl; g.pauseAtTick = -1; g.simPaused = false; g.freezeFx = false; });

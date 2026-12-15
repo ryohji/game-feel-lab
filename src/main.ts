@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, COMBO, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
+import { CAMERA, CAMERA_VIEW, COMBO, DAMAGE_NUMBERS, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
 import { Player } from './game/player';
@@ -256,6 +256,7 @@ onWeaponChange((w) => { if (!combat.isSwinging) player.setWeaponModel(w.model); 
 let lastRender = performance.now();
 /** 固定クロック（PBI-52。smoke の計測用）: 1 フレーム = fixedDt。演出の realDt も fixedDt */
 const fixedClock = new URLSearchParams(window.location.search).get(LOOP.fixedClockUrlKey) === '1';
+if (fixedClock) damageNumbers.seed(DAMAGE_NUMBERS.fixedClockSeed); // PBI-61: smoke で数字を回ごとに一致させる
 /** PBI-55c: smoke の tick 送り専用。fixedClock と併用時だけ、通常フレームでは時間を進めない（__smokeRaf でだけ進む） */
 const smokeHold = fixedClock && new URLSearchParams(window.location.search).get(LOOP.smokeHoldUrlKey) === '1';
 /** PBI-55c: smoke の毎フレーム監視（__smokeEach）。同期フレーム送りでも取りこぼさないよう render の最後で呼ぶ */

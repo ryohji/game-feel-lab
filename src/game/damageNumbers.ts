@@ -18,6 +18,8 @@ export class DamageNumbers {
   private readonly pool: Popup[] = [];
   private comboThisSwing = 0;
   private readonly tmp = new THREE.Vector3();
+  /** ばらつき用の乱数（既定 Math.random。seed() で決まった列に） */
+  private rand: () => number = Math.random;
 
   constructor(parent: HTMLElement, private readonly camera: THREE.Camera) {
     this.layer = document.createElement('div');
@@ -41,6 +43,18 @@ export class DamageNumbers {
     layers.subscribe((id, on) => { if (id === 'uiFeedback' && !on) this.clear(); });
   }
 
+  /** PBI-61: 乱数を seed から始まる決まった列（mulberry32）にする。固定クロックの smoke で数字を回ごとに一致させる */
+  seed(seed: number): void {
+    let a = seed >>> 0;
+    this.rand = () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
   /** 表示中の数 */
   get active(): number {
     let n = 0;
@@ -52,12 +66,12 @@ export class DamageNumbers {
     // 空きがなければ一番古いものを使い回す
     let p = this.pool.find((q) => !q.active);
     if (!p) p = this.pool.reduce((a, b) => (b.age > a.age ? b : a));
-    const rand = 1 + D.variance * (Math.random() * 2 - 1);
+    const rand = 1 + D.variance * (this.rand() * 2 - 1);
     const value = Math.max(1, Math.round(damage * D.displayScale * (1 + D.comboBonus * (combo - 1)) * rand));
     p.active = true;
     p.age = 0;
     p.combo = combo;
-    p.pos.set(point.x + D.jitterX * (Math.random() * 2 - 1), point.y + D.headOffsetY, point.z);
+    p.pos.set(point.x + D.jitterX * (this.rand() * 2 - 1), point.y + D.headOffsetY, point.z);
     p.el.textContent = String(value);
     p.el.style.color = D.colors[Math.min(combo, D.colors.length) - 1];
     p.el.style.display = 'block';
