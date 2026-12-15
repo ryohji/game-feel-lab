@@ -2033,7 +2033,9 @@ export const PLAYER_HURT = {
   hpLabel: 'HP',
   hpFont: 'bold 13px monospace',
   hpColor: '#fca5a5',
+  /** スマホ幅は画面上端の中央。PC 幅は左下の hits 表示の右（上端は層列の見出しボタンが並ぶ。PBI-67） */
   hpTop: '8px',
+  hpDesktop: { left: '96px', bottom: '8px' },
 };
 
 /** 防御派生の共通土台（PBI-41b。層 defense）。パリィ判定・回避の無敵などは PBI-42〜45 でこの状態に乗せる */
@@ -2105,8 +2107,13 @@ export const JUMP = {
   height: 1.2,
   /** 踏み切りから着地までの時間 (s)。スライダー jumpAirTime */
   airTime: 0.6,
-  /** 短押しの最高点 (m。層 jumpVariable ON)。これより高い所で離したら、その高さが最高点。height 以上なら効かない。スライダー jumpShort */
+  /**
+   * 短押し（1 tick で離す）の最高点 (m。層 jumpVariable ON)。離した後、頂点までの重力はこの高さになる強さに決まり、長く押すほど高くなる。
+   * height 以上なら効かない。1 tick で上がる高さ（既定 0.13m）より低くはならない。スライダー jumpShort
+   */
   shortHeight: 0.5,
+  /** 離してから頂点までに上がる高さの下限 (m)。shortHeight が 1 tick で上がる高さ以下の時に、離した後の重力が無限にならないように */
+  minReleaseRise: 0.01,
   /** 着地とみなす高さ (m)。浮動小数の誤差で着地が 1 tick 遅れないように */
   landEpsilon: 1e-6,
   /** 足元の影（空中だけ）: 半径は体の radiusScale 倍。fadeHeight (m) で minScale / minOpacity（倍率）まで縮む・薄まる */
@@ -2588,6 +2595,8 @@ export const MOBILE_PANEL = {
   layersToggleLabels: { open: '層 ▲', closed: '層 ▼' },
   /** スマホ幅では層ボタン列を既定で折りたたむ（右側の敵とダメージ数字を隠さない） */
   layersDefaultOpen: false,
+  /** 層ボタン列を開いている間は隠す右下の操作（列の行を覆うため。閉じたら戻す。PBI-67） */
+  hideWhileLayersOpen: ['[data-option="jumpButton"]', '[data-option="defense"]', '[data-ui="defense-hint"]'] as readonly string[],
 };
 
 /** 設定の URL 共有（クエリ文字列）。既定値と違う項目だけ書き出す。キーは層・部品・スライダーの id をそのまま使う */

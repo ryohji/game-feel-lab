@@ -1,6 +1,7 @@
 // ジャンプの嘘（PBI-10a1。層 jump / jumpVariable）。高さはプレイヤーの root.position.y（足元）にだけ載せ、移動 x/z と敵の当たり（x/z で判定）は変えない。
 // - jump: 押すと JUMP.height (m) まで上がり JUMP.airTime (s) で着地する放物線。重力・初速はこの 2 つから踏み切り時に決める。
-// - jumpVariable: 上昇中に離すと上向きの速さを切る。最高点は「JUMP.shortHeight と離した時の高さの大きい方」になる（押した長さで高さが変わる）。
+// - jumpVariable: 上昇中に離すと、頂点まで重力を強める（PBI-67）。頂点を過ぎたら普通の重力。強さは「1 tick で離すと最高点が JUMP.shortHeight になる」ように
+//   踏み切り時に調整値から決めるので、長く押すほど最高点は高く、着地は遅くなる（速さを一気に消さない）。
 // 踏み切り・着地は onJump / onLand（engine/events.ts）で知らせる（10a2 の着地スカッシュ・10b の煙が乗る）。
 // 空中では攻撃・防御の入力を捨てる（filter）。空中攻撃は PBI-19、コヨーテ・先行入力は PBI-10a2。
 import * as THREE from 'three';
@@ -20,8 +21,10 @@ export class Jump {
   /** 上向きの速さ (m/s) と、踏み切り時に決めた重力 (m/s²) */
   private vy = 0;
   private gravity = 0;
-  /** 上昇中の離しをもう処理したか */
-  private cut = false;
+  /** 離した後、頂点までの重力 (m/s²)。gravity 以上 */
+  private releaseGravity = 0;
+  /** 上昇中に離したか（押し直しても戻らない） */
+  private released = false;
   /** 足元の影（空中だけ出す。着地点の目安） */
   private readonly shadow: THREE.Mesh;
 
@@ -59,13 +62,19 @@ export class Jump {
       if (!s.jumpPressed || !canStart) return;
       this.takeOff();
     }
-    if (!this.cut && !s.jumpHeld && this.vy > 0) {
-      this.cut = true;
-      if (layers.isOn('jumpVariable')) this.vy = Math.min(this.vy, Math.sqrt(2 * this.gravity * Math.max(0, J.shortHeight - this.height)));
+    // 最短の押し = 1 tick（踏み切りの tick は必ず押している扱い）
+    if (this.airTicks > 0 && !s.jumpHeld && this.vy > 0) this.released = true;
+    // 等加速度の式どおりに進める（step の刻みで最高点・滞空がずれない）。離した後は、頂点が step の途中に来たらそこから普通の重力
+    let y = this.height;
+    let t = dt;
+    if (this.released && this.vy > 0 && layers.isOn('jumpVariable')) {
+      const rise = Math.min(dt, this.vy / this.releaseGravity);
+      y += this.vy * rise - (this.releaseGravity * rise * rise) / 2;
+      this.vy = rise < dt ? 0 : this.vy - this.releaseGravity * rise;
+      t -= rise;
     }
-    // 等加速度の式どおりに進める（step の刻みで最高点・滞空がずれない）
-    const y = this.height + this.vy * dt - (this.gravity * dt * dt) / 2;
-    this.vy -= this.gravity * dt;
+    y = y + this.vy * t - (this.gravity * t * t) / 2;
+    this.vy -= this.gravity * t;
     this.airTicks++;
     if (this.vy < 0 && y <= J.landEpsilon) { this.land(); return; }
     this.player.position.y = y;
@@ -76,8 +85,12 @@ export class Jump {
     const t = Math.max(J.airTime, LOOP.fixedDt);
     this.vy = (4 * J.height) / t;
     this.gravity = (8 * J.height) / (t * t);
+    // 1 tick 押した時点の速さ・高さから、残りの高さで止まる重力 v²/2h
+    const v1 = this.vy - this.gravity * LOOP.fixedDt;
+    const y1 = ((this.vy + v1) / 2) * LOOP.fixedDt;
+    this.releaseGravity = Math.max(this.gravity, (v1 * v1) / (2 * Math.max(J.minReleaseRise, J.shortHeight - y1)));
     this.airborne = true;
-    this.cut = false;
+    this.released = false;
     this.peak = 0;
     this.airTicks = 0;
     this.jumps++;

@@ -4593,27 +4593,32 @@ try {
       const s0 = { lands: j.lands, jumps: j.jumps, sw: g.swings, x: pl.position.x, ev: g.evades, gd: g.guards };
       if (opt.move) key('keydown', opt.move);
       key('keydown', 'KeyF');
-      let n = 0; let peak = 0; let state = new Set();
+      let n = 0; let peak = 0; let state = new Set(); let vy = 0; let loss = 0;
       const f = () => {
         n++;
+        // PBI-67: 離した後の 1 tick で消えた上昇の速さの最大 (m/s)
+        if (n > hold && vy > 0) loss = Math.max(loss, vy - Math.max(0, j.vy));
+        vy = j.vy;
         peak = Math.max(peak, pl.position.y); state.add(g.defState);
         if (n === hold) key('keyup', 'KeyF');
         if (opt.act && n === 5) { key('keydown', 'Space'); key('keyup', 'Space'); key('keydown', 'Space', true); }
         if (opt.act && n === 25) key('keyup', 'Space');
         if (j.airborne && n < 400) { window.__smokeRaf(f); return; }
         key('keyup', 'KeyF'); if (opt.move) key('keyup', opt.move);
-        res({ peak, ticks: n, air: j.airborne, y: pl.position.y, jumps: j.jumps - s0.jumps, lands: j.lands - s0.lands, sw: g.swings - s0.sw, def: g.evades + g.guards - s0.ev - s0.gd, dx: pl.position.x - s0.x, states: [...state].join() });
+        res({ peak, loss, ticks: n, air: j.airborne, y: pl.position.y, jumps: j.jumps - s0.jumps, lands: j.lands - s0.lands, sw: g.swings - s0.sw, def: g.evades + g.guards - s0.ev - s0.gd, dx: pl.position.x - s0.x, states: [...state].join() });
       };
       window.__smokeRaf(f);
     }), { hold, opt });
-    // 設定値からの計算: g = 8H/T², v0 = 4H/T。hold tick 目に離すと最高点 = max(短押し, その時の高さ)
+    // 設定値からの計算: g = 8H/T², v0 = 4H/T。離した後は頂点まで重力 gr（1 tick で離すと最高点が短押しの高さになる強さ。PBI-67）、頂点の後は g
     const expect = ({ H, A, S }, hold, variable) => {
       const g = (8 * H) / (A * A); const v0 = (4 * H) / A; const t = hold / 60;
       if (!variable || t >= A / 2) return { peak: H, ticks: Math.ceil(A * 60 - 1e-6) };
       const y = v0 * t - (g * t * t) / 2;
-      const v = Math.min(v0 - g * t, Math.sqrt(2 * g * Math.max(0, S - y)));
-      const peak = y + (v * v) / (2 * g);
-      return { peak, ticks: Math.ceil((t + v / g + Math.sqrt((2 * peak) / g)) * 60 - 1e-6) };
+      const v = v0 - g * t;
+      const v1 = v0 - g / 60; const y1 = v0 / 60 - g / 7200;
+      const gr = Math.max(g, (v1 * v1) / (2 * (S - y1)));
+      const peak = y + (v * v) / (2 * gr);
+      return { peak, gr, ticks: Math.ceil((t + v / gr + Math.sqrt((2 * peak) / g)) * 60 - 1e-6) };
     };
     const rows = [];
     for (const [name, set, q] of [['既定', { H: 1.2, A: 0.6, S: 0.5 }, ''], ['URL 2.0m/0.8s/短 0.8m', { H: 2, A: 0.8, S: 0.8 }, '&jumpHeight=2&jumpAirTime=0.8&jumpShort=0.8']]) {
@@ -4626,8 +4631,9 @@ try {
         for (const hold of variable ? [1, 6, 10, 60] : [1, 60]) {
           const r = await jumpOnce(jp, hold);
           const w = expect(set, hold, variable);
-          // 高さの許容 = 最高点が step の間に来る分（g·(dt/2)²/2 ≒ 1mm）。着地 tick はぴったり
-          const tol = ((8 * set.H) / (set.A * set.A)) * (1 / 120) ** 2 / 2 + 1e-6;
+          // 高さの許容 = 最高点が step の間に来る分（上り gr・下り g で前後の step から最も遠い時。gr = g なら g·(dt/2)²/2 ≒ 1mm）。着地 tick はぴったり
+          const g = (8 * set.H) / (set.A * set.A); const gr = w.gr ?? g;
+          const tol = (g * gr) / (Math.sqrt(g) + Math.sqrt(gr)) ** 2 / 3600 / 2 + 1e-6;
           if (Math.abs(r.peak - w.peak) > tol || r.ticks !== w.ticks || r.jumps !== 1 || r.lands !== 1 || r.y !== 0 || r.peak < last) errors.push(`PBI-10a1 ${name} 可変=${variable} hold ${hold} の最高点/着地 tick が設定値と違う ${JSON.stringify({ r, w })}`);
           last = variable ? r.peak : -1;
           out.push(`hold ${hold}t: ${r.peak.toFixed(4)}m/${r.ticks}t（計算 ${w.peak.toFixed(4)}/${w.ticks}）`);
@@ -4636,6 +4642,21 @@ try {
       }
     }
     console.log(`smoke: PBI-10a1 ジャンプの最高点/着地 tick ${rows.join(' | ')}`);
+    // PBI-67: 押し長さ 1〜20t の全部で、最高点も着地 tick も減らない。既定は 1t = 0.50m、18t〜 = 1.20m/36t、離した後 1 tick で消える速さ ≤ 1.5m/s。短押しのスライダーの端でも単調。可変 OFF は一定
+    const sweeps = [];
+    for (const [name, q] of [['既定', '&jumpVariable=1'], ['短 0.1m', '&jumpVariable=1&jumpShort=0.1'], ['短 4m', '&jumpVariable=1&jumpShort=4'], ['可変 OFF', '&jumpVariable=0']]) {
+      await jp.goto(url(`jump=1${q}`));
+      const r = [];
+      for (let hold = 1; hold <= 20; hold++) r.push(await jumpOnce(jp, hold));
+      const back = r.findIndex((v, i) => i > 0 && (v.peak < r[i - 1].peak - 1e-9 || v.ticks < r[i - 1].ticks));
+      const loss = Math.max(...r.map((v) => v.loss));
+      const full = (v) => Math.abs(v.peak - 1.2) <= 0.03 && v.ticks === 36;
+      if (back >= 0 || !r.slice(17).every(full) || r.some((v) => v.jumps !== 1 || v.lands !== 1)) errors.push(`PBI-67 ${name} 押し長さに対して最高点/着地 tick が単調でない、または 18t 以上が 1.20m/36t でない（${back + 1}t） ${JSON.stringify(r.map((v) => [v.peak, v.ticks]))}`);
+      if (name === '既定' && (Math.abs(r[0].peak - 0.5) > 0.03 || loss > 1.5)) errors.push(`PBI-67 既定の 1t の高さ/離した後に 1 tick で消える速さが違う ${JSON.stringify({ peak: r[0].peak, loss })}`);
+      if (name === '可変 OFF' && !r.every(full)) errors.push(`PBI-67 可変 OFF で押す長さによって変わる ${JSON.stringify(r.map((v) => [v.peak, v.ticks]))}`);
+      sweeps.push(`${name} ${back < 0 ? '単調' : '単調でない'} 1tick の減速 最大 ${loss.toFixed(2)}m/s ${r.map((v, i) => `${i + 1}t:${v.peak.toFixed(3)}m/${v.ticks}t`).join(' ')}`);
+    }
+    console.log(`smoke: PBI-67 押し長さ 1〜20t の最高点/着地 ${sweeps.join(' | ')}`);
     // 空中: 横移動はできる（速さは地上と同じ）。攻撃・防御は出ない。着地後は攻撃できる
     await jp.goto(url('jump=1&defense=1'));
     const air = await jumpOnce(jp, 60, { move: 'KeyD', act: true });
@@ -4727,6 +4748,47 @@ try {
         o.push(`${label} x${b.box.x.toFixed(0)}-${b.box.r.toFixed(0)} y${b.box.y.toFixed(0)}-${b.box.b.toFixed(0)} 重なり[${b.over}]`);
       };
       await check('通常');
+      // PBI-67: HP 表示が層列の見出しボタンなどに重ならない（PC 幅は層グループを全部開いても）
+      const checkHp = async (label) => {
+        const h = await uiOverlaps(bp, '[data-ui="hp"]');
+        if (!h.visible || !h.inView || h.over.length) errors.push(`PBI-67 ${width}x${height} ${label} で HP 表示が見えない/重なる ${JSON.stringify(h)}`);
+        o.push(`HP ${label} x${h.box.x.toFixed(0)}-${h.box.r.toFixed(0)} y${h.box.y.toFixed(0)}-${h.box.b.toFixed(0)} 重なり[${h.over}]`);
+      };
+      await checkHp('通常');
+      if (width > 600) {
+        const toggles = ['weaponGroup', 'weaponExtraGroup', 'defenseGroup', 'laserGroup'];
+        for (const id of toggles) await bp.click(`button[data-option="${id}"]`);
+        await checkHp('グループ全開');
+        for (const id of toggles) await bp.click(`button[data-option="${id}"]`);
+      } else {
+        // PBI-67: 層の列を開いている間は、行を覆うジャンプ・防御ボタンと説明を隠す。列のどこまでスクロールしても重なり 0%。閉じたら戻す
+        const cover = () => bp.evaluate(() => {
+          const shown = (el) => { const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden'; };
+          const pads = ['[data-option="jumpButton"]', '[data-option="defense"]', '[data-ui="defense-hint"]'].map((s) => document.querySelector(s)).filter(shown).map((el) => el.getBoundingClientRect());
+          const list = document.querySelector('[data-panel="layers"]');
+          let max = 0; let rows = 0;
+          for (let top = 0; ; top += list.clientHeight / 2) {
+            list.scrollTop = top;
+            const v = list.getBoundingClientRect();
+            for (const b of list.querySelectorAll('button')) {
+              const r = b.getBoundingClientRect();
+              if (!r.width || r.bottom <= v.top || r.top >= v.bottom) continue;
+              rows++;
+              for (const p of pads) max = Math.max(max, (Math.max(0, Math.min(r.right, p.right) - Math.max(r.left, p.left)) * Math.max(0, Math.min(r.bottom, p.bottom) - Math.max(r.top, p.top))) / (r.width * r.height));
+            }
+            if (!list.clientHeight || top + list.clientHeight >= list.scrollHeight) break;
+          }
+          list.scrollTop = 0;
+          return { pads: pads.length, rows, max };
+        });
+        await bp.click('button[data-option="layersToggle"]');
+        const open = await cover();
+        await checkHp('列を開く');
+        await bp.click('button[data-option="layersToggle"]');
+        const closed = await cover();
+        if (open.pads !== 0 || open.max !== 0 || !open.rows || closed.pads !== 3 || closed.rows) errors.push(`PBI-67 ${width}x${height} 層の列を開いた時にジャンプ/防御ボタンが行を覆う、または閉じても戻らない ${JSON.stringify({ open, closed })}`);
+        o.push(`列を開く 操作ボタン ${open.pads} 個 行の重なり ${(open.max * 100).toFixed(0)}%（${open.rows} 行） 閉じる ${closed.pads} 個`);
+      }
       if (width === 390) {
         await bp.click('button[data-option="tuningToggle"]');
         const sheet = await bp.evaluate((sel) => { const a = document.querySelector(sel).getBoundingClientRect(); const s = document.querySelector('[data-tuning="body"]').getBoundingClientRect(); return { hit: a.left < s.right && s.left < a.right && a.top < s.bottom && s.top < a.bottom, h: s.height }; }, sel);
@@ -4745,9 +4807,16 @@ try {
         if (short.sw || long.sw || short.jumps !== 1 || long.jumps !== 1 || Math.abs(short.peak - 0.5) > 2e-3 || Math.abs(long.peak - 1.2) > 2e-3) errors.push(`PBI-10a1 ジャンプボタンの短押し/長押しが違う ${JSON.stringify({ short, long })}`);
         o.push(`ボタン 短 ${short.peak.toFixed(4)}m 長 ${long.peak.toFixed(4)}m`);
       }
-      // 最高点の近くで撮る（影・体の高さ）
+      // 最高点の近くで撮る（影・体の高さ）。PBI-67: 被弾で跳べないことがあるので AI OFF で開き直し、撮影の前後とも空中なのを確かめる
+      await bp.goto(url('jump=1&jumpVariable=1&defense=1&enemyAI=0&playerHurt=1&cameraAngle=1&weapon=greatsword'));
+      await bp.evaluate(() => new Promise((res) => window.__smokeRaf(res)));
+      const y = () => bp.evaluate(() => (window.__jump.airborne ? window.__player.position.y : 0));
       await bp.evaluate(() => new Promise((res) => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); let n = 0; const f = () => (++n < 18 ? window.__smokeRaf(f) : res()); window.__smokeRaf(f); }));
+      const y0 = await y();
       await bp.screenshot({ path: resolve(root, `screenshots/smoke-jump-${width}x${height}.png`) });
+      const y1 = await y();
+      if (!(y0 > 0) || y1 !== y0) errors.push(`PBI-67 ${width}x${height} のスクショ撮影時に空中でない ${JSON.stringify({ y0, y1 })}`);
+      o.push(`撮影時の高さ ${y0.toFixed(3)}m`);
       ui.push(`${width}x${height} ${o.join(' / ')}`);
       await ctx.close();
     }

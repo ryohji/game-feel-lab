@@ -129,6 +129,8 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
       g.toggle.setAttribute('aria-expanded', String(g.open));
       if (!g.open) for (const b of g.btns) b.style.display = 'none';
     }
+    // PBI-67: スマホ幅で列が出ている間は、行を覆う右下のジャンプ・防御ボタンを隠す（表示の ON/OFF = display は各ボタンが持つので visibility で）
+    for (const el of parent.querySelectorAll<HTMLElement>(M.hideWhileLayersOpen.join())) el.style.visibility = mobile && !hide ? 'hidden' : '';
     fitGroups();
   };
   for (const g of groups) g.toggle.addEventListener('click', () => { g.open = !g.open; paintButtons(); g.toggle.blur(); });
