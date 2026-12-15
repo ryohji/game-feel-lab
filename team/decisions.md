@@ -56,3 +56,5 @@
 - 2026-12-15 Q-6 解決（PO, S032）: view mobile fov の 69.97/69.98 は settle 待ちの実時間揺れで回帰でない。settle 待ちの tick 送り化を PBI-62（70k）にして 26c の後へ
 - 2026-12-15 Q-8 解決（PO, S033）: smoke の view portrait url の dist 7.87/7.88 は settle の raf 待ちによる揺れと見て、PBI-62 と同じ tick 送り化を PBI-63（100k）にする。1 か所ずつ見つかる状態を終えるため、残る raf/実時間待ちの洗い出しも含める
 - 2026-12-15 Q-9 解決（PO, S033）: 弓の shakeTrauma 0.2 は仕様とする。大剣・ハンマー・鞭などと同じ武器ごとの既定値（layerDefaults）で、層 cameraShake の強さであって弓の 3 層の部品ではない。cameraShake OFF（既定）なら 26a と一致。cameraShake=1 のまま 26a と比べる時は `&shakeTrauma=0.35` を付ける（全フレーム一致を QA 確認済み）。コード変更なし
+- 2026-12-15 S034 QA の PO 判断（PO）: laserSweep=1 を URL で明示すると武器切替後も最大 1.5s 照射が続く件は仕様とせず、PBI-27b に含めて切替時に即停止へ直す。既定では即停止しており、URL の指定で武器をまたいで攻撃が残ると他武器との比較が濁るため
+- 2026-12-15 S034 PBI-63 の残り（PO）: fixedClock だけで smokeHold なしの goto 16 箇所は PBI 化を見送る。今は 2 回一致しており、直す費用（smoke 複数回で約 200k）に見合わない。数値行が 2 回で食い違ったら、その節だけ smokeHold を付ける。新しく足す節は最初から smokeHold を使う
