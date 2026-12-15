@@ -4360,6 +4360,66 @@ try {
     console.log(`smoke: combo under hitstop game=${JSON.stringify(g)} real=${JSON.stringify(rl)}; pc540 layers=${JSON.stringify(lay)}`);
     await hp.close();
   });
+  // PBI-64: 960x540 で全グループを開いても、どの武器でも左の武器ボタンに列が重ならない。全部の層ボタンはスクロールすれば画面内に来て押せる
+  T(async () => {
+    const gp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    gp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(panel overlap): ${m.text()}`); });
+    gp.on('pageerror', (e) => errors.push(`pageerror(panel overlap): ${e.message}`));
+    const out = [];
+    let reach = '';
+    for (const weapon of ['laser', 'sword', 'greatsword', 'twin', 'hammer', 'spear', 'whip', 'magic', 'bow']) {
+      await gp.goto(`${pathToFileURL(html).href}?weapon=${weapon}&fixedClock=1&smokeHold=1`);
+      await gp.evaluate(() => new Promise((res) => window.__smokeRaf(res))); // __gfl.weapon はフレームで更新される
+      const groups = await gp.evaluate(() => window.__layerGroups.map((g) => g.option));
+      for (const opt of groups) await gp.click(`button[data-option="${opt}"]`);
+      // 重なり率 = 武器ボタンの矩形のうち、見えている列のボタン（列のスクロールで切れた分は除く）に覆われた割合。1px 格子の中心で数える
+      const r = await gp.evaluate(() => {
+        const btn = document.querySelector('button[data-option="weaponSwitch"]');
+        const w = btn.getBoundingClientRect();
+        const rects = [...document.querySelectorAll('[data-panel] button')].map((b) => {
+          const a = b.getBoundingClientRect(); const c = b.parentElement.getBoundingClientRect();
+          return { l: Math.max(a.left, c.left), r: Math.min(a.right, c.right), t: Math.max(a.top, c.top), b: Math.min(a.bottom, c.bottom) };
+        });
+        let n = 0; let hit = 0;
+        for (let x = w.left + 0.5; x < w.right; x++) for (let y = w.top + 0.5; y < w.bottom; y++) { n++; if (rects.some((q) => x > q.l && x < q.r && y > q.t && y < q.b)) hit++; }
+        return { weapon: window.__gfl.weapon, open: [...document.querySelectorAll('[data-panel] button[aria-expanded="true"]')].length, pct: Number(((hit / n) * 100).toFixed(1)) };
+      });
+      if (r.weapon !== weapon || r.open !== groups.length || r.pct !== 0) errors.push(`PBI-64 960x540 全グループ全開で武器ボタンが隠れる ${JSON.stringify({ want: weapon, groups: groups.length, ...r })}`);
+      out.push(`${weapon} ${r.pct}%`);
+      if (weapon !== 'laser') continue;
+      // 届くか（列の並びは武器によらないのでレーザーだけ）: 列をホイールで送り、ボタンの中心が画面内で最前面に来る → 実クリックで層が切り替わる（元の値に戻す）
+      const ids = await gp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => b.dataset.layer));
+      const missed = [];
+      for (const id of ids) {
+        const at = (dir) => gp.evaluate(({ id, dir }) => {
+          const b = document.querySelector(`button[data-layer="${id}"]`); const a = b.getBoundingClientRect(); const c = b.parentElement.getBoundingClientRect();
+          const x = (a.left + a.right) / 2; const y = (a.top + a.bottom) / 2;
+          if (!dir) return { x, y, ok: a.left >= 0 && a.right <= innerWidth && a.top >= c.top - 1 && a.bottom <= c.bottom + 1 && a.bottom <= innerHeight && document.elementFromPoint(x, y) === b };
+          const t = [...b.parentElement.children].find((e) => { const q = e.getBoundingClientRect(); return q.top >= c.top - 1 && q.bottom <= c.bottom + 1; }).getBoundingClientRect();
+          return { x: (t.left + t.right) / 2, y: (t.top + t.bottom) / 2, dy: a.top < c.top ? a.top - c.top : a.bottom - c.bottom };
+        }, { id, dir });
+        let p = await at(false);
+        if (!p.ok) {
+          const s = await at(true);
+          await gp.mouse.move(s.x, s.y);
+          await gp.mouse.wheel(0, s.dy);
+          // ホイールのスクロールは描画側で進む（ゲームの tick とは無関係）ので、届くまで待つ
+          p = await gp.waitForFunction((id) => { const b = document.querySelector(`button[data-layer="${id}"]`); const a = b.getBoundingClientRect(); const c = b.parentElement.getBoundingClientRect(); return a.top >= c.top - 1 && a.bottom <= c.bottom + 1; }, id, { timeout: 3000 }).then(() => at(false), () => at(false));
+        }
+        const on0 = await gp.evaluate((id) => window.__layers.isOn(id), id);
+        await gp.mouse.click(p.x, p.y);
+        const on1 = await gp.evaluate((id) => window.__layers.isOn(id), id);
+        if (p.ok && on1 !== on0) await gp.evaluate(({ id, on0 }) => window.__layers.set(id, on0), { id, on0 });
+        if (!p.ok || on1 === on0) missed.push(id);
+      }
+      if (missed.length) errors.push(`PBI-64 960x540 全グループ全開で届かない層ボタンがある ${missed.join(',')}`);
+      reach = `${ids.length - missed.length}/${ids.length}`;
+      await gp.evaluate(() => document.querySelectorAll('[data-panel]').forEach((c) => { c.scrollTop = 0; }));
+      await gp.screenshot({ path: resolve(root, 'screenshots/smoke-panel-overlap-pc-540.png') });
+    }
+    console.log(`smoke: PBI-64 960x540 全グループ全開の武器ボタンの重なり率 ${out.join(' / ')}、スクロールして押せた層ボタン ${reach} -> screenshots/smoke-panel-overlap-pc-540.png`);
+    await gp.close();
+  });
   // PBI-07b 層4 視点切替: OFF = S011 の姿勢。ON で俯瞰/寄りを切替（PC はキー V、スマホは画面ボタン）。
   // 各視点で落ち着いてから撮影し、プレイヤーと敵 6 体が画面内（NDC |x|,|y| ≤ 1）にあることを数値で確かめる。OFF で S011 の姿勢に完全に戻る。
   const checkViews = async (newPage, tag, touch) => {

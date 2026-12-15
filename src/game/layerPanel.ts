@@ -81,6 +81,17 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
       }
     }
   };
+  // PBI-64: 左の武器ボタンの横幅に掛かるほど左へ伸びたグループの列は、ボタンの上で止めて列内スクロールにする（掛からない列は従来の高さ）
+  const weaponButton = parent.querySelector<HTMLElement>('button[data-option="weaponSwitch"]');
+  const fitGroups = () => {
+    if (!weaponButton) return;
+    const w = weaponButton.getBoundingClientRect();
+    for (const { col } of groups) {
+      const c = col.getBoundingClientRect();
+      const covers = c.left < w.right && c.right > w.left;
+      col.style.maxHeight = covers ? `min(${P.listMaxHeight}, ${w.top - c.top}px - ${P.gap})` : P.listMaxHeight;
+    }
+  };
   // スマホ幅だけ出す「層 ▲/▼」: 層・部品ボタン列を 1 タップで折りたたむ
   const mq = mobileQuery();
   let layersOpen = M.layersDefaultOpen;
@@ -104,6 +115,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
       g.toggle.setAttribute('aria-expanded', String(g.open));
       if (!g.open) for (const b of g.btns) b.style.display = 'none';
     }
+    fitGroups();
     paintFade();
   };
   for (const g of groups) g.toggle.addEventListener('click', () => { g.open = !g.open; paintButtons(); g.toggle.blur(); });
@@ -127,7 +139,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
       btn.setAttribute('aria-pressed', String(on));
     };
     btn.addEventListener('click', () => { layers.toggle(def.id); markLayerTouched(def.id); btn.blur(); });
-    layers.subscribe((id) => { if (id === def.id) paint(); });
+    layers.subscribe((id) => { if (id === def.id) { paint(); fitGroups(); } });
     paint();
     buttons.push(btn);
     list.appendChild(btn);
@@ -167,11 +179,13 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     list.style.setProperty('-webkit-mask-image', mask);
   };
   list.addEventListener('scroll', paintFade, { passive: true });
-  window.addEventListener('resize', paintFade);
+  window.addEventListener('resize', () => { fitGroups(); paintFade(); });
+  onWeaponChange(fitGroups); // 武器名の長さでボタンの幅が変わる（ボタンの表示は先に更新済み）
   // スライダー表示中は層・部品ボタンを隠し、パネルを右上に収める（右下の攻撃タップ領域を空ける）
   box.appendChild(createTuningSliders(currentQuery, (open) => { tuningOpen = open; paintButtons(); }));
   paintButtons();
   parent.appendChild(box);
+  fitGroups();
   paintFade(); // DOM に載ってから寸法が決まる
 }
 
