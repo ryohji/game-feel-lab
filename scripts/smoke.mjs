@@ -3482,6 +3482,106 @@ try {
       await wp.close();
     }
   });
+  // PBI-27b: レーザーの当たりの手応え（層 laserImpact。レーザーでは既定 ON）。390px・tick 送り。向き 40° から上（90°）へ薙ぎ、60°・90° の敵 2 体に当たり、130° の敵には当たらない。
+  // 当たりごとの止め step（当たった tick から stoppedSteps が増えた分）・1 照射の合計と上限・火花を出し、層 OFF で 0、当たりの順・止めを除いた tick・角度が ON と一致するか。
+  // laserSweep=1 を URL で明示して照射中に Q で切り替え → その後 60 tick 押し続けても hits が増えず、照射が止まるか（切り替えない時は増える）
+  T(async () => {
+    const withPage = async (q, fn) => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      const pg = tickify(await ctx.newPage());
+      pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(laser390${q}): ${m.text()}`); });
+      pg.on('pageerror', (e) => errors.push(`pageerror(laser390${q}): ${e.message}`));
+      try {
+        await pg.goto(`${pathToFileURL(html).href}?weapon=laser&softAim=0&hitFeedback=0&cameraAngle=1&cameraShake=0${q}`);
+        await pg.waitForFunction(() => window.__gfl?.weapon === 'laser', null, { timeout: 3000 });
+        return await fn(pg);
+      } finally {
+        await ctx.close();
+      }
+    };
+    /** 敵を [向き(度), 距離(m)] に置き、当たりの記録を始める */
+    const setup = (pg, from, at) => pg.evaluate(({ from, at }) => {
+      if (window.__ai?.enabled) window.__ai.toggle();
+      const p = window.__player.position;
+      const rad = Math.PI / 180;
+      window.__player.facing = from * rad;
+      window.__enemies.forEach((e, i) => {
+        const [deg, d] = at[i] ?? [-90, 40 + i * 5];
+        e.root.position.set(p.x + Math.cos(deg * rad) * d, e.root.position.y, p.z - Math.sin(deg * rad) * d);
+      });
+      const g = window.__gfl;
+      const l = window.__laser;
+      const log = { seq: [], t0: g.tick, s0: g.stoppedSteps, h0: g.hits };
+      window.__laser27b = log;
+      const fx = l.onImpact; // LaserFx の処理の後ろに記録を足す
+      l.onImpact = (h) => {
+        fx(h);
+        log.seq.push({ id: h.enemy.id.replace('enemy-', ''), tick: g.tick - log.t0, sim: g.tick - log.t0 - (g.stoppedSteps - log.s0), deg: Math.round(l.angle / rad), s0: g.stoppedSteps });
+      };
+    }, { from, at });
+    const run = (q, file) => withPage(q, async (pg) => {
+      await setup(pg, 40, [[60, 4], [90, 5], [130, 4]]);
+      await pg.keyboard.down('Space');
+      await pg.waitTicks(2);
+      await pg.keyboard.down('KeyW');
+      await pg.waitTicks(2);
+      await pg.keyboard.up('KeyW');
+      // 最初の当たりの次の tick（層 ON ならヒットストップ中）で止めて撮る
+      const impact = await pg.evaluate(() => new Promise((res) => {
+        const g = window.__gfl;
+        let n = 0;
+        const f = () => {
+          if (g.pauseAtTick < 0 && window.__laser27b.seq.length > 0) g.pauseAtTick = g.tick + 1;
+          if (g.simPaused) return res({ sparks: window.__laserFx.sparkActive, stops: window.__laserFx.beamStops, stopped: g.stoppedSteps - window.__laser27b.s0 });
+          if (n++ > 200) return res({ timeout: true });
+          (window.__smokeRaf || requestAnimationFrame)(f);
+        };
+        f();
+      }));
+      if (file) await pg.screenshot({ path: resolve(root, `screenshots/${file}`) });
+      await pg.evaluate(() => { const g = window.__gfl; g.pauseAtTick = -1; g.simPaused = false; g.freezeFx = false; });
+      await pg.waitTicks(130);
+      await pg.keyboard.up('Space');
+      await pg.waitTicks(30);
+      return pg.evaluate((impact) => {
+        const g = window.__gfl;
+        const fx = window.__laserFx;
+        const log = window.__laser27b;
+        const seq = log.seq.map((s, i) => ({ ...s, stop: (log.seq[i + 1]?.s0 ?? g.stoppedSteps) - s.s0 }));
+        return { layer: window.__layers.isOn('laserImpact'), impact, seq, total: g.stoppedSteps - log.s0, beamStops: fx.beamStops, sparks: fx.sparksEmitted, hits: g.hits - log.h0, gh: g.hits, busy: window.__laser.busy,
+          max: window.__tuning.get('laserImpactMax'), hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', q: window.__urlState.query() };
+      }, impact);
+    });
+    const fmt = (x) => `[${x.seq.map((s) => `e${s.id}@${s.tick}t/${s.deg}deg+${s.stop}`).join(' ')}] stops=${x.total}/${x.max} sparks=${x.sparks} hits=${x.hits} HUD="${x.hud}"`;
+    const simSeq = (x) => x.seq.map((s) => `${s.id}@${s.sim}/${s.deg}`).join();
+    const on = await run('', 'smoke-laser-390-impact.png');
+    const off = await run('&laserImpact=0', 'smoke-laser-390-impact-off.png');
+    const cap = await run('&laserImpactStep=3&laserImpactMax=4');
+    const ids = new Set(on.seq.map((s) => s.id));
+    if (!(on.layer && on.seq[0]?.stop > 0 && on.total > 0 && on.total <= on.max && on.total === on.beamStops && on.sparks > 0 && on.impact.sparks > 0)) errors.push(`PBI-27b 当たりで小さな止め・火花が出ない/上限を超える ${JSON.stringify(on.impact)} ${fmt(on)}`);
+    if (!(ids.has('0') && ids.has('1') && !ids.has('2'))) errors.push(`PBI-27b 薙ぎでなぞった敵だけに当たらない ${fmt(on)}`);
+    if (off.layer || off.total !== 0 || off.sparks !== 0 || off.impact.sparks !== 0) errors.push(`PBI-27b 層 laserImpact OFF で止め・火花が残る ${fmt(off)}`);
+    for (const x of [on, cap]) if (simSeq(x) !== simSeq(off) || x.hits !== off.hits || x.hud !== `hits: ${x.gh}` || x.busy) errors.push(`PBI-27b 層 ON で当たりの順・間隔・hits が OFF と変わる ${fmt(x)} | off ${fmt(off)}`);
+    const cq = new URLSearchParams(cap.q);
+    if (cap.total !== 4 || cq.get('laserImpactStep') !== '3' || cq.get('laserImpactMax') !== '4') errors.push(`PBI-27b 止めのスライダーが効かない/URL に往復しない ${fmt(cap)} q=${cap.q}`);
+    const sw = (press) => withPage('&laserSweep=1', async (pg) => {
+      await setup(pg, 90, [[90, 4]]);
+      await pg.keyboard.down('Space');
+      await pg.waitTicks(40);
+      const read = () => pg.evaluate(() => ({ weapon: window.__gfl.weapon, sweep: window.__layers.isOn('laserSweep'), firing: window.__laser.isFiring, lh: window.__laser.hits, hits: window.__gfl.hits }));
+      const before = await read();
+      if (press) await pg.keyboard.press('KeyQ');
+      await pg.waitTicks(60);
+      const after = await read();
+      await pg.keyboard.up('Space');
+      return { before, after };
+    });
+    const swQ = await sw(true);
+    const stay = await sw(false);
+    if (!(swQ.before.firing && swQ.after.weapon !== 'laser' && swQ.after.sweep && !swQ.after.firing && swQ.before.lh > 0 && swQ.after.lh === swQ.before.lh && swQ.after.hits === swQ.before.hits && stay.after.lh > stay.before.lh))
+      errors.push(`PBI-27b laserSweep=1 で武器を切り替えても照射が止まらない switch ${JSON.stringify(swQ)} stay ${JSON.stringify(stay)}`);
+    console.log(`smoke: PBI-27b laser impact 390px ON ${fmt(on)} | laserImpact=0 ${fmt(off)} | step=3 max=4 ${fmt(cap)} | laserSweep=1 Q mid-beam hits ${swQ.before.lh}->${swQ.after.lh} (${swQ.after.weapon}, sweep layer ${swQ.after.sweep ? 1 : 0}, firing ${swQ.after.firing ? 1 : 0}) / no switch ${stay.before.lh}->${stay.after.lh} -> screenshots/smoke-laser-390-impact.png, -impact-off.png`);
+  });
   // PBI-26b: 弓の見た目と手応え（層 bowStage / bowRecoil / bowImpact。弓では既定 ON）。390px・固定クロック。上向きの敵 1 体へ
   // 溜め 2・30・50・70 tick でスクショ（弦・照準・段の色）→ 離して反動のスクショ → 着弾の 4 tick 後で止めてスクショ。遠く（溜め切り 9.5m）と近く（早離し 3m）で着弾の差を出す。
   // 層ごとに OFF でその層の数値だけが 0 になり、全層 OFF で矢・hits・HUD・敵の押され方が汎用の値（26a の素）に戻る
@@ -4047,7 +4147,7 @@ try {
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
     const xg = groupDefs.find(([o]) => o === 'weaponExtraGroup');
     if (!wg || wg[2].length !== 10 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 10 件（hitStreak・spearCharge・greatswordCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
-    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw,bowStage,bowRecoil,bowImpact,laserSweep') errors.push(`PBI-18a/18b/26a/26b 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw・bowStage・bowRecoil・bowImpact・laserSweep）が tuning から取れない ${JSON.stringify(groupDefs)}`);
+    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw,bowStage,bowRecoil,bowImpact,laserSweep,laserImpact') errors.push(`PBI-18a/18b/26a/26b 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw・bowStage・bowRecoil・bowImpact・laserSweep・laserImpact）が tuning から取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {
       await hp.click(`button[data-option="${opt}"]`);
       const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {

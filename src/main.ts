@@ -44,6 +44,7 @@ import { BowShot } from './game/bowShot';
 import { LaserSweep } from './game/laserSweep';
 import { MagicFx } from './game/magicFx';
 import { BowFx } from './game/bowFx';
+import { LaserFx } from './game/laserFx';
 import { onHit } from './engine/events';
 
 const app = document.getElementById('app')!;
@@ -247,6 +248,9 @@ Object.assign(window, { __magicFx: magicFx });
 const bowFx = new BowFx(scene, camera, bow, player, shake, (steps) => hitStop.add(steps),
   (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed * reaction.knockbackScale(player.id), maxDist));
 Object.assign(window, { __bowFx: bowFx });
+// レーザーの手応え（PBI-27b。層 laserImpact）: 当たりごとの小ヒットストップ（1 照射で上限あり）と火花
+const laserFx = new LaserFx(scene, laser, (steps) => hitStop.add(steps));
+Object.assign(window, { __laserFx: laserFx });
 // --- 層4: カメラアングル（前半）ヒット時の微ズーム（cameraAngle 層が ON のときだけ） ---
 const zoom = new CameraZoom(camera);
 // --- 層4: カメラアングル（後半）俯瞰 / 寄りの視点切替（cameraAngle 層が ON のときだけ。OFF で S011 の視点へ即戻す） ---
@@ -480,6 +484,7 @@ const loop = startLoop({
     if (!debug.freezeFx) sparks.update(realDt);
     debug.sparks = sparks.active;
     magicFx.update(realDt, debug.freezeFx);
+    laserFx.update(realDt, debug.freezeFx);
     whipFx.update(realDt, debug.freezeFx); // 汎用の軌跡より先（同じフレームで active を決める）
     whipTether.update(realDt, (combat.bindTarget ?? combat.heldTarget)?.root ?? null, debug.freezeFx, combat.holdState);
     whipFx.hideBody(whipTether.active && WHIP_VISUAL.hideBodyWhileTethered); // PBI-17b4: 線を張っている間は本体を隠す

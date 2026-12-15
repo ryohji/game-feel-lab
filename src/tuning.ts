@@ -605,10 +605,25 @@ export const LASER_SWEEP = {
   boltSegments: 8,
   /** ビームと弾の色（仮） */
   color: 0x67e8f9,
-  /** 切替時に適用する調整値（TUNING_SLIDERS の id → 値）。手応えの仮値は PBI-27b */
+  /** 切替時に適用する調整値（TUNING_SLIDERS の id → 値）。なし（手応えは層 laserImpact の LASER_FX） */
   layerDefaults: {} as Record<string, number>,
-  /** レーザーを持っている時の層の既定: 薙ぎ払い（laserSweep）は既定 ON */
-  layerOn: { laserSweep: true } as Partial<Record<LayerId, boolean>>,
+  /** レーザーを持っている時の層の既定: 薙ぎ払い（laserSweep）と当たりの手応え（laserImpact。PBI-27b）は既定 ON */
+  layerOn: { laserSweep: true, laserImpact: true } as Partial<Record<LayerId, boolean>>,
+};
+
+/**
+ * レーザーの手応え（PBI-27b。game/laserFx.ts）。OFF = 27a の素の挙動（当たりの数・間隔・薙ぎの角度は変わらない）。値は仮値。
+ * - 層 laserImpact（当たりの手応え）: ビームが敵に当たるたびに hitStopSteps step 止め（1 回の照射で maxStopPerBeam step まで）、当たった点に sparkCount 個の火花（sparkColor）。
+ *   止めの上限に達した後も火花は出る。
+ * スライダー（URL も同じ id）: laserImpactStep / laserImpactMax
+ */
+export const LASER_FX = {
+  impact: {
+    hitStopSteps: 2,
+    maxStopPerBeam: 10,
+    sparkCount: 6,
+    sparkColor: 0xcffafe,
+  },
 };
 
 /**
@@ -1086,6 +1101,8 @@ export const LAYERS = [
   { id: 'bowImpact', label: '弓 着弾の手応え', defaultOn: false },
   /** レーザーの薙ぎ払い（PBI-27a。LASER_SWEEP）: 押し続けで照射し、向きを変えるとビームが遅れて薙ぐ。レーザーだけ。全体の既定は OFF、レーザーに切り替えると ON。OFF = 単発の直線弾 */
   { id: 'laserSweep', label: 'レーザー 薙ぎ払い', defaultOn: false },
+  /** レーザーの当たりの手応え（PBI-27b。LASER_FX.impact）: 当たりごとに小ヒットストップ（1 照射で上限あり）と火花。レーザーだけ。レーザーに切り替えると ON。OFF = 27a */
+  { id: 'laserImpact', label: 'レーザー 当たりの手応え', defaultOn: false },
 ] as const;
 
 /**
@@ -1555,7 +1572,7 @@ export const LAYER_PANEL = {
     /** PBI-18a: 武器系が 13 件で 960x540 の列に収まらないので、鞭・魔法の固有の層を別の列へ（並びは 層列 → 武器系 → 武器固有 → 防御系） */
     {
       option: 'weaponExtraGroup', panel: 'layersWeaponExtra',
-      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact', 'laserSweep'] as readonly string[],
+      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact', 'laserSweep', 'laserImpact'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
     {
@@ -2276,6 +2293,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'laserTurnSpeed', label: 'レーザー 旋回速度(度/s)', target: LASER_SWEEP, key: 'turnSpeedDeg', min: 10, max: 720, step: 10 },
   { id: 'laserHitInterval', label: 'レーザー ヒット間隔(s)', target: LASER_SWEEP, key: 'hitInterval', min: 0.05, max: 1, step: 0.05 },
   { id: 'laserWidth', label: 'レーザー 太さ(m)', target: LASER_SWEEP, key: 'width', min: 0.1, max: 2, step: 0.05 },
+  { id: 'laserImpactStep', label: 'レーザー 当たりの止め(step/回)', target: LASER_FX.impact, key: 'hitStopSteps', min: 0, max: 8, step: 1 },
+  { id: 'laserImpactMax', label: 'レーザー 止めの上限(step/照射)', target: LASER_FX.impact, key: 'maxStopPerBeam', min: 0, max: 30, step: 1 },
   { id: 'hammerSlamTrailWidth', label: 'ハンマー 叩きつけの軌跡の幅(m)', target: HAMMER_SLAM_FX, key: 'trailWidth', min: 0.1, max: 1.5, step: 0.05 },
   { id: 'hammerSlamTrailExtend', label: 'ハンマー 叩きつけの軌跡の外への伸び(m)', target: HAMMER_SLAM_FX, key: 'trailOuterExtend', min: 0, max: 1, step: 0.05 },
   { id: 'hammerSlamTrailShift', label: 'ハンマー 叩きつけの軌跡の横ずらし(m)', target: HAMMER_SLAM_FX, key: 'trailSideShift', min: -1.5, max: 1.5, step: 0.05 },

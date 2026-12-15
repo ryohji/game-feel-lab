@@ -1,10 +1,11 @@
 // レーザー（PBI-27a。層 laserSweep）: 押し続けの間だけ照射し（最大 duration 秒）、ビームの向きがプレイヤーの向きを turnSpeedDeg 度/秒で追って薙ぐ。
 // ビーム = プレイヤー中心から向きへ forward m 先を根元にした長さ range m・太さ width m の帯。敵の体（半径 ENEMIES.radius）に触れたら当たり、
-// 触れている間は敵ごとに hitInterval 秒おきに当たり続ける。離す・duration 経過・層 OFF で終わり、recovery 秒の硬直。
+// 触れている間は敵ごとに hitInterval 秒おきに当たり続ける。離す・duration 経過・武器の切替・層 OFF で終わり、recovery 秒の硬直。
 // 層 OFF = 1 押しで単発の直線弾（最初に当たった敵 1 体で消える）。値はすべて tuning.ts の LASER_SWEEP（毎回読む）。
 import * as THREE from 'three';
 import { ENEMIES, LASER_SWEEP as L } from '../tuning';
 import { layers } from '../engine/layers';
+import { currentWeapon } from '../weapons';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
 import { angleDiff } from './softAim';
@@ -107,7 +108,8 @@ export class LaserSweep {
   update(dt: number, held: boolean): void {
     this.updateBolts(dt);
     if (this.firing) {
-      if (!held || !layers.isOn(LAYER) || this.elapsed + L.timeEpsilon >= L.duration) {
+      // 武器を切り替えたら、層 laserSweep を URL で明示して ON のままでも止める（PBI-27b）
+      if (!held || !currentWeapon().laserBeam || !layers.isOn(LAYER) || this.elapsed + L.timeEpsilon >= L.duration) {
         this.cancel();
         this.recoveryLeft = L.recovery;
         return;
