@@ -3096,6 +3096,119 @@ try {
       errors.push(`PBI-17b3 層 OFF で線が出る/引き寄せ・判定が変わる ${JSON.stringify(off)}`);
     console.log(`smoke: PBI-17b3 whip tether 390px tick ${on.tick}: active ${on.active} rings ${on.rings} end ${JSON.stringify(on.end)} enemy ${JSON.stringify(on.enemy)} endErr ${on.endErr}m handErr ${on.handErr}m dist ${on.dist}m scr ${JSON.stringify(on.scr)} binds ${on.binds} hits ${on.hits} HUD "${on.hud}" | midway OFF+1f ${JSON.stringify(on.offNow)} | layer OFF tick ${off.tick} active ${off.active} dist ${off.dist}m binds ${off.binds} hits ${off.hits} -> screenshots/smoke-whip-tether-390.png, smoke-whip-tether-390-off.png`);
   });
+  // PBI-17b2: 鞭の拘束・固定（層 whipHold。鞭では既定 ON）。敵 AI ON・引き寄せ 0m（whipPullDistance=0）で前方 4.4m の敵を長押しで拘束し、
+  // 拘束した tick から敵の位置が初めて変わる tick までを数える（固定 tick）。拘束時間 1.5s/0.6s（URL whipHoldTime）で固定 tick が変わり、層 OFF ではすぐ動く。
+  // 固定中は AI が攻撃しない・輪が脈打つ、解放で輪がほどける。途中で層 OFF → 1 tick 後に解放。ヒット数・HUD も一致を見る
+  T(async () => {
+    const run = async (q, { file, midOff = false, slider = false } = {}) => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      const pg = tickify(await ctx.newPage());
+      pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(hold390${q}): ${m.text()}`); });
+      pg.on('pageerror', (e) => errors.push(`pageerror(hold390${q}): ${e.message}`));
+      try {
+        await pg.goto(`${pathToFileURL(html).href}?weapon=whip&softAim=0&hitFeedback=0&cameraAngle=1&whipPullDistance=0${q}`);
+        await pg.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
+        const h0 = await pg.evaluate(() => {
+          if (!window.__ai.enabled) window.__ai.toggle();
+          window.__combat.cancel();
+          const p = window.__player.position;
+          window.__player.facing = Math.PI / 2;
+          window.__enemies.forEach((e, i) => {
+            if (i === 0) e.root.position.set(p.x, e.root.position.y, p.z - 4.4);
+            else e.root.position.set(p.x + 40 + i * 5, e.root.position.y, p.z + 40);
+          });
+          return { hits: window.__gfl.hits, binds: window.__combat.binds, rel: window.__combat.releases, atk: window.__ai.attacksOf(window.__enemies[0].id) };
+        });
+        await pg.keyboard.down('Space');
+        const bind = await pg.evaluate((h0) => new Promise((res) => {
+          let n = 0;
+          const f = () => {
+            if (window.__combat.binds > h0.binds) { const e = window.__enemies[0].root.position; return res({ tick: window.__gfl.tick, x: e.x, z: e.z }); }
+            if (n++ > 300) return res({ timeout: true });
+            (window.__smokeRaf || requestAnimationFrame)(f);
+          };
+          f();
+        }), h0);
+        await pg.keyboard.up('Space');
+        if (bind.timeout) return { timeout: true };
+        const r = await pg.evaluate(([h0, bind, midOff]) => new Promise((res) => {
+          const g = window.__gfl;
+          const c = window.__combat;
+          const t = window.__whipTether;
+          const id = window.__enemies[0].id;
+          const pos = window.__enemies[0].root.position;
+          let px = bind.x;
+          let pz = bind.z;
+          let minPulse = 1;
+          let midState = '';
+          let maxLeft = 0;
+          let offNow = null;
+          let releasing = false;
+          let n = 0;
+          const f = () => {
+            const k = g.tick - bind.tick;
+            if (t.active) minPulse = Math.min(minPulse, t.pulse);
+            if (t.releasing) releasing = true;
+            if (c.holdState) maxLeft = Math.max(maxLeft, c.holdState.left);
+            if (k === 20) midState = window.__ai.stateOf(id);
+            if (midOff && k === 20 && !offNow) {
+              window.__layers.set('whipHold', false);
+              (window.__smokeRaf || requestAnimationFrame)(() => {
+                offNow = { held: !!c.heldTarget, pinned: c.isPinned(id), released: c.releases - h0.rel, last: c.lastHold };
+                (window.__smokeRaf || requestAnimationFrame)(f);
+              });
+              return;
+            }
+            const moved = Math.hypot(pos.x - px, pos.z - pz) > 1e-4;
+            if (moved || n++ > 400) {
+              (window.__smokeRaf || requestAnimationFrame)(() => res({ frozenTicks: moved ? k : -1, midState, minPulse: Math.round(minPulse * 1000) / 1000, maxLeft: Math.round(maxLeft * 100) / 100, releasing: releasing || t.releasing, offNow,
+                holds: c.holds, released: c.releases - h0.rel, lastHold: c.lastHold, atkDuring: window.__ai.attacksOf(id) - h0.atk, aiOn: window.__ai.enabled, layer: window.__layers.isOn('whipHold'),
+                hold: window.__tuning.get('whipHoldTime'), hits: g.hits - h0.hits, binds: c.binds - h0.binds, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', hudHits: g.hits }));
+              return;
+            }
+            px = pos.x;
+            pz = pos.z;
+            (window.__smokeRaf || requestAnimationFrame)(f);
+          };
+          f();
+        }), [h0, bind, midOff]);
+        if (file) {
+          // 固定中の見た目: もう一度拘束して 30 tick 後に止めてスクショ
+          await pg.evaluate(() => { const p = window.__player.position; window.__enemies[0].root.position.set(p.x, window.__enemies[0].root.position.y, p.z - 4.4); window.__combat.cancel(); });
+          await pg.keyboard.down('Space');
+          await pg.waitForFunction((b) => window.__combat.binds > b, h0.binds + 1, { timeout: 3000 }).catch(() => {});
+          await pg.keyboard.up('Space');
+          await pg.waitTicks(30);
+          r.shotHeld = await pg.evaluate(() => ({ held: !!window.__combat.heldTarget, active: window.__whipTether.active, rings: window.__whipTether.ringCount, pulse: Math.round(window.__whipTether.pulse * 1000) / 1000 }));
+          await pg.screenshot({ path: resolve(root, `screenshots/${file}`) });
+        }
+        if (slider) {
+          await pg.evaluate(() => { const el = document.querySelector('input[data-tuning="whipHoldTime"]'); el.value = '2.5'; el.dispatchEvent(new Event('input')); });
+          r.uq = new URLSearchParams(await pg.evaluate(() => window.__urlState.query())).get('whipHoldTime');
+        }
+        return r;
+      } finally {
+        await ctx.close();
+      }
+    };
+    const on = await run('', { file: 'smoke-whip-hold-390.png', slider: true });
+    const short = await run('&whipHoldTime=0.6');
+    const off = await run('&whipHold=0');
+    const mid = await run('', { midOff: true });
+    const hudOk = (o) => o.hud === `hits: ${o.hudHits}`;
+    const fps = 60;
+    const near = (a, b) => Math.abs(a - b) <= 6;
+    if (on.timeout || !on.aiOn || !on.layer || !near(on.frozenTicks, on.hold * fps) || on.atkDuring !== 0 || on.midState !== 'idle' || !(on.minPulse < 1) || !on.releasing || on.released !== 1 || on.binds !== 1 || on.hits !== 1 || !hudOk(on) || !on.shotHeld?.held || !on.shotHeld?.active)
+      errors.push(`PBI-17b2 敵 AI ON で拘束中に敵が固定されない/拘束時間どおりに解放されない ${JSON.stringify(on)}`);
+    if (short.timeout || short.hold !== 0.6 || !near(short.frozenTicks, short.hold * fps) || !(short.frozenTicks < on.frozenTicks) || short.hits !== 1 || !hudOk(short))
+      errors.push(`PBI-17b2 拘束時間（URL whipHoldTime=0.6）で固定時間が変わらない ${JSON.stringify(short)}`);
+    if (on.uq !== '2.5') errors.push(`PBI-17b2 拘束時間のスライダーが URL に載らない ${on.uq}`);
+    if (off.timeout || off.layer || off.holds !== 0 || off.released !== 0 || !(off.frozenTicks >= 0 && off.frozenTicks < 10) || off.minPulse !== 1 || off.releasing || off.hits !== 1 || off.binds !== 1 || !hudOk(off))
+      errors.push(`PBI-17b2 層 OFF で S029/17b3 の挙動（引き寄せのみ・すぐ動く）に戻らない ${JSON.stringify(off)}`);
+    if (mid.timeout || !mid.offNow || mid.offNow.held || mid.offNow.pinned || mid.offNow.released !== 1 || !(mid.frozenTicks >= 0 && mid.frozenTicks < 30)) errors.push(`PBI-17b2 拘束中に層 OFF にしても解放されない ${JSON.stringify(mid)}`);
+    const fmt = (x) => `frozen ${x.frozenTicks}t (hold ${x.hold}s) ai ${x.aiOn} mid ${x.midState} atk ${x.atkDuring} pulse ${x.minPulse} release ${x.releasing} binds ${x.binds} hits ${x.hits} HUD "${x.hud}"`;
+    console.log(`smoke: PBI-17b2 whip hold 390px on ${fmt(on)} held-shot ${JSON.stringify(on.shotHeld)} slider->url ${on.uq} | short ${fmt(short)} | layer OFF ${fmt(off)} | midway OFF+1t ${JSON.stringify(mid.offNow)} frozen ${mid.frozenTicks}t -> screenshots/smoke-whip-hold-390.png`);
+  });
   // PBI-17b1: 鞭の拘束・引き寄せ（層 holdMoves。鞭では既定 ON）。長押し = 向きへ打ち出す線で一番近い 1 体だけを引き寄せる、短押し = 払い（引き寄せない）。
   // 向きの線上に近・遠の 2 体と、払いの扇に入る横の 1 体を置き、プレイヤーからの距離を前後で出す。引き寄せ距離はスライダー whipPullDistance。holdMoves=0 は S028 の払いだけ
   T(async () => {
@@ -3208,10 +3321,10 @@ try {
     if (lay.scroll && lay.fade !== 'bottom') errors.push(`960x540 で層列がはみ出すのにスクロールの目印がない fade=${lay.fade}`);
     // PBI-52 (3) / PBI-54: 960x540 で武器系・防御系グループ（既定は閉じる）のどちらを開いても、開いたグループの層と右の層列の層が列のスクロールなしで全部見える
     const grp0 = await hp.evaluate(() => ({ parryShown: document.querySelector('button[data-layer="parry"]').style.display !== 'none', comboShown: document.querySelector('button[data-layer="comboChain"]').style.display !== 'none' }));
-    // PBI-56: 層リストは tuning の LAYER_PANEL.layerGroups（window.__layerGroups）から取る（武器系は hitStreak・spearCharge・greatswordCharge を含め 10 件。PBI-46/47）
+    // PBI-56: 層リストは tuning の LAYER_PANEL.layerGroups（window.__layerGroups）から取る（武器系は hitStreak・spearCharge・greatswordCharge・whipVisual・whipHold を含め 12 件。PBI-46/47/17a2/17b2）
     const groupDefs = await hp.evaluate(() => (window.__layerGroups ?? []).map((g) => [g.option, g.panel, [...g.layers]]));
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
-    if (!wg || wg[2].length !== 11 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge') || !wg[2].includes('whipVisual')) errors.push(`PBI-56 武器系グループの層リストが tuning から 11 件（hitStreak・spearCharge・greatswordCharge・whipVisual 含む）取れない ${JSON.stringify(groupDefs)}`);
+    if (!wg || wg[2].length !== 12 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge') || !wg[2].includes('whipVisual') || !wg[2].includes('whipHold')) errors.push(`PBI-56 武器系グループの層リストが tuning から 12 件（hitStreak・spearCharge・greatswordCharge・whipVisual・whipHold 含む）取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {
       await hp.click(`button[data-option="${opt}"]`);
       const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {

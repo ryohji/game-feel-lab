@@ -137,12 +137,11 @@ export class Combat {
   /** 拘束した回数と直前の拘束（smoke 用）: 敵・当てた時と今のプレイヤーからの距離(m)・引き寄せた距離(m) */
   binds = 0;
   lastBind: { id: string; before: number; after: number; pulled: number } | null = null;
-  /** 拘束・固定（PBI-17b2。層 whipHold）: 引き寄せ後に固定している敵・残り時間(秒)・経過(秒)・固定する位置・拘束した武器 */
+  /** 拘束・固定（PBI-17b2。層 whipHold）: 引き寄せ後に固定している敵・残り時間(秒)・経過(秒)・拘束した武器。
+   *  位置は書き戻さない（敵 AI の isBusy とノックバックの pinned が isPinned を見て動かさない。smoke の配置し直しと競合しない） */
   private holdEnemy: Enemy | null = null;
   private holdLeft = 0;
   private holdAge = 0;
-  private holdX = 0;
-  private holdZ = 0;
   private holdWeapon: WeaponDef | null = null;
   /** 固定を始めた回数・解放した回数・直前の固定（smoke 用。seconds = 固定していたゲーム時間） */
   holds = 0;
@@ -950,18 +949,14 @@ export class Combat {
     this.holdEnemy = e;
     this.holdLeft = Math.max(0, WHIP_HOLD.duration);
     this.holdAge = 0;
-    this.holdX = e.root.position.x;
-    this.holdZ = e.root.position.z;
     this.holdWeapon = this.weapon;
   }
 
-  /** 固定を進める: 位置を保ち、時間切れ・層 OFF・武器の切替で解放 */
+  /** 固定を進める: 時間切れ・層 OFF・武器の切替で解放 */
   private updateHold(dt: number): void {
     const e = this.holdEnemy;
     if (!e) return;
     if (!layers.isOn('whipHold') || currentWeapon() !== this.holdWeapon) { this.release(); return; }
-    e.root.position.x = this.holdX;
-    e.root.position.z = this.holdZ;
     if (this.holdLeft <= 0) { this.release(); return; }
     this.holdAge += dt;
     this.holdLeft -= dt;
