@@ -524,6 +524,7 @@ export const BOW = {
  * 溜めの割合 r（0..1）→ 届く距離 = minRange + (maxRange − minRange) × r、矢の速さ・ダメージも同様に min〜max を r で補間（ダメージは四捨五入）。
  * 矢は放った瞬間の向き（player.facing）へまっすぐ飛び、通り道が hitRadius 以内を通った最初の敵 1 体に当たって消える。着弾はヒット数・hit イベントに数える。
  * 層 OFF = 押した瞬間に溜めなしの即射（r = offRatio）。
+ * スライダー（PBI-26c。URL も同じ id）: bowDrawTime / bowOffRatio / bowMinRange / bowMaxRange / bowMinSpeed / bowMaxSpeed / bowDamageMul。既定は 26a の値のまま
  */
 export const BOW_SHOT = {
   /** 溜め切りまでの秒数 */
@@ -539,6 +540,8 @@ export const BOW_SHOT = {
   /** 溜め 0 / 溜め切りの 1 本のダメージ */
   minDamage: 1,
   maxDamage: 3,
+  /** 1 本のダメージに掛ける倍率（PBI-26c。補間した値に掛けてから四捨五入。1 = 26a のまま） */
+  damageMul: 1,
   /** 当たる半径（m。矢と敵の中心の水平距離） */
   hitRadius: 0.6,
   /** 放った後の硬直（秒） */
@@ -565,6 +568,7 @@ export const BOW_SHOT = {
  *   r を stages 段に分けて色を変える（colors[段]。最後 = 溜め切り。照準は 1 本に重なって太くなる）。
  * - 層 bowRecoil（放った瞬間の反動）: 弓を手元へ押し戻し、画面を揺らす（CameraShake.kick）。どちらも r で min〜max を補間。
  * - 層 bowImpact（着弾の手応え）: 矢が飛んだ距離 nearDist〜farDist を 0..1 にし、ヒットストップ・ノックバック・揺れ・火花・輪を near〜far で補間。
+ * スライダー（PBI-26c。URL も同じ id）: bowImpactStop / bowImpactPush / bowRecoilDist / bowRecoilKick（遠い着弾・溜め切り側の値）。既定は 26b の値のまま
  */
 export const BOW_FX = {
   stage: {
@@ -2204,6 +2208,17 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'magicRecoilDist', label: '魔法 発射反動の押し戻し(m)', target: MAGIC_FX.recoil, key: 'distance', min: 0, max: 0.4, step: 0.01 },
   { id: 'magicRecoilKick', label: '魔法 発射反動の揺れ(加算)', target: MAGIC_FX.recoil, key: 'shakeKick', min: 0, max: 1, step: 0.05 },
   { id: 'magicMoteStages', label: '魔法 溜めの粒の段数', target: MAGIC_FX.motes, key: 'stages', min: 1, max: 8, step: 1 },
+  { id: 'bowDrawTime', label: '弓 溜め切り(s)', target: BOW_SHOT, key: 'drawTime', min: 0.2, max: 3, step: 0.05 },
+  { id: 'bowOffRatio', label: '弓 層OFFの即射の強さ(溜め割合)', target: BOW_SHOT, key: 'offRatio', min: 0, max: 1, step: 0.05 },
+  { id: 'bowMinRange', label: '弓 射程(溜め0,m)', target: BOW_SHOT, key: 'minRange', min: 1, max: 20, step: 0.5 },
+  { id: 'bowMaxRange', label: '弓 射程(溜め切り,m)', target: BOW_SHOT, key: 'maxRange', min: 1, max: 30, step: 0.5 },
+  { id: 'bowMinSpeed', label: '弓 矢の速さ(溜め0,m/s)', target: BOW_SHOT, key: 'minSpeed', min: 4, max: 60, step: 1 },
+  { id: 'bowMaxSpeed', label: '弓 矢の速さ(溜め切り,m/s)', target: BOW_SHOT, key: 'maxSpeed', min: 4, max: 60, step: 1 },
+  { id: 'bowDamageMul', label: '弓 ダメージ倍率', target: BOW_SHOT, key: 'damageMul', min: 0.5, max: 5, step: 0.1 },
+  { id: 'bowImpactStop', label: '弓 遠い着弾の止め(step)', target: BOW_FX.impact, key: 'stopFar', min: 0, max: 20, step: 1 },
+  { id: 'bowImpactPush', label: '弓 遠い着弾の押し(m)', target: BOW_FX.impact, key: 'pushDistFar', min: 0, max: 5, step: 0.1 },
+  { id: 'bowRecoilDist', label: '弓 溜め切りの反動の押し戻し(m)', target: BOW_FX.recoil, key: 'distanceMax', min: 0, max: 1, step: 0.02 },
+  { id: 'bowRecoilKick', label: '弓 溜め切りの反動の揺れ(加算)', target: BOW_FX.recoil, key: 'shakeKickMax', min: 0, max: 1, step: 0.05 },
   { id: 'hammerSlamTrailWidth', label: 'ハンマー 叩きつけの軌跡の幅(m)', target: HAMMER_SLAM_FX, key: 'trailWidth', min: 0.1, max: 1.5, step: 0.05 },
   { id: 'hammerSlamTrailExtend', label: 'ハンマー 叩きつけの軌跡の外への伸び(m)', target: HAMMER_SLAM_FX, key: 'trailOuterExtend', min: 0, max: 1, step: 0.05 },
   { id: 'hammerSlamTrailShift', label: 'ハンマー 叩きつけの軌跡の横ずらし(m)', target: HAMMER_SLAM_FX, key: 'trailSideShift', min: -1.5, max: 1.5, step: 0.05 },

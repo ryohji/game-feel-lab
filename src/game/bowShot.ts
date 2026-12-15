@@ -110,7 +110,7 @@ export class BowShot {
   }
 
   private release(r: number): void {
-    const shot: ShotRecord = { ratio: r, range: lerp(B.minRange, B.maxRange, r), speed: lerp(B.minSpeed, B.maxSpeed, r), damage: Math.round(lerp(B.minDamage, B.maxDamage, r)) };
+    const shot: ShotRecord = { ratio: r, range: lerp(B.minRange, B.maxRange, r), speed: lerp(B.minSpeed, B.maxSpeed, r), damage: Math.round(lerp(B.minDamage, B.maxDamage, r) * B.damageMul) };
     this.lastShot = shot;
     const f = this.player.facing;
     // 数学平面の向き: ワールド x = cos, 画面上（-z）= sin
