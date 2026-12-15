@@ -6,6 +6,7 @@
 // - jumpBuffer: 空中で押したジャンプを JUMP.bufferTime だけ覚え、着地した tick に踏み切る（PBI-10a2）。その tick は足が地面に着いた姿のまま、次の tick から上がる
 //   （着地の次の tick にぴったり押した時と同じ軌道）。着地前に離していたら 1 tick の短押しと同じ高さ。
 // - jumpStep: 練習用の段差（PBI-10a3。jumpStep.ts）。上がり下がりは update、横の押し戻しと縁から落ち始める判定は、その tick の移動を全部済ませた後の settle で行う。
+// - coyote: 跳ばずに縁を離れて落ちている間、JUMP.coyoteTime だけは押した tick に跳べる（PBI-10a3）。跳んで離れた時・1 度跳んだ後は猶予なし。
 // 空中では攻撃・防御の入力を捨てる（filter）。空中攻撃は PBI-19。
 import * as THREE from 'three';
 import { JUMP as J, LOOP, MOBILE_PANEL, PLAYER } from '../tuning';
@@ -37,6 +38,8 @@ export class Jump {
   /** 覚えた押しで踏み切ったジャンプか / それを最初に上がる tick までに離していたか（その後に押し直しても短押し） */
   private fromBuffer = false;
   private tapped = false;
+  /** 跳ばずに縁から落ちている最中か（この間の airTicks = 縁を離れてからの tick。層 coyote の猶予を数える） */
+  private falling = false;
   /** 足元の影（空中だけ出す。着地点の目安） */
   private readonly shadow: THREE.Mesh;
   /** 練習用の段差（層 jumpStep）と、前の tick の終わりの位置 */
@@ -79,6 +82,8 @@ export class Jump {
     if (!this.on) return;
     if (!this.airborne) {
       if (!s.jumpPressed || !canStart) return;
+      this.takeOff();
+    } else if (this.falling && s.jumpPressed && canStart && layers.isOn('coyote') && this.airTicks < toTicks(J.coyoteTime)) {
       this.takeOff();
     } else {
       this.remember(s, canStart);
@@ -125,6 +130,7 @@ export class Jump {
     this.vy = 0;
     this.gravity = (8 * J.height) / (t * t);
     this.airborne = true;
+    this.falling = true;
     this.released = false;
     this.fromBuffer = false;
     this.tapped = false;
@@ -157,6 +163,8 @@ export class Jump {
     const y1 = ((this.vy + v1) / 2) * LOOP.fixedDt;
     this.releaseGravity = Math.max(this.gravity, (v1 * v1) / (2 * Math.max(J.minReleaseRise, J.shortHeight - y1)));
     this.airborne = true;
+    this.falling = false;
+    this.buffered = null;
     this.released = false;
     this.fromBuffer = buffered !== null;
     this.tapped = buffered?.tapped ?? false;
@@ -190,6 +198,7 @@ export class Jump {
   /** 地上へ戻す（層 OFF は途中でも即。着地イベントは出さない） */
   reset(): void {
     this.airborne = false;
+    this.falling = false;
     this.forget();
     this.vy = 0;
     this.player.position.y = 0;
