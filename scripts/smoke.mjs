@@ -3274,7 +3274,8 @@ try {
           return { layers: ['magicMotes', 'magicRecoil', 'magicImpact'].map((id) => (window.__layers.isOn(id) ? 1 : 0)).join(''), mid, full, impact, stages: log.stages,
             count: m.lastBurst?.count, fired: m.fired - st.f0, bolts: m.hits - st.mh0, hits: g.hits - st.h0, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', gh: g.hits,
             stopped: g.stoppedSteps - st.ss0, impactStops: fx.impactStops - st.is0, burstStops: fx.burstStops, sparks: fx.sparksEmitted - st.sp0,
-            kicks: fx.kicks - st.k0, recoilPeak: r3(log.maxRecoil), shakeDev: r3(log.maxDev), fireTicks: log.lastFire - log.firstFire, endRecoil: fx.recoil, endKick: window.__shake.kickTrauma };
+            kicks: fx.kicks - st.k0, recoilPeak: r3(log.maxRecoil), shakeDev: r3(log.maxDev), fireTicks: log.lastFire - log.firstFire, endRecoil: fx.recoil, endKick: window.__shake.kickTrauma,
+            q: window.__urlState.query() };
         }, [st, mid, full, impact]);
       } finally {
         await ctx.close();
@@ -3300,6 +3301,28 @@ try {
     if (offM.full.motes !== 0 || offM.mid.motes !== 0 || offR.kicks !== 0 || offR.recoilPeak !== 0 || offR.shakeDev !== 0 || offI.impactStops !== 0 || offI.stopped !== 0 || offI.sparks !== 0 || offI.fireTicks !== allOff.fireTicks)
       errors.push(`PBI-18b 層ごとの OFF でその層の見た目・止まりが残る M ${fmt(offM)} | R ${fmt(offR)} | I ${fmt(offI)} | off ${fmt(allOff)}`);
     console.log(`smoke: PBI-18b magic 390px motes by stage ${stageList} | ON ${fmt(on)} impact@tick ${on.impact.tick} sparks ${on.impact.sparks} | all OFF ${fmt(allOff)} | magicMotes=0 ${fmt(offM)} | magicRecoil=0 ${fmt(offR)} | magicImpact=0 ${fmt(offI)} -> screenshots/smoke-magic-390-charge-mid.png, -charge-full.png, -impact.png, -charge-full-off.png, -impact-off.png`);
+    // PBI-18d: 見た目スライダー（URL）。止め上限 10→4 で 12 発の着弾ヒットストップ合計 tick が減る。hits/HUD は既定と一致。全層 OFF ならスライダーを変えても 18a の素と一致
+    const sl = '&magicImpactMax=4&magicMoteStages=6&magicRecoilDist=0.2&magicRecoilKick=0.5';
+    const cap = await run(sl, null);
+    const capOff = await run(`${sl}&magicImpactStep=3&magicMotes=0&magicRecoil=0&magicImpact=0`, null);
+    const defQ = await (async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`pageerror(magic18d): ${e.message}`));
+      try {
+        await pg.goto(`${pathToFileURL(html).href}?weapon=magic`);
+        await pg.waitForFunction(() => window.__gfl?.weapon === 'magic', null, { timeout: 3000 }).catch(() => {});
+        return await pg.evaluate(() => window.__urlState.query());
+      } finally { await ctx.close(); }
+    })();
+    const cq = new URLSearchParams(cap.q);
+    if (!(cap.count === on.count && cap.impactStops === 4 && cap.stopped === 4 && on.stopped > cap.stopped) || !same(cap, on)) errors.push(`PBI-18d 止め上限 4 で着弾ヒットストップ合計が減らない/hits・HUD が変わる cap ${fmt(cap)} | on ${fmt(on)}`);
+    if (!(cap.full.stage === 6 && cap.full.motes > on.full.motes && cap.recoilPeak > on.recoilPeak)) errors.push(`PBI-18d 段数・反動距離のスライダーが効かない cap ${fmt(cap)} | on ${fmt(on)}`);
+    if (cq.get('magicImpactMax') !== '4' || cq.get('magicMoteStages') !== '6' || cq.get('magicRecoilDist') !== '0.2' || cq.get('magicRecoilKick') !== '0.5' || cq.has('magicImpactStep')) errors.push(`PBI-18d スライダーが URL に往復しない q=${cap.q}`);
+    if (defQ !== 'weapon=magic') errors.push(`PBI-18d 既定 URL に触っていない値が出る q=${defQ}`);
+    if (!same(capOff, allOff) || capOff.impactStops !== 0 || capOff.stopped !== 0 || capOff.sparks !== 0 || capOff.kicks !== 0 || capOff.recoilPeak !== 0 || capOff.full.motes !== 0 || capOff.fireTicks !== allOff.fireTicks)
+      errors.push(`PBI-18d スライダーを変えて全層 OFF で 18a の素と一致しない capOff ${fmt(capOff)} | off ${fmt(allOff)}`);
+    console.log(`smoke: PBI-18d magic sliders impactMax 10->4 stopTicks ${on.stopped}->${cap.stopped} (n=${cap.count} hits=${cap.hits} HUD="${cap.hud}") | stages 6 full s${cap.full.stage}=${cap.full.motes} recoil ${on.recoilPeak}->${cap.recoilPeak}m | default q="${defQ}" | sliders+all OFF ${fmt(capOff)} = off ${fmt(allOff)}`);
   });
   // PBI-17b2: 鞭の拘束・固定（層 whipHold。鞭では既定 ON）。敵 AI ON・引き寄せ 0m（whipPullDistance=0）で前方 4.4m の敵を長押しで拘束し、
   // 拘束した tick から敵の位置が初めて変わる tick までを数える（固定 tick）。拘束時間 1.5s/0.6s（URL whipHoldTime）で固定 tick が変わり、層 OFF ではすぐ動く。
