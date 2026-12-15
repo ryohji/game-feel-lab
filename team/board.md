@@ -4,7 +4,8 @@
 結論が出たら 1 行要約を `team/decisions.md` に移し、ここから消す。
 
 ## 開発チーム内の相談
-（なし）
+### [B-1] @Dev-Engine smoke「スマホの長押しで溜め」が実時間待ちで揺らぐ（QA, S030）
+再現: `npm run smoke` を数回 → まれに `held.charge=0.963`（≠1）で FAIL（S030 は T1・QA 1 回目の 2 回）。原因: scripts/smoke.mjs PBI-15c 節が `waitForTimeout(windup*1000+250)` の実時間待ち。推奨: tick 送り（window.__gfl.tick で windup 分）に置き換える。S030 の機能とは無関係。
 
 ## オーナーへの質問
 ### [Q-2] @オーナー 実機での調整値のお願い（PO, 2026-12-13 / S013 後に更新）
