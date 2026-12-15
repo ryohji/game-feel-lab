@@ -4577,6 +4577,182 @@ try {
     }
     console.log(`smoke: PBI-66 レーザー・爆発のグループ ${rows.join(' | ')}`);
   });
+  // PBI-10a1: 層 jump / jumpVariable。最高点 (m)・着地 tick が設定値から計算した値と合う。攻撃中・被弾中・防御中は跳べず、空中は横移動だけ。層 OFF / ON で跳ばない時は同じ
+  T(async () => {
+    const url = (q) => `${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&${q}`;
+    const watch = (p, name) => {
+      p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(jump ${name}): ${m.text()}`); });
+      p.on('pageerror', (e) => errors.push(`pageerror(jump ${name}): ${e.message}`));
+    };
+    const jp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    watch(jp, 'pc');
+    // 1 回跳ぶ: F を押して hold step 進め、離す（離すのは次の step より先）。opt.keys = 空中で押すキー（最初の step の後）
+    const jumpOnce = (p, hold, opt = {}) => p.evaluate(({ hold, opt }) => new Promise((res) => {
+      const key = (type, code, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(type, { code, shiftKey }));
+      const j = window.__jump; const g = window.__gfl; const pl = window.__player;
+      const s0 = { lands: j.lands, jumps: j.jumps, sw: g.swings, x: pl.position.x, ev: g.evades, gd: g.guards };
+      if (opt.move) key('keydown', opt.move);
+      key('keydown', 'KeyF');
+      let n = 0; let peak = 0; let state = new Set();
+      const f = () => {
+        n++;
+        peak = Math.max(peak, pl.position.y); state.add(g.defState);
+        if (n === hold) key('keyup', 'KeyF');
+        if (opt.act && n === 5) { key('keydown', 'Space'); key('keyup', 'Space'); key('keydown', 'Space', true); }
+        if (opt.act && n === 25) key('keyup', 'Space');
+        if (j.airborne && n < 400) { window.__smokeRaf(f); return; }
+        key('keyup', 'KeyF'); if (opt.move) key('keyup', opt.move);
+        res({ peak, ticks: n, air: j.airborne, y: pl.position.y, jumps: j.jumps - s0.jumps, lands: j.lands - s0.lands, sw: g.swings - s0.sw, def: g.evades + g.guards - s0.ev - s0.gd, dx: pl.position.x - s0.x, states: [...state].join() });
+      };
+      window.__smokeRaf(f);
+    }), { hold, opt });
+    // 設定値からの計算: g = 8H/T², v0 = 4H/T。hold tick 目に離すと最高点 = max(短押し, その時の高さ)
+    const expect = ({ H, A, S }, hold, variable) => {
+      const g = (8 * H) / (A * A); const v0 = (4 * H) / A; const t = hold / 60;
+      if (!variable || t >= A / 2) return { peak: H, ticks: Math.ceil(A * 60 - 1e-6) };
+      const y = v0 * t - (g * t * t) / 2;
+      const v = Math.min(v0 - g * t, Math.sqrt(2 * g * Math.max(0, S - y)));
+      const peak = y + (v * v) / (2 * g);
+      return { peak, ticks: Math.ceil((t + v / g + Math.sqrt((2 * peak) / g)) * 60 - 1e-6) };
+    };
+    const rows = [];
+    for (const [name, set, q] of [['既定', { H: 1.2, A: 0.6, S: 0.5 }, ''], ['URL 2.0m/0.8s/短 0.8m', { H: 2, A: 0.8, S: 0.8 }, '&jumpHeight=2&jumpAirTime=0.8&jumpShort=0.8']]) {
+      for (const variable of [true, false]) {
+        await jp.goto(url(`jump=1&jumpVariable=${variable ? 1 : 0}${q}`));
+        const tune = await jp.evaluate(() => ['jumpHeight', 'jumpAirTime', 'jumpShort'].map((id) => window.__tuning.get(id)));
+        if (tune.join() !== [set.H, set.A, set.S].join()) errors.push(`PBI-10a1 ジャンプの調整値が URL/既定と違う ${JSON.stringify({ name, tune })}`);
+        const out = [];
+        let last = -1;
+        for (const hold of variable ? [1, 6, 10, 60] : [1, 60]) {
+          const r = await jumpOnce(jp, hold);
+          const w = expect(set, hold, variable);
+          // 高さの許容 = 最高点が step の間に来る分（g·(dt/2)²/2 ≒ 1mm）。着地 tick はぴったり
+          const tol = ((8 * set.H) / (set.A * set.A)) * (1 / 120) ** 2 / 2 + 1e-6;
+          if (Math.abs(r.peak - w.peak) > tol || r.ticks !== w.ticks || r.jumps !== 1 || r.lands !== 1 || r.y !== 0 || r.peak < last) errors.push(`PBI-10a1 ${name} 可変=${variable} hold ${hold} の最高点/着地 tick が設定値と違う ${JSON.stringify({ r, w })}`);
+          last = variable ? r.peak : -1;
+          out.push(`hold ${hold}t: ${r.peak.toFixed(4)}m/${r.ticks}t（計算 ${w.peak.toFixed(4)}/${w.ticks}）`);
+        }
+        rows.push(`${name} 可変${variable ? 'ON' : 'OFF'} ${out.join(' ')}`);
+      }
+    }
+    console.log(`smoke: PBI-10a1 ジャンプの最高点/着地 tick ${rows.join(' | ')}`);
+    // 空中: 横移動はできる（速さは地上と同じ）。攻撃・防御は出ない。着地後は攻撃できる
+    await jp.goto(url('jump=1&defense=1'));
+    const air = await jumpOnce(jp, 60, { move: 'KeyD', act: true });
+    const after = await jp.evaluate(() => new Promise((res) => { const s = window.__gfl.swings; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' })); window.__smokeRaf(() => res(window.__gfl.swings - s)); }));
+    if (Math.abs(air.dx - 5 * (air.ticks / 60)) > 1e-6 || air.sw !== 0 || air.def !== 0 || air.states !== 'idle' || after !== 1) errors.push(`PBI-10a1 空中の横移動・攻撃/防御の禁止が違う ${JSON.stringify({ air, after })}`);
+    // 跳べない: 攻撃中・ガード中・回避中・被弾中（同じ押し方で地上の idle なら跳べる）
+    const tryJump = (q, state) => jp.goto(url(q)).then(() => jp.evaluate((state) => new Promise((res) => {
+      const key = (type, code, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(type, { code, shiftKey }));
+      const P = window.__player.position;
+      window.__smokeRaf(() => {
+        if (state === 'attack') { key('keydown', 'Space'); key('keyup', 'Space'); }
+        if (state === 'guard' || state === 'evade') key('keydown', 'Space', true);
+        if (state === 'evade') key('keyup', 'Space');
+        if (state === 'hurt') window.__hurt.hit({ x: P.x + 1, y: 0, z: P.z }, window.__gfl.tick);
+        let n = 0;
+        const at = state === 'guard' ? 20 : 3;
+        const f = () => {
+          n++;
+          if (n === at) key('keydown', 'KeyF');
+          if (n < at + 2) { window.__smokeRaf(f); return; }
+          const st = window.__gfl.hurtStunned ? 'hurt' : window.__combat.isSwinging ? 'attack' : window.__gfl.defState;
+          key('keyup', 'KeyF'); key('keyup', 'Space');
+          res({ st, jumps: window.__jump.jumps, y: P.y });
+        };
+        window.__smokeRaf(f);
+      });
+    }), state));
+    const no = [];
+    for (const state of ['attack', 'guard', 'evade', 'hurt', 'idle']) {
+      const r = await tryJump('jump=1&defense=1&playerHurt=1', state);
+      const want = state === 'idle' ? 1 : 0;
+      if (r.st !== state || r.jumps !== want || (r.y > 0) !== (want === 1)) errors.push(`PBI-10a1 ${state} 中のジャンプ可否が違う ${JSON.stringify(r)}`);
+      no.push(`${state} ${r.jumps}`);
+    }
+    // 敵の当たりは高さを見ない: 跳び続けて空中で被弾する。空中で層を OFF にしたらその場で足元へ戻る
+    await jp.goto(url('jump=1&enemyAI=1&playerHurt=1'));
+    const hit = await jp.evaluate(() => new Promise((res) => {
+      const j = window.__jump; let n = 0; let c = 0;
+      const f = () => {
+        n++;
+        const g = window.__gfl;
+        if (g.hurtCount > c) { c = g.hurtCount; if (j.airborne) { res({ y: window.__player.position.y, tick: g.tick }); return; } }
+        if (n > 3000) { res(null); return; }
+        if (!j.airborne) { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF' })); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); }
+        window.__smokeRaf(f);
+      };
+      window.__smokeRaf(f);
+    }));
+    if (!hit || !(hit.y > 0)) errors.push(`PBI-10a1 空中で敵の攻撃が当たらない（高さを見ないはず） ${JSON.stringify(hit)}`);
+    const offY = await jp.evaluate(() => { window.__layers.set('jump', false); return { y: window.__player.position.y, air: window.__jump.airborne }; });
+    if (offY.y !== 0 || offY.air) errors.push(`PBI-10a1 空中で層を OFF にしても足元へ戻らない ${JSON.stringify(offY)}`);
+    // 以前と同じ: 移動・攻撃・防御・敵 AI の同じ操作を 400 tick 流し、層 OFF（F も押す）/ ON（跳ばない）の tick ごとの状態が一致
+    const trace = (q, pressF) => jp.goto(url(`defense=1&enemyAI=1&playerHurt=1&hitFeedback=1${q}`)).then(() => jp.evaluate((pressF) => new Promise((res) => {
+      const key = (type, code, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(type, { code, shiftKey }));
+      let n = 0; const out = [];
+      const f = () => {
+        n++;
+        const g = window.__gfl; const P = window.__player;
+        out.push([P.position.x, P.position.y, P.position.z, P.facing, g.swings, g.hits, g.defState, g.hurtCount, g.stoppedSteps, ...window.__enemies.flatMap((e) => [e.root.position.x, e.root.position.z])].join());
+        if (n % 90 === 10) key('keydown', 'KeyD');
+        if (n % 90 === 40) { key('keyup', 'KeyD'); key('keydown', 'Space'); }
+        if (n % 90 === 42) key('keyup', 'Space');
+        if (n % 90 === 70) key('keydown', 'Space', true);
+        if (n % 90 === 88) key('keyup', 'Space');
+        if (pressF && n % 30 === 5) { key('keydown', 'KeyF'); key('keyup', 'KeyF'); }
+        if (n < 400) window.__smokeRaf(f); else res({ out, btn: getComputedStyle(document.querySelector('[data-option="jumpButton"]')).display, hits: g.hits, hurt: g.hurtCount, jumps: window.__jump.jumps });
+      };
+      window.__smokeRaf(f);
+    }), pressF));
+    const tOff = await trace('', true);
+    const tOn = await trace('&jump=1&jumpVariable=1', false);
+    const diff = tOff.out.findIndex((v, i) => v !== tOn.out[i]);
+    if (diff >= 0 || tOff.btn !== 'none' || tOn.btn === 'none' || tOff.jumps || tOn.jumps || !tOff.hits || !tOff.hurt) errors.push(`PBI-10a1 層 OFF（F 押下）/ ON（跳ばない）で挙動が変わる ${JSON.stringify({ diff, btn: [tOff.btn, tOn.btn], jumps: [tOff.jumps, tOn.jumps], hits: tOff.hits, hurt: tOff.hurt })}`);
+    console.log(`smoke: PBI-10a1 空中 dx=${air.dx.toFixed(3)}m/${air.ticks}t 攻撃 ${air.sw} 防御 ${air.def} 着地後の攻撃 ${after} | 跳べた回数 ${no.join(' ')} | 空中で被弾 y=${hit?.y.toFixed(3)}m | OFF=ON(跳ばない) ${diff < 0 ? '一致' : `差 ${diff}`} 400t（hits ${tOff.hits} 被弾 ${tOff.hurt}）`);
+    await jp.close();
+    // ボタン: 防御ボタン・説明・HP・ボトムシートなど他の UI と重ならない。390px はタップの長さで高さが変わる
+    const ui = [];
+    for (const [width, height] of [[960, 540], [844, 390], [390, 844], [390, 700]]) {
+      const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: width < 960, isMobile: width < 960 });
+      const bp = await ctx.newPage();
+      watch(bp, `${width}x${height}`);
+      await bp.goto(url('jump=1&jumpVariable=1&defense=1&enemyAI=1&playerHurt=1&cameraAngle=1&weapon=greatsword'));
+      await bp.evaluate(() => new Promise((res) => window.__smokeRaf(res)));
+      const sel = 'button[data-option="jumpButton"]';
+      const o = [];
+      const check = async (label) => {
+        const b = await uiOverlaps(bp, sel);
+        if (!b.visible || !b.inView || b.over.length || b.box.r - b.box.x < 44) errors.push(`PBI-10a1 ${width}x${height} ${label} でジャンプボタンが見えない/重なる ${JSON.stringify(b)}`);
+        o.push(`${label} x${b.box.x.toFixed(0)}-${b.box.r.toFixed(0)} y${b.box.y.toFixed(0)}-${b.box.b.toFixed(0)} 重なり[${b.over}]`);
+      };
+      await check('通常');
+      if (width === 390) {
+        await bp.click('button[data-option="tuningToggle"]');
+        const sheet = await bp.evaluate((sel) => { const a = document.querySelector(sel).getBoundingClientRect(); const s = document.querySelector('[data-tuning="body"]').getBoundingClientRect(); return { hit: a.left < s.right && s.left < a.right && a.top < s.bottom && s.top < a.bottom, h: s.height }; }, sel);
+        if (sheet.hit || !sheet.h) errors.push(`PBI-10a1 ${width}x${height} でジャンプボタンが調整値シートに重なる ${JSON.stringify(sheet)}`);
+        await check('調整値');
+        await bp.click('button[data-option="tuningToggle"]');
+        const tap = (hold) => bp.evaluate(({ sel, hold }) => new Promise((res) => {
+          const el = document.querySelector(sel); const sw = window.__gfl.swings; const j0 = window.__jump.jumps;
+          const ev = (type, t) => t.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', bubbles: true, cancelable: true }));
+          ev('pointerdown', el);
+          let n = 0;
+          const f = () => { n++; if (n === hold) ev('pointerup', el); if (window.__jump.airborne) window.__smokeRaf(f); else res({ peak: window.__jump.peak, sw: window.__gfl.swings - sw, jumps: window.__jump.jumps - j0 }); };
+          window.__smokeRaf(f);
+        }), { sel, hold });
+        const short = await tap(1); const long = await tap(60);
+        if (short.sw || long.sw || short.jumps !== 1 || long.jumps !== 1 || Math.abs(short.peak - 0.5) > 2e-3 || Math.abs(long.peak - 1.2) > 2e-3) errors.push(`PBI-10a1 ジャンプボタンの短押し/長押しが違う ${JSON.stringify({ short, long })}`);
+        o.push(`ボタン 短 ${short.peak.toFixed(4)}m 長 ${long.peak.toFixed(4)}m`);
+      }
+      // 最高点の近くで撮る（影・体の高さ）
+      await bp.evaluate(() => new Promise((res) => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); let n = 0; const f = () => (++n < 18 ? window.__smokeRaf(f) : res()); window.__smokeRaf(f); }));
+      await bp.screenshot({ path: resolve(root, `screenshots/smoke-jump-${width}x${height}.png`) });
+      ui.push(`${width}x${height} ${o.join(' / ')}`);
+      await ctx.close();
+    }
+    console.log(`smoke: PBI-10a1 ジャンプボタン ${ui.join(' | ')} -> screenshots/smoke-jump-{960x540,844x390,390x844,390x700}.png`);
+  });
   // PBI-07b 層4 視点切替: OFF = S011 の姿勢。ON で俯瞰/寄りを切替（PC はキー V、スマホは画面ボタン）。
   // 各視点で落ち着いてから撮影し、プレイヤーと敵 6 体が画面内（NDC |x|,|y| ≤ 1）にあることを数値で確かめる。OFF で S011 の姿勢に完全に戻る。
   const checkViews = async (newPage, tag, touch) => {

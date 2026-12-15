@@ -60,6 +60,11 @@ export class Defense {
     return this.state === 'evade' || this.state === 'guard';
   }
 
+  /** 防御の最中か、防御入力の判定待ち・保留中か（ジャンプを始められない。PBI-10a1） */
+  get busy(): boolean {
+    return this.defending || this.reqTicks >= 0;
+  }
+
   /** 攻撃キャンセルが可能になる tick 数（attackCancelAfter を LOOP.fixedDt で割って切り上げ） */
   get cancelTicks(): number {
     return toTicks(D.attackCancelAfter);

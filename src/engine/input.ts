@@ -17,6 +17,9 @@ export interface InputState {
   defensePressed: boolean;
   /** 防御を押し続けているか（タップ=回避 / 押し続け=ガードの判定） */
   defenseHeld: boolean;
+  /** このフレームでジャンプが押されたか / 押し続けているか（PBI-10a1。層 jump ON の時だけ。PC: INPUT.jumpKeys、スマホ: ジャンプボタン） */
+  jumpPressed: boolean;
+  jumpHeld: boolean;
 }
 
 /** 画面座標（clientX/Y）から狙う敵の id を返す。なければ null（層 OFF も null） */
@@ -43,6 +46,11 @@ export class Input {
   private defenseKeys = new Set<string>();
   /** 防御ボタンを押している pointerId */
   private defensePointers = new Set<number>();
+  /** ジャンプ入力を受け付けるか（層 jump） */
+  private jumpOn: () => boolean = () => false;
+  private jumpQueued = false;
+  private jumpKeys = new Set<string>();
+  private jumpPointers = new Set<number>();
   private stickId: number | null = null;
   /** 押している攻撃タッチの pointerId */
   private attackPointers = new Set<number>();
@@ -83,6 +91,21 @@ export class Input {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
+  /** ジャンプ入力の有効/無効を設定する（PBI-10a1。層 jump） */
+  setJumpEnabled(fn: () => boolean): void { this.jumpOn = fn; }
+
+  /** ジャンプボタンを繋ぐ（押下=ジャンプ、押している間=押し続け） */
+  bindJumpButton(el: HTMLElement): void {
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!this.jumpOn()) return;
+      this.jumpQueued = true;
+      this.jumpPointers.add(e.pointerId);
+    });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -114,7 +137,12 @@ export class Input {
     this.defenseQueued = false;
     if (!defenseOn) { this.defenseKeys.clear(); this.defensePointers.clear(); }
     const defenseHeld = defenseOn && (this.defenseKeys.size > 0 || this.defensePointers.size > 0);
-    return { moveX: x, moveY: y, attackPressed, attackHeld, attackTarget, defensePressed, defenseHeld };
+    const jumpOn = this.jumpOn();
+    if (!jumpOn) { this.jumpKeys.clear(); this.jumpPointers.clear(); }
+    const jumpPressed = this.jumpQueued && jumpOn;
+    this.jumpQueued = false;
+    const jumpHeld = this.jumpKeys.size > 0 || this.jumpPointers.size > 0;
+    return { moveX: x, moveY: y, attackPressed, attackHeld, attackTarget, defensePressed, defenseHeld, jumpPressed, jumpHeld };
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -125,14 +153,16 @@ export class Input {
       this.defenseKeys.add(e.code);
       return;
     }
+    // PBI-10a1: ジャンプ（Ctrl+F などのブラウザの操作は通す）
+    if (INPUT.jumpKeys.includes(e.code) && this.jumpOn() && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { this.jumpQueued = true; this.jumpKeys.add(e.code); }
     if (INPUT.attackKeys.includes(e.code) && !e.repeat) { this.attackQueued = true; this.queuedTarget = null; }
     if (KEY_DIRS[e.code] || INPUT.attackKeys.includes(e.code)) e.preventDefault();
     this.keys.add(e.code);
   };
 
-  private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); this.defenseKeys.delete(e.code); };
+  private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); this.defenseKeys.delete(e.code); this.jumpKeys.delete(e.code); };
 
-  private onBlur = () => { this.keys.clear(); this.stickId = null; this.attackPointers.clear(); this.defenseKeys.clear(); this.defensePointers.clear(); };
+  private onBlur = () => { this.keys.clear(); this.stickId = null; this.attackPointers.clear(); this.defenseKeys.clear(); this.defensePointers.clear(); this.jumpKeys.clear(); this.jumpPointers.clear(); };
 
   private onPointerDown = (e: PointerEvent) => {
     const target = this.picker?.(e.clientX, e.clientY) ?? null;
@@ -170,6 +200,7 @@ export class Input {
   private onPointerUp = (e: PointerEvent) => {
     this.attackPointers.delete(e.pointerId);
     this.defensePointers.delete(e.pointerId);
+    this.jumpPointers.delete(e.pointerId);
     if (e.pointerId !== this.stickId) return;
     this.stickId = null;
     this.stick = { x: 0, y: 0 };

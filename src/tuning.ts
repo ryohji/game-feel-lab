@@ -102,6 +102,8 @@ export const INPUT = {
   stickDeadZone: 0.15,
   /** 攻撃キー */
   attackKeys: ['Space', 'KeyJ'],
+  /** ジャンプキー（PBI-10a1。仮。層 jump ON の時だけ効く） */
+  jumpKeys: ['KeyF'],
 };
 
 export const CAPSULE = {
@@ -1203,6 +1205,10 @@ export const LAYERS = [
   /** レーザーの見た目（PBI-27c。LASER_FX.pulse / scorch）: 照射中の太さの脈動（判定は変えない）・地面の焦げ跡。レーザーだけ。レーザーに切り替えると ON。OFF = 27a */
   { id: 'laserPulse', label: 'レーザー 太さの脈動', defaultOn: false },
   { id: 'laserScorch', label: 'レーザー 地面の焦げ跡', defaultOn: false },
+  /** ジャンプ（PBI-10a1。JUMP）: F / ジャンプボタンで跳ぶ。空中は横移動だけで攻撃・防御は始められない。敵の攻撃の当たりは高さを見ない。OFF = 跳ばない */
+  { id: 'jump', label: 'ジャンプ', defaultOn: false },
+  /** 可変ジャンプ（PBI-10a1。JUMP.shortHeight）: 上昇中に離すと低く終わる（押した長さで高さが変わる）。層 jump も ON の時だけ効く。OFF = 押す長さによらず同じ高さ */
+  { id: 'jumpVariable', label: '可変ジャンプ', defaultOn: false },
 ] as const;
 
 /**
@@ -1675,10 +1681,11 @@ export const LAYER_PANEL = {
       layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
+    /** PBI-10a1: ジャンプの 2 層もここ（列は増やさない） */
     {
       option: 'defenseGroup', panel: 'layersDefense',
-      layers: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx'] as readonly string[],
-      labels: { open: '防御系 ▲', closed: '防御系 ▼' }, defaultOpen: false,
+      layers: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx', 'jump', 'jumpVariable'] as readonly string[],
+      labels: { open: '防御・移動 ▲', closed: '防御・移動 ▼' }, defaultOpen: false,
     },
     /** PBI-27c: 武器固有が 14 件で 960x540 の列に収まらないので、レーザーの層を別の列へ（既存の列の位置を変えないよう最後）。PBI-66: 爆発の 4 層もここに集める */
     {
@@ -2086,6 +2093,38 @@ export const DEFENSE = {
       hintBottom: '92px',
       hintText: 'Shift+攻撃\nタップ 回避\n長押し ガード',
     },
+  },
+};
+
+/**
+ * ジャンプの嘘（PBI-10a1。層 jump / jumpVariable）。重力と初速は height と airTime から決める（g = 8h/T², v0 = 4h/T）ので、
+ * 2 つのスライダーを動かしても「その高さまで上がり、その時間で着地する」は崩れない。
+ */
+export const JUMP = {
+  /** 最高点の高さ (m)。スライダー jumpHeight */
+  height: 1.2,
+  /** 踏み切りから着地までの時間 (s)。スライダー jumpAirTime */
+  airTime: 0.6,
+  /** 短押しの最高点 (m。層 jumpVariable ON)。これより高い所で離したら、その高さが最高点。height 以上なら効かない。スライダー jumpShort */
+  shortHeight: 0.5,
+  /** 着地とみなす高さ (m)。浮動小数の誤差で着地が 1 tick 遅れないように */
+  landEpsilon: 1e-6,
+  /** 足元の影（空中だけ）: 半径は体の radiusScale 倍。fadeHeight (m) で minScale / minOpacity（倍率）まで縮む・薄まる */
+  shadow: { color: 0x000000, radiusScale: 1.1, segments: 24, y: 0.02, opacity: 0.45, fadeHeight: 1.5, minScale: 0.6, minOpacity: 0.55 },
+  /** ジャンプボタン。スマホ幅は右下の防御ボタンの操作説明（DEFENSE.button.hint）の上で、ボトムシートの右の余白（MOBILE_PANEL.attackGap）に収める */
+  button: {
+    size: '56px',
+    right: '4px',
+    bottom: '136px',
+    font: 'bold 11px sans-serif',
+    color: '#e5e7eb',
+    bg: 'rgba(30,41,59,0.72)',
+    border: '2px solid rgba(250,204,21,0.8)',
+    radius: '50%',
+    zIndex: '5',
+    label: 'ジャンプ',
+    /** PC 幅（右上の層列を避けて左下）: 防御ボタンの右、操作説明の下 */
+    desktop: { left: '72px', bottom: '30px', label: 'ジャンプ\n[F]' },
   },
 };
 
@@ -2514,6 +2553,9 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'momentumStepCoef', label: '結びつき 踏み込み係数(s)', target: MOMENTUM, key: 'stepCoef', min: 0, max: 0.4, step: 0.01 },
   { id: 'momentumStepTime', label: '結びつき 踏み込み時間(s)', target: MOMENTUM, key: 'stepTime', min: 0.02, max: 0.4, step: 0.01 },
   { id: 'momentumKnockback', label: '結びつき ノックバック係数', target: MOMENTUM, key: 'knockbackCoef', min: 0, max: 2, step: 0.05 },
+  { id: 'jumpHeight', label: 'ジャンプ 高さ(m)', target: JUMP, key: 'height', min: 0.2, max: 4, step: 0.05 },
+  { id: 'jumpAirTime', label: 'ジャンプ 滞空(s)', target: JUMP, key: 'airTime', min: 0.2, max: 1.5, step: 0.05 },
+  { id: 'jumpShort', label: 'ジャンプ 短押しの高さ(m)', target: JUMP, key: 'shortHeight', min: 0.1, max: 4, step: 0.05 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 

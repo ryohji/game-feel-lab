@@ -26,6 +26,7 @@ import { ComboCounter } from './game/comboCounter';
 import { Shockwave } from './game/shockwave';
 import { TapAttack } from './game/tapAttack';
 import { Defense, createDefenseButton } from './game/defense';
+import { Jump, createJumpButton } from './game/jump';
 import { JustEvade } from './game/justEvade';
 import { GuardBounce } from './game/guardBounce';
 import { Parry } from './game/parry';
@@ -194,6 +195,12 @@ Object.assign(window, { __hurt: hurt });
 const defense = new Defense(player, combat, () => hurt.stunned, () => tick);
 input.setDefenseEnabled(() => layers.isOn('defense'));
 Object.assign(window, { __defense: defense });
+// 層 jump / jumpVariable（PBI-10a1）: ジャンプ（F / ジャンプボタン）。空中は横移動だけ（攻撃・防御の入力は捨てる）。敵の当たりは高さを見ない。OFF = 跳ばない
+const jump = new Jump(scene, player);
+input.setJumpEnabled(() => jump.on);
+/** 跳べるか: 攻撃中・被弾中・防御中（判定待ち含む）・突撃中は跳べない */
+const canJump = (): boolean => !combat.isSwinging && !hurt.stunned && !defense.busy && !spearCharge.charging && !greatswordCharge.charging;
+Object.assign(window, { __jump: jump });
 // 層 justEvade（PBI-42）: 回避の無敵（見た目より長い）・すり抜け・ジャスト回避（スロー + 残像）。OFF = 41b の回避のみ
 const justEvade = new JustEvade(scene, playerBody, () => player.position, () => tick);
 let lastEvades = 0;
@@ -226,7 +233,7 @@ Object.assign(window, { __parry: parry });
 const chargeDeps: ConstructorParameters<typeof SpearCharge>[1] = {
   camera, canvas: renderer.domElement, enemies, playerPos: () => player.position,
   getFacing: () => player.facing, setFacing: (a) => { player.facing = a; },
-  canStart: () => !combat.isSwinging && !hurt.stunned && (!defense.on || defense.state === 'idle'),
+  canStart: () => !jump.airborne && !combat.isSwinging && !hurt.stunned && (!defense.on || defense.state === 'idle'),
   push: (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist),
   hitStop: (steps) => { if (hitFeedbackParts.isOn('hitStop')) hitStop.add(steps); },
   onTap: () => input.queueAttack(),
@@ -288,6 +295,7 @@ createWeaponSwitcher(app);
 createViewSwitcher(app, view);
 const defenseButton = createDefenseButton(app);
 input.bindDefenseButton(defenseButton.el);
+input.bindJumpButton(createJumpButton(app));
 onWeaponChange((w) => { if (!combat.isSwinging) player.setWeaponModel(w.model); });
 let lastRender = performance.now();
 /** 固定クロック（PBI-52。smoke の計測用）: 1 フレーム = fixedDt。演出の realDt も fixedDt */
@@ -395,15 +403,16 @@ const loop = startLoop({
       justEvade.onHitStopStep();
       parry.onHitStopStep();
       if (hitStop.mode === 'all') return;
-      const s = defense.capture(stunFilter(input.poll()));
+      const s = defense.capture(jump.filter(stunFilter(input.poll())));
       player.update(dt, s);
+      jump.update(dt, s, canJump() && !pendingAttack); // 移動と同じく停止中も進める
       pendingAttack ||= s.attackPressed;
       if (s.attackPressed) pendingTarget = s.attackTarget;
       return;
     }
     combo.tickGame(dt, debug.freezeFx);
     hitStreak.tickGame(dt, debug.freezeFx);
-    const raw = stunFilter(input.poll());
+    const raw = jump.filter(stunFilter(input.poll()));
     if (hurt.stunned) { pendingAttack = false; pendingTarget = null; }
     // 防御中/判定待ちはヒットストップ中に溜めた攻撃入力も防御のバッファへ回す（攻撃と防御は排他）
     const state = defense.update(dt, defense.on && pendingAttack ? { ...raw, attackPressed: true, attackTarget: raw.attackPressed ? raw.attackTarget : pendingTarget } : raw);
@@ -412,9 +421,10 @@ const loop = startLoop({
     // PBI-46: 突撃中は移動・新しい攻撃入力を捨てる（層 spearCharge OFF なら charging は常に false）
     const charging = spearCharge.charging || greatswordCharge.charging;
     player.update(dt, charging ? { ...state, moveX: 0, moveY: 0 } : state);
+    jump.update(dt, state, canJump());
     spearCharge.updateSim(dt);
     greatswordCharge.updateSim(dt);
-    if (!charging && (state.attackPressed || pendingAttack)) {
+    if (!charging && !jump.airborne && (state.attackPressed || pendingAttack)) {
       // PBI-43: 反撃猶予中で狙いがなければパリィした敵へ吸着（層 parry OFF なら counterTarget は null）
       const target = enemyById(state.attackPressed ? state.attackTarget : pendingTarget) ?? parry.counterTarget;
       if (target) tapAttack.showMarker(target);
@@ -532,6 +542,7 @@ const loop = startLoop({
     guardFx.update(realDt, debug.freezeFx);
     debug.timeScale = Math.min(justEvade.timeScale(hitStopping), parry.timeScale(hitStopping));
     debug.ghosts = justEvade.ghostCount;
+    jump.updateFx();
     defenseButton.update(defense.on, defense.state, defense.holdProgress);
     debug.hurtLean = hurt.lean;
     if (hurt.count !== leanPeakCount) { leanPeakCount = hurt.count; debug.hurtLeanPeak = 0; }
