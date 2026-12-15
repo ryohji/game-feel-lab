@@ -4979,7 +4979,7 @@ try {
     }
     console.log(`smoke: PBI-10a1 ジャンプボタン ${ui.join(' | ')} -> screenshots/smoke-jump-{960x540,844x390,390x844,390x700}.png`);
   });
-  // PBI-10a3: 層 jumpStep（高さ 0.6m の台。上からは乗れ、横は壁）と coyote（跳ばずに縁を離れた後も猶予の間は跳べる）
+  // PBI-10a3: 層 jumpStep（高さ 0.9m の台。PBI-19a3 で 0.6 から。上からは乗れ、横は壁）と coyote（跳ばずに縁を離れた後も猶予の間は跳べる）
   T(async () => {
     const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(jumpStep): ${m.text()}`); });
@@ -5002,9 +5002,9 @@ try {
         if (j.falls > c[2]) r.fall.push(n);
         c = [j.jumps, j.lands, j.falls];
         r.peak = Math.max(r.peak, P.y);
-        // すり抜け: 床より下、天面より低いのに中心が箱の中、足が床の高さなのに体（半径 0.4）が箱に食い込む、地上なのに 0 / 0.6 以外
+        // すり抜け: 床より下、天面より低いのに中心が箱の中、足が床の高さなのに体（半径 0.4）が箱に食い込む、地上なのに 0 / 0.9 以外
         const d = Math.hypot(Math.max(0, Math.abs(P.x) - 1.6), Math.max(0, Math.abs(P.z + 6) - 1.4));
-        if (P.y < 0 || (P.y < 0.6 - 1e-6 && d <= 0) || (P.y < 0.2 && d < 0.4 - 1e-6) || (!j.airborne && P.y !== 0 && P.y !== 0.6)) r.bad++;
+        if (P.y < 0 || (P.y < 0.9 - 1e-6 && d <= 0) || (P.y < 0.2 && d < 0.4 - 1e-6) || (!j.airborne && P.y !== 0 && P.y !== 0.9)) r.bad++;
         if (o.stopZ !== undefined && P.z < o.stopZ) key(0, 'KeyW');
         if (n === o.n) { if (!o.keep) ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'Space'].forEach((k) => key(0, k)); res({ ...r, end: [P.x, P.y, P.z], air: j.airborne, evades: window.__gfl.evades }); return; }
         fire(n + 1);
@@ -5014,10 +5014,10 @@ try {
       window.__smokeRaf(f);
     }), o);
     await open('&defense=1');
-    // 高さ x 滞空の代表点: 最高点が 0.6m を超える時だけ乗る。既定は長押しで 0.60m に着地、短押しは床
+    // 高さ x 滞空の代表点: 最高点が 0.9m を超える時だけ乗る。既定は長押しで 0.90m に着地、短押しは床
     const climb = [];
     let landTick = 0;
-    for (const [H, A, hold, want] of [[1.2, 0.6, 60, 0.6], [1.2, 0.6, 1, 0], [0.5, 1.5, 100, 0], [1.2, 0.2, 60, 0.6], [4, 0.2, 60, 0.6], [4, 1.5, 100, 0.6]]) {
+    for (const [H, A, hold, want] of [[1.2, 0.6, 60, 0.9], [1.2, 0.6, 1, 0], [0.5, 1.5, 100, 0], [1.2, 0.2, 60, 0.9], [4, 0.2, 60, 0.9], [4, 1.5, 100, 0.9]]) {
       const r = await run({ at: [0, 0, -4.2], n: 110, stopZ: -5.6, tune: { jumpHeight: H, jumpAirTime: A }, keys: [[1, 1, 'KeyW'], [1, 1, 'KeyF'], [1 + hold, 0, 'KeyF']] });
       if (r.bad || r.air || r.jump.length !== 1 || r.land.length !== 2 || Math.abs(r.land[1] - want) > 1e-6 || r.end[1] !== r.land[1]) errors.push(`PBI-10a3 高さ ${H}m 滞空 ${A}s ${hold}t 押しで段差に乗る/乗らないが違う ${JSON.stringify(r)}`);
       landTick ||= r.land[0];
@@ -5034,38 +5034,38 @@ try {
       }
     }
     // 縁から歩いて落ちる: 着地 tick = √(2h/g)（g = 8H/T²）を切り上げ ±1
-    const off = await run({ at: [0, 0.6, -4.9], n: 60, keys: [[1, 1, 'KeyS']] });
-    const calc = Math.sqrt((2 * 0.6) / ((8 * 1.2) / 0.36)) * 60;
+    const off = await run({ at: [0, 0.9, -4.9], n: 60, keys: [[1, 1, 'KeyS']] });
+    const calc = Math.sqrt((2 * 0.9) / ((8 * 1.2) / 0.36)) * 60;
     const fell = off.land[0] - off.fall[0];
     if (off.bad || off.jump.length || off.fall.length !== 1 || off.land[1] !== 0 || Math.abs(fell - Math.ceil(calc)) > 1) errors.push(`PBI-10a3 縁から落ちた着地 tick が計算と違う ${JSON.stringify({ off, calc })}`);
     console.log(`smoke: PBI-10a3 段差 着地の高さ ${climb.join(' ')} | 横から入らない ${side.length} 通り | 縁から落ちて着地 ${fell}t（計算 ${calc.toFixed(2)}）`);
-    // コヨーテ: 縁を離れて N tick 後に押す。猶予の内側はその tick に跳び、外側は跳ばない。床に着いた後（13t〜）は普通のジャンプ
+    // コヨーテ: 縁を離れて N tick 後に押す。猶予の内側はその tick に跳び、外側は跳ばない。床に着いた後（16t〜）は普通のジャンプ
     const table = [];
-    const edge = async (N, on, tune = {}) => { const r = await run({ at: [0, 0.6, -4.9], n: 100, on, tune, keys: [[1, 1, 'KeyS'], [off.fall[0] + N, 1, 'KeyF'], [off.fall[0] + N + 2, 0, 'KeyF']] }); return { ...r, at: off.fall[0] + N }; };
+    const edge = async (N, on, tune = {}) => { const r = await run({ at: [0, 0.9, -4.9], n: 100, on, tune, keys: [[1, 1, 'KeyS'], [off.fall[0] + N, 1, 'KeyF'], [off.fall[0] + N + 2, 0, 'KeyF']] }); return { ...r, at: off.fall[0] + N }; };
     for (const [name, coyote, time, W] of [['OFF', false, 0.1, 0], ['0', true, 0, 0], ['既定 0.1s', true, 0.1, 6], ['0.2s', true, 0.2, 12]]) {
       const out = [];
-      for (const N of [...new Set([0, 1, W, W + 1, 14])]) {
+      for (const N of [...new Set([0, 1, W, W + 1, 17])]) {
         const r = await edge(N, { coyote }, { coyoteTime: time });
-        const want = N <= W || N === 14;
+        const want = N <= W || N === 17;
         if (r.bad || r.air || r.jump.join() !== (want ? `${r.at}` : '')) errors.push(`PBI-10a3 コヨーテ ${name} 縁を離れて ${N}t 後の押しの結果が違う ${JSON.stringify(r)}`);
-        out.push(`${N}t:${r.jump.length ? (N === 14 ? '床から' : '跳ぶ') : '×'}`);
+        out.push(`${N}t:${r.jump.length ? (N === 17 ? '床から' : '跳ぶ') : '×'}`);
       }
       table.push(`${name} ${out.join(' ')}`);
     }
     // 2 段ジャンプにならない: 跳んで縁を離れた後の押し・コヨーテで跳んだ後の押し。先行入力 ON でも 1 回の押しで 2 回跳ばない。段差の上への着地でも先行入力が効く
     const on = { coyote: true }; const tune = { coyoteTime: 0.3 };
-    const hop = await run({ at: [0, 0.6, -4.7], n: 80, on, tune, keys: [[1, 1, 'KeyS'], [1, 1, 'KeyF'], [4, 0, 'KeyF'], [5, 1, 'KeyF'], [7, 0, 'KeyF'], [9, 1, 'KeyF'], [11, 0, 'KeyF']] });
-    const twice = await run({ at: [0, 0.6, -4.9], n: 80, on, tune, keys: [[1, 1, 'KeyS'], [6, 1, 'KeyF'], [8, 0, 'KeyF'], [9, 1, 'KeyF'], [11, 0, 'KeyF']] });
+    const hop = await run({ at: [0, 0.9, -4.7], n: 80, on, tune, keys: [[1, 1, 'KeyS'], [1, 1, 'KeyF'], [4, 0, 'KeyF'], [5, 1, 'KeyF'], [7, 0, 'KeyF'], [9, 1, 'KeyF'], [11, 0, 'KeyF']] });
+    const twice = await run({ at: [0, 0.9, -4.9], n: 80, on, tune, keys: [[1, 1, 'KeyS'], [6, 1, 'KeyF'], [8, 0, 'KeyF'], [9, 1, 'KeyF'], [11, 0, 'KeyF']] });
     const once = await edge(3, { ...on, jumpBuffer: true }, { coyoteTime: 0.1 });
-    const late = await edge(8, { ...on, jumpBuffer: true });
-    const top = await run({ at: [0, 0, -4.2], n: 90, stopZ: -5.4, keys: [[1, 1, 'KeyW'], [1, 1, 'KeyF'], [20, 0, 'KeyF'], [28, 1, 'KeyF'], [60, 0, 'KeyF']] });
+    const late = await edge(11, { ...on, jumpBuffer: true });
+    const top = await run({ at: [0, 0, -4.2], n: 90, stopZ: -5.4, keys: [[1, 1, 'KeyW'], [1, 1, 'KeyF'], [20, 0, 'KeyF'], [24, 1, 'KeyF'], [60, 0, 'KeyF']] });
     const got = [hop, twice, once, late, top].map((r) => r.jump.join('/'));
-    if ([hop, twice, once, late, top].some((r) => r.bad || r.air) || got.join() !== `1,6,${once.at},${off.land[0]},1/${top.land[0]}` || Math.abs(top.land[1] - 0.6) > 1e-6 || Math.abs(top.peak - 1.8) > 2e-3) errors.push(`PBI-10a3 2 段ジャンプになる、または先行入力との組み合わせが違う ${JSON.stringify({ hop, twice, once, late, top })}`);
+    if ([hop, twice, once, late, top].some((r) => r.bad || r.air) || got.join() !== `1,6,${once.at},${off.land[0]},1/${top.land[0]}` || Math.abs(top.land[1] - 0.9) > 1e-6 || Math.abs(top.peak - 2.1) > 2e-3) errors.push(`PBI-10a3 2 段ジャンプになる、または先行入力との組み合わせが違う ${JSON.stringify({ hop, twice, once, late, top })}`);
     console.log(`smoke: PBI-10a3 コヨーテ（縁を離れて N tick 後の押し）${table.join(' | ')} | 跳んだ tick: 跳んで離れて連打 ${got[0]} コヨーテ後に連打 ${got[1]} 先行 ON で猶予内 ${got[2]} 猶予外 ${got[3]}（着地） 段差の上の着地で先行 ${got[4]}`);
     // スクショ: 段差に乗った瞬間（着地の tick）と縁を離れた瞬間
     const shots = [];
     await open();
-    for (const [name, o, y] of [['land', { at: [0, 0, -4.2], n: landTick, stopZ: -5.6, keys: [[1, 1, 'KeyW'], [1, 1, 'KeyF']] }, 0.6], ['edge', { at: [0, 0.6, -4.9], n: off.fall[0], keys: [[1, 1, 'KeyS']] }, 0.6]]) {
+    for (const [name, o, y] of [['land', { at: [0, 0, -4.2], n: landTick, stopZ: -5.6, keys: [[1, 1, 'KeyW'], [1, 1, 'KeyF']] }, 0.9], ['edge', { at: [0, 0.9, -4.9], n: off.fall[0], keys: [[1, 1, 'KeyS']] }, 0.9]]) {
       const r = await run({ ...o, keep: true });
       if (r.end[1] !== y || r.air !== (name === 'edge')) errors.push(`PBI-10a3 スクショ ${name} の瞬間でない ${JSON.stringify(r)}`);
       await p.screenshot({ path: resolve(root, `screenshots/smoke-jump-step-${name}.png`) });
@@ -5094,7 +5094,7 @@ try {
       };
       const rect = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; };
       const btns = [...document.querySelectorAll('[data-panel="layersJump"] button')].map(rect);
-      const avoid = { 段差: area(-1.6, 1.6, 0.6, -7.4, -4.6), プレイヤー: area(px - 0.4, px + 0.4, 1.8, pz - 0.4, pz + 0.4), 武器: rect(document.querySelector('[data-option="weaponSwitch"]')), ジャンプ: rect(document.querySelector('[data-option="jumpButton"]')) };
+      const avoid = { 段差: area(-1.6, 1.6, 0.9, -7.4, -4.6), プレイヤー: area(px - 0.4, px + 0.4, 1.8, pz - 0.4, pz + 0.4), 武器: rect(document.querySelector('[data-option="weaponSwitch"]')), ジャンプ: rect(document.querySelector('[data-option="jumpButton"]')) };
       const g = window.__layerGroups;
       return {
         ids: g[g.length - 1].layers.join(), defense: g.find((d) => d.option === 'defenseGroup').layers.length, col: [Math.min(...btns.map((r) => r.l)), Math.max(...btns.map((r) => r.r)), Math.max(...btns.map((r) => r.b))].map(Math.round), stepLeft: Math.round(avoid.段差.l),
@@ -5124,7 +5124,7 @@ try {
         if (d.land > c.land) r.y = P.y;
         c = d;
         const gap = Math.hypot(Math.max(0, Math.abs(P.x) - 1.6), Math.max(0, Math.abs(P.z + 6) - 1.4));
-        if (P.y < 0 || (P.y < 0.6 - 1e-6 && gap <= 0) || (P.y < 0.2 && gap < 0.4 - 1e-6) || (!j.airborne && P.y !== 0 && P.y !== 0.6)) r.bad++;
+        if (P.y < 0 || (P.y < 0.9 - 1e-6 && gap <= 0) || (P.y < 0.2 && gap < 0.4 - 1e-6) || (!j.airborne && P.y !== 0 && P.y !== 0.9)) r.bad++;
         if (n === o.n) { if (!o.keep) ['KeyW', 'KeyS', 'KeyF', 'Space'].forEach((k) => key(0, k)); res({ ...r, left: j.airborne || j.slamming || j.slamQueued, sw: G.swings - g0.sw, df: G.evades - g0.ev + G.guards - g0.gu, h: P.y }); return; }
         fire(n + 1);
         window.__smokeRaf(f);
@@ -5134,18 +5134,18 @@ try {
     }), o);
     const J = [[1, 1, 'KeyF'], [50, 0, 'KeyF']];
     const atk = (t) => [[t, 1, 'Space'], [t + 2, 0, 'Space']];
-    // 踏み切り後 1〜35t の押し: 押さない時より遅く着地しない
-    const none = await run({ n: 40, keys: J });
+    // 踏み切り後 1〜35t の押し: 押さない時より遅く着地しない（同時押しの猶予 0 = 19a1 の挙動。猶予は PBI-19a3 の節）
+    const none = await run({ n: 40, tune: { slamGrace: 0 }, keys: J });
     const table = [];
     for (let t = 1; t <= 35; t++) {
       const r = await run({ n: 40, keys: [...J, ...atk(1 + t)] });
       if (r.bad || r.left || r.sw || r.jump.join() !== '1' || r.slam.join() !== `${1 + t}` || r.land.length !== 1 || r.land[0] > none.land[0]) errors.push(`PBI-19a1 踏み切り後 ${t}t の攻撃で急降下しない/着地が遅い ${JSON.stringify(r)}`);
       table.push(r.land[0] - 1);
     }
-    // 降りる速さ 5 点: 速いほど着地が遅くならない。床は 0m、段差の上は 0.6m に着く（4m から）
+    // 降りる速さ 5 点: 速いほど着地が遅くならない。床は 0m、段差の上は 0.9m に着く（4m から）
     const speeds = [];
-    const high = { jumpHeight: 4, jumpAirTime: 0.6 }; const def = { jumpHeight: 1.2, jumpAirTime: 0.6, slamSpeed: 20 };
-    for (const [name, at] of [['床', [0, 0, 3]], ['段差', [0, 0.6, -6]]]) {
+    const high = { jumpHeight: 4, jumpAirTime: 0.6 }; const def = { jumpHeight: 1.2, jumpAirTime: 0.6, slamSpeed: 20, slamGrace: 0.08 };
+    for (const [name, at] of [['床', [0, 0, 3]], ['段差', [0, 0.9, -6]]]) {
       const lands = [];
       for (const v of [10, 18, 25, 33, 40]) {
         const r = await run({ at, n: 45, tune: { ...high, jumpAirTime: 1, slamSpeed: v }, keys: [...J, ...atk(20)] });
@@ -5155,8 +5155,8 @@ try {
       speeds.push(`${name} ${lands.join('/')}t`);
     }
     // 縁から落ちている間・同時押し・急降下中の連打（コヨーテ ON）・先行入力は着地の tick に 1 回だけ跳ぶ
-    const edge0 = await run({ at: [0, 0.6, -4.9], n: 40, tune: def, keys: [[1, 1, 'KeyS']] });
-    const edge = await run({ at: [0, 0.6, -4.9], n: 40, keys: [[1, 1, 'KeyS'], ...atk(edge0.fall[0] + 3)] });
+    const edge0 = await run({ at: [0, 0.9, -4.9], n: 40, tune: def, keys: [[1, 1, 'KeyS']] });
+    const edge = await run({ at: [0, 0.9, -4.9], n: 40, keys: [[1, 1, 'KeyS'], ...atk(edge0.fall[0] + 3)] });
     const both = await run({ n: 50, keys: [...J, ...atk(1)] });
     const mashKeys = [...J.slice(0, 1), [10, 0, 'KeyF'], ...atk(12), ...[14, 16].flatMap((t) => [[t, 1, 'Space', t === 16], [t + 1, 0, 'Space'], [t, 1, 'KeyF'], [t + 1, 0, 'KeyF']])];
     const mash = await run({ n: 60, on: { coyote: true }, tune: { slamSpeed: 10 }, keys: mashKeys });
@@ -5210,6 +5210,79 @@ try {
     await mp.close();
     console.log(`smoke: PBI-19a1「ジャンプ」の列 960x540 x${lay.col[0]}-${lay.col[1]} 下端 ${lay.col[2]}（段差の左端 ${lay.stepLeft}）重なり[${lay.over}] | 390x844 押せた層 ${press.n - press.missed.length}/${press.n}`);
     console.log(`smoke: PBI-19a1 急降下 押さない着地 ${none.land[0] - 1}t、踏み切り後 1〜35t の攻撃 → 着地 ${table.join(',')} | 速さ 10/18/25/33/40 → ${speeds.join(' ')} | 縁 ${edge0.land[0]}→${edge.land[0]}t | 同時 ${brief(both)} | 連打 ${brief(mash)} 先行 ON ${brief(buf)} | やめる（急降下中/待ち中）${stops.join(' ')}`);
+  });
+  // PBI-19a3: 同時押しの猶予（slamGrace）と、段差 0.9m（0.1 秒以下のタップでは乗れない）
+  T(async () => {
+    const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamGrace): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(slamGrace): ${e.message}`));
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpStep=1&playerHurt=1&slamGrace=0.15`);
+    await p.waitTicks(1);
+    const fromUrl = await p.evaluate(() => [Number(document.querySelector('input[data-tuning="slamGrace"]').value), new URLSearchParams(window.__urlState.query()).get('slamGrace')].join());
+    // 踏み切りの tick = 1。hold = ジャンプを押す tick 数、atk = 踏み切りから何 tick 後に攻撃を押すか（2 tick で離す）、js = [tick, 式]、climb = 段差へ前進
+    const run = (o) => p.evaluate((o) => new Promise((res) => {
+      const P = window.__player.position; const j = window.__jump; const G = window.__gfl;
+      const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+      if (o.grace !== undefined) { const i = document.querySelector('input[data-tuning="slamGrace"]'); i.value = o.grace; i.dispatchEvent(new Event('input')); }
+      window.__layers.set('jumpSlam', true);
+      P.set(0, 0, o.climb ? -4.2 : 0); j.lastX = P.x; j.lastZ = P.z;
+      const c = [j.jumps, j.lands, j.slams, G.swings]; let n = 0; let land = 0;
+      const fire = (m) => {
+        if (m === 1 + o.hold) key(0, 'KeyF');
+        for (const t of o.atk || []) if (m === 3 + t) key(0, 'Space');
+        if (m === 1) { key(1, 'KeyF'); if (o.climb) key(1, 'KeyW'); }
+        for (const t of o.atk || []) if (m === 1 + t) key(1, 'Space');
+        if (o.js && o.js[0] === m) (0, eval)(o.js[1]);
+      };
+      const f = () => {
+        n++;
+        if (P.z < -5.6) key(0, 'KeyW');
+        if (!land && j.lands > c[1]) land = n - 1;
+        if (n === 70) { ['KeyF', 'Space', 'KeyW'].forEach((k) => key(0, k)); res({ peak: Number(j.peak.toFixed(3)), land, y: P.y, n: [j.jumps - c[0], j.lands - c[1], j.slams - c[2], G.swings - c[3]].join(), left: j.airborne || j.slamming || j.slamQueued }); return; }
+        fire(n + 1);
+        window.__smokeRaf(f);
+      };
+      fire(1);
+      window.__smokeRaf(f);
+    }), o);
+    const brief = (r) => `${r.peak.toFixed(2)}m/${r.land}t`;
+    // 猶予（切り上げで G tick）の内側は 0t と同じ結果、外側はその場で降りるので 0t より低い（短押しは頂点まで 5t 以内なので 1〜5t で見る）
+    const table = [];
+    for (const [hold, name, want] of [[50, '長押し', '1.20m/21t'], [1, '1t 押し', '0.50m/8t']]) {
+      for (const [grace, G] of [[0, 0], [0.08, 5], [0.15, 9]]) {
+        const row = [];
+        for (const t of [0, 1, 3, 5, 6, 9, 10]) {
+          if (hold === 1 && t > 5) continue;
+          const r = await run({ hold, grace, atk: [t] });
+          if (r.left || r.n !== '1,1,1,0' || (brief(r) === want) !== (t <= G)) errors.push(`PBI-19a3 ${name} 猶予 ${grace} 踏み切り後 ${t}t の攻撃の結果が違う ${JSON.stringify(r)}`);
+          row.push(`${t}t ${brief(r)}`);
+        }
+        table.push(`${name} 猶予 ${grace}: ${row.join(' ')}`);
+      }
+    }
+    // 待つ間の連打・ヒットストップ中の同時押し（2 つの止め方）は 1 回だけ頂点から降りる。待つ間の被弾・武器切替・層 OFF で残らない
+    const mash = await run({ hold: 50, grace: 0.08, atk: [1, 4] });
+    if (mash.n !== '1,1,1,0' || brief(mash) !== '1.20m/21t') errors.push(`PBI-19a3 待つ間の連打の結果が違う ${JSON.stringify(mash)}`);
+    const stops = [];
+    for (const mode of ['keepMove', 'all']) {
+      const r = await run({ hold: 60, atk: [3], js: [3, `window.__hitStop.mode = '${mode}'; window.__hitStop.add(8)`] });
+      if (r.left || r.n !== '1,1,1,0' || r.peak !== 1.2) errors.push(`PBI-19a3 ヒットストップ（${mode}）中の同時押しが違う ${JSON.stringify(r)}`);
+      stops.push(`${mode} ${brief(r)}`);
+    }
+    for (const [name, src] of [['被弾', 'window.__hurt.hit({ x: 2, y: 0, z: 0 }, window.__gfl.tick)'], ['武器切替', 'document.querySelector(\'[data-option="weaponSwitch"]\').click()'], ['層 OFF', 'window.__layers.set("jumpSlam", false)']]) {
+      const r = await run({ hold: 50, atk: [3], js: [10, src] });
+      if (r.left || r.n !== '1,1,0,0' || r.land !== 35) errors.push(`PBI-19a3 待つ間の${name}で急降下が残る ${JSON.stringify(r)}`);
+    }
+    // 段差: 6t（0.1s）以下の押しは最高点が 0.9m に届かず床へ、7t 以上は乗る
+    const step = [];
+    for (const hold of [1, 3, 6, 7, 20]) {
+      const r = await run({ hold, climb: true });
+      if (r.left || r.n !== '1,1,0,0' || r.y !== (hold <= 6 ? 0 : 0.9) || r.peak > 0.9 !== hold > 6) errors.push(`PBI-19a3 ${hold}t 押しで段差に乗る/乗らないが違う ${JSON.stringify(r)}`);
+      step.push(`${hold}t ${r.peak.toFixed(2)}m→${r.y}m`);
+    }
+    if (fromUrl !== '0.15,0.15') errors.push(`PBI-19a3 URL の slamGrace が往復しない ${fromUrl}`);
+    await p.close();
+    console.log(`smoke: PBI-19a3 同時押しの猶予（最高点/着地）${table.join(' | ')} | 連打 ${brief(mash)} | ヒットストップ中 ${stops.join(' ')} | 段差 0.9m ${step.join(' ')}`);
   });
   // PBI-07b 層4 視点切替: OFF = S011 の姿勢。ON で俯瞰/寄りを切替（PC はキー V、スマホは画面ボタン）。
   // 各視点で落ち着いてから撮影し、プレイヤーと敵 6 体が画面内（NDC |x|,|y| ≤ 1）にあることを数値で確かめる。OFF で S011 の姿勢に完全に戻る。

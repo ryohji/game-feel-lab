@@ -8,7 +8,7 @@
 // - jumpStep: 練習用の段差（PBI-10a3。jumpStep.ts）。上がり下がりは update、横の押し戻しと縁から落ち始める判定は、その tick の移動を全部済ませた後の settle で行う。
 // - coyote: 跳ばずに縁を離れて落ちている間、JUMP.coyoteTime だけは押した tick に跳べる（PBI-10a3）。跳んで離れた時・1 度跳んだ後は猶予なし。
 // - jumpSlam: 空中で攻撃を押すと急降下する（PBI-19a1。全武器共通、当たりなし）。降りる速さは JUMP_SLAM.speed（普通に落ちる方が速ければそちら = 押さない時より遅く着地しない）。
-//   踏み切りと同じ tick の攻撃は頂点まで待ってから降りる（先行入力の踏み切りは、足がまだ地面にある次の tick まで）。急降下中は攻撃・防御・コヨーテのジャンプを受けない（先行入力は着地の tick に跳ぶ）。被弾・武器切替・層 OFF で普通の落下に戻る。
+//   踏み切りと同じ tick の攻撃と、踏み切りから JUMP_SLAM.grace 以内の上昇中の攻撃（PBI-19a3）は、頂点まで待ってから降りる（先行入力の踏み切りは、足がまだ地面にある次の tick を 0 と数える）。待つ間に猶予の外でもう一度押したら、その場で降りる。急降下中は攻撃・防御・コヨーテのジャンプを受けない（先行入力は着地の tick に跳ぶ）。被弾・武器切替・層 OFF で普通の落下に戻る。
 // 空中では攻撃・防御の入力を捨てる（filter）。攻撃の押しは層 jumpSlam ON の時だけ、捨てる前に控えて急降下に使う。
 import * as THREE from 'three';
 import { JUMP as J, JUMP_SLAM, LOOP, MOBILE_PANEL, PLAYER } from '../tuning';
@@ -102,7 +102,7 @@ export class Jump {
     } else {
       this.remember(s, canStart);
       if (!canStart) this.cancelSlam();
-      else if (slamPressed && this.airTicks === 0) this.slamQueued = true; // 先行入力で踏み切った直後でまだ足が地面 = 同時押し
+      else if (slamPressed && this.inSlamGrace) this.slamQueued = true;
       else if (!this.slamming && (slamPressed || (this.slamQueued && this.vy <= 0))) this.startSlam();
     }
     // 最短の押し = 1 tick（踏み切りの tick は必ず押している扱い）
@@ -169,6 +169,11 @@ export class Jump {
   /** 覚えたジャンプの押しを忘れる（層 OFF・武器切替・リセット・blur） */
   forget(): void {
     this.buffered = null;
+  }
+
+  /** 今の攻撃を同時押しとみなすか: 先行入力で踏み切った直後でまだ足が地面、または踏み切りから猶予以内の上昇中（頂点を過ぎたら待つものがない） */
+  private get inSlamGrace(): boolean {
+    return this.airTicks === 0 || (!this.falling && this.vy > 0 && this.airTicks <= toTicks(JUMP_SLAM.grace));
   }
 
   /** 急降下を始める。上昇中ならその場で上昇をやめる */

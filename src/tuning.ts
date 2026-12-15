@@ -1215,7 +1215,7 @@ export const LAYERS = [
   { id: 'jumpStep', label: 'ジャンプ 段差', defaultOn: false },
   /** コヨーテタイム（PBI-10a3。JUMP.coyoteTime）: 跳ばずに縁を離れた後も、猶予の間は跳べる。層 jump・jumpStep も ON の時だけ意味がある。OFF = 縁を離れた次の tick から跳べない */
   { id: 'coyote', label: 'コヨーテタイム', defaultOn: false },
-  /** ジャンプ叩きつけ（PBI-19a1。JUMP_SLAM）: 空中で攻撃を押すと急降下する（全武器共通。当たりはまだない）。ジャンプと攻撃の同時押しは頂点で降りる。層 jump も ON の時だけ効く。OFF = 空中の攻撃は捨てる */
+  /** ジャンプ叩きつけ（PBI-19a1。JUMP_SLAM）: 空中で攻撃を押すと急降下する（全武器共通。当たりはまだない）。ジャンプと攻撃の同時押し（猶予 JUMP_SLAM.grace 以内のずれを含む）は頂点で降りる。層 jump も ON の時だけ効く。OFF = 空中の攻撃は捨てる */
   { id: 'jumpSlam', label: 'ジャンプ 叩きつけ', defaultOn: false },
 ] as const;
 
@@ -2162,15 +2162,22 @@ export const JUMP = {
  * ジャンプ叩きつけ（PBI-19a1。層 jumpSlam）: 空中で攻撃を押すと speed (m/s) で急降下する（全武器共通）。普通に落ちる方が速い時はその速さ。
  * 既定のジャンプは 8 m/s で着地するので、それより十分速くする。スライダー slamSpeed
  */
-export const JUMP_SLAM = { speed: 20 };
+export const JUMP_SLAM = {
+  speed: 20,
+  /**
+   * 同時押しの猶予 (s。PBI-19a3)。踏み切りからこの秒数以内の攻撃は、その場で降りずに頂点まで待ってから急降下する（tick 整数に切り上げ。既定 5 tick）。
+   * 指が少しずれても低い所で降りないように。0 = 同じ tick に押した時だけ待つ。スライダー slamGrace
+   */
+  grace: 0.08,
+};
 
 /**
- * 練習用の段差（PBI-10a3。層 jumpStep）。height は短押し（JUMP.shortHeight 0.5m）では届かず、長押しなら乗れる高さ。
- * 位置は敵の初期配置（中心から 1.6〜3.8m）の外。depth は、壁ぎわから既定のジャンプで前へ押したままでも越えずに乗れる長さ（0.6m より上にいる 0.42s × 5m/s = 2.1m より長い）。
+ * 練習用の段差（PBI-10a3。層 jumpStep）。height は普通のタップ（0.1 秒以下。最高点 0.9m 未満）では届かず、長押しなら乗れる高さ（PBI-19a3 で 0.6 → 0.9m）。
+ * 位置は敵の初期配置（中心から 1.6〜3.8m）の外。depth は、壁ぎわから既定のジャンプで前へ押したままでも越えずに乗れる長さ（0.9m より上にいる 0.3s × 5m/s = 1.5m より長い）。
  * 足元の中心が天面の上にある間だけ支える。横の壁はカプセルの下端の丸みに合わせる（src/game/jumpStep.ts）。
  */
 export const JUMP_STEP = {
-  height: 0.6,
+  height: 0.9,
   /** 天面の中心 (x, z) と大きさ (m) */
   x: 0,
   z: -6,
@@ -2611,6 +2618,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'jumpBufferTime', label: 'ジャンプ 先行猶予(s)', target: JUMP, key: 'bufferTime', min: 0, max: 0.3, step: 0.01 },
   { id: 'coyoteTime', label: 'コヨーテ 猶予(s)', target: JUMP, key: 'coyoteTime', min: 0, max: 0.3, step: 0.01 },
   { id: 'slamSpeed', label: '叩きつけ 降りる速さ(m/s)', target: JUMP_SLAM, key: 'speed', min: 10, max: 40, step: 1 },
+  { id: 'slamGrace', label: '叩きつけ 同時猶予(s)', target: JUMP_SLAM, key: 'grace', min: 0, max: 0.15, step: 0.01 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 
