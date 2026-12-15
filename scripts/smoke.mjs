@@ -34,9 +34,12 @@ const uiOverlaps = (page, sel) => page.evaluate((sel) => {
   const rect = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom }; };
   const vis = (el) => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0 && r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; };
   const hit = (a, b) => a.x < b.r && b.x < a.r && a.y < b.b && b.y < a.b;
+  // PBI-19a1: 層の列の中のボタンは、列のスクロールで切れて見えない分を除く
+  const clip = (el) => { const a = rect(el); const c = el.closest('[data-panel]'); if (!c || c === el) return a; const q = rect(c); return { x: Math.max(a.x, q.x), y: Math.max(a.y, q.y), r: Math.min(a.r, q.r), b: Math.min(a.b, q.b) }; };
+  const shown = (q) => q.r > q.x && q.b > q.y;
   const others = [...document.querySelectorAll('button, [data-ui], [data-option]')].filter((el) => { const r = el.getBoundingClientRect(); return vis(el) && el.tagName !== 'CANVAS' && r.width * r.height < innerWidth * innerHeight * 0.5; });
   const t = rect(target);
-  return { box: t, visible: vis(target), inView: t.x >= 0 && t.y >= 0 && t.r <= innerWidth && t.b <= innerHeight, over: others.filter((el) => el !== target && !el.contains(target) && !target.contains(el) && hit(t, rect(el))).map((el) => el.dataset.ui || el.dataset.option || el.textContent.slice(0, 12)) };
+  return { box: t, visible: vis(target), inView: t.x >= 0 && t.y >= 0 && t.r <= innerWidth && t.b <= innerHeight, over: others.filter((el) => el !== target && !el.contains(target) && !target.contains(el) && shown(clip(el)) && hit(t, clip(el))).map((el) => el.dataset.ui || el.dataset.option || el.textContent.slice(0, 12)) };
 }, sel);
 /** PBI-50: スクショに数値ラベルを重ねる（smoke の撮影用。ゲームには足さない） */
 const shotLabel = (page, text) => page.evaluate((text) => {
@@ -5071,6 +5074,142 @@ try {
     }
     console.log(`smoke: PBI-10a3 ${shots.join(' / ')} -> screenshots/smoke-jump-step-{land,edge}.png`);
     await p.close();
+  });
+  // PBI-19a1: 層の列「ジャンプ」グループと、層 jumpSlam（空中で攻撃を押すと急降下。当たりは付けない）
+  T(async () => {
+    const errorsOn = (p, tag) => { p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(${tag}): ${m.text()}`); }); p.on('pageerror', (e) => errors.push(`pageerror(${tag}): ${e.message}`)); };
+    const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
+    errorsOn(p, 'jumpSlam');
+    const url = `${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpStep=1&defense=1&playerHurt=1`;
+    await p.goto(url);
+    await p.waitTicks(1);
+    // 960x540 で「ジャンプ」だけを開く: 列のボタンが段差・中央のプレイヤー・武器ボタン・ジャンプボタンに重ならない
+    await p.click('button[data-option="jumpGroup"]');
+    const lay = await p.evaluate(() => {
+      const cam = window.__cameraView.camera; cam.updateMatrixWorld();
+      const v = window.__player.position.clone(); const { x: px, z: pz } = v;
+      const area = (x0, x1, y1, z0, z1) => {
+        const q = [x0, x1].flatMap((x) => [0, y1].flatMap((y) => [z0, z1].map((z) => { v.set(x, y, z).project(cam); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; })));
+        return { l: Math.min(...q.map((a) => a[0])), r: Math.max(...q.map((a) => a[0])), t: Math.min(...q.map((a) => a[1])), b: Math.max(...q.map((a) => a[1])) };
+      };
+      const rect = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; };
+      const btns = [...document.querySelectorAll('[data-panel="layersJump"] button')].map(rect);
+      const avoid = { 段差: area(-1.6, 1.6, 0.6, -7.4, -4.6), プレイヤー: area(px - 0.4, px + 0.4, 1.8, pz - 0.4, pz + 0.4), 武器: rect(document.querySelector('[data-option="weaponSwitch"]')), ジャンプ: rect(document.querySelector('[data-option="jumpButton"]')) };
+      const g = window.__layerGroups;
+      return {
+        ids: g[g.length - 1].layers.join(), defense: g.find((d) => d.option === 'defenseGroup').layers.length, col: [Math.min(...btns.map((r) => r.l)), Math.max(...btns.map((r) => r.r)), Math.max(...btns.map((r) => r.b))].map(Math.round), stepLeft: Math.round(avoid.段差.l),
+        over: Object.entries(avoid).filter(([, a]) => btns.some((r) => r.l < a.r && a.l < r.r && r.t < a.b && a.t < r.b)).map(([k]) => k), out: btns.some((r) => r.l < 0 || r.b > innerHeight),
+      };
+    });
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpSlam' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
+    await p.click('button[data-option="jumpGroup"]');
+    // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
+    const run = (o) => p.evaluate((o) => new Promise((res) => {
+      const P = window.__player.position; const j = window.__jump; const G = window.__gfl;
+      const key = (on, code, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, shiftKey }));
+      for (const [k, v] of Object.entries(o.tune || {})) { const i = document.querySelector(`input[data-tuning="${k}"]`); i.value = v; i.dispatchEvent(new Event('input')); }
+      for (const [k, v] of Object.entries(o.on || {})) window.__layers.set(k, v);
+      P.set(...(o.at || [0, 0, 0])); j.lastX = P.x; j.lastZ = P.z;
+      const count = () => ({ jump: j.jumps, land: j.lands, fall: j.falls, slam: j.slams });
+      const r = { jump: [], land: [], fall: [], slam: [], y: 0, bad: 0 }; let c = count(); const g0 = { sw: G.swings, ev: G.evades, gu: G.guards }; let n = 0;
+      const fire = (m) => {
+        for (const on of [0, 1]) for (const k of o.keys) if (k[0] === m && k[1] === on) key(on, k[2], k[3]);
+        for (const [t, src] of o.js || []) if (t === m) (0, eval)(src);
+      };
+      const f = () => {
+        n++;
+        const d = count();
+        for (const k of Object.keys(d)) if (d[k] > c[k]) r[k].push(n);
+        if (d.land > c.land) r.y = P.y;
+        c = d;
+        const gap = Math.hypot(Math.max(0, Math.abs(P.x) - 1.6), Math.max(0, Math.abs(P.z + 6) - 1.4));
+        if (P.y < 0 || (P.y < 0.6 - 1e-6 && gap <= 0) || (P.y < 0.2 && gap < 0.4 - 1e-6) || (!j.airborne && P.y !== 0 && P.y !== 0.6)) r.bad++;
+        if (n === o.n) { if (!o.keep) ['KeyW', 'KeyS', 'KeyF', 'Space'].forEach((k) => key(0, k)); res({ ...r, left: j.airborne || j.slamming || j.slamQueued, sw: G.swings - g0.sw, df: G.evades - g0.ev + G.guards - g0.gu, h: P.y }); return; }
+        fire(n + 1);
+        window.__smokeRaf(f);
+      };
+      fire(1);
+      window.__smokeRaf(f);
+    }), o);
+    const J = [[1, 1, 'KeyF'], [50, 0, 'KeyF']];
+    const atk = (t) => [[t, 1, 'Space'], [t + 2, 0, 'Space']];
+    // 踏み切り後 1〜35t の押し: 押さない時より遅く着地しない
+    const none = await run({ n: 40, keys: J });
+    const table = [];
+    for (let t = 1; t <= 35; t++) {
+      const r = await run({ n: 40, keys: [...J, ...atk(1 + t)] });
+      if (r.bad || r.left || r.sw || r.jump.join() !== '1' || r.slam.join() !== `${1 + t}` || r.land.length !== 1 || r.land[0] > none.land[0]) errors.push(`PBI-19a1 踏み切り後 ${t}t の攻撃で急降下しない/着地が遅い ${JSON.stringify(r)}`);
+      table.push(r.land[0] - 1);
+    }
+    // 降りる速さ 5 点: 速いほど着地が遅くならない。床は 0m、段差の上は 0.6m に着く（4m から）
+    const speeds = [];
+    const high = { jumpHeight: 4, jumpAirTime: 0.6 }; const def = { jumpHeight: 1.2, jumpAirTime: 0.6, slamSpeed: 20 };
+    for (const [name, at] of [['床', [0, 0, 3]], ['段差', [0, 0.6, -6]]]) {
+      const lands = [];
+      for (const v of [10, 18, 25, 33, 40]) {
+        const r = await run({ at, n: 45, tune: { ...high, jumpAirTime: 1, slamSpeed: v }, keys: [...J, ...atk(20)] });
+        if (r.bad || r.left || r.land.length !== 1 || r.y !== at[1] || r.land[0] > (lands[lands.length - 1] ?? 60)) errors.push(`PBI-19a1 ${name} 降りる速さ ${v} の着地が違う ${JSON.stringify({ r, lands })}`);
+        lands.push(r.land[0]);
+      }
+      speeds.push(`${name} ${lands.join('/')}t`);
+    }
+    // 縁から落ちている間・同時押し・急降下中の連打（コヨーテ ON）・先行入力は着地の tick に 1 回だけ跳ぶ
+    const edge0 = await run({ at: [0, 0.6, -4.9], n: 40, tune: def, keys: [[1, 1, 'KeyS']] });
+    const edge = await run({ at: [0, 0.6, -4.9], n: 40, keys: [[1, 1, 'KeyS'], ...atk(edge0.fall[0] + 3)] });
+    const both = await run({ n: 50, keys: [...J, ...atk(1)] });
+    const mashKeys = [...J.slice(0, 1), [10, 0, 'KeyF'], ...atk(12), ...[14, 16].flatMap((t) => [[t, 1, 'Space', t === 16], [t + 1, 0, 'Space'], [t, 1, 'KeyF'], [t + 1, 0, 'KeyF']])];
+    const mash = await run({ n: 60, on: { coyote: true }, tune: { slamSpeed: 10 }, keys: mashKeys });
+    const buf = await run({ n: 60, on: { jumpBuffer: true }, keys: mashKeys });
+    await run({ n: 1, on: { coyote: false, jumpBuffer: false }, keys: [] });
+    const brief = (r) => `跳${r.jump.join('/')} 降${r.slam.join('/')} 着${r.land.join('/')}`;
+    if (edge.bad || edge.left || edge.slam.length !== 1 || edge.land[0] >= edge0.land[0]) errors.push(`PBI-19a1 縁から落ちる間の攻撃で急降下しない ${JSON.stringify({ edge0, edge })}`);
+    if (both.jump.length !== 1 || both.slam.join() !== '19' || both.land.length !== 1 || both.sw || both.left) errors.push(`PBI-19a1 同時押しが 1 回跳んで頂点から 1 回降りるにならない ${JSON.stringify(both)}`);
+    if (mash.jump.length !== 1 || mash.slam.length !== 1 || mash.land.length !== 1 || mash.sw || mash.df || mash.left) errors.push(`PBI-19a1 急降下中の連打で 2 回目が出る ${JSON.stringify(mash)}`);
+    if (buf.jump.length !== 2 || buf.jump[1] !== buf.land[0] || buf.slam.length !== 1 || buf.land.length !== 2 || buf.sw || buf.left) errors.push(`PBI-19a1 先行入力 ON の連打が違う ${JSON.stringify(buf)}`);
+    // 被弾・武器切替・層 OFF で普通の落下に戻り、その後は攻撃もジャンプもできる
+    const stops = [];
+    for (const [name, src] of [['被弾', 'window.__hurt.hit({ x: 2, y: 0, z: 0 }, window.__gfl.tick)'], ['武器切替', 'document.querySelector(\'[data-option="weaponSwitch"]\').click()'], ['層 OFF', 'window.__layers.set("jumpSlam", false)']]) {
+      const o = { n: 90, tune: { ...high, jumpAirTime: 1, slamSpeed: 10 } };
+      const mid = await run({ ...o, keys: [...J, ...atk(31)], js: [[33, src]] });
+      const wait = await run({ ...o, on: { jumpSlam: true }, keys: [...J, ...atk(1)], js: [[10, src]] });
+      await run({ n: 1, on: { jumpSlam: true }, tune: def, keys: [] });
+      const next = await run({ n: 260, keys: [...atk(1), [200, 1, 'KeyF'], [240, 0, 'KeyF']] });
+      if (mid.left || wait.left || mid.slam.length !== 1 || wait.slam.length || mid.land[0] < 55 || wait.land[0] < 59 || next.sw !== 1 || next.jump.length !== 1 || next.land.length !== 1 || next.slam.length) errors.push(`PBI-19a1 ${name} で急降下が残る ${JSON.stringify({ mid, wait, next })}`);
+      stops.push(`${name} ${mid.land[0]}/${wait.land[0]}t`);
+    }
+    const off = await run({ n: 40, on: { jumpSlam: false }, tune: def, keys: [...J, ...atk(10)] });
+    if (off.slam.length || off.sw || off.land.join() !== none.land.join()) errors.push(`PBI-19a1 層 OFF で空中の攻撃が捨てられない ${JSON.stringify(off)}`);
+    const shot = await run({ n: 21, on: { jumpSlam: true }, keep: true, keys: [...J, ...atk(1)] });
+    if (!(shot.h > 0 && shot.h < 1.2)) errors.push(`PBI-19a1 急降下のスクショの高さが違う ${JSON.stringify(shot)}`);
+    await p.screenshot({ path: resolve(root, 'screenshots/smoke-jump-slam.png') });
+    await p.close();
+    // 390x844: 全グループを開いて、全部の層が押せる
+    const mp = tickify(await lightDraw(await browser.newPage({ viewport: { width: 390, height: 844 } })));
+    errorsOn(mp, 'jumpSlam 390');
+    await mp.goto(url);
+    await mp.waitTicks(1);
+    await mp.click('button[data-option="layersToggle"]');
+    const press = await mp.evaluate(() => {
+      for (const g of window.__layerGroups) document.querySelector(`button[data-option="${g.option}"]`).click();
+      const btns = [...document.querySelectorAll('button[data-layer]')];
+      const missed = btns.filter((b) => {
+        b.scrollIntoView({ block: 'center' });
+        const r = b.getBoundingClientRect(); const id = b.dataset.layer; const on = window.__layers.isOn(id);
+        const el = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        el?.click();
+        const ok = el === b && r.left >= 0 && r.right <= innerWidth && window.__layers.isOn(id) !== on;
+        window.__layers.set(id, on);
+        return !ok;
+      }).map((b) => b.dataset.layer);
+      document.querySelector('button[data-layer="jumpStep"]').scrollIntoView({ block: 'center' });
+      return { n: btns.length, missed };
+    });
+    if (press.missed.length) errors.push(`PBI-19a1 390x844 で押せない層がある ${press.missed.join()}`);
+    await mp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-390.png') });
+    await mp.close();
+    console.log(`smoke: PBI-19a1「ジャンプ」の列 960x540 x${lay.col[0]}-${lay.col[1]} 下端 ${lay.col[2]}（段差の左端 ${lay.stepLeft}）重なり[${lay.over}] | 390x844 押せた層 ${press.n - press.missed.length}/${press.n}`);
+    console.log(`smoke: PBI-19a1 急降下 押さない着地 ${none.land[0] - 1}t、踏み切り後 1〜35t の攻撃 → 着地 ${table.join(',')} | 速さ 10/18/25/33/40 → ${speeds.join(' ')} | 縁 ${edge0.land[0]}→${edge.land[0]}t | 同時 ${brief(both)} | 連打 ${brief(mash)} 先行 ON ${brief(buf)} | やめる（急降下中/待ち中）${stops.join(' ')}`);
   });
   // PBI-07b 層4 視点切替: OFF = S011 の姿勢。ON で俯瞰/寄りを切替（PC はキー V、スマホは画面ボタン）。
   // 各視点で落ち着いてから撮影し、プレイヤーと敵 6 体が画面内（NDC |x|,|y| ≤ 1）にあることを数値で確かめる。OFF で S011 の姿勢に完全に戻る。
