@@ -1,0 +1,166 @@
+// 弓（PBI-26a。層 bowDraw）: 押してつがえ、押し続けで引き絞り（溜め 0..1）、離して 1 本放つ。18a（MagicRapid）の押し続け溜め・弾の仕組みを流用。
+// 溜めの割合 r = 押した秒数 / drawTime（0..1）→ 届く距離・矢の速さ・ダメージ（BOW_SHOT の min〜max を r で補間）。
+// 矢は放った瞬間の向き（player.facing）へまっすぐ飛び、通り道（前 step の位置からの線分）が hitRadius 以内を通った最初の敵 1 体に当たって消える。
+// 層 OFF = 押した瞬間に溜めなしの即射（r = offRatio）。見た目（細い箱の矢）は仮（PBI-26b で決める）。値はすべて tuning.ts の BOW_SHOT（毎回読む）。
+import * as THREE from 'three';
+import { BOW_SHOT as B } from '../tuning';
+import { layers } from '../engine/layers';
+import type { Player } from './player';
+import type { Enemy } from './enemies';
+
+const LAYER = 'bowDraw';
+
+interface Arrow {
+  mesh: THREE.Mesh;
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
+  traveled: number;
+  range: number;
+  speed: number;
+  damage: number;
+}
+
+/** 直前の 1 本の記録（smoke 用）: 溜めの割合・届く距離・速さ・ダメージ */
+export interface ShotRecord {
+  ratio: number;
+  range: number;
+  speed: number;
+  damage: number;
+}
+
+const lerp = (a: number, b: number, r: number): number => a + (b - a) * r;
+
+export class BowShot {
+  /** 着弾（呼び出し側 = Combat がヒット数・hit イベントに数える）。damage は溜めで決まった 1 本のダメージ */
+  onArrowHit: (e: Enemy, damage: number) => void = () => {};
+  /** 溜めの割合の通知（武器の見た目） */
+  onCharge: (r: number) => void = () => {};
+  /** 放った通知（PBI-26b の反動用） */
+  onFire: () => void = () => {};
+  /** 着弾の通知（PBI-26b の着弾の手応え用。onArrowHit の直前） */
+  onImpact: (x: number, y: number, z: number) => void = () => {};
+  /** 放った矢の累計・着弾の累計 */
+  fired = 0;
+  hits = 0;
+  lastShot: ShotRecord | null = null;
+  private charging = false;
+  private charged = 0;
+  private recoveryLeft = 0;
+  private readonly arrows: Arrow[] = [];
+  private readonly geo = new THREE.BoxGeometry(1, 1, 1);
+  private readonly mat: THREE.MeshBasicMaterial;
+
+  constructor(private scene: THREE.Scene, private player: Player, private enemies: Enemy[]) {
+    this.mat = new THREE.MeshBasicMaterial({ color: B.arrowColor });
+  }
+
+  /** 引き絞り・硬直の最中（次の押下を受けない） */
+  get busy(): boolean {
+    return this.charging || this.recoveryLeft > 0;
+  }
+
+  get isCharging(): boolean {
+    return this.charging;
+  }
+
+  /** 飛んでいる矢の数 */
+  get activeBolts(): number {
+    return this.arrows.length;
+  }
+
+  private ratio(): number {
+    return B.drawTime > 0 ? Math.min(1, this.charged / B.drawTime) : 1;
+  }
+
+  /** 押下: 層 ON ならつがえて引き絞り始め、OFF なら溜めなしですぐ放つ */
+  press(): void {
+    if (this.busy) return;
+    if (layers.isOn(LAYER)) {
+      this.charging = true;
+      this.charged = 0;
+      this.onCharge(0);
+      return;
+    }
+    this.release(Math.min(1, Math.max(0, B.offRatio)));
+  }
+
+  /** 引き絞りを打ち切る（被弾・防御へのキャンセル）。飛んでいる矢はそのまま */
+  cancel(): void {
+    if (this.charging) this.onCharge(0);
+    this.charging = false;
+    this.recoveryLeft = 0;
+  }
+
+  private release(r: number): void {
+    const shot: ShotRecord = { ratio: r, range: lerp(B.minRange, B.maxRange, r), speed: lerp(B.minSpeed, B.maxSpeed, r), damage: Math.round(lerp(B.minDamage, B.maxDamage, r)) };
+    this.lastShot = shot;
+    const f = this.player.facing;
+    // 数学平面の向き: ワールド x = cos, 画面上（-z）= sin
+    const dx = Math.cos(f);
+    const dz = -Math.sin(f);
+    const p = this.player.position;
+    const mesh = new THREE.Mesh(this.geo, this.mat);
+    mesh.scale.set(B.arrowLength, B.arrowThickness, B.arrowThickness);
+    mesh.rotation.y = f;
+    const a: Arrow = { mesh, x: p.x + dx * B.forward, z: p.z + dz * B.forward, dx, dz, traveled: 0, range: shot.range, speed: shot.speed, damage: shot.damage };
+    mesh.position.set(a.x, B.height, a.z);
+    this.scene.add(mesh);
+    this.arrows.push(a);
+    this.fired++;
+    this.recoveryLeft = B.recovery;
+    this.onFire();
+  }
+
+  /** held = 攻撃を押し続けているか */
+  update(dt: number, held: boolean): void {
+    this.updateArrows(dt);
+    if (this.charging) {
+      if (held) {
+        this.charged = Math.min(B.drawTime, this.charged + dt);
+        this.onCharge(this.ratio());
+        return;
+      }
+      this.charging = false;
+      this.onCharge(0);
+      this.release(this.ratio());
+      return;
+    }
+    if (this.recoveryLeft > 0) this.recoveryLeft = Math.max(0, this.recoveryLeft - dt);
+  }
+
+  /** 矢を進め、通り道の線分が hitRadius 以内を通った敵のうち一番手前の 1 体に当てて消す。届く距離まで飛んだら消す */
+  private updateArrows(dt: number): void {
+    for (let i = this.arrows.length - 1; i >= 0; i--) {
+      const a = this.arrows[i];
+      const step = Math.min(a.speed * dt, Math.max(0, a.range - a.traveled));
+      let best: Enemy | null = null;
+      let bestT = Infinity;
+      for (const e of this.enemies) {
+        const ex = e.root.position.x - a.x;
+        const ez = e.root.position.z - a.z;
+        const t = Math.max(0, Math.min(step, ex * a.dx + ez * a.dz));
+        if (Math.hypot(ex - a.dx * t, ez - a.dz * t) > B.hitRadius) continue;
+        if (t < bestT) { bestT = t; best = e; }
+      }
+      if (best) {
+        this.onImpact(a.x + a.dx * bestT, B.height, a.z + a.dz * bestT);
+        this.remove(i);
+        this.hits++;
+        this.onArrowHit(best, a.damage);
+        continue;
+      }
+      a.x += a.dx * step;
+      a.z += a.dz * step;
+      a.traveled += step;
+      a.mesh.position.set(a.x, B.height, a.z);
+      if (a.traveled >= a.range - Number.EPSILON) this.remove(i);
+    }
+  }
+
+  private remove(i: number): void {
+    this.scene.remove(this.arrows[i].mesh);
+    this.arrows.splice(i, 1);
+  }
+}

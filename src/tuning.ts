@@ -508,6 +508,53 @@ export const MAGIC_RAPID = {
   layerOn: { magicCharge: true, magicMotes: true, magicRecoil: true, magicImpact: true } as Partial<Record<LayerId, boolean>>,
 };
 
+/** 弓（PBI-26a）の見た目（仮。見せ方・既定値は PBI-26b）: 細長い弓幹。引き絞りで色が変わる */
+export const BOW = {
+  color: 0x8b5a2b,
+  length: 1.1,
+  width: 0.05,
+  thickness: 0.05,
+  handleOffset: 0.2,
+  height: 0.9,
+  charge: { chargeColor: 0xd9a066, fullColor: 0xfde68a, emissiveMax: 0.8, grow: 0 },
+};
+
+/**
+ * 弓（PBI-26a。新武器の判定・動き。層 bowDraw。18a の溜め・弾の仕組みを流用）: 押してつがえ、押し続けで引き絞り（drawTime 秒で溜め切り）、離して 1 本放つ。
+ * 溜めの割合 r（0..1）→ 届く距離 = minRange + (maxRange − minRange) × r、矢の速さ・ダメージも同様に min〜max を r で補間（ダメージは四捨五入）。
+ * 矢は放った瞬間の向き（player.facing）へまっすぐ飛び、通り道が hitRadius 以内を通った最初の敵 1 体に当たって消える。着弾はヒット数・hit イベントに数える。
+ * 層 OFF = 押した瞬間に溜めなしの即射（r = offRatio）。
+ */
+export const BOW_SHOT = {
+  /** 溜め切りまでの秒数 */
+  drawTime: 1,
+  /** 層 OFF の即射に使う溜めの割合（0 = 溜めなしと同じ矢） */
+  offRatio: 0,
+  /** 溜め 0 / 溜め切りの届く距離（m。矢の出る位置から） */
+  minRange: 5,
+  maxRange: 14,
+  /** 溜め 0 / 溜め切りの矢の速さ（m/s） */
+  minSpeed: 14,
+  maxSpeed: 32,
+  /** 溜め 0 / 溜め切りの 1 本のダメージ */
+  minDamage: 1,
+  maxDamage: 3,
+  /** 当たる半径（m。矢と敵の中心の水平距離） */
+  hitRadius: 0.6,
+  /** 放った後の硬直（秒） */
+  recovery: 0.25,
+  /** 矢の出る位置: プレイヤー中心から向きへ forward m・高さ height m */
+  forward: 0.6,
+  height: 0.9,
+  /** 矢の見た目（仮）: 長さ・太さ・色 */
+  arrowLength: 0.6,
+  arrowThickness: 0.04,
+  arrowColor: 0xf5f5f4,
+  layerDefaults: {} as Record<string, number>,
+  /** 弓を持っている時の層の既定: 引き絞り（bowDraw）は既定 ON */
+  layerOn: { bowDraw: true } as Partial<Record<LayerId, boolean>>,
+};
+
 /**
  * 魔法連射の見た目（PBI-18b。game/magicFx.ts）。層ごとに ON/OFF（OFF = 18a の素の挙動。判定・弾数・hits は変わらない）。
  * - 層 magicMotes（溜め段階の光の粒）: 溜めの割合 r を stages 段に分け、段 s（0..stages）で baseMotes + s × motesPerStage 個の粒が杖の先を回る。
@@ -889,6 +936,8 @@ export const LAYERS = [
   { id: 'magicRecoil', label: '魔法 発射反動', defaultOn: false },
   /** 魔法の着弾の手応え（PBI-18b。MAGIC_FX.impact）: 着弾ごとに小ヒットストップと火花。魔法だけ。OFF = 18a */
   { id: 'magicImpact', label: '魔法 着弾の手応え', defaultOn: false },
+  /** 弓の引き絞り（PBI-26a。BOW_SHOT）: 押し続けで引き絞り、溜めで矢の届く距離・速さ・ダメージが伸びる。弓だけ。全体の既定は OFF、弓に切り替えると ON。OFF = 溜めなしの即射 */
+  { id: 'bowDraw', label: '弓 引き絞り', defaultOn: false },
 ] as const;
 
 /**
@@ -1358,7 +1407,7 @@ export const LAYER_PANEL = {
     /** PBI-18a: 武器系が 13 件で 960x540 の列に収まらないので、鞭・魔法の固有の層を別の列へ（並びは 層列 → 武器系 → 武器固有 → 防御系） */
     {
       option: 'weaponExtraGroup', panel: 'layersWeaponExtra',
-      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact'] as readonly string[],
+      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
     {

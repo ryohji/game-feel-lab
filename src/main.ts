@@ -40,6 +40,7 @@ import { SpearCharge, GREATSWORD_MODE } from './game/spearCharge';
 import { SpearChargeFx } from './game/spearChargeFx';
 import { GreatswordChargeFx } from './game/greatswordChargeFx';
 import { MagicRapid } from './game/magicRapid';
+import { BowShot } from './game/bowShot';
 import { MagicFx } from './game/magicFx';
 import { onHit } from './engine/events';
 
@@ -93,6 +94,10 @@ const combat = new Combat(player, enemies);
 const magic = new MagicRapid(scene, player, enemies);
 combat.attachMagic(magic);
 Object.assign(window, { __magic: magic });
+// 弓（PBI-26a。層 bowDraw）: 押し続けで引き絞り、離して 1 本放つ。着弾は combat のヒット数・hit イベントに数える
+const bow = new BowShot(scene, player, enemies);
+combat.attachBow(bow);
+Object.assign(window, { __bow: bow });
 const hud = createHud(app);
 
 // --- 敵タップで攻撃（PBI-39b。層 tapAttack）: 敵をタップ/クリックするとその敵へ向き直って振る。狙った敵は combat.targetEnemy ---

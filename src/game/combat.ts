@@ -39,6 +39,18 @@ import type { ChainStepFeel } from '../weapons/types';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
 import type { MagicRapid } from './magicRapid';
+import type { BowShot } from './bowShot';
+
+/** 振らずに撃つ武器（魔法連射 PBI-18a・弓 PBI-26a）の共通の形 */
+interface Shooter {
+  readonly busy: boolean;
+  readonly isCharging: boolean;
+  readonly activeBolts: number;
+  fired: number;
+  press(): void;
+  cancel(): void;
+  update(dt: number, held: boolean): void;
+}
 
 const TAU = Math.PI * 2;
 /** 鞭の見た目（仮）を置く距離の割合 */
@@ -170,6 +182,8 @@ export class Combat {
   swingAim: () => Enemy | null = () => null;
   /** 魔法連射（PBI-18a）。attachMagic で渡す。なければ魔法の押下は無視 */
   magic: MagicRapid | null = null;
+  /** 弓（PBI-26a）。attachBow で渡す。なければ弓の押下は無視 */
+  bow: BowShot | null = null;
 
   constructor(private player: Player, private enemies: Enemy[]) {}
 
@@ -183,9 +197,19 @@ export class Combat {
     m.onCharge = (r) => this.setChargeRatio(r);
   }
 
-  /** 魔法連射の最中（溜め・連射・硬直）か */
+  /** 弓（PBI-26a）をつなぐ: 着弾をヒット数・hit イベントに（ダメージは溜めで決まった 1 本の値）、溜めを武器の見た目に */
+  attachBow(b: BowShot): void {
+    this.bow = b;
+    b.onArrowHit = (e, damage) => {
+      this.startAngle = this.player.facing;
+      this.registerExternalHit(e, damage * this.damageScale(e.id));
+    };
+    b.onCharge = (r) => this.setChargeRatio(r);
+  }
+
+  /** 魔法連射（溜め・連射・硬直）・弓（引き絞り・硬直）の最中か */
   private get magicBusy(): boolean {
-    return !!this.magic?.busy;
+    return !!this.magic?.busy || !!this.bow?.busy;
   }
 
   /** 今の段の倍率なしのダメージ（smoke 用。パリィ反撃の倍率の確認。PBI-43） */
@@ -293,7 +317,8 @@ export class Combat {
     }
     this.aim(target);
     const w = currentWeapon();
-    if (w.rapidFire && this.magic) {
+    const shooter: Shooter | null = w.rapidFire ? this.magic : w.bowShot ? this.bow : null;
+    if (shooter) {
       this.weapon = w;
       this.step = null;
       this.linkLeft = 0;
@@ -301,9 +326,9 @@ export class Combat {
       this.startAngle = this.lockedFacing = this.player.facing;
       this.player.swordPivot.visible = true;
       this.player.swordPivot.rotation.y = this.startAngle;
-      const before = this.magic.fired;
-      this.magic.press();
-      if (this.magic.fired > before) this.swings++;
+      const before = shooter.fired;
+      shooter.press();
+      if (shooter.fired > before) this.swings++;
       return;
     }
     const hm = this.holdOf(w);
@@ -321,6 +346,7 @@ export class Combat {
   /** 攻撃を途中で打ち切る（PBI-41b。防御へのキャンセル）。溜め・間合い詰め・振り・硬直・先行入力・連携の猶予・踏み込みをすべて止める */
   cancel(): void {
     this.magic?.cancel();
+    this.bow?.cancel();
     this.pressing = false;
     this.lunging = false;
     this.charging = false;
@@ -746,12 +772,13 @@ export class Combat {
     this.updatePull(dt);
     this.updateHold(dt);
     this.updateBodyTurn(dt);
-    if (this.magic && (this.magicBusy || this.magic.activeBolts > 0)) {
-      const wasBusy = this.magicBusy;
-      const wasCharging = this.magic.isCharging;
-      this.magic.update(dt, held);
-      if (wasCharging && !this.magic.isCharging) this.swings++;
-      if (this.magicBusy) {
+    for (const s of [this.magic, this.bow] as (Shooter | null)[]) {
+      if (!s || !(s.busy || s.activeBolts > 0)) continue;
+      const wasBusy = s.busy;
+      const wasCharging = s.isCharging;
+      s.update(dt, held);
+      if (wasCharging && !s.isCharging) this.swings++;
+      if (s.busy) {
         this.player.swordPivot.rotation.y = this.startAngle = this.player.facing;
         return;
       }

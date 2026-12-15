@@ -8,12 +8,13 @@ import { hammer } from './hammer';
 import { twinblades } from './twinblades';
 import { whip } from './whip';
 import { magic } from './magic';
+import { bow } from './bow';
 import type { WeaponDef } from './types';
 
 export type { WeaponDef } from './types';
 
 /** 登録順 = 切替の順 */
-export const WEAPONS: Record<string, WeaponDef> = { [sword.id]: sword, [greatsword.id]: greatsword, [spear.id]: spear, [hammer.id]: hammer, [twinblades.id]: twinblades, [whip.id]: whip, [magic.id]: magic };
+export const WEAPONS: Record<string, WeaponDef> = { [sword.id]: sword, [greatsword.id]: greatsword, [spear.id]: spear, [hammer.id]: hammer, [twinblades.id]: twinblades, [whip.id]: whip, [magic.id]: magic, [bow.id]: bow };
 
 /** tuning.ts の初期値（読み込み時点）。layerDefaults を持たない武器に戻した時にここへ戻す */
 const baseSliderValues = new Map(TUNING_SLIDERS.map((d) => [d.id, d.target[d.key] as number]));
