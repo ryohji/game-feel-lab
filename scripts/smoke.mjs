@@ -3202,6 +3202,85 @@ try {
       await wp.close();
     }
   });
+  // PBI-18c: 魔法連射の狙い（MAGIC_RAPID.aimMode。既定 0 = 毎発プレイヤーの向き）。向き 0 のまま、横 30°・5m の敵 1 体へ溜め切り（90 tick）で連射し、
+  // 狙い OFF（既定）/ON（URL magicAimMode=1）/ON+寄せ角の上限 20°（magicAimMax=20。30° の敵は候補外）の着弾数を出す。正面の敵では OFF/ON の着弾数が同じ。
+  // 着弾ごとに hits・hitStreak・HUD が一致するか、スライダー magicAimMode → URL、既定 URL が weapon=magic のみかを見る
+  T(async () => {
+    const { wp } = await weaponPage(true);
+    const run = async (deg) => {
+      const st = await wp.evaluate((deg) => {
+        if (window.__ai.enabled) window.__ai.toggle();
+        const p = window.__player.position;
+        window.__player.facing = 0;
+        const a = (deg * Math.PI) / 180;
+        window.__enemies.forEach((e, i) => {
+          if (i === 0) e.root.position.set(p.x + 5 * Math.cos(a), e.root.position.y, p.z - 5 * Math.sin(a));
+          else e.root.position.set(p.x + 40 + i * 5, e.root.position.y, p.z + 40);
+        });
+        const g = window.__gfl;
+        const m = window.__magic;
+        const log = { bad: [], hsSum: 0 };
+        window.__magicLog18c = log;
+        let prev = { mh: m.hits, h: g.hits, hs: window.__hitStreak.count };
+        window.__smokeEach(() => {
+          if (window.__magicLog18c !== log) return false;
+          const now = { mh: m.hits, h: g.hits, hs: window.__hitStreak.count };
+          const k = now.mh - prev.mh;
+          const hud = document.querySelector('[data-ui="hud"]')?.textContent ?? '';
+          if (k > 0) log.hsSum += now.hs - prev.hs;
+          if (now.h - prev.h !== k || (k > 0 && now.hs - prev.hs !== k) || hud !== `hits: ${g.hits}`) log.bad.push({ tick: g.tick, k, dh: now.h - prev.h, hud });
+          prev = now;
+          return true;
+        });
+        return { f0: m.fired, mh0: m.hits, h0: g.hits, a0: m.aimed };
+      }, deg);
+      await wp.keyboard.down('Space');
+      await wp.waitTicks(90);
+      await wp.keyboard.up('Space');
+      await wp.waitForFunction(() => !window.__magic.busy && window.__magic.activeBolts === 0, null, { timeout: 6000 }).catch(() => {});
+      return wp.evaluate((st) => {
+        const m = window.__magic;
+        const g = window.__gfl;
+        const log = window.__magicLog18c;
+        window.__magicLog18c = null;
+        return { count: m.lastBurst?.count, fired: m.fired - st.f0, aimed: m.aimed - st.a0, bolts: m.hits - st.mh0, hits: g.hits - st.h0, hs: log.hsSum, bad: log.bad.slice(0, 3), hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', gh: g.hits, facing: window.__player.facing };
+      }, st);
+    };
+    const fmt = (x) => `n=${x.count} fired=${x.fired} aimed=${x.aimed} hits=${x.hits} HUD="${x.hud}"`;
+    const ok = (x) => x.fired === x.count && x.bolts === x.hits && x.hs === x.hits && x.bad.length === 0 && x.hud === `hits: ${x.gh}` && x.facing === 0;
+    const open = async (q) => {
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1&weapon=magic${q}`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'magic', null, { timeout: 3000 }).catch(() => {});
+    };
+    try {
+      await open('');
+      const off30 = await run(30);
+      const off0 = await run(0);
+      await open('&magicAimMode=1');
+      const on30 = await run(30);
+      const on0 = await run(0);
+      await open('&magicAimMode=1&magicAimMax=20');
+      const cap30 = await run(30);
+      // スライダー → URL、既定 URL
+      await open('');
+      await wp.evaluate(() => { const el = document.querySelector('input[data-tuning="magicAimMode"]'); el.value = '1'; el.dispatchEvent(new Event('input')); });
+      const sq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
+      const sl30 = await run(30);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=magic`);
+      await wp.waitForFunction(() => window.__gfl?.weapon === 'magic', null, { timeout: 3000 }).catch(() => {});
+      const defQ = await wp.evaluate(() => window.__urlState.query());
+      const all = [off30, off0, on30, on0, cap30, sl30];
+      if (!all.every(ok)) errors.push(`PBI-18c 着弾ごとに hits・hitStreak・HUD が一致しない/体の向きが変わる ${JSON.stringify(all)}`);
+      if (!(on30.hits > off30.hits && off30.aimed === 0 && off0.aimed === 0 && on30.aimed === on30.fired)) errors.push(`PBI-18c 狙い ON で横 30° の敵への着弾が増えない off ${fmt(off30)} on ${fmt(on30)}`);
+      if (on0.hits !== off0.hits || on0.fired !== off0.fired) errors.push(`PBI-18c 正面の敵で狙い ON/OFF の着弾数が違う off ${fmt(off0)} on ${fmt(on0)}`);
+      if (cap30.aimed !== 0 || cap30.hits !== off30.hits) errors.push(`PBI-18c 寄せ角の上限 20° で 30° の敵に寄せる ${fmt(cap30)}`);
+      if (sq.get('magicAimMode') !== '1' || sl30.hits !== on30.hits) errors.push(`PBI-18c スライダー magicAimMode が URL・着弾に載らない q=${sq} ${fmt(sl30)}`);
+      if (defQ !== 'weapon=magic') errors.push(`PBI-18c 既定 URL に触っていない値が出る q=${defQ}`);
+      console.log(`smoke: PBI-18c magic aim 30deg OFF(default) ${fmt(off30)} | ON ${fmt(on30)} | ON aimMax=20 ${fmt(cap30)} | front OFF ${fmt(off0)} ON ${fmt(on0)} | slider q=${sq} ${fmt(sl30)} | default q="${defQ}"`);
+    } finally {
+      await wp.close();
+    }
+  });
   // PBI-18b: 魔法連射の見た目（層 magicMotes / magicRecoil / magicImpact。魔法では既定 ON）。390px・固定クロック。上向き 5m の敵 1 体へ
   // 溜め 40 tick（途中の段）と 90 tick（溜め切り）でスクショ、離して最初の着弾の次の tick で止めてスクショ（火花・小ヒットストップ）。
   // 溜め段階ごとの粒の数・着弾のヒットストップ step・反動の押し戻し/揺れを出す。層ごとに OFF で着弾数・hits・HUD が全層 OFF（18a の素）と一致し、その層の数値が 0
