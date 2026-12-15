@@ -174,7 +174,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     list.appendChild(btn);
     firstOption ??= btn;
   }
-  // 右から 層列 → 武器系 → 武器固有 → 防御系 → レーザー（layerGroups の順に右から左へ）
+  // 右から 層列 → 武器系 → 武器固有 → 防御系 → レーザー・爆発（layerGroups の順に右から左へ）
   for (const g of [...groups].reverse()) cols.appendChild(g.col);
   cols.appendChild(list);
   box.appendChild(cols);

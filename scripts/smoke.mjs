@@ -3296,14 +3296,14 @@ try {
   // 輪の半径は毎 tick 爆風の front と同じ（遅れなしは blastRingSpeed）。12 連続の炸裂でも maxBursts 組まで、終われば全部消える。390px で予兆→炸裂→爆風を撮る
   T(async () => {
     const { wp } = await weaponPage(true);
-    const run = async (q, holdTicks, mid = '') => {
+    const run = async (q, holdTicks, mid = '', dist = 4) => {
       await wp.goto(`${pathToFileURL(html).href}?softAim=0&hitReaction=1${q}`);
-      await wp.evaluate(([sword, mid]) => {
+      await wp.evaluate(([sword, mid, dist]) => {
         if (window.__ai.enabled) window.__ai.toggle();
         const p = window.__player.position;
         window.__player.facing = 0;
         // 番号順と距離順が重ならないように並べる（enemy-2 = 直撃）
-        const at = sword ? { 2: [1.4, 0], 3: [1.4, 1.5] } : { 0: [4, -2.5], 1: [4, 3.6], 2: [4, 0], 3: [4, 1.5] }; // 剣は届く距離に置く（__gfl.weapon は最初の tick まで剣のままなので URL で決める）
+        const at = sword ? { 2: [1.4, 0], 3: [1.4, 1.5] } : { 0: [dist, -2.5], 1: [dist, 3.6], 2: [dist, 0], 3: [dist, 1.5] }; // 剣は届く距離に置く（__gfl.weapon は最初の tick まで剣のままなので URL で決める）
         window.__enemies.forEach((e, i) => { const [x, z] = at[i] ?? [40 + i * 5, 40]; e.root.position.set(p.x + x, e.root.position.y, p.z + z); });
         const g = window.__gfl; const c = window.__combat;
         const fx = window.__blastFx;
@@ -3341,7 +3341,7 @@ try {
           log.sig.push(`${g.hits}:${window.__enemies.map((e) => e.root.position.toArray().map((v) => v.toFixed(4)).join()).join('|')}`);
           return true;
         });
-      }, [q.includes('weapon=sword'), mid]);
+      }, [q.includes('weapon=sword'), mid, dist]);
       await wp.keyboard.down('Space');
       await wp.waitTicks(holdTicks);
       await wp.keyboard.up('Space');
@@ -3404,6 +3404,21 @@ try {
       console.log(`smoke: PBI-28a2 blastWave magic ON ${fd(wv)} hits=${wv.gh} HUD="${wv.hud}" | OFF ${fd(mOn)} | bow(80t) ON ${fd(wBow)} | OFF ${fd(bOn)}`);
       console.log(`smoke: PBI-28a2 blastWave speed=0 ${fd(wNoDelay)} | push=0 ${fd(wNoPush)} | blast OFF same=${wOnly.sig === mOff.sig}`);
       console.log(`smoke: PBI-28a2 blastWave mid(+2t) hitStop10 ${fd(stop)} | weapon->${weapon.weapon} ${fd(weapon)} | waveOff ${fd(waveOff)} | blastOff ${fd(blastOff)} | gone ${fd(gone)}`);
+      // PBI-66: 弓の直撃の押しは bowImpact と爆風の遠くへ動く方。近い着弾は周囲の敵以上、遠い着弾は爆風なしと同じ。層 blastWave OFF・blastPush=0 は bowImpact だけ
+      const mv = (x, id) => x.dirs.find((v) => v.id === id)?.moved ?? -1;
+      const around = (x) => Math.max(...x.dirs.filter((v) => v.id !== 'enemy-2').map((v) => v.moved));
+      const bw = '&weapon=bow&blast=1&blastWave=1';
+      const bNear0 = await run(`${bw}&blastPush=0`, 80);
+      const bFar = await run(bw, 80, '', 9.5);
+      const bFar0 = await run(`${bw}&blastPush=0`, 80, '', 9.5);
+      const bFarOff = await run('&weapon=bow&blast=1', 80, '', 9.5);
+      const bNoImpact = await run(`${bw}&bowImpact=0`, 80);
+      const eq = (a, b) => Math.abs(a - b) < 1e-6;
+      const d66 = [wBow, bNear0, bOn, bFar, bFar0, bFarOff, bNoImpact].map((x) => [mv(x, 'enemy-2'), around(x)]);
+      if (![bNear0, bFar, bFar0, bNoImpact].every((x) => hitsOk(x)) || !hitsOk(bFarOff) || d66[0][0] < d66[0][1] - 1e-6 || !(d66[0][0] > d66[2][0] + 0.1) || !eq(d66[1][0], d66[2][0]) || !(d66[3][0] > d66[0][0]) || !eq(d66[3][0], d66[5][0]) || !eq(d66[4][0], d66[5][0]) || !eq(d66[6][0], d66[0][0]))
+        errors.push(`PBI-66 弓の直撃の押しが bowImpact と爆風の大きい方にならない/OFF・push=0 で以前と変わる ${JSON.stringify(d66)} hits ${[wBow, bNear0, bOn, bFar, bFar0, bFarOff, bNoImpact].map((x) => x.gh)}`);
+      const f66 = (i) => `${d66[i][0].toFixed(3)}/${d66[i][1].toFixed(3)}m`;
+      console.log(`smoke: PBI-66 bow 直撃/周囲の移動 4m ${f66(0)} (push=0 ${f66(1)}, blastWave OFF ${f66(2)}, bowImpact OFF ${f66(6)}) | 9.5m ${f66(3)} (push=0 ${f66(4)}, blastWave OFF ${f66(5)}) | hits ${[wBow, bNear0, bOn, bFar, bFar0, bFarOff, bNoImpact].map((x) => x.gh).join('/')}`);
       // PBI-28b
       const fq = '&blastTelegraph=1&blastVisual=1';
       const fWave = await run(`${mq}&blastWave=1${fq}`, 2);
@@ -4400,10 +4415,10 @@ try {
     const groupDefs = await hp.evaluate(() => (window.__layerGroups ?? []).map((g) => [g.option, g.panel, [...g.layers]]));
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
     const xg = groupDefs.find(([o]) => o === 'weaponExtraGroup');
-    if (!wg || wg[2].length !== 12 || !wg[2].includes('blastTelegraph') || !wg[2].includes('blastVisual') || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 12 件（hitStreak・spearCharge・greatswordCharge・blastTelegraph・blastVisual 含む）取れない ${JSON.stringify(groupDefs)}`);
-    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw,bowStage,bowRecoil,bowImpact,blast,blastWave') errors.push(`PBI-18a/18b/26a/26b/28a1/28a2 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw・bowStage・bowRecoil・bowImpact・blast・blastWave）が tuning から取れない ${JSON.stringify(groupDefs)}`);
+    if (!wg || wg[2].length !== 10 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 10 件（hitStreak・spearCharge・greatswordCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
+    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw,bowStage,bowRecoil,bowImpact') errors.push(`PBI-18a/18b/26a/26b 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw・bowStage・bowRecoil・bowImpact）が tuning から取れない ${JSON.stringify(groupDefs)}`);
     const lg = groupDefs.find(([o]) => o === 'laserGroup');
-    if (!lg || lg[2].join() !== 'laserSweep,laserImpact,laserPulse,laserScorch') errors.push(`PBI-27c レーザーのグループ（laserSweep・laserImpact・laserPulse・laserScorch）が tuning から取れない ${JSON.stringify(groupDefs)}`);
+    if (!lg || lg[2].join() !== 'blast,blastWave,blastTelegraph,blastVisual,laserSweep,laserImpact,laserPulse,laserScorch') errors.push(`PBI-27c/66 レーザー・爆発のグループ（blast・blastWave・blastTelegraph・blastVisual・laserSweep・laserImpact・laserPulse・laserScorch）が tuning から取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {
       await hp.click(`button[data-option="${opt}"]`);
       const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {
@@ -4523,6 +4538,44 @@ try {
     }
     console.log(`smoke: PBI-64 960x540 全グループ全開の武器ボタンの重なり率 ${out.join(' / ')}、スクロールして押せた層ボタン ${reach} -> screenshots/smoke-panel-overlap-pc-540.png`);
     await gp.close();
+  });
+  // PBI-66: 爆発の 4 層が「レーザー・爆発」の 1 列にまとまり、960x540・844x390・390px でその列を開いても武器ボタン・別の列のボタンと重ならない。4 層とも列を送れば画面内に入り最前面に来る
+  T(async () => {
+    const rows = [];
+    for (const [width, height] of [[960, 540], [844, 390], [390, 844]]) {
+      const bp = await browser.newPage({ viewport: { width, height } });
+      bp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(blast group): ${m.text()}`); });
+      bp.on('pageerror', (e) => errors.push(`pageerror(blast group): ${e.message}`));
+      await bp.goto(`${pathToFileURL(html).href}?weapon=laser&fixedClock=1&smokeHold=1`);
+      await bp.evaluate(() => new Promise((res) => window.__smokeRaf(res)));
+      if (!(await bp.locator('button[data-option="laserGroup"]').isVisible())) await bp.click('button[data-option="layersToggle"]');
+      const closed = await bp.evaluate(() => document.querySelector('button[data-option="laserGroup"]').textContent);
+      await bp.click('button[data-option="laserGroup"]');
+      const r = await bp.evaluate(() => {
+        const ids = ['blast', 'blastWave', 'blastTelegraph', 'blastVisual'];
+        const els = ids.map((id) => document.querySelector(`button[data-layer="${id}"]`));
+        const clip = (b) => { const a = b.getBoundingClientRect(); const c = (b.closest('[data-panel]') ?? b).getBoundingClientRect(); return { l: Math.max(a.left, c.left), r: Math.min(a.right, c.right), t: Math.max(a.top, c.top), b: Math.min(a.bottom, c.bottom) }; };
+        const area = (q) => Math.max(0, q.r - q.l) * Math.max(0, q.b - q.t);
+        let worst = 0; let hits = 0;
+        for (const b of els) {
+          b.scrollIntoView({ block: 'nearest' });
+          const q = clip(b); const full = b.getBoundingClientRect();
+          if (full.left >= 0 && full.right <= innerWidth && full.top >= 0 && full.bottom <= innerHeight && document.elementFromPoint((full.left + full.right) / 2, (full.top + full.bottom) / 2) === b) hits++;
+          for (const o of document.querySelectorAll('button')) {
+            if (o === b || getComputedStyle(o).display === 'none') continue;
+            const p = clip(o);
+            worst = Math.max(worst, area({ l: Math.max(p.l, q.l), r: Math.min(p.r, q.r), t: Math.max(p.t, q.t), b: Math.min(p.b, q.b) }) / area(q));
+          }
+        }
+        els[0].scrollIntoView({ block: 'center' });
+        return { cols: [...new Set(els.map((b) => b.parentElement.dataset.panel))], adjacent: els.every((b, i) => i === 0 || els[i - 1].nextElementSibling === b), hits, overlap: Number((worst * 100).toFixed(1)) };
+      });
+      if (closed !== 'レーザー・爆発 ▼' || r.cols.length !== 1 || !r.adjacent || r.hits !== 4 || r.overlap !== 0) errors.push(`PBI-66 ${width}x${height} で爆発の 4 層が 1 列に並ばない/重なる/押せない ${JSON.stringify({ closed, ...r })}`);
+      rows.push(`${width}x${height} 列=${r.cols.join()} 連続=${r.adjacent} 押せる ${r.hits}/4 重なり ${r.overlap}%`);
+      await bp.screenshot({ path: resolve(root, `screenshots/smoke-layers-blast-${width}.png`) });
+      await bp.close();
+    }
+    console.log(`smoke: PBI-66 レーザー・爆発のグループ ${rows.join(' | ')}`);
   });
   // PBI-07b 層4 視点切替: OFF = S011 の姿勢。ON で俯瞰/寄りを切替（PC はキー V、スマホは画面ボタン）。
   // 各視点で落ち着いてから撮影し、プレイヤーと敵 6 体が画面内（NDC |x|,|y| ≤ 1）にあることを数値で確かめる。OFF で S011 の姿勢に完全に戻る。

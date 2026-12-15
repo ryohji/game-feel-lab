@@ -252,7 +252,13 @@ const magicFx = new MagicFx(scene, magic, player, shake, (steps) => hitStop.add(
 Object.assign(window, { __magicFx: magicFx });
 // 弓の見た目と手応え（PBI-26b。層 bowStage / bowRecoil / bowImpact）: 弦の張りと照準の収束・反動・距離で大きくなる着弾
 const bowFx = new BowFx(scene, camera, bow, player, shake, (steps) => hitStop.add(steps),
-  (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed * reaction.knockbackScale(player.id), maxDist));
+  (id, dx, dz, speed, maxDist) => {
+    // PBI-66: 同じ矢の爆風（層 blastWave）の押しの方が遠くへ動くなら、そちらを残す（足さない。着弾の向きも爆風のまま）
+    const scale = reaction.knockbackScale(player.id);
+    const b = blast.directPush;
+    if (b && HitReaction.pushReach(b.speed * scale, b.maxDist) >= HitReaction.pushReach(speed * scale, maxDist)) return;
+    reaction.push(id, dx, dz, speed * scale, maxDist);
+  });
 Object.assign(window, { __bowFx: bowFx });
 // 爆発の見た目（PBI-28b。層 blastTelegraph / blastVisual）
 const blastFx = new BlastFx(scene, blast, enemies, () => [...magic.flights, ...bow.flights]);

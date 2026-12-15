@@ -2,7 +2,7 @@
 // 'hitReaction' 層が ON のときだけ hit を処理する。OFF にすると敵を元の位置・色に戻す。
 // 各部品は個別にも切り替えられる（層 ON 中のサブ切替）。OFF でスケール・回転も初期値に戻す。
 import * as THREE from 'three';
-import { CHARGE_FEEL, HIT_FLASH, KNOCKBACK, MOMENTUM, SQUASH, STAGGER } from '../tuning';
+import { CHARGE_FEEL, HIT_FLASH, KNOCKBACK, LOOP, MOMENTUM, SQUASH, STAGGER } from '../tuning';
 import { powerScale } from './chargeFeel';
 import { onHit } from '../engine/events';
 import { layers } from '../engine/layers';
@@ -122,6 +122,11 @@ export class HitReaction {
     if (this.squashOn) s.squashT = 0;
     if (this.staggerOn) { s.staggerT = 0; s.sdx = dx; s.sdz = dz; }
     if (this.flashOn) s.flash = HIT_FLASH.duration;
+  }
+
+  /** push(speed, maxDistance) で動く距離の見込み（m）: 1 step ごとに減衰する移動の合計を上限で頭打ちにしたもの（PBI-66。押しの大小を比べる用） */
+  static pushReach(speed: number, maxDistance: number): number {
+    return Math.min(maxDistance, (speed * LOOP.fixedDt) / (1 - Math.exp(-KNOCKBACK.damping * LOOP.fixedDt)));
   }
 
   toggleKnockback(): void {

@@ -34,9 +34,17 @@ export interface BlastBurst {
   front: number;
 }
 
+/** 押しの初速（m/s）と総移動の上限（m） */
+export interface BlastPush {
+  speed: number;
+  maxDist: number;
+}
+
 interface Wave extends BlastBurst {
   /** まだ届いていない敵（近い順）と、届いた時のダメージ */
   pending: (BlastTarget & { damage: number })[];
+  /** 直撃した敵（炸裂の tick に必ず当たる） */
+  direct: Enemy;
   /** 弾の来た向き（中心付近の敵を押す向き。長さは問わない） */
   shotX: number;
   shotZ: number;
@@ -48,7 +56,7 @@ interface Wave extends BlastBurst {
 export class Blast {
   /** 爆風が敵に届いた（呼び出し側 = Combat がヒット数・hit イベントに数える）。damage は距離で減衰した値（丸め前）、delayed = 炸裂より後の step に届いた */
   onBlastHit: (e: Enemy, damage: number, distance: number, delayed: boolean) => void = () => {};
-  /** 外向きの押し（PBI-28a2。main で hitReaction.push につなぐ。onBlastHit の直後 = 汎用のノックバックを上書きする。弓の直撃はさらに層 bowImpact が上書きする） */
+  /** 外向きの押し（PBI-28a2。main で hitReaction.push につなぐ。onBlastHit の直後 = 汎用のノックバックを上書きする。弓の直撃は層 bowImpact の押しの方が遠くへ動く時だけそちらが上書きする。PBI-66） */
   push: (id: string, dx: number, dz: number, speed: number, maxDist: number) => void = () => {};
   /** 炸裂した瞬間の通知（PBI-28b の見た目用） */
   onBurst: (b: BlastBurst) => void = () => {};
@@ -57,11 +65,17 @@ export class Blast {
   /** 直前の炸裂の中心（smoke 用） */
   last: { x: number; z: number } | null = null;
   private spreading: Wave[] = [];
+  private direct: BlastPush | null = null;
 
   constructor(private enemies: Enemy[]) {}
 
   get active(): boolean {
     return layers.isOn(LAYER);
+  }
+
+  /** 直前の炸裂で直撃の敵へ出した外向きの押し（PBI-66。bowImpact の押しと比べる用）。押していない・層 OFF なら null */
+  get directPush(): BlastPush | null {
+    return this.active ? this.direct : null;
   }
 
   /** 広がっている最中の爆風（古い順。PBI-28b の見た目用） */
@@ -91,9 +105,10 @@ export class Blast {
   explode(x: number, z: number, damage: number, direct: Enemy, shotX: number, shotZ: number): void {
     this.count++;
     this.last = { x, z };
+    this.direct = null;
     const speed = layers.isOn(WAVE_LAYER) ? B.wave.speed : 0;
     const pending = this.targets(x, z).map((t) => ({ ...t, damage: damage * B.power * Blast.falloff(t.distance) }));
-    const w: Wave = { x, z, radius: B.radius, speed, age: 0, front: 0, pending, shotX, shotZ, pushSpeed: KNOCKBACK.speed * B.wave.push, pushDist: KNOCKBACK.maxDistance * B.wave.push };
+    const w: Wave = { x, z, radius: B.radius, speed, age: 0, front: 0, pending, direct, shotX, shotZ, pushSpeed: KNOCKBACK.speed * B.wave.push, pushDist: KNOCKBACK.maxDistance * B.wave.push };
     this.onBurst(w);
     this.deliver(w, (t) => speed <= 0 || t.enemy === direct, false);
     if (speed > 0) this.spreading.push(w);
@@ -119,16 +134,18 @@ export class Blast {
     for (const t of now) {
       if (!this.enemies.includes(t.enemy)) continue;
       this.onBlastHit(t.enemy, t.damage, t.distance, delayed);
-      this.pushOut(w, t.enemy);
+      const pushed = this.pushOut(w, t.enemy);
+      if (pushed && t.enemy === w.direct) this.direct = { speed: w.pushSpeed, maxDist: w.pushDist };
     }
   }
 
-  /** 着弾点から外向きに押す（層 blastWave ON の時だけ） */
-  private pushOut(w: Wave, e: Enemy): void {
-    if (!layers.isOn(WAVE_LAYER) || w.pushSpeed <= 0) return;
+  /** 着弾点から外向きに押す（層 blastWave ON の時だけ）。押したら true */
+  private pushOut(w: Wave, e: Enemy): boolean {
+    if (!layers.isOn(WAVE_LAYER) || w.pushSpeed <= 0) return false;
     const dx = e.root.position.x - w.x;
     const dz = e.root.position.z - w.z;
     const center = Math.hypot(dx, dz) <= B.wave.centerRadius;
     this.push(e.id, center ? w.shotX : dx, center ? w.shotZ : dz, w.pushSpeed, w.pushDist);
+    return true;
   }
 }

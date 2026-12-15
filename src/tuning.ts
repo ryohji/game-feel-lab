@@ -529,7 +529,7 @@ export const BLAST = {
   wave: {
     /** 爆風の広がる速さ（m/s）。直撃した敵は着弾の tick、ほかは距離 / speed 秒後に届く。0 = 遅れなし（全員同時） */
     speed: 12,
-    /** 着弾点から外向きに押す強さ（KNOCKBACK.speed と maxDistance の何倍か）。0 = 外向きに押さない（28a1 の向きと強さのまま） */
+    /** 着弾点から外向きに押す強さ（KNOCKBACK.speed と maxDistance の何倍か）。0 = 外向きに押さない（28a1 の向きと強さのまま）。弓の直撃は層 bowImpact の押しと比べて遠くへ動く方だけが効く（PBI-66。足さない） */
     push: 2,
     /** 着弾点からこの距離（m）以内の敵は外向きが定まらないので、弾の来た向き（プレイヤー → 着弾点）へ押す */
     centerRadius: 0.3,
@@ -1660,20 +1660,19 @@ export const LAYER_PANEL = {
   scrollEndSlackPx: 2,
   /**
    * 層の開閉グループ（PBI-52 防御系 / PBI-54 武器系）: PC 幅（MOBILE_PANEL.maxWidth より広い）では、グループごとに層列の左へもう 1 列（先頭が開閉ボタン）。
-   * 並びは右から 層列 → 武器系 → 武器固有（PBI-18a）→ 防御系 → レーザー（PBI-27c）。スマホ幅（390px）は 1 列のまま、層列の最後の層の後に同じ順で開閉ボタン + 層を並べる。
+   * 並びは右から 層列 → 武器系 → 武器固有（PBI-18a）→ 防御系 → レーザー・爆発（PBI-27c / PBI-66）。スマホ幅（390px）は 1 列のまま、層列の最後の層の後に同じ順で開閉ボタン + 層を並べる。
    * 既定は閉じる（画面右上の敵・タップ攻撃の領域を空け、960x540 で右の層列を画面内に収める）。option / panel は smoke が参照する data 属性
    */
   layerGroups: [
     {
-      // PBI-28b: 爆発の見た目 2 層もここ（武器固有は 12 件で 960x540 の列が一杯）
       option: 'weaponGroup', panel: 'layersWeapon',
-      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge', 'greatswordCharge', 'blastTelegraph', 'blastVisual'] as readonly string[],
+      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge', 'greatswordCharge'] as readonly string[],
       labels: { open: '武器系 ▲', closed: '武器系 ▼' }, defaultOpen: false,
     },
     /** PBI-18a: 武器系が 13 件で 960x540 の列に収まらないので、鞭・魔法の固有の層を別の列へ（並びは 層列 → 武器系 → 武器固有 → 防御系） */
     {
       option: 'weaponExtraGroup', panel: 'layersWeaponExtra',
-      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact', 'blast', 'blastWave'] as readonly string[],
+      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
     {
@@ -1681,11 +1680,11 @@ export const LAYER_PANEL = {
       layers: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx'] as readonly string[],
       labels: { open: '防御系 ▲', closed: '防御系 ▼' }, defaultOpen: false,
     },
-    /** PBI-27c: 武器固有が 14 件で 960x540 の列に収まらないので、レーザーの層を別の列へ（既存の列の位置を変えないよう最後） */
+    /** PBI-27c: 武器固有が 14 件で 960x540 の列に収まらないので、レーザーの層を別の列へ（既存の列の位置を変えないよう最後）。PBI-66: 爆発の 4 層もここに集める */
     {
       option: 'laserGroup', panel: 'layersLaser',
-      layers: ['laserSweep', 'laserImpact', 'laserPulse', 'laserScorch'] as readonly string[],
-      labels: { open: 'レーザー ▲', closed: 'レーザー ▼' }, defaultOpen: false,
+      layers: ['blast', 'blastWave', 'blastTelegraph', 'blastVisual', 'laserSweep', 'laserImpact', 'laserPulse', 'laserScorch'] as readonly string[],
+      labels: { open: 'レーザー・爆発 ▲', closed: 'レーザー・爆発 ▼' }, defaultOpen: false,
     },
   ],
 };
