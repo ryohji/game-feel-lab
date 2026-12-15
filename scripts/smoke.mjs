@@ -4242,7 +4242,9 @@ try {
     const wg = groupDefs.find(([o]) => o === 'weaponGroup');
     const xg = groupDefs.find(([o]) => o === 'weaponExtraGroup');
     if (!wg || wg[2].length !== 10 || !wg[2].includes('hitStreak') || !wg[2].includes('spearCharge') || !wg[2].includes('greatswordCharge')) errors.push(`PBI-56 武器系グループの層リストが tuning から 10 件（hitStreak・spearCharge・greatswordCharge 含む）取れない ${JSON.stringify(groupDefs)}`);
-    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw,bowStage,bowRecoil,bowImpact,laserSweep,laserImpact,laserPulse,laserScorch') errors.push(`PBI-18a/18b/26a/26b 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw・bowStage・bowRecoil・bowImpact・laserSweep・laserImpact・laserPulse・laserScorch）が tuning から取れない ${JSON.stringify(groupDefs)}`);
+    if (!xg || xg[2].join() !== 'whipVisual,whipHold,magicCharge,magicMotes,magicRecoil,magicImpact,bowDraw,bowStage,bowRecoil,bowImpact') errors.push(`PBI-18a/18b/26a/26b 武器固有グループ（whipVisual・whipHold・magicCharge・magicMotes・magicRecoil・magicImpact・bowDraw・bowStage・bowRecoil・bowImpact）が tuning から取れない ${JSON.stringify(groupDefs)}`);
+    const lg = groupDefs.find(([o]) => o === 'laserGroup');
+    if (!lg || lg[2].join() !== 'laserSweep,laserImpact,laserPulse,laserScorch') errors.push(`PBI-27c レーザーのグループ（laserSweep・laserImpact・laserPulse・laserScorch）が tuning から取れない ${JSON.stringify(groupDefs)}`);
     for (const [opt, panel, ids] of groupDefs) {
       await hp.click(`button[data-option="${opt}"]`);
       const cols = await hp.evaluate(() => [...document.querySelectorAll('button[data-layer]')].map((b) => {
@@ -4255,6 +4257,7 @@ try {
       console.log(`smoke: PBI-54 960x540 ${opt} opened: group visible ${want.filter((v) => ids.includes(v.id) && v.ok).length}/${ids.length}, right column visible ${want.filter((v) => v.col === 'layers' && v.ok).length}/${want.filter((v) => v.col === 'layers').length} (hidden: ${bad.join(',') || 'none'})`);
       if (opt === 'defenseGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-pc-540.png') });
       else if (opt === 'weaponExtraGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-weapon-extra-pc-540.png') });
+      else if (opt === 'laserGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-laser-pc-540.png') });
       else await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-weapon-pc-540.png') });
       await hp.click(`button[data-option="${opt}"]`); // 閉じて元の配置に戻す（以降の計測は従来どおり）
     }

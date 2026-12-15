@@ -1585,7 +1585,7 @@ export const LAYER_PANEL = {
   scrollEndSlackPx: 2,
   /**
    * 層の開閉グループ（PBI-52 防御系 / PBI-54 武器系）: PC 幅（MOBILE_PANEL.maxWidth より広い）では、グループごとに層列の左へもう 1 列（先頭が開閉ボタン）。
-   * 並びは右から 層列 → 武器系 → 武器固有（PBI-18a）→ 防御系。スマホ幅（390px）は 1 列のまま、層列の最後の層の後に同じ順（武器系 → 防御系）で開閉ボタン + 層を並べる。
+   * 並びは右から 層列 → 武器系 → 武器固有（PBI-18a）→ 防御系 → レーザー（PBI-27c）。スマホ幅（390px）は 1 列のまま、層列の最後の層の後に同じ順で開閉ボタン + 層を並べる。
    * 既定は閉じる（画面右上の敵・タップ攻撃の領域を空け、960x540 で右の層列を画面内に収める）。option / panel は smoke が参照する data 属性
    */
   layerGroups: [
@@ -1597,13 +1597,19 @@ export const LAYER_PANEL = {
     /** PBI-18a: 武器系が 13 件で 960x540 の列に収まらないので、鞭・魔法の固有の層を別の列へ（並びは 層列 → 武器系 → 武器固有 → 防御系） */
     {
       option: 'weaponExtraGroup', panel: 'layersWeaponExtra',
-      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact', 'laserSweep', 'laserImpact', 'laserPulse', 'laserScorch'] as readonly string[],
+      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
     {
       option: 'defenseGroup', panel: 'layersDefense',
       layers: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx'] as readonly string[],
       labels: { open: '防御系 ▲', closed: '防御系 ▼' }, defaultOpen: false,
+    },
+    /** PBI-27c: 武器固有が 14 件で 960x540 の列に収まらないので、レーザーの層を別の列へ（既存の列の位置を変えないよう最後） */
+    {
+      option: 'laserGroup', panel: 'layersLaser',
+      layers: ['laserSweep', 'laserImpact', 'laserPulse', 'laserScorch'] as readonly string[],
+      labels: { open: 'レーザー ▲', closed: 'レーザー ▼' }, defaultOpen: false,
     },
   ],
 };
