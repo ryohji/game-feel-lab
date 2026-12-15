@@ -5,13 +5,15 @@
 // 踏み切り・着地は onJump / onLand（engine/events.ts）で知らせる（10a2 の着地スカッシュ・10b の煙が乗る）。
 // - jumpBuffer: 空中で押したジャンプを JUMP.bufferTime だけ覚え、着地した tick に踏み切る（PBI-10a2）。その tick は足が地面に着いた姿のまま、次の tick から上がる
 //   （着地の次の tick にぴったり押した時と同じ軌道）。着地前に離していたら 1 tick の短押しと同じ高さ。
-// 空中では攻撃・防御の入力を捨てる（filter）。空中攻撃は PBI-19、コヨーテは PBI-10a3。
+// - jumpStep: 練習用の段差（PBI-10a3。jumpStep.ts）。上がり下がりは update、横の押し戻しと縁から落ち始める判定は、その tick の移動を全部済ませた後の settle で行う。
+// 空中では攻撃・防御の入力を捨てる（filter）。空中攻撃は PBI-19。
 import * as THREE from 'three';
 import { JUMP as J, LOOP, MOBILE_PANEL, PLAYER } from '../tuning';
 import { layers } from '../engine/layers';
 import { events } from '../engine/events';
 import type { InputState } from '../engine/input';
 import { toTicks } from './defense';
+import { JumpStep } from './jumpStep';
 import type { Player } from './player';
 
 export class Jump {
@@ -21,6 +23,8 @@ export class Jump {
   lands = 0;
   peak = 0;
   airTicks = 0;
+  /** 跳ばずに縁から落ちた回数（smoke 用。その時の airTicks は落ち始めからの tick） */
+  falls = 0;
   /** 上向きの速さ (m/s) と、踏み切り時に決めた重力 (m/s²) */
   private vy = 0;
   private gravity = 0;
@@ -35,8 +39,15 @@ export class Jump {
   private tapped = false;
   /** 足元の影（空中だけ出す。着地点の目安） */
   private readonly shadow: THREE.Mesh;
+  /** 練習用の段差（層 jumpStep）と、前の tick の終わりの位置 */
+  private readonly step: JumpStep;
+  private lastX: number;
+  private lastZ: number;
 
   constructor(scene: THREE.Scene, private player: Player) {
+    this.step = new JumpStep(scene);
+    this.lastX = player.position.x;
+    this.lastZ = player.position.z;
     const s = J.shadow;
     this.shadow = new THREE.Mesh(
       new THREE.CircleGeometry(PLAYER.radius * s.radiusScale, s.segments),
@@ -76,7 +87,8 @@ export class Jump {
     if (this.airTicks === 0) this.tapped ||= this.fromBuffer && !s.jumpHeld;
     else if ((!s.jumpHeld || this.tapped) && this.vy > 0) this.released = true;
     // 等加速度の式どおりに進める（step の刻みで最高点・滞空がずれない）。離した後は、頂点が step の途中に来たらそこから普通の重力
-    let y = this.height;
+    const from = this.height;
+    let y = from;
     let t = dt;
     if (this.released && this.vy > 0 && layers.isOn('jumpVariable')) {
       const rise = Math.min(dt, this.vy / this.releaseGravity);
@@ -87,14 +99,38 @@ export class Jump {
     y = y + this.vy * t - (this.gravity * t * t) / 2;
     this.vy -= this.gravity * t;
     this.airTicks++;
-    if (this.vy < 0 && y <= J.landEpsilon) {
+    const ground = this.step.ground(this.player.position.x, this.player.position.z, from);
+    if (this.vy < 0 && y <= ground + J.landEpsilon) {
       const b = this.buffered;
-      this.land();
+      this.land(ground);
       if (b) this.takeOff(b);
       return;
     }
     this.player.position.y = y;
     this.peak = Math.max(this.peak, y);
+  }
+
+  /** この tick の移動（歩き・回避・踏み込み・突撃・被弾）を全部済ませた後に 1 回: 段差の側面から押し戻し、足元に地面がなければ落ち始める（層 jumpStep） */
+  settle(): void {
+    const p = this.player.position;
+    this.step.pushOut(p, this.lastX, this.lastZ);
+    this.lastX = p.x;
+    this.lastZ = p.z;
+    if (!this.airborne && p.y > this.step.ground(p.x, p.z, p.y)) this.fall();
+  }
+
+  /** 縁から落ち始める（次の tick から、踏み切りと同じ重力で下がる） */
+  private fall(): void {
+    const t = Math.max(J.airTime, LOOP.fixedDt);
+    this.vy = 0;
+    this.gravity = (8 * J.height) / (t * t);
+    this.airborne = true;
+    this.released = false;
+    this.fromBuffer = false;
+    this.tapped = false;
+    this.peak = this.height;
+    this.airTicks = 0;
+    this.falls++;
   }
 
   /** 空中の押しを覚える・古くする。攻撃・被弾・防御中（!canStart）は覚えず、覚えていた分も消す */
@@ -130,9 +166,10 @@ export class Jump {
     events.emit('jump', { entityId: this.player.id, speed: this.vy });
   }
 
-  private land(): void {
+  private land(ground: number): void {
     const speed = -this.vy;
     this.reset();
+    this.player.position.y = ground;
     this.lands++;
     events.emit('land', { entityId: this.player.id, speed });
   }
@@ -143,8 +180,9 @@ export class Jump {
     if (!this.airborne) return;
     const s = J.shadow;
     const p = this.player.position;
-    const k = Math.min(1, p.y / s.fadeHeight);
-    this.shadow.position.set(p.x, s.y, p.z);
+    const ground = this.step.ground(p.x, p.z, p.y);
+    const k = Math.min(1, (p.y - ground) / s.fadeHeight);
+    this.shadow.position.set(p.x, ground + s.y, p.z);
     this.shadow.scale.setScalar(1 - k * (1 - s.minScale));
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = s.opacity * (1 - k * (1 - s.minOpacity));
   }

@@ -1211,6 +1211,8 @@ export const LAYERS = [
   { id: 'jumpVariable', label: '可変ジャンプ', defaultOn: false },
   /** ジャンプの先行入力（PBI-10a2。JUMP.bufferTime）: 着地の少し前に押したジャンプを覚えておき、着地した tick に跳ぶ。層 jump も ON の時だけ効く。OFF = 空中の押しは捨てる */
   { id: 'jumpBuffer', label: 'ジャンプ 先行入力', defaultOn: false },
+  /** ジャンプの練習用の段差（PBI-10a3。JUMP_STEP）: 敵の輪の奥に台を 1 つ出す。上からは乗れ、横は壁。敵と弾は無視する。層 jump が OFF なら壁だけ。OFF = 表示も当たりもなし */
+  { id: 'jumpStep', label: 'ジャンプ 段差', defaultOn: false },
 ] as const;
 
 /**
@@ -1683,10 +1685,10 @@ export const LAYER_PANEL = {
       layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
-    /** PBI-10a1: ジャンプの層もここ（列は増やさない。PBI-10a2 で jumpBuffer を追加） */
+    /** PBI-10a1: ジャンプの層もここ（列は増やさない。PBI-10a2 で jumpBuffer、PBI-10a3 で jumpStep を追加。12 件で一杯） */
     {
       option: 'defenseGroup', panel: 'layersDefense',
-      layers: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx', 'jump', 'jumpVariable', 'jumpBuffer'] as readonly string[],
+      layers: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx', 'jump', 'jumpVariable', 'jumpBuffer', 'jumpStep'] as readonly string[],
       labels: { open: '防御・移動 ▲', closed: '防御・移動 ▼' }, defaultOpen: false,
     },
     /** PBI-27c: 武器固有が 14 件で 960x540 の列に収まらないので、レーザーの層を別の列へ（既存の列の位置を変えないよう最後）。PBI-66: 爆発の 4 層もここに集める */
@@ -2143,6 +2145,22 @@ export const JUMP = {
 };
 
 /**
+ * 練習用の段差（PBI-10a3。層 jumpStep）。height は短押し（JUMP.shortHeight 0.5m）では届かず、長押しなら乗れる高さ。
+ * 位置は敵の初期配置（中心から 1.6〜3.8m）の外。depth は、壁ぎわから既定のジャンプで前へ押したままでも越えずに乗れる長さ（0.6m より上にいる 0.42s × 5m/s = 2.1m より長い）。
+ * 足元の中心が天面の上にある間だけ支える。横の壁はカプセルの下端の丸みに合わせる（src/game/jumpStep.ts）。
+ */
+export const JUMP_STEP = {
+  height: 0.6,
+  /** 天面の中心 (x, z) と大きさ (m) */
+  x: 0,
+  z: -6,
+  width: 3.2,
+  depth: 2.8,
+  color: 0x4d7c6f,
+  edgeColor: 0xa7f3d0,
+};
+
+/**
  * 気持ちよく躱す（PBI-42。層 justEvade。層 defense の回避に乗せる）。嘘はすべてここ:
  * - 無敵は回避の見た目（DEFENSE.evadeTime）より invulnExtra 秒長い（tick 整数に切り上げ）。
  * - ジャスト判定の窓は広め: 回避を始めた時、届く距離（attackReach + reachMargin）にいる敵の攻撃判定が出るまで window 秒以内、
@@ -2569,7 +2587,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'momentumKnockback', label: '結びつき ノックバック係数', target: MOMENTUM, key: 'knockbackCoef', min: 0, max: 2, step: 0.05 },
   { id: 'jumpHeight', label: 'ジャンプ 高さ(m)', target: JUMP, key: 'height', min: 0.2, max: 4, step: 0.05 },
   { id: 'jumpAirTime', label: 'ジャンプ 滞空(s)', target: JUMP, key: 'airTime', min: 0.2, max: 1.5, step: 0.05 },
-  { id: 'jumpShort', label: 'ジャンプ 短押しの高さ(m)', target: JUMP, key: 'shortHeight', min: 0.1, max: 4, step: 0.05 },
+  { id: 'jumpShort', label: 'ジャンプ 短押しの高さ(m)', target: JUMP, key: 'shortHeight', min: 0.2, max: 4, step: 0.05 },
   { id: 'jumpBufferTime', label: 'ジャンプ 先行猶予(s)', target: JUMP, key: 'bufferTime', min: 0, max: 0.3, step: 0.01 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];

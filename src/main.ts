@@ -412,6 +412,7 @@ const loop = startLoop({
       const s = defense.capture(jump.filter(stunFilter(input.poll())));
       player.update(dt, s);
       jump.update(dt, s, canJump() && !pendingAttack); // 移動と同じく停止中も進める
+      jump.settle();
       pendingAttack ||= s.attackPressed;
       if (s.attackPressed) pendingTarget = s.attackTarget;
       return;
@@ -444,6 +445,7 @@ const loop = startLoop({
     shockwave.updateSim(dt);
     reaction.updateSim(dt);
     hurt.updateSim(dt);
+    jump.settle(); // PBI-10a3: プレイヤーの移動を全部済ませた後に 1 回だけ（段差の押し戻し・縁からの落下）
     ai.update(dt);
     justEvade.updateSim();
     guardBounce.updateSim(dt);
