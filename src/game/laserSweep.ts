@@ -45,6 +45,8 @@ export class LaserSweep {
   angle = 0;
   /** 今（または直前）の照射の経過（秒） */
   elapsed = 0;
+  /** ビームの見た目の太さの倍率（PBI-27c の脈動の差し込み口。判定の太さは変えない） */
+  private widthScale = 1;
   private firing = false;
   private recoveryLeft = 0;
   /** 敵ごとの次に当たれる時刻（照射の経過秒） */
@@ -70,6 +72,17 @@ export class LaserSweep {
   /** 照射中か */
   get isFiring(): boolean {
     return this.firing;
+  }
+
+  /** ビームの見た目の太さ（m。照射していなければ 0） */
+  get beamWidth(): number {
+    return this.beam.visible ? this.beam.scale.y : 0;
+  }
+
+  /** 見た目の太さの倍率を変える（1 = 判定と同じ太さ） */
+  setWidthScale(s: number): void {
+    this.widthScale = s;
+    this.beam.scale.set(L.range, L.width * s, L.width * s);
   }
 
   /** 1 回の当たりのダメージ（倍率なし） */
@@ -167,7 +180,7 @@ export class LaserSweep {
     const p = this.player.position;
     this.beam.position.set(p.x + Math.cos(this.angle) * d, L.height, p.z - Math.sin(this.angle) * d);
     this.beam.rotation.y = this.angle;
-    this.beam.scale.set(L.range, L.width, L.width);
+    this.setWidthScale(this.widthScale);
     this.beam.visible = true;
   }
 

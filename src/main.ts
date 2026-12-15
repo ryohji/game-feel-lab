@@ -248,8 +248,8 @@ Object.assign(window, { __magicFx: magicFx });
 const bowFx = new BowFx(scene, camera, bow, player, shake, (steps) => hitStop.add(steps),
   (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed * reaction.knockbackScale(player.id), maxDist));
 Object.assign(window, { __bowFx: bowFx });
-// レーザーの手応え（PBI-27b。層 laserImpact）: 当たりごとの小ヒットストップ（1 照射で上限あり）と火花
-const laserFx = new LaserFx(scene, laser, (steps) => hitStop.add(steps));
+// レーザーの手応え（PBI-27b。層 laserImpact）: 当たりごとの小ヒットストップ（1 照射で上限あり）と火花。見た目（PBI-27c。層 laserPulse / laserScorch）: 太さの脈動と地面の焦げ跡
+const laserFx = new LaserFx(scene, laser, player.position, (steps) => hitStop.add(steps));
 Object.assign(window, { __laserFx: laserFx });
 // --- 層4: カメラアングル（前半）ヒット時の微ズーム（cameraAngle 層が ON のときだけ） ---
 const zoom = new CameraZoom(camera);

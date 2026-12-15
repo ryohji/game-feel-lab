@@ -585,7 +585,7 @@ export const LASER_SWEEP = {
   turnSpeedDeg: 100,
   /** 同じ敵に続けて当たる間隔（秒） */
   hitInterval: 0.25,
-  /** ビームの太さ（m。見た目と判定で共通。判定は敵の体の半径 ENEMIES.radius を足す） */
+  /** ビームの太さ（m。見た目と判定で共通（見た目だけ層 laserPulse で脈打つ）。判定は敵の体の半径 ENEMIES.radius を足す） */
   width: 0.3,
   /** ビームの長さ（m。根元から。層 OFF の弾の届く距離も同じ） */
   range: 9,
@@ -607,15 +607,17 @@ export const LASER_SWEEP = {
   color: 0x67e8f9,
   /** 切替時に適用する調整値（TUNING_SLIDERS の id → 値）。なし（手応えは層 laserImpact の LASER_FX） */
   layerDefaults: {} as Record<string, number>,
-  /** レーザーを持っている時の層の既定: 薙ぎ払い（laserSweep）と当たりの手応え（laserImpact。PBI-27b）は既定 ON */
-  layerOn: { laserSweep: true, laserImpact: true } as Partial<Record<LayerId, boolean>>,
+  /** レーザーを持っている時の層の既定: 薙ぎ払い（laserSweep）と当たりの手応え（laserImpact。PBI-27b）・見た目の 2 層（laserPulse / laserScorch。PBI-27c）は既定 ON */
+  layerOn: { laserSweep: true, laserImpact: true, laserPulse: true, laserScorch: true } as Partial<Record<LayerId, boolean>>,
 };
 
 /**
- * レーザーの手応え（PBI-27b。game/laserFx.ts）。OFF = 27a の素の挙動（当たりの数・間隔・薙ぎの角度は変わらない）。値は仮値。
+ * レーザーの手応え（PBI-27b）と見た目（PBI-27c。game/laserFx.ts）。OFF = 27a の素の挙動（当たりの数・間隔・薙ぎの角度は変わらない）。値は仮値。
  * - 層 laserImpact（当たりの手応え）: ビームが敵に当たるたびに hitStopSteps step 止め（1 回の照射で maxStopPerBeam step まで）、当たった点に sparkCount 個の火花（sparkColor）。
  *   止めの上限に達した後も火花は出る。
- * スライダー（URL も同じ id）: laserImpactStep / laserImpactMax
+ * - 層 laserPulse（太さの脈動）: 照射中のビームの見た目の太さを 1 ± amount 倍の間で 1 秒に frequency 回脈打たせる。判定の太さ（LASER_SWEEP.width）は変えない。
+ * - 層 laserScorch（地面の焦げ跡）: ビームの先か根元が gap m 動くごとに真下の地面へ跡を 1 本残す。hotColor から coolTime 秒で color に冷め、最後の fadeTime 秒で薄れて life 秒で消える。
+ * スライダー（URL も同じ id）: laserImpactStep / laserImpactMax / laserPulseAmount / laserPulseFreq / laserScorchLife / laserScorchOpacity
  */
 export const LASER_FX = {
   impact: {
@@ -623,6 +625,26 @@ export const LASER_FX = {
     maxStopPerBeam: 10,
     sparkCount: 6,
     sparkColor: 0xcffafe,
+  },
+  pulse: {
+    amount: 0.4,
+    frequency: 7,
+  },
+  scorch: {
+    /** 跡の数の上限（超えたら古い順に消す。起動時に確保） */
+    max: 64,
+    /** 跡の間隔（m）・幅（m。両脇へ透ける）・両端の透ける長さ（m）・地面からの高さ（m） */
+    gap: 0.4,
+    width: 0.45,
+    endFade: 1.2,
+    y: 0.02,
+    /** 消えるまで・最後の薄れ・冷めるまで（秒） */
+    life: 2,
+    fadeTime: 1.2,
+    coolTime: 0.2,
+    opacity: 0.75,
+    hotColor: 0xfb923c,
+    color: 0x0c0a09,
   },
 };
 
@@ -1103,6 +1125,9 @@ export const LAYERS = [
   { id: 'laserSweep', label: 'レーザー 薙ぎ払い', defaultOn: false },
   /** レーザーの当たりの手応え（PBI-27b。LASER_FX.impact）: 当たりごとに小ヒットストップ（1 照射で上限あり）と火花。レーザーだけ。レーザーに切り替えると ON。OFF = 27a */
   { id: 'laserImpact', label: 'レーザー 当たりの手応え', defaultOn: false },
+  /** レーザーの見た目（PBI-27c。LASER_FX.pulse / scorch）: 照射中の太さの脈動（判定は変えない）・地面の焦げ跡。レーザーだけ。レーザーに切り替えると ON。OFF = 27a */
+  { id: 'laserPulse', label: 'レーザー 太さの脈動', defaultOn: false },
+  { id: 'laserScorch', label: 'レーザー 地面の焦げ跡', defaultOn: false },
 ] as const;
 
 /**
@@ -1572,7 +1597,7 @@ export const LAYER_PANEL = {
     /** PBI-18a: 武器系が 13 件で 960x540 の列に収まらないので、鞭・魔法の固有の層を別の列へ（並びは 層列 → 武器系 → 武器固有 → 防御系） */
     {
       option: 'weaponExtraGroup', panel: 'layersWeaponExtra',
-      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact', 'laserSweep', 'laserImpact'] as readonly string[],
+      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact', 'laserSweep', 'laserImpact', 'laserPulse', 'laserScorch'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
     {
@@ -2295,6 +2320,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'laserWidth', label: 'レーザー 太さ(m)', target: LASER_SWEEP, key: 'width', min: 0.1, max: 2, step: 0.05 },
   { id: 'laserImpactStep', label: 'レーザー 当たりの止め(step/回)', target: LASER_FX.impact, key: 'hitStopSteps', min: 0, max: 8, step: 1 },
   { id: 'laserImpactMax', label: 'レーザー 止めの上限(step/照射)', target: LASER_FX.impact, key: 'maxStopPerBeam', min: 0, max: 30, step: 1 },
+  { id: 'laserPulseAmount', label: 'レーザー 太さの脈動の幅(倍)', target: LASER_FX.pulse, key: 'amount', min: 0, max: 0.9, step: 0.05 },
+  { id: 'laserPulseFreq', label: 'レーザー 太さの脈動の速さ(回/s)', target: LASER_FX.pulse, key: 'frequency', min: 1, max: 20, step: 1 },
+  { id: 'laserScorchLife', label: 'レーザー 焦げ跡が消えるまで(s)', target: LASER_FX.scorch, key: 'life', min: 0.2, max: 8, step: 0.1 },
+  { id: 'laserScorchOpacity', label: 'レーザー 焦げ跡の濃さ', target: LASER_FX.scorch, key: 'opacity', min: 0, max: 1, step: 0.05 },
   { id: 'hammerSlamTrailWidth', label: 'ハンマー 叩きつけの軌跡の幅(m)', target: HAMMER_SLAM_FX, key: 'trailWidth', min: 0.1, max: 1.5, step: 0.05 },
   { id: 'hammerSlamTrailExtend', label: 'ハンマー 叩きつけの軌跡の外への伸び(m)', target: HAMMER_SLAM_FX, key: 'trailOuterExtend', min: 0, max: 1, step: 0.05 },
   { id: 'hammerSlamTrailShift', label: 'ハンマー 叩きつけの軌跡の横ずらし(m)', target: HAMMER_SLAM_FX, key: 'trailSideShift', min: -1.5, max: 1.5, step: 0.05 },
