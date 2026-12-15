@@ -3294,12 +3294,12 @@ try {
     const { wp } = await weaponPage(true);
     const run = async (q, holdTicks) => {
       await wp.goto(`${pathToFileURL(html).href}?softAim=0&hitReaction=1${q}`);
-      await wp.evaluate(() => {
+      await wp.evaluate((sword) => {
         if (window.__ai.enabled) window.__ai.toggle();
         const p = window.__player.position;
         window.__player.facing = 0;
         // 番号順と距離順が重ならないように並べる（enemy-2 = 直撃）
-        const at = window.__gfl.weapon === 'sword' ? { 2: [1.4, 0], 3: [1.4, 1.5] } : { 0: [4, -2.5], 1: [4, 3.6], 2: [4, 0], 3: [4, 1.5] }; // 剣は届く距離に置く
+        const at = sword ? { 2: [1.4, 0], 3: [1.4, 1.5] } : { 0: [4, -2.5], 1: [4, 3.6], 2: [4, 0], 3: [4, 1.5] }; // 剣は届く距離に置く（__gfl.weapon は最初の tick まで剣のままなので URL で決める）
         window.__enemies.forEach((e, i) => { const [x, z] = at[i] ?? [40 + i * 5, 40]; e.root.position.set(p.x + x, e.root.position.y, p.z + z); });
         const g = window.__gfl; const c = window.__combat;
         const log = { hits: [], bad: [], sig: [], t0: g.tick };
@@ -3318,7 +3318,7 @@ try {
           log.sig.push(`${g.hits}:${window.__enemies.map((e) => e.root.position.toArray().map((v) => v.toFixed(4)).join()).join('|')}`);
           return true;
         });
-      });
+      }, q.includes('weapon=sword'));
       await wp.keyboard.down('Space');
       await wp.waitTicks(holdTicks);
       await wp.keyboard.up('Space');
