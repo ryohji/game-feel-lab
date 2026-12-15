@@ -370,7 +370,7 @@ try {
   });
   // PBI-41a: 層 playerHurt。?enemyAI=1 だけ（OFF）は S016 と同じ（発光だけ・動かない）。ON で被弾 tick・のけぞり・操作不能・無敵・HP を出力
   T(async () => {
-    const hp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const hp = tickify(await browser.newPage({ viewport: { width: 960, height: 540 } })); // PBI-63: tick 送り（被弾ページの読む tick が実時間のフレームで動いていた）
     hp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(hurt): ${m.text()}`); });
     hp.on('pageerror', (e) => errors.push(`pageerror(hurt): ${e.message}`));
     const pos = () => hp.evaluate(() => ({ x: window.__player.position.x, z: window.__player.position.z }));
@@ -388,7 +388,7 @@ try {
     if (!offHit) errors.push('PBI-41a playerHurt OFF で敵の攻撃が届かない（S016 と違う）');
     if (off.hurtCount !== 0 || off.hurtPushed !== 0 || off.hurtLean !== 0 || off.hpShown || Math.hypot(p1.x - p0.x, p1.z - p0.z) > 1e-9) errors.push(`PBI-41a playerHurt OFF なのに被弾リアクションが出た ${JSON.stringify({ off: { c: off.hurtCount, p: off.hurtPushed, l: off.hurtLean, hp: off.hpShown }, p0, p1 })}`);
     // ON: 被弾 tick を記録し、のけぞり（押し出し + 傾き）・操作不能（Space で振れない）・HP 減少
-    await hp.goto(`${pathToFileURL(html).href}?enemyAI=1&playerHurt=1&fixedClock=1`); // PBI-52: 固定クロック（1 フレーム = 1 tick）で tick ごとの値を決定的に
+    await hp.goto(`${pathToFileURL(html).href}?enemyAI=1&playerHurt=1&fixedClock=1&smokeHold=1`); // PBI-52: 固定クロック（1 フレーム = 1 tick）で tick ごとの値を決定的に
     await hp.waitForFunction(() => window.__gfl.hurtCount > 0, null, { timeout: 6000, polling: 'raf' }).catch(() => {});
     const h1 = await hp.evaluate(() => ({ ...window.__gfl, threat: window.__ai.threats().find((t) => t.phase === 'attack') ?? null, hpText: document.querySelector('[data-ui="hp"]').textContent }));
     const q0 = await pos();
@@ -637,7 +637,7 @@ try {
     await dp.close();
     // 390px（スマホ）: 右下の防御ボタンが親指で届く位置。タップ = 回避、押し続け = ガード
     const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-    const mp = await mctx.newPage();
+    const mp = tickify(await mctx.newPage()); // PBI-63: tick 送り
     mp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(defense390): ${m.text()}`); });
     mp.on('pageerror', (e) => errors.push(`pageerror(defense390): ${e.message}`));
     await mp.goto(`${pathToFileURL(html).href}?defense=1&${q}`);
@@ -663,7 +663,6 @@ try {
     // PBI-49 (3)(4): 防御ボタンの操作説明・押し続けの満ち表示、enemyAI ON で HP 表示が他の UI と重ならない
     // PBI-55a: ?fixedClock=1 で最初の被弾 tick に止めてから読む（並列実行でも HP 表示が同じ tick の値になる）
     // PBI-55c: ここから tick 送り（smokeHold）。並列の負荷で満ち表示の数 tick を取りこぼしたため、時間は同期フレームでだけ進める
-    tickify(mp);
     await mp.goto(`${pathToFileURL(html).href}?defense=1&enemyAI=1&playerHurt=1&fixedClock=1&smokeHold=1&${q}`);
     await mp.waitForFunction(() => !!window.__smokeTicks && !!window.__gfl, null, { timeout: 5000 });
     const hurtAt = await mp.evaluate(() => new Promise((res) => {
@@ -842,7 +841,7 @@ try {
   });
   // PBI-44: 層 guardBounce。予兆中の敵へ向きを off 度ずらしてガード → ON（有効角内）は被弾せず敵が大きく押される、OFF（41b のみ）は被弾
   T(async () => {
-    const gp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const gp = tickify(await browser.newPage({ viewport: { width: 960, height: 540 } })); // PBI-63: tick 送り（旧: 実時間で、弾き・被弾の tick と押しの距離が揺れ得た）
     gp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(guardBounce): ${m.text()}`); });
     gp.on('pageerror', (e) => errors.push(`pageerror(guardBounce): ${e.message}`));
     const run = (off) => gp.evaluate((off) => new Promise((res) => {
@@ -1565,7 +1564,7 @@ try {
   // 発音要求数・火花数・表示中の火花・閃光を測る（tick 固定）。ON = 各 1 回・火花 = GUARD_FX の数、OFF = 0（受けの結果は同じ）。
   // 弾きは同 tick の ON/OFF スクショ 2 枚。実被弾: ジャスト回避のスロー中に敵の攻撃が実際に当たる → ヒットストップ中はスロー時計停止
   T(async () => {
-    const fp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const fp = tickify(await browser.newPage({ viewport: { width: 960, height: 540 } })); // PBI-63: tick 送り（旧: 実時間で、予兆を拾う tick が揺れ得た）
     fp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(guardFx): ${m.text()}`); });
     fp.on('pageerror', (e) => errors.push(`pageerror(guardFx): ${e.message}`));
     const FXT = 2;
@@ -1855,7 +1854,7 @@ try {
       await wp.waitForTimeout(300);
       const trSword = await wp.evaluate(() => window.__gfl.trailOuter);
       // PBI-52 (2): 壁時計の待ち（450ms）ではなく、振り始め（予備動作 greatswordWindup の後）から TRAIL_TICKS tick で止めて測る（固定クロック）
-      await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&hitFeedback=1&fixedClock=1`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&hitFeedback=1&fixedClock=1&smokeHold=1`);
       const TRAIL_TICKS = 24;
       const tr = await wp.evaluate((n) => new Promise((res) => {
         const g = window.__gfl; const t0 = performance.now();
@@ -4028,7 +4027,7 @@ try {
   // PBI-32: コンボ猶予はゲーム時間（ヒットストップ中は減らさない）。実時間に切り替えると同じ条件で途切れる（OFF で S007 の挙動）。
   // PC 960x540 で層列を展開しても下端がはみ出さない（列だけスクロール、調整値ボタンは画面内）
   T(async () => {
-    const hp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const hp = tickify(await browser.newPage({ viewport: { width: 960, height: 540 } })); // PBI-63: tick 送り（旧: 実時間の rAF でコンボの最大を拾っていた）
     hp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(hitstop-combo): ${m.text()}`); });
     hp.on('pageerror', (e) => errors.push(`pageerror(hitstop-combo): ${e.message}`));
     await hp.goto(pathToFileURL(html).href);
@@ -4078,7 +4077,7 @@ try {
       const set = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = String(v); i.dispatchEvent(new Event('input')); };
       set('hitStopFirst', 12); set('hitStopMax', 20); set('comboGrace', 0.2);
       window.__layers.set('hitFeedback', true); window.__layers.set('uiCombo', true);
-      window.__peak = 0; const f = () => { window.__peak = Math.max(window.__peak, window.__gfl.combo); requestAnimationFrame(f); }; f();
+      window.__peak = 0; window.__smokeEach(() => { window.__peak = Math.max(window.__peak, window.__gfl.combo); });
     });
     const swingPeak = async () => {
       await hp.evaluate(() => { window.__peak = 0; });
@@ -4182,10 +4181,12 @@ try {
     await up2.close();
     // PBI-07c（S013 QA）: 縦長スライダー 3 本（画角・寄りの収める半径・寄りの距離下限）も URL 往復し、390px 縦で効く
     const pq = 'cameraAngle=1&cameraView=close&viewPortraitFov=80&viewPortraitCloseFit=3.2&viewPortraitCloseDist=7';
-    const up3 = await browser.newPage({ viewport: { width: 390, height: 700 } });
+    const up3 = tickify(await browser.newPage({ viewport: { width: 390, height: 700 } })); // PBI-63: tick 送り（PBI-62 と同じ）
     up3.on('pageerror', (e) => errors.push(`pageerror(view portrait url): ${e.message}`));
     await up3.goto(`${pathToFileURL(html).href}?${pq}`);
+    await up3.waitTicks(2); // PBI-55c と同じ: 開いた直後は目標が未計算で差が小さく見える
     await up3.waitForFunction(() => window.__cameraView.settle < 0.005, null, { timeout: 3000, polling: 'raf' }).catch(() => {});
+    await up3.waitForTimeout(500); // 差が 0.005 を切った後の残りも詰めて、整定後の値を読む（旧: fov 79.98）
     const pr = await up3.evaluate(() => ({ mode: window.__cameraView.mode, portrait: window.__cameraView.portrait, q: window.__urlState.query(), v: ['viewPortraitFov', 'viewPortraitCloseFit', 'viewPortraitCloseDist'].map((k) => window.__tuning.get(k)), fov: Number(window.__cameraView.camera.fov.toFixed(2)), dist: Number(window.__cameraView.distance.toFixed(2)) }));
     if (pr.mode !== 'close' || !pr.portrait || sorted(pr.q) !== sorted(pq) || pr.v.join() !== '80,3.2,7' || Math.abs(pr.fov - 80) > 0.5 || !(pr.dist >= 7)) errors.push(`縦長スライダーの URL 往復が合わない ${JSON.stringify(pr)}`);
     console.log(`smoke: view portrait url ${JSON.stringify(pr)}`);
@@ -4270,7 +4271,7 @@ try {
   // PBI-39c: 間合い詰め（層 lunge）。狙った敵が間合いの外なら踏み込んで当てる。槍=踏み込んで当たる、ハンマー=詰めない、OFF=39b と同じ（その場で振る）
   T(async () => {
     const lungeRun = async (weapon, on, dist) => {
-      const tp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+      const tp = tickify(await browser.newPage({ viewport: { width: 960, height: 540 } })); // PBI-63: tick 送り
       tp.on('pageerror', (e) => errors.push(`pageerror(lunge): ${e.message}`));
       await tp.goto(`${pathToFileURL(html).href}?weapon=${weapon}&lunge=${on ? 1 : 0}`);
       await tp.waitForTimeout(800);
@@ -4317,7 +4318,7 @@ try {
   T(async () => {
     // place: [{deg, dist}] を敵 0.. に置き（数学平面の角度）、残りは後ろ（180°）の遠くへ。shots: [{facingDeg, waitMs}] の順に Space で攻撃
     const aimRun = async (q, place, shots) => {
-      const tp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+      const tp = tickify(await browser.newPage({ viewport: { width: 960, height: 540 } })); // PBI-63: tick 送り
       tp.on('pageerror', (e) => errors.push(`pageerror(softAim): ${e.message}`));
       await tp.goto(`${pathToFileURL(html).href}?${q}`);
       await tp.waitForTimeout(600);
@@ -4468,7 +4469,7 @@ try {
   // スマホ幅・タッチ: 調整値パネルを閉じた状態/開いた状態で、右下タップで攻撃が出る（パネルがタップを吸わない）
   T(async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
-  const mp = await ctx.newPage();
+  const mp = tickify(await ctx.newPage()); // PBI-63: tick 送り
   mp.on('pageerror', (e) => errors.push(`pageerror(mobile): ${e.message}`));
   await mp.goto(pathToFileURL(html).href);
   await mp.waitForTimeout(1000);
@@ -4492,7 +4493,7 @@ try {
   const query = 'hitFeedback=1&cameraShake=1&enemyAI=1&sparks=0&hitStopMode=keepMove&knockbackSpeed=12&aiTelegraphTime=1.5&bogus=3&hitStopFirst=abc&hitReaction=maybe&stagger=xyz';
   // PBI-14d: スマホ（390px）でも突きの帯が見える（伸び切ったら軌跡を止めて撮る）
   {
-    const sp2 = await ctx.newPage();
+    const sp2 = tickify(await ctx.newPage()); // PBI-63: tick 送り
     sp2.on('pageerror', (e) => errors.push(`pageerror(spear-mobile): ${e.message}`));
     await sp2.goto(`${pathToFileURL(html).href}?weapon=spear&hitFeedback=1`);
     await sp2.waitForFunction(() => window.__gfl?.weapon === 'spear', null, { timeout: 3000 }).catch(() => {});
@@ -4507,8 +4508,7 @@ try {
       if (!es.length) return null;
       const t = es.reduce((a, b) => (-b.dz / b.d > -a.dz / a.d ? b : a));
       window.__player.facing = Math.atan2(-t.dz, t.dx);
-      const f = () => { if (window.__gfl.trailReach > L * 0.9) window.__gfl.freezeFx = true; else requestAnimationFrame(f); };
-      f();
+      window.__smokeEach(() => { if (window.__gfl.trailReach > L * 0.9) { window.__gfl.freezeFx = true; return false; } });
       return { id: t.id, d: t.d, up: -t.dz / t.d, hits: window.__gfl.hits };
     });
     if (!mt) errors.push('スマホの突き: 槍の届く範囲に敵がいない');
