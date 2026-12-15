@@ -508,6 +508,22 @@ export const MAGIC_RAPID = {
   layerOn: { magicCharge: true, magicMotes: true, magicRecoil: true, magicImpact: true } as Partial<Record<LayerId, boolean>>,
 };
 
+/**
+ * 爆発の範囲攻撃（PBI-28a1。game/blast.ts。層 blast）: 魔法・弓の弾が敵に着弾した点で炸裂し、radius m 以内の敵全員へ同時に当たる（直撃した敵も含めて 1 体 1 ヒット）。
+ * ダメージ = 弾 1 発のダメージ × power × 減衰。減衰 = edgeRatio + (1 − edgeRatio) × (1 − 距離 / radius) ^ curve（中心 1 → 端 edgeRatio、半径外 0）。距離は敵の中心までの水平距離。
+ * 層 OFF = 直撃の 1 体だけ。敵に当たらず射程で消えた弾は炸裂しない。スライダー blastRadius / blastPower / blastEdge / blastCurve（URL も同じ id）
+ */
+export const BLAST = {
+  /** 爆風の届く半径（m） */
+  radius: 3,
+  /** 中心のダメージ（弾 1 発のダメージの何倍か） */
+  power: 6,
+  /** 半径の端でのダメージの割合（中心 = 1） */
+  edgeRatio: 0.2,
+  /** 減衰の曲げ（1 = 直線、大きいほど中心から急に落ちる） */
+  curve: 1,
+};
+
 /** 弓（PBI-26a）の見た目（仮の棒。層 bowStage ON の間は BOW_FX.stage の弓の形に替わる） */
 export const BOW = {
   color: 0x8b5a2b,
@@ -1121,6 +1137,8 @@ export const LAYERS = [
   { id: 'bowRecoil', label: '弓 発射反動', defaultOn: false },
   /** 弓の着弾の手応え（PBI-26b。BOW_FX.impact）: 遠くへ当てるほど大きいヒットストップ・ノックバック・揺れ・火花と輪。弓だけ。OFF = 26a */
   { id: 'bowImpact', label: '弓 着弾の手応え', defaultOn: false },
+  /** 爆発の範囲攻撃（PBI-28a1。BLAST）: 魔法・弓の弾の着弾点で炸裂し、半径内の敵全員へ距離で減衰したダメージ。魔法・弓だけ。既定は OFF（どの武器でも）。OFF = 直撃の 1 体だけ */
+  { id: 'blast', label: '魔法・弓 爆発', defaultOn: false },
   /** レーザーの薙ぎ払い（PBI-27a。LASER_SWEEP）: 押し続けで照射し、向きを変えるとビームが遅れて薙ぐ。レーザーだけ。全体の既定は OFF、レーザーに切り替えると ON。OFF = 単発の直線弾 */
   { id: 'laserSweep', label: 'レーザー 薙ぎ払い', defaultOn: false },
   /** レーザーの当たりの手応え（PBI-27b。LASER_FX.impact）: 当たりごとに小ヒットストップ（1 照射で上限あり）と火花。レーザーだけ。レーザーに切り替えると ON。OFF = 27a */
@@ -1597,7 +1615,7 @@ export const LAYER_PANEL = {
     /** PBI-18a: 武器系が 13 件で 960x540 の列に収まらないので、鞭・魔法の固有の層を別の列へ（並びは 層列 → 武器系 → 武器固有 → 防御系） */
     {
       option: 'weaponExtraGroup', panel: 'layersWeaponExtra',
-      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact'] as readonly string[],
+      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact', 'blast'] as readonly string[],
       labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
     },
     {
@@ -2316,6 +2334,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'bowMinSpeed', label: '弓 矢の速さ(溜め0,m/s)', target: BOW_SHOT, key: 'minSpeed', min: 4, max: 60, step: 1 },
   { id: 'bowMaxSpeed', label: '弓 矢の速さ(溜め切り,m/s)', target: BOW_SHOT, key: 'maxSpeed', min: 4, max: 60, step: 1 },
   { id: 'bowDamageMul', label: '弓 ダメージ倍率', target: BOW_SHOT, key: 'damageMul', min: 0.5, max: 5, step: 0.1 },
+  { id: 'blastRadius', label: '爆発 半径(m)', target: BLAST, key: 'radius', min: 1, max: 8, step: 0.1 },
+  { id: 'blastPower', label: '爆発 中心の威力(弾の倍)', target: BLAST, key: 'power', min: 1, max: 20, step: 0.5 },
+  { id: 'blastEdge', label: '爆発 端の威力(中心比)', target: BLAST, key: 'edgeRatio', min: 0, max: 1, step: 0.05 },
+  { id: 'blastCurve', label: '爆発 減衰の曲げ(1=直線)', target: BLAST, key: 'curve', min: 0.5, max: 4, step: 0.1 },
   { id: 'bowImpactStop', label: '弓 遠い着弾の止め(step)', target: BOW_FX.impact, key: 'stopFar', min: 0, max: 20, step: 1 },
   { id: 'bowImpactPush', label: '弓 遠い着弾の押し(倍)', target: BOW_FX.impact, key: 'pushFarMul', min: 0, max: 3, step: 0.05 },
   { id: 'bowRecoilDist', label: '弓 溜め切りの反動の押し戻し(m)', target: BOW_FX.recoil, key: 'distanceMax', min: 0, max: 1, step: 0.02 },

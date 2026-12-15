@@ -44,8 +44,8 @@ export interface ArrowImpact {
 const lerp = (a: number, b: number, r: number): number => a + (b - a) * r;
 
 export class BowShot {
-  /** 着弾（呼び出し側 = Combat がヒット数・hit イベントに数える）。damage は溜めで決まった 1 本のダメージ */
-  onArrowHit: (e: Enemy, damage: number) => void = () => {};
+  /** 着弾（呼び出し側 = Combat がヒット数・hit イベントに数える）。damage は溜めで決まった 1 本のダメージ、x・z は着弾点（PBI-28a1 の爆発の中心） */
+  onArrowHit: (e: Enemy, damage: number, x: number, z: number) => void = () => {};
   /** 溜めの割合の通知（武器の見た目） */
   onCharge: (r: number) => void = () => {};
   /** 放った通知（PBI-26b の反動用） */
@@ -163,7 +163,7 @@ export class BowShot {
       if (best) {
         this.remove(i);
         this.hits++;
-        this.onArrowHit(best, a.damage);
+        this.onArrowHit(best, a.damage, a.x + a.dx * bestT, a.z + a.dz * bestT);
         this.onImpact({ enemy: best, x: a.x + a.dx * bestT, y: B.height, z: a.z + a.dz * bestT, dx: a.dx, dz: a.dz, traveled: a.traveled + bestT });
         continue;
       }

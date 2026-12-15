@@ -40,6 +40,7 @@ import type { Player } from './player';
 import type { Enemy } from './enemies';
 import type { MagicRapid } from './magicRapid';
 import type { BowShot } from './bowShot';
+import type { Blast } from './blast';
 import type { LaserSweep } from './laserSweep';
 
 /** 振らずに撃つ武器（魔法連射 PBI-18a・弓 PBI-26a・レーザー PBI-27a）の共通の形 */
@@ -189,27 +190,36 @@ export class Combat {
   bow: BowShot | null = null;
   /** レーザー（PBI-27a）。attachLaser で渡す。なければレーザーの押下は無視 */
   laser: LaserSweep | null = null;
+  /** 爆発（PBI-28a1。層 blast）。attachBlast で渡す。なければ弾は直撃だけ */
+  blast: Blast | null = null;
 
   constructor(private player: Player, private enemies: Enemy[]) {}
 
   /** 魔法連射（PBI-18a）をつなぐ: 着弾をヒット数・hit イベントに、溜めを武器の玉の見た目に */
   attachMagic(m: MagicRapid): void {
     this.magic = m;
-    m.onBoltHit = (e) => {
-      this.startAngle = this.player.facing;
-      this.registerExternalHit(e, m.damage * this.damageScale(e.id));
-    };
+    m.onBoltHit = (e, x, z) => this.projectileHit(e, m.damage, x, z);
     m.onCharge = (r) => this.setChargeRatio(r);
   }
 
   /** 弓（PBI-26a）をつなぐ: 着弾をヒット数・hit イベントに（ダメージは溜めで決まった 1 本の値）、溜めを武器の見た目に */
   attachBow(b: BowShot): void {
     this.bow = b;
-    b.onArrowHit = (e, damage) => {
-      this.startAngle = this.player.facing;
-      this.registerExternalHit(e, damage * this.damageScale(e.id));
-    };
+    b.onArrowHit = (e, damage, x, z) => this.projectileHit(e, damage, x, z);
     b.onCharge = (r) => this.setChargeRatio(r);
+  }
+
+  /** 爆発（PBI-28a1）をつなぐ: 爆風が届いた敵ごとにヒット数・hit イベントに */
+  attachBlast(b: Blast): void {
+    this.blast = b;
+    b.onBlastHit = (e, damage) => this.registerExternalHit(e, damage * this.damageScale(e.id));
+  }
+
+  /** 魔法・弓の弾の着弾: 層 blast ON なら着弾点で炸裂（直撃した敵も爆風で数える）、OFF なら直撃の 1 体だけ */
+  private projectileHit(e: Enemy, damage: number, x: number, z: number): void {
+    this.startAngle = this.player.facing;
+    if (this.blast?.active) this.blast.explode(x, z, damage);
+    else this.registerExternalHit(e, damage * this.damageScale(e.id));
   }
 
   /** レーザー（PBI-27a）をつなぐ: 当たりをヒット数・hit イベントに（押す向きはビームの向き） */

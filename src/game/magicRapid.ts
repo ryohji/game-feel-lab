@@ -34,8 +34,8 @@ export interface BurstRecord {
 }
 
 export class MagicRapid {
-  /** 着弾（呼び出し側 = Combat がヒット数・hit イベントに数える） */
-  onBoltHit: (e: Enemy) => void = () => {};
+  /** 着弾（呼び出し側 = Combat がヒット数・hit イベントに数える）。x・z は着弾点（PBI-28a1 の爆発の中心） */
+  onBoltHit: (e: Enemy, x: number, z: number) => void = () => {};
   /** 溜めの割合の通知（武器の玉の見た目） */
   onCharge: (r: number) => void = () => {};
   /** 1 発撃った通知（PBI-18b の発射反動。見た目だけ） */
@@ -215,7 +215,7 @@ export class MagicRapid {
         this.onImpact(b.x + b.dx * bestT, M.height, b.z + b.dz * bestT);
         this.remove(i);
         this.hits++;
-        this.onBoltHit(best);
+        this.onBoltHit(best, b.x + b.dx * bestT, b.z + b.dz * bestT);
         continue;
       }
       b.x += b.dx * step;

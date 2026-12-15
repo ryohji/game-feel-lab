@@ -41,6 +41,7 @@ import { SpearChargeFx } from './game/spearChargeFx';
 import { GreatswordChargeFx } from './game/greatswordChargeFx';
 import { MagicRapid } from './game/magicRapid';
 import { BowShot } from './game/bowShot';
+import { Blast } from './game/blast';
 import { LaserSweep } from './game/laserSweep';
 import { MagicFx } from './game/magicFx';
 import { BowFx } from './game/bowFx';
@@ -101,6 +102,10 @@ Object.assign(window, { __magic: magic });
 const bow = new BowShot(scene, player, enemies);
 combat.attachBow(bow);
 Object.assign(window, { __bow: bow });
+// 爆発（PBI-28a1。層 blast）: 魔法・弓の弾の着弾点で炸裂し、半径内の敵全員へ距離で減衰したダメージを与える
+const blast = new Blast(enemies);
+combat.attachBlast(blast);
+Object.assign(window, { __blast: blast });
 // レーザー（PBI-27a。層 laserSweep）: 押し続けで照射し、向きを変えると薙ぐ。当たりは combat のヒット数・hit イベントに数える
 const laser = new LaserSweep(scene, player, enemies);
 combat.attachLaser(laser);
