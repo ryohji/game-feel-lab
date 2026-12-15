@@ -139,7 +139,8 @@ const lightDraw = async (p) => {
     if (q.get('fixedClock') !== '1' || q.get('smokeHold') !== '1') return;
     const raf = window.requestAnimationFrame.bind(window);
     let n = every;
-    window.requestAnimationFrame = (f) => { let i = 0; const g = (t) => (++i >= n ? f(t) : raf(g)); return raf(g); };
+    let first = true; // 読み込み後の最初の描画（カメラの行列が決まる）は遅らせない
+    window.requestAnimationFrame = (f) => { if (first) { first = false; return raf(f); } let i = 0; const g = (t) => (++i >= n ? f(t) : raf(g)); return raf(g); };
     // 描画を登録し直す分と描いた後の 1 フレームで、合わせて 3 フレーム待つ
     window.__smokeFullDraw = (on) => { n = on ? 1 : every; return on ? new Promise((res) => raf(() => raf(() => raf(res)))) : undefined; };
   }, LIGHT_DRAW_EVERY);
@@ -1286,6 +1287,7 @@ try {
       const place = [at(2, 0.4), at(3.5, -0.4), at(2.5, 2)];
       E.forEach((e, i) => { const q = place[i] ?? [P.x + 40 + i * 5, P.z + 40]; e.root.position.set(q[0], e.root.position.y, q[1]); });
       const lat0 = E.slice(0, 3).map((e) => (e.root.position.x - P.x) * nx + (e.root.position.z - P.z) * nz);
+      cam.updateMatrixWorld(); // PBI-65: 読み込み後の最初の描画より先に来ると行列が未更新で、押す点がずれる
       const v = new window.__player.position.constructor(tx, 0, tz).project(cam); const r = cv.getBoundingClientRect();
       const cx = r.left + ((v.x + 1) / 2) * r.width; const cy = r.top + ((1 - v.y) / 2) * r.height;
       const ptr = (type) => (type === 'pointerdown' ? cv : window).dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: kind === 'mouse' ? 'mouse' : 'touch', button: kind === 'mouse' ? 2 : 0, clientX: cx, clientY: cy, bubbles: true }));
@@ -1351,6 +1353,7 @@ try {
       const cv = document.querySelector('canvas'); const r = cv.getBoundingClientRect();
       const cx = r.left + r.width * 0.78; const cy = r.top + r.height * 0.3;
       const ptr = (type) => (type === 'pointerdown' ? cv : window).dispatchEvent(new PointerEvent(type, { pointerId: 9, pointerType: 'touch', button: 0, clientX: cx, clientY: cy, bubbles: true }));
+      cam.updateMatrixWorld(); // PBI-65: 同上
       const scr = (p) => { const v = p.clone().project(cam); return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)]; };
       let pressed = false; let released = false; let firedTick = -1; let lastTick = -1;
       const f = () => {
@@ -1416,6 +1419,7 @@ try {
       const place = [at(2, 0.4), at(3, -1.2), at(2.5, 2.5)];
       E.forEach((e, i) => { const q = place[i] ?? [P.x + 40 + i * 5, P.z + 40]; e.root.position.set(q[0], 0, q[1]); });
       const e0 = E.slice(0, 3).map((e) => ({ x: e.root.position.x, z: e.root.position.z }));
+      cam.updateMatrixWorld(); // PBI-65: 読み込み後の最初の描画より先に来ると行列が未更新で、押す点がずれる
       const v = new window.__player.position.constructor(tx, 0, tz).project(cam); const r = cv.getBoundingClientRect();
       const cx = r.left + ((v.x + 1) / 2) * r.width; const cy = r.top + ((1 - v.y) / 2) * r.height;
       const ptr = (type) => (type === 'pointerdown' ? cv : window).dispatchEvent(new PointerEvent(type, { pointerId: 9, pointerType: 'touch', button: 0, clientX: cx, clientY: cy, bubbles: true }));
@@ -1500,6 +1504,7 @@ try {
       // PBI-59 deep: 奥向き（画面の上へ）。押す点が画面の右半分に来るようプレイヤーを右へ、軌跡がラベルに隠れないよう手前へ寄せ、同じ距離だけ奥（-Z）を押す
       if (deep) { P.x += 0.8; P.z += 2; } else P.x -= 2;
       const tx = deep ? P.x : P.x + 2.8; const tz = deep ? P.z - Math.hypot(2.8, 0.6) : P.z - 0.6;
+      cam.updateMatrixWorld(); // PBI-65: 読み込み後の最初の描画より先に来ると行列が未更新で、押す点がずれる
       const v = new P.constructor(tx, 0, tz).project(cam); const cx = r.left + ((v.x + 1) / 2) * r.width; const cy = r.top + ((1 - v.y) / 2) * r.height;
       const len = Math.hypot(tx - P.x, tz - P.z);
       const dx = (tx - P.x) / len; const dz = (tz - P.z) / len; const nx = dz; const nz = -dx;
