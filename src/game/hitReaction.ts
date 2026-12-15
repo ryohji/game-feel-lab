@@ -41,6 +41,8 @@ export class HitReaction {
   knockbackOn = true;
   /** 攻撃側ごとのノックバック倍率の上乗せ（層 hitStreak。PBI-40b）。既定 1 */
   knockbackScale: (attackerId: string) => number = () => 1;
+  /** 鞭の拘束・固定（PBI-17b2）でその場に固定されている敵か。既定 = なし */
+  pinned: (enemyId: string) => boolean = () => false;
   flashOn = true;
   squashOn = true;
   staggerOn = true;
@@ -192,6 +194,8 @@ export class HitReaction {
     const decay = Math.exp(-KNOCKBACK.damping * dt);
     this.states.forEach((s) => {
       this.stepShape(s, dt);
+      // 鞭の拘束・固定（PBI-17b2。層 whipHold）中の敵はノックバックで動かさない
+      if (this.pinned(s.enemy.id)) { s.vx = 0; s.vz = 0; }
       if (s.vx === 0 && s.vz === 0) return;
       // 1 回のノックバックの総移動量を KNOCKBACK.maxDistance（× 溜めの倍率）で頭打ちにする（衝撃波は capDist）
       const step = Math.hypot(s.vx, s.vz) * dt;

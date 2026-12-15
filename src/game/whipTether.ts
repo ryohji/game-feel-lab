@@ -1,9 +1,10 @@
 // 鞭の絡む演出（PBI-17b3。層 whipVisual）: 手元から対象の敵まで張った線 + 敵に巻き付いた輪。
 // 対象は呼び出し側が渡す（今は引き寄せ中の敵 = combat.bindTarget。17b2 の拘束中の敵も同じく target に渡せば出る）。
 // 線の敵側の端は対象の足元の真上（x/z が一致）・一番下の輪の高さ。層 OFF・対象なしでは何も出さない。
-// 値はすべて tuning.ts の WHIP_TETHER / ENEMIES（毎回読む）。
+// PBI-17b2（層 whipHold）: 固定中（hold を渡す）は輪が脈打ち（残りわずかで速く）、固定が解けた瞬間に線が消えて輪が広がりながら消える（ほどける）。
+// 値はすべて tuning.ts の WHIP_TETHER / WHIP_HOLD / ENEMIES（毎回読む）。
 import * as THREE from 'three';
-import { ENEMIES, WHIP_TETHER as T } from '../tuning';
+import { ENEMIES, WHIP_HOLD as H, WHIP_TETHER as T } from '../tuning';
 import { layers } from '../engine/layers';
 
 const LAYER = 'whipVisual';
@@ -19,8 +20,15 @@ export class WhipTether {
   private readonly xAxis = new THREE.Vector3(1, 0, 0);
   private target: THREE.Object3D | null = null;
   private wrapAge = 0;
+  /** 直前のフレームで固定中だったか・ほどける演出の経過（秒。-1 = なし）と位置 */
+  private wasHeld = false;
+  private releaseAge = -1;
+  private readonly releasePos = new THREE.Vector3();
   /** いま線と輪を出しているか（smoke 用） */
   active = false;
+  /** 拘束中の輪の脈の倍率（1 = 脈なし）・ほどける演出中か（smoke 用） */
+  pulse = 1;
+  releasing = false;
 
   /** anchor = 手元のワールド座標を out に書く関数 */
   constructor(scene: THREE.Scene, private readonly anchor: (out: THREE.Vector3) => void) {
@@ -40,20 +48,37 @@ export class WhipTether {
   }
 
   /** 描画フレームごと（実時間 dt）。target = 絡め取っている敵の root（なければ null） */
-  update(dt: number, target: THREE.Object3D | null, freeze = false): void {
+  /** hold = 固定中なら残り(秒)・経過(秒)（PBI-17b2。層 whipHold OFF なら常に null） */
+  update(dt: number, target: THREE.Object3D | null, freeze = false, hold: { left: number; age: number } | null = null): void {
     const t = layers.isOn(LAYER) ? target : null;
+    const held = !!t && !!hold;
+    if (this.wasHeld && !t && this.target && layers.isOn(LAYER)) {
+      // 固定が解けた: 最後の位置で輪がほどける
+      this.releaseAge = 0;
+      this.releasePos.copy(this.target.position);
+    } else if (t || !layers.isOn(LAYER)) this.releaseAge = -1;
+    this.wasHeld = held;
     if (t !== this.target) this.wrapAge = 0;
     else if (!freeze) this.wrapAge += dt;
     this.target = t;
     this.active = !!t;
     this.line.visible = this.active;
     this.rings.forEach((r) => (r.visible = this.active));
-    if (!t) return;
+    this.pulse = 1;
     this.mat.color.setHex(T.color);
+    if (!t) {
+      this.updateRelease(dt, freeze);
+      return;
+    }
+    this.setFade(1);
+    if (hold) {
+      const hz = hold.left <= H.warnTime ? H.warnHz : H.pulseHz;
+      this.pulse = 1 - H.pulseAmount * (0.5 - 0.5 * Math.cos(2 * Math.PI * hz * hold.age));
+    }
     const tall = ENEMIES.radius * 2 + ENEMIES.length;
     const base = t.position.y + tall * T.ringHeightRatio;
     const grow = T.wrapIn > 0 ? Math.min(1, this.wrapAge / T.wrapIn) : 1;
-    const rr = ENEMIES.radius * T.ringRadiusMul * grow;
+    const rr = ENEMIES.radius * T.ringRadiusMul * grow * this.pulse;
     this.rings.forEach((r, i) => {
       r.position.set(t.position.x, base + tall * T.ringSpacingRatio * i, t.position.z);
       r.scale.setScalar(Math.max(rr, Number.EPSILON));
@@ -67,6 +92,37 @@ export class WhipTether {
     this.line.position.copy(this.mid);
     this.line.quaternion.setFromUnitVectors(this.xAxis, this.dir.divideScalar(len));
     this.line.scale.set(len, T.thickness, T.width);
+  }
+
+  /** 固定が解けた後: 輪を releaseScale 倍へ広げながら releaseTime 秒で消す（線は出さない） */
+  private updateRelease(dt: number, freeze: boolean): void {
+    this.releasing = this.releaseAge >= 0 && this.releaseAge < H.releaseTime;
+    if (!this.releasing) {
+      this.releaseAge = -1;
+      this.setFade(1);
+      return;
+    }
+    const k = this.releaseAge / Math.max(H.releaseTime, Number.EPSILON);
+    const tall = ENEMIES.radius * 2 + ENEMIES.length;
+    const base = this.releasePos.y + tall * T.ringHeightRatio;
+    const rr = ENEMIES.radius * T.ringRadiusMul * (1 + (H.releaseScale - 1) * k);
+    this.setFade(1 - k);
+    this.rings.forEach((r, i) => {
+      r.visible = true;
+      r.position.set(this.releasePos.x, base + tall * T.ringSpacingRatio * i, this.releasePos.z);
+      r.scale.setScalar(Math.max(rr, Number.EPSILON));
+    });
+    if (!freeze) this.releaseAge += dt;
+  }
+
+  /** 不透明度（1 = 不透明のまま。ほどける間だけ半透明にする） */
+  private setFade(a: number): void {
+    const tr = a < 1;
+    if (this.mat.transparent !== tr) {
+      this.mat.transparent = tr;
+      this.mat.needsUpdate = true;
+    }
+    this.mat.opacity = a;
   }
 
   /** smoke 用: 線の両端（ワールド座標。出ていなければ null） */

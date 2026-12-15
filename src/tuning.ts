@@ -442,7 +442,7 @@ export const WHIP_SWING = {
   /** 切替時に適用する調整値（PBI-17a2 の仮値）: 軽く速い鞭。ヒットストップは短く、シェイクは軽く、ノックバックは弱め（先端で弾く程度） */
   layerDefaults: { hitStopFirst: 2, hitStopMax: 3, shakeTrauma: 0.15, knockbackSpeed: 4 } as Record<string, number>,
   /** 鞭を持っている時の層の既定（PBI-16c と同じ仕組み）: しなりの見た目（PBI-17a2）は鞭では既定 ON。PBI-17b1: 短押し=払い/長押し=拘束（holdMoves）も既定 ON */
-  layerOn: { whipVisual: true, holdMoves: true } as Partial<Record<LayerId, boolean>>,
+  layerOn: { whipVisual: true, holdMoves: true, whipHold: true } as Partial<Record<LayerId, boolean>>,
 };
 
 /**
@@ -466,6 +466,25 @@ export const WHIP_BIND = {
   pullDistance: 3,
   pullDuration: 0.25,
   stopDistance: 1.2,
+};
+
+/**
+ * 鞭の拘束・固定（PBI-17b2。層 whipHold。鞭では既定 ON）: 拘束（WHIP_BIND）で絡め取った敵を、引き寄せの間と引き寄せが終わってから duration 秒、
+ * その場に固定する（敵 AI・ノックバックで動かない。攻撃の予兆・攻撃も止まる）。別の敵を拘束する・武器を替える・層 OFF で解放。OFF = S029/17b3（引き寄せのみ）。
+ * 伝え方（層 whipVisual の絡む線 WhipTether の上）: 拘束中は線を張ったまま輪が締め付けるように脈打ち、残り warnTime 秒で脈が速くなる。
+ * 解放の瞬間に線が消え、輪が releaseScale 倍へ広がりながら releaseTime 秒で消える（ほどける）。スライダー whipHoldTime（URL も同じ id）
+ */
+export const WHIP_HOLD = {
+  /** 拘束時間（秒。引き寄せが終わってから。0 = 引き寄せの間だけ） */
+  duration: 1.5,
+  /** 拘束中の輪の脈: 速さ（Hz）・縮む割合（輪の半径に対して）。残り warnTime 秒は warnHz */
+  pulseHz: 3,
+  pulseAmount: 0.15,
+  warnTime: 0.4,
+  warnHz: 10,
+  /** 解放: 輪が広がる倍率・消えるまでの秒数 */
+  releaseScale: 1.8,
+  releaseTime: 0.2,
 };
 
 /**
@@ -742,6 +761,8 @@ export const LAYERS = [
   { id: 'greatswordCharge', label: '大剣 突撃', defaultOn: false },
   /** 鞭のしなりの見た目（PBI-17a2）: 根元から先端へ節が遅れて追う曲線 + 先端の光と短い残像（WHIP_FX）。鞭だけ。全体の既定は OFF、鞭に切り替えると ON（WHIP_SWING.layerOn）。OFF = S028 の仮の見た目 */
   { id: 'whipVisual', label: '鞭 しなりの見た目', defaultOn: false },
+  /** 鞭の拘束・固定（PBI-17b2）: 拘束で絡め取った敵を引き寄せ後も WHIP_HOLD.duration 秒その場に固定（敵 AI・ノックバックで動かない）。拘束中は輪が脈打ち、解放で輪がほどける（whipVisual の線の上）。鞭だけ。全体の既定は OFF、鞭に切り替えると ON。OFF = S029/17b3 */
+  { id: 'whipHold', label: '鞭 拘束・固定', defaultOn: false },
 ] as const;
 
 /**
@@ -1205,7 +1226,7 @@ export const LAYER_PANEL = {
   layerGroups: [
     {
       option: 'weaponGroup', panel: 'layersWeapon',
-      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge', 'greatswordCharge', 'whipVisual'] as readonly string[],
+      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge', 'greatswordCharge', 'whipVisual', 'whipHold'] as readonly string[],
       labels: { open: '武器系 ▲', closed: '武器系 ▼' }, defaultOpen: false,
     },
     {
@@ -1871,6 +1892,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'whipLag', label: '鞭 しなりの遅れ(割合)', target: WHIP_SWING, key: 'lag', min: 0, max: 0.9, step: 0.05 },
   { id: 'whipDuration', label: '鞭 払いの時間(s)', target: WHIP_SWING, key: 'duration', min: 0.15, max: 1.5, step: 0.05 },
   { id: 'whipPullDistance', label: '鞭 引き寄せ距離(m)', target: WHIP_BIND, key: 'pullDistance', min: 0, max: 6, step: 0.1 },
+  { id: 'whipHoldTime', label: '鞭 拘束時間(s)', target: WHIP_HOLD, key: 'duration', min: 0, max: 5, step: 0.1 },
   { id: 'whipBindLength', label: '鞭 拘束の届く長さ(m)', target: WHIP_BIND, key: 'length', min: 2, max: 8, step: 0.1 },
   { id: 'whipTipGlow', label: '鞭 先端の光(不透明度)', target: WHIP_FX, key: 'tipAlpha', min: 0, max: 1, step: 0.05 },
   { id: 'whipTipSize', label: '鞭 先端の光の大きさ(m)', target: WHIP_FX, key: 'tipRadius', min: 0.05, max: 0.5, step: 0.01 },

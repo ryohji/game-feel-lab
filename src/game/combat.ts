@@ -31,7 +31,7 @@ import type { WeaponDef } from '../weapons';
 import type { AttackStep, HoldMoves } from '../weapons/types';
 import { events } from '../engine/events';
 import { layers } from '../engine/layers';
-import { LUNGE, MOMENTUM, PLAYER, SOFT_AIM, WHIP_SWING } from '../tuning';
+import { LUNGE, MOMENTUM, PLAYER, SOFT_AIM, WHIP_HOLD, WHIP_SWING } from '../tuning';
 import { angleDiff, chooseAimTarget, type AimScore } from './softAim';
 import type { ChainStepFeel } from '../weapons/types';
 import type { Player } from './player';
@@ -137,6 +137,17 @@ export class Combat {
   /** 拘束した回数と直前の拘束（smoke 用）: 敵・当てた時と今のプレイヤーからの距離(m)・引き寄せた距離(m) */
   binds = 0;
   lastBind: { id: string; before: number; after: number; pulled: number } | null = null;
+  /** 拘束・固定（PBI-17b2。層 whipHold）: 引き寄せ後に固定している敵・残り時間(秒)・経過(秒)・固定する位置・拘束した武器 */
+  private holdEnemy: Enemy | null = null;
+  private holdLeft = 0;
+  private holdAge = 0;
+  private holdX = 0;
+  private holdZ = 0;
+  private holdWeapon: WeaponDef | null = null;
+  /** 固定を始めた回数・解放した回数・直前の固定（smoke 用。seconds = 固定していたゲーム時間） */
+  holds = 0;
+  releases = 0;
+  lastHold: { id: string; seconds: number } | null = null;
 
   /** ゲーム時間（秒。直前に当てた敵の猶予用）・直前に当てた敵とその時刻 */
   private clock = 0;
@@ -189,6 +200,21 @@ export class Combat {
   /** 拘束（PBI-17b1）で引き寄せ中の敵（なければ null）。鞭の絡む線（PBI-17b3）の対象 */
   get bindTarget(): Enemy | null {
     return this.pullEnemy;
+  }
+
+  /** 拘束・固定（PBI-17b2）で引き寄せ後に固定している敵（なければ null） */
+  get heldTarget(): Enemy | null {
+    return this.holdEnemy;
+  }
+
+  /** 固定の残り時間（秒）と経過（秒）。固定していなければ null（絡む線の脈・smoke 用） */
+  get holdState(): { left: number; age: number } | null {
+    return this.holdEnemy ? { left: this.holdLeft, age: this.holdAge } : null;
+  }
+
+  /** その敵がその場に固定されているか（層 whipHold ON の時だけ。引き寄せ中も含む）。敵 AI・ノックバックが動かさない */
+  isPinned(id: string): boolean {
+    return layers.isOn('whipHold') && (this.pullEnemy?.id === id || this.holdEnemy?.id === id);
   }
 
   /** 突き（line）の振りの途中なら、判定の今の長さ（伸び込み）と幅。それ以外は null（軌跡用。14c） */
@@ -685,6 +711,7 @@ export class Combat {
     this.updateBackstep(dt);
     this.updateSurge(dt);
     this.updatePull(dt);
+    this.updateHold(dt);
     this.updateBodyTurn(dt);
     if (this.bufferLeft > 0) this.bufferLeft = Math.max(0, this.bufferLeft - dt);
     if (this.pressing) {
@@ -885,6 +912,7 @@ export class Combat {
   /** 拘束した敵の引き寄せを始める（前の引き寄せは打ち切る） */
   private startPull(e: Enemy, d: number, bind: NonNullable<AttackStep['bind']>): void {
     this.binds++;
+    this.release();
     this.pullEnemy = e;
     this.pullLeft = Math.max(0, bind.distance);
     this.pullSpeed = this.pullLeft / Math.max(bind.duration, Number.EPSILON);
@@ -910,7 +938,44 @@ export class Combat {
       this.lastBind.pulled += m;
       this.lastBind.after = d - m;
     }
-    if (m <= 0 || this.pullLeft <= Number.EPSILON) this.pullEnemy = null;
+    if (m <= 0 || this.pullLeft <= Number.EPSILON) {
+      this.pullEnemy = null;
+      if (layers.isOn('whipHold')) this.startHold(e);
+    }
+  }
+
+  /** 引き寄せが終わった敵をその場に固定する（PBI-17b2） */
+  private startHold(e: Enemy): void {
+    this.holds++;
+    this.holdEnemy = e;
+    this.holdLeft = Math.max(0, WHIP_HOLD.duration);
+    this.holdAge = 0;
+    this.holdX = e.root.position.x;
+    this.holdZ = e.root.position.z;
+    this.holdWeapon = this.weapon;
+  }
+
+  /** 固定を進める: 位置を保ち、時間切れ・層 OFF・武器の切替で解放 */
+  private updateHold(dt: number): void {
+    const e = this.holdEnemy;
+    if (!e) return;
+    if (!layers.isOn('whipHold') || currentWeapon() !== this.holdWeapon) { this.release(); return; }
+    e.root.position.x = this.holdX;
+    e.root.position.z = this.holdZ;
+    if (this.holdLeft <= 0) { this.release(); return; }
+    this.holdAge += dt;
+    this.holdLeft -= dt;
+  }
+
+  /** 固定を解く（固定していなければ何もしない） */
+  private release(): void {
+    if (!this.holdEnemy) return;
+    this.releases++;
+    this.lastHold = { id: this.holdEnemy.id, seconds: this.holdAge };
+    this.holdEnemy = null;
+    this.holdLeft = 0;
+    this.holdAge = 0;
+    this.holdWeapon = null;
   }
 
   /** 1 体に当てる（ヒット数・直前に当てた敵・hit イベント）。bind = 拘束のヒット（ノックバックしない） */

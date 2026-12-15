@@ -139,7 +139,7 @@ let tick = 0;
 let wasSwinging = false;
 let lastSwingCount = 0;
 const ai = new EnemyAI(enemies, () => player.position, {
-  isBusy: (id): boolean => reaction.isKnockedBack(id) || reaction.isStaggered(id) || guardBounce.isStunned(id) || parry.isStunned(id),
+  isBusy: (id): boolean => reaction.isKnockedBack(id) || reaction.isStaggered(id) || guardBounce.isStunned(id) || parry.isStunned(id) || combat.isPinned(id),
   onAttackHit: (enemy) => {
     playerHitFlash.trigger();
     // PBI-51: 実被弾のヒットストップ（層 guardFx。スローとの重なりは JUST_EVADE の規則 = ヒットストップ中はスロー時計停止）
@@ -189,6 +189,7 @@ combat.forceHit = (id) => parry.forceHit(id) || chargeCounter.forceHit(id);
 combat.rangeScale = () => chargeCounter.rangeScale() * hitStreak.rangeMul;
 combat.swingMotion = (weaponId, step) => hitStreak.finisherMotion(weaponId, step);
 reaction.knockbackScale = (id) => (id === player.id ? hitStreak.knockbackMul : 1);
+reaction.pinned = (id) => combat.isPinned(id); // PBI-17b2: 鞭の拘束・固定中はノックバックで動かさない（層 whipHold OFF なら常に false）
 trail.style = twinTrail.style = () => ({ widthMul: hitStreak.trailWidthMul, color: hitStreak.trailColor });
 combat.swingAim = () => chargeCounter.swingAim();
 onHit((h) => { if (h.attackerId === player.id) { debug.lastHitDamage = h.damage; debug.lastHitBase = combat.baseDamage; debug.lastHitTarget = h.targetId; } });
@@ -450,7 +451,7 @@ const loop = startLoop({
     if (!debug.freezeFx) sparks.update(realDt);
     debug.sparks = sparks.active;
     whipFx.update(realDt, debug.freezeFx); // 汎用の軌跡より先（同じフレームで active を決める）
-    whipTether.update(realDt, combat.bindTarget?.root ?? null, debug.freezeFx);
+    whipTether.update(realDt, (combat.bindTarget ?? combat.heldTarget)?.root ?? null, debug.freezeFx, combat.holdState);
     trail.update(realDt, debug.freezeFx);
     debug.trail = trail.active;
     twinTrail.update(realDt, debug.freezeFx);
