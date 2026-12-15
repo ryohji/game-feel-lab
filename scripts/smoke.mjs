@@ -3357,6 +3357,29 @@ try {
       if (!(!off10.layer && off10.ratio === 0 && off10.charge === 0 && off10.hits === 0 && off5.hits === 1)) errors.push(`PBI-26a 層 bowDraw OFF で溜めなしの即射にならない off10 ${fmt(off10)} off5 ${fmt(off5)}`);
       if (defQ !== 'weapon=bow') errors.push(`PBI-26a 既定 URL に触っていない値が出る q=${defQ}`);
       console.log(`smoke: PBI-26a bow full(70t)@10m ${fmt(full10)} | early(4t)@10m ${fmt(early10)} | early(4t)@5m ${fmt(early5)} | bowDraw=0 @10m ${fmt(off10)} @5m ${fmt(off5)} | default q="${defQ}"`);
+      // PBI-26c: スライダー（URL）。offRatio 0→0.5→1 で層 OFF の即射が 10m 先に届く。溜め時間・射程・矢の速さ・ダメージ倍率は 40 tick・15m と早離しで既定と比べる
+      const open = async (q) => {
+        await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1&weapon=bow${q}`);
+        await wp.waitForFunction(() => window.__gfl?.weapon === 'bow', null, { timeout: 3000 }).catch(() => {});
+        return new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
+      };
+      const offs = [];
+      for (const v of ['0', '0.5', '1']) {
+        const q = await open(`&bowDraw=0&bowOffRatio=${v}`);
+        if (q.get('bowOffRatio') !== (v === '0' ? null : v)) errors.push(`PBI-26c bowOffRatio=${v} が URL に往復しない q=${q}`);
+        offs.push(await run(10, 4));
+      }
+      const params = { bowDrawTime: '0.5', bowMinRange: '3', bowMaxRange: '20', bowMinSpeed: '10', bowMaxSpeed: '40', bowDamageMul: '2' };
+      await open('');
+      const base15 = await run(15, 40);
+      const sq = await open(`&${new URLSearchParams(params)}`);
+      const sl15 = await run(15, 40);
+      const sl5 = await run(5, 1);
+      if (![...offs, base15, sl15, sl5].every(ok)) errors.push(`PBI-26c 1 押し 1 本・着弾ごとに hits・hitStreak・HUD が一致しない ${JSON.stringify([...offs, base15, sl15, sl5])}`);
+      if (!offs.every((x, i) => !x.layer && x.ratio === i / 2 && x.hits === (i === 0 ? 0 : 1)) || JSON.stringify([offs[2].range, offs[2].speed, offs[2].dmg]) !== JSON.stringify([full10.range, full10.speed, full10.dmg])) errors.push(`PBI-26c offRatio 0→1 で即射が 10m 先に届かない ${offs.map(fmt).join(' | ')}`);
+      if (!(base15.hits === 0 && base15.ratio < 1 && sl15.ratio === 1 && sl15.range === 20 && sl15.speed === 40 && sl15.dmg === 6 && sl15.lastDmg === 6 && sl15.hits === 1 && sl5.range < early5.range && sl5.speed < early5.speed && sl5.hits === 0)) errors.push(`PBI-26c 溜め時間・射程・速さ・倍率のスライダーが効かない base ${fmt(base15)} | sl ${fmt(sl15)} | early ${fmt(sl5)}`);
+      if (!Object.entries(params).every(([k, v]) => sq.get(k) === v)) errors.push(`PBI-26c スライダーが URL に往復しない q=${sq}`);
+      console.log(`smoke: PBI-26c bow bowDraw=0 @10m offRatio=0 ${fmt(offs[0])} | 0.5 ${fmt(offs[1])} | 1 ${fmt(offs[2])} | 40t@15m default ${fmt(base15)} -> sliders ${fmt(sl15)} | 1t@5m sliders ${fmt(sl5)} | q="${sq}"`);
     } finally {
       await wp.close();
     }
@@ -3466,6 +3489,18 @@ try {
     if (!(noStage(off) && noRecoil(off) && noImpact(off) && off.shake === 0 && noStage(offS) && noRecoil(offR) && noImpact(offI))) errors.push(`PBI-26b OFF の層の見た目・止まりが残る off ${fmt(off)} | S ${fmt(offS)} | R ${fmt(offR)} | I ${fmt(offI)}`);
     if (noStage(offR) || noImpact(offS) || noRecoil(offI)) errors.push(`PBI-26b 1 層だけ OFF で他の層も消える S ${fmt(offS)} | R ${fmt(offR)} | I ${fmt(offI)}`);
     console.log(`smoke: PBI-26b bow 390px far(70t@9.5m) ${fmt(on)} flew=${on.flew}m | near(2t@3m) ${fmt(onNear)} flew=${onNear.flew}m | all OFF far ${fmt(off)} near ${fmt(offNear)} | bowStage=0 ${fmt(offS)} | bowRecoil=0 ${fmt(offR)} | bowImpact=0 ${fmt(offI)} -> screenshots/smoke-bow-390-draw-{start,mid,mid2,full}-on.png, -release-on.png, -impact-far-on.png, -impact-near-on-near.png, -draw-*-off.png, -impact-far-off.png`);
+    // PBI-26c: 遠い着弾・反動のスライダー（URL）。矢・hits・HUD は既定と一致。3 層 OFF ならスライダーを変えても OFF と一致
+    const fxSl = { bowImpactStop: '16', bowImpactPush: '1.5', bowRecoilDist: '0.8', bowRecoilKick: '0' };
+    const fxQ = `&${new URLSearchParams(fxSl)}`;
+    const sl = await run(fxQ);
+    const slNear = await run(fxQ, near);
+    const slOff = await run(fxQ + off3);
+    const slq = new URLSearchParams(sl.q);
+    if (!same(on, sl) || !same(onNear, slNear) || !(sl.stops > on.stops && sl.stopped === sl.stops && sl.pushed > on.pushed && sl.recoilPeak > on.recoilPeak)) errors.push(`PBI-26c 着弾・反動のスライダーが効かない/矢・hits・HUD が変わる sl ${fmt(sl)} | on ${fmt(on)}`);
+    if (slNear.stops !== onNear.stops || slNear.pushed !== onNear.pushed) errors.push(`PBI-26c 遠い着弾のスライダーで近い着弾が変わる sl ${fmt(slNear)} | on ${fmt(onNear)}`);
+    if (!same(slOff, off) || fmt(slOff) !== fmt(off)) errors.push(`PBI-26c スライダーを変えて 3 層 OFF で素と一致しない sl ${fmt(slOff)} | off ${fmt(off)}`);
+    if (!Object.entries(fxSl).every(([k, v]) => slq.get(k) === v)) errors.push(`PBI-26c 着弾・反動のスライダーが URL に往復しない q=${slq}`);
+    console.log(`smoke: PBI-26c bow fx sliders far stops ${on.stops}->${sl.stops} pushed ${on.pushed}->${sl.pushed}m recoil ${on.recoilPeak}->${sl.recoilPeak}m shake ${on.shake}->${sl.shake} | near stops ${onNear.stops}->${slNear.stops} pushed ${onNear.pushed}->${slNear.pushed}m | sliders+all OFF ${fmt(slOff)}`);
   });
   // PBI-18b: 魔法連射の見た目（層 magicMotes / magicRecoil / magicImpact。魔法では既定 ON）。390px・固定クロック。上向き 5m の敵 1 体へ
   // 溜め 40 tick（途中の段）と 90 tick（溜め切り）でスクショ、離して最初の着弾の次の tick で止めてスクショ（火花・小ヒットストップ）。

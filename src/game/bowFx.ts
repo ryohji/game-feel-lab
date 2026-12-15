@@ -114,7 +114,7 @@ export class BowFx {
     this.lastImpact = { dist: hit.traveled, k, steps };
     this.impactStops += steps;
     this.hitStop(steps);
-    this.push(hit.enemy.id, hit.dx, hit.dz, lerp(f.pushSpeedNear, f.pushSpeedFar, k), lerp(f.pushDistNear, f.pushDistFar, k));
+    this.push(hit.enemy.id, hit.dx, hit.dz, lerp(f.pushSpeedNear, f.pushSpeedFar * f.pushFarMul, k), lerp(f.pushDistNear, f.pushDistFar * f.pushFarMul, k));
     const kick = lerp(f.shakeKickNear, f.shakeKickFar, k);
     if (kick > 0) this.shake.kick(kick, f.shakeMax, f.shakeDecayPerSec);
     const n = Math.round(lerp(f.sparkNear, f.sparkFar, k));

@@ -623,6 +623,8 @@ export const BOW_FX = {
     pushSpeedFar: 28,
     pushDistNear: 1,
     pushDistFar: 2.5,
+    /** 遠い着弾の押しの倍率（PBI-26c）: pushSpeedFar と pushDistFar の両方に掛ける（片方だけだと減衰か上限で頭打ちになる） */
+    pushFarMul: 1,
     /** 揺れのトラウマ加算・上限・減衰（1/s） */
     shakeKickNear: 0,
     shakeKickFar: 0.6,
@@ -2216,7 +2218,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'bowMaxSpeed', label: '弓 矢の速さ(溜め切り,m/s)', target: BOW_SHOT, key: 'maxSpeed', min: 4, max: 60, step: 1 },
   { id: 'bowDamageMul', label: '弓 ダメージ倍率', target: BOW_SHOT, key: 'damageMul', min: 0.5, max: 5, step: 0.1 },
   { id: 'bowImpactStop', label: '弓 遠い着弾の止め(step)', target: BOW_FX.impact, key: 'stopFar', min: 0, max: 20, step: 1 },
-  { id: 'bowImpactPush', label: '弓 遠い着弾の押し(m)', target: BOW_FX.impact, key: 'pushDistFar', min: 0, max: 5, step: 0.1 },
+  { id: 'bowImpactPush', label: '弓 遠い着弾の押し(倍)', target: BOW_FX.impact, key: 'pushFarMul', min: 0, max: 3, step: 0.05 },
   { id: 'bowRecoilDist', label: '弓 溜め切りの反動の押し戻し(m)', target: BOW_FX.recoil, key: 'distanceMax', min: 0, max: 1, step: 0.02 },
   { id: 'bowRecoilKick', label: '弓 溜め切りの反動の揺れ(加算)', target: BOW_FX.recoil, key: 'shakeKickMax', min: 0, max: 1, step: 0.05 },
   { id: 'hammerSlamTrailWidth', label: 'ハンマー 叩きつけの軌跡の幅(m)', target: HAMMER_SLAM_FX, key: 'trailWidth', min: 0.1, max: 1.5, step: 0.05 },
