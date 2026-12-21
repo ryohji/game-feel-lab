@@ -1252,6 +1252,8 @@ export const LAYERS = [
   { id: 'jumpSlam', label: 'ジャンプ 叩きつけ', defaultOn: false },
   /** 叩きつけの止め（PBI-19b1。JUMP_SLAM_STOP）: 急降下の着地で敵に当たった時、叩き始めた高さ（着地面からの落差）に応じてヒットストップを足す。当たらない着地では足さない。層 jumpSlam も ON の時だけ意味がある。OFF = 19a2 の止め（ヒットの層の分）だけ */
   { id: 'jumpSlamStop', label: '叩きつけ 止め', defaultOn: false },
+  /** ゲームパッド振動（PBI-68b1。PAD_RUMBLE）: 接続中のパッドの vibrationActuator（dual-rumble）で、ヒット・ヒットストップ・叩きつけの着地を震わせる。読むだけでゲームの状態は変えない。非対応ブラウザ・未接続では呼ばない。OFF = 振動なし */
+  { id: 'padRumble', label: 'パッド 振動', defaultOn: false },
 ] as const;
 
 /**
@@ -1738,10 +1740,36 @@ export const LAYER_PANEL = {
     /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */
     {
       option: 'jumpGroup', panel: 'layersJump',
-      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpSlam', 'jumpSlamStop'] as readonly string[],
+      /** PBI-68b1: 入力のグループがないので、パッドの振動もこの列へ（7 → 8 件。ラベルは変えない） */
+      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpSlam', 'jumpSlamStop', 'padRumble'] as readonly string[],
       labels: { open: 'ジャンプ ▲', closed: 'ジャンプ ▼' }, defaultOpen: false,
     },
   ],
+};
+
+/**
+ * PBI-68b1 ゲームパッド振動（層 padRumble）。vibrationActuator.playEffect('dual-rumble', …) に渡す値の元。
+ * 渡す値 = 元の値 × 倍率（強さ = strengthScale、長さ = durationScale。強さは 1 で頭打ち）。倍率 0 なら呼ばない。
+ * 1 step に複数の出来事が重なったら成分ごとの最大を 1 回だけ渡す（次の step の頭で出す）。
+ */
+export const PAD_RUMBLE = {
+  /** 強さの倍率（スライダー rumbleStrength。0..2） */
+  strengthScale: 1,
+  /** 長さの倍率（スライダー rumbleLength。0..2） */
+  durationScale: 1,
+  /** 元の値（strong = 低い周波数の重いモーター、weak = 高い周波数の軽いモーター、0..1。durationMs はミリ秒）。倍率 2 で 1 を超えないように 0.5 以下 */
+  effects: {
+    /** ヒット: 軽く短い */
+    hit: { strong: 0.1, weak: 0.35, durationMs: 60 },
+    /** ヒットストップ（止まり始めた step）: 重く、止める step 数ぶん長い（durationMs は 1 step あたり） */
+    stop: { strong: 0.3, weak: 0.25, durationMs: 1000 / 60 },
+    /** ジャンプ叩きつけの着地: 一番重く長い */
+    land: { strong: 0.5, weak: 0.4, durationMs: 180 },
+  },
+  /** 渡す波形の種類（Gamepad API の GamepadHapticEffectType） */
+  effectType: 'dual-rumble' as const,
+  /** 記録しておく直近の呼び出し数（smoke 用） */
+  logMax: 32,
 };
 
 export const HUD = {
@@ -2674,6 +2702,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'slamRadius', label: '叩きつけ 当たりの半径(m)', target: JUMP_SLAM, key: 'radius', min: 0.5, max: 4, step: 0.1 },
   { id: 'slamStopPerMeter', label: '叩きつけ 止め(step/m)', target: JUMP_SLAM_STOP, key: 'stepsPerMeter', min: 0, max: 10, step: 0.5 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
+  { id: 'rumbleStrength', label: 'パッド振動 強さの倍率', target: PAD_RUMBLE, key: 'strengthScale', min: 0, max: 2, step: 0.05 },
+  { id: 'rumbleLength', label: 'パッド振動 長さの倍率', target: PAD_RUMBLE, key: 'durationScale', min: 0, max: 2, step: 0.05 },
 ];
 
 /** スライダー群の見た目 */

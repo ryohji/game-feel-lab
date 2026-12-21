@@ -79,6 +79,12 @@ export class PadInput {
     }
   }
 
+  /** 使っている Gamepad（未接続・API なしなら null。PBI-68b1 の振動用） */
+  current(): Gamepad | null {
+    if (this.index < 0) return null;
+    try { return (typeof navigator.getGamepads === 'function' ? navigator.getGamepads()[this.index] : null) ?? null; } catch { return null; }
+  }
+
   /** 切断: 押していたキーを離し、移動を 0 に */
   private drop(): void {
     for (const a of this.held) this.key(a, false);

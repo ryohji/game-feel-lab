@@ -5101,7 +5101,7 @@ try {
         over: Object.entries(avoid).filter(([, a]) => btns.some((r) => r.l < a.r && a.l < r.r && r.t < a.b && a.t < r.b)).map(([k]) => k), out: btns.some((r) => r.l < 0 || r.b > innerHeight),
       };
     });
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpSlam,jumpSlamStop' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpSlam,jumpSlamStop,padRumble' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
@@ -6144,6 +6144,114 @@ try {
     console.log(`smoke: PBI-68a パッド=キーボード ${eqLine} | 割当 ${swLine} | ${dcLine}`);
     console.log(`smoke: PBI-68a ${tableLine}`);
     console.log(`smoke: PBI-68a 接続表示 ${shots.join(' / ')} -> screenshots/smoke-gamepad-{960x540,390x844}.png (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
+  // PBI-68b1: パッド振動（tick 送り）。偽パッドの vibrationActuator.playEffect に渡した値を記録し、強さ・長さの倍率 5 点 x ヒット/止め/着地の表で
+  // 倍率に比例するか（強さ = 磁力、長さ = ms。2 つを逆順に動かして取り違えも見る）、倍率 0・非対応・未接続・層 OFF で呼ばないか、層 OFF で毎 tick 同じかを見る
+  T(async () => {
+    const t0 = Date.now();
+    const shots = [];
+    let tableLine = ''; let noLine = ''; let eqLine = '';
+    for (const [w, h] of [[960, 540], [390, 844]]) {
+      const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: w, height: h } })));
+      p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(padRumble): ${m.text()}`); });
+      p.on('pageerror', (e) => errors.push(`pageerror(padRumble): ${e.message}`));
+      await p.addInitScript(() => { window.__fakePads = []; navigator.getGamepads = () => window.__fakePads; window.__rumbleCalls = []; });
+      const open = (q) => p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0${q}`);
+      // pad: 'ok' = 記録する playEffect / 'bad' = playEffect なし / 'none' = vibrationActuator なし / null = 未接続。keys = [tick, 押す1/離す0, code]（その tick の step より前）
+      const run = (o) => p.evaluate((o) => new Promise((res) => {
+        const P = window.__player.position; const j = window.__jump; const g = window.__gfl;
+        for (const [k, v] of Object.entries(o.tune || {})) { const i = document.querySelector(`input[data-tuning="${k}"]`); i.value = v; i.dispatchEvent(new Event('input')); }
+        const mk = (a) => ({ id: 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: [...Array(17)].map(() => ({ pressed: false, value: 0 })),
+          ...(a === 'none' ? {} : { vibrationActuator: a === 'bad' ? { type: 'dual-rumble' } : { type: 'dual-rumble', playEffect: (t, prm) => { window.__rumbleCalls.push([t, { ...prm }]); return Promise.resolve('complete'); } } }) });
+        window.__fakePads = o.pad ? [mk(o.pad)] : [];
+        window.__rumbleCalls = [];
+        P.set(0, 0, 0); j.lastX = 0; j.lastZ = 0;
+        const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+        const R = window.__padRumble; const c0 = [R.calls, R.skipped, R.failures];
+        const trace = []; let n = 0;
+        const fire = (t) => (o.keys || []).forEach(([k, on, code]) => { if (k === t) key(on, code); });
+        const f = () => {
+          n++;
+          trace.push([g.tick, P.x.toFixed(4), P.y.toFixed(4), P.z.toFixed(4), g.hits, g.stoppedSteps, j.lands].join());
+          if (n === o.n) { res({ calls: window.__rumbleCalls, cnt: [R.calls - c0[0], R.skipped - c0[1], R.failures - c0[2]], trace: trace.join(';'), hits: g.hits }); return; }
+          fire(n + 1);
+          window.__smokeRaf(f);
+        };
+        fire(1);
+        window.__smokeRaf(f);
+      }), o);
+      const ATK = [[1, 1, 'Space'], [3, 0, 'Space']];
+      const SLAM = [[1, 1, 'KeyF'], [8, 0, 'KeyF'], [10, 1, 'Space'], [12, 0, 'Space']];
+      // 止めは振りの止めを 8 step にして、ヒット（60ms）より長くする。着地は当たりの半径を敵に届かない 0.5m に（着地だけ）
+      const kinds = [
+        ['ヒット', '&padRumble=1', ATK, 30, {}, [0.1, 0.35, 60]],
+        ['止め', '&padRumble=1&hitFeedback=1', ATK, 30, { hitStopFirst: 8, hitStopMax: 20 }, [0.3, 0.35, 8000 / 60]],
+        ['着地', '&padRumble=1&jump=1&jumpSlam=1', SLAM, 60, { slamRadius: 0.5 }, [0.5, 0.4, 180]],
+      ];
+      const close = (a, b) => Math.abs(a - b) < 1e-6;
+      if (w === 960) {
+        // 倍率 5 点: 強さ k、長さは逆順（取り違えを見分ける）
+        const pts = [[0.25, 2], [0.5, 1.5], [1, 1], [1.5, 0.5], [2, 0.25]];
+        const rows = [];
+        for (const [name, q, keys, n, tune, base] of kinds) {
+          const cells = [];
+          for (const [ks, kl] of pts) {
+            await open(q);
+            const r = await run({ n, keys, pad: 'ok', tune: { ...tune, rumbleStrength: ks, rumbleLength: kl } });
+            const c = r.calls[0];
+            const want = [Math.min(1, base[0] * ks), Math.min(1, base[1] * ks), base[2] * kl];
+            const got = c ? [c[1].strongMagnitude, c[1].weakMagnitude, c[1].duration] : [];
+            if (!c || c[0] !== 'dual-rumble' || c[1].startDelay !== 0 || !want.every((v, i) => close(v, got[i])) || r.cnt[2]) errors.push(`PBI-68b1 ${name} 強さx${ks} 長さx${kl} の値 ${JSON.stringify(got)}（計算 ${JSON.stringify(want)}）${JSON.stringify(r.cnt)}`);
+            cells.push(`${ks}/${kl}:${got.map((v, i) => (i < 2 ? v.toFixed(3) : v.toFixed(1))).join('/')}`);
+          }
+          rows.push(`${name} ${cells.join(' ')}`);
+        }
+        tableLine = `強さ/長さの倍率 → strong/weak/ms ${rows.join(' | ')}`;
+        // 呼ばない: 倍率 0（強さ・長さ）・playEffect なし・vibrationActuator なし・未接続・層 OFF。どれもコンソールエラー 0（errors に積まれる）
+        const no = [];
+        for (const [label, q, pad, tune] of [['強さ0', '&padRumble=1', 'ok', { rumbleStrength: 0, rumbleLength: 1 }], ['長さ0', '&padRumble=1', 'ok', { rumbleStrength: 1, rumbleLength: 0 }],
+          ['playEffectなし', '&padRumble=1', 'bad', {}], ['actuatorなし', '&padRumble=1', 'none', {}], ['未接続', '&padRumble=1', null, {}], ['層OFF', '', 'ok', {}]]) {
+          for (const [name, kq, keys, n, tune2] of kinds) {
+            await open(q + kq.replace('&padRumble=1', ''));
+            const r = await run({ n, keys, pad, tune: { ...tune2, ...tune } });
+            if (r.calls.length || r.cnt[0] || r.cnt[2] || (label === '層OFF') !== (r.cnt[1] === 0)) errors.push(`PBI-68b1 ${label} ${name} で呼んだ ${JSON.stringify({ calls: r.calls, cnt: r.cnt })}`);
+          }
+          no.push(label);
+        }
+        noLine = `呼ばない ${no.join('・')} x 3 種 = 0 回`;
+        // 層 OFF と ON（パッドあり）・未接続で毎 tick 同じ（位置・ヒット数・止めた step・着地数）
+        const eq = [];
+        for (const [name, q, keys, n, tune] of kinds) {
+          const tr = [];
+          for (const [lay, pad] of [['', null], ['', 'ok'], ['&padRumble=1', 'ok']]) {
+            await open(q.replace('&padRumble=1', '') + lay);
+            tr.push((await run({ n, keys, pad, tune })).trace);
+          }
+          if (tr[0] !== tr[1] || tr[0] !== tr[2]) errors.push(`PBI-68b1 ${name} 層 ON/OFF・パッド有無で tick ごとの値が違う`);
+          eq.push(`${name} ${n}t`);
+        }
+        eqLine = `毎 tick 一致（未接続OFF=接続OFF=接続ON）${eq.join(' ')}`;
+      }
+      // 各サイズ: 3 種を既定の倍率で 1 回ずつ + 層の列のスクショ（ジャンプの列にパッド振動）
+      const one = [];
+      for (const [name, q, keys, n, tune, base] of kinds) {
+        await open(q);
+        const r = await run({ n, keys, pad: 'ok', tune });
+        const c = r.calls[0]?.[1];
+        if (!c || !close(c.strongMagnitude, base[0]) || !close(c.duration, base[2])) errors.push(`PBI-68b1 ${w}x${h} ${name} ${JSON.stringify(r.calls[0])}`);
+        one.push(`${name}${r.calls.length}`);
+      }
+      await open('&padRumble=1&jump=1');
+      // 390x844 は層の列がボトムシートの中なので、パッド振動のボタンがあるかだけ見る。960x540 は列を開いて画面内か見る
+      const btn = await p.evaluate((pc) => { if (pc) document.querySelector('button[data-option="jumpGroup"]').click(); const b = pc ? [...document.querySelectorAll('[data-panel="layersJump"] button')].pop() : [...document.querySelectorAll('button')].find((x) => x.textContent.includes('パッド 振動')); const r = b.getBoundingClientRect(); return { t: b.textContent, out: pc && (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.width === 0) }; }, w === 960);
+      if (!btn.t.includes('振動') || btn.out) errors.push(`PBI-68b1 ${w}x${h} ジャンプの列のパッド振動ボタン ${JSON.stringify(btn)}`);
+      await p.screenshot({ path: resolve(root, `screenshots/smoke-pad-rumble-${w}x${h}.png`) });
+      shots.push(`${w}x${h} ${one.join(' ')}「${btn.t}」`);
+      await p.close();
+    }
+    console.log(`smoke: PBI-68b1 ${tableLine}`);
+    console.log(`smoke: PBI-68b1 ${noLine} | ${eqLine}`);
+    console.log(`smoke: PBI-68b1 ${shots.join(' / ')} -> screenshots/smoke-pad-rumble-{960x540,390x844}.png (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   await runTasks();
 } finally {

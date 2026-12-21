@@ -46,6 +46,11 @@ export class HitStop {
     if (steps > 0) this.remaining += Math.round(steps);
   }
 
+  /** 止める残りの step 数（読むだけ。PBI-68b1 の振動の長さ） */
+  get remainingSteps(): number {
+    return this.remaining;
+  }
+
   /** 止める step が残っているか（スローとの重なりの規則。PBI-50） */
   get active(): boolean {
     return this.remaining > 0;

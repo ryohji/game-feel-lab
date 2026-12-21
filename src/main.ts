@@ -3,6 +3,7 @@ import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMY_AI, WEAPON, 
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
 import { PadInput } from './engine/gamepad';
+import { PadRumble } from './game/padRumble';
 import { Player } from './game/player';
 import { spawnEnemies } from './game/enemies';
 import { Combat } from './game/combat';
@@ -401,10 +402,16 @@ const stunFilter = (s: InputState): InputState => (hurt.stunned ? { ...s, moveX:
 // PBI-68a: ゲームパッド（未接続なら何もしない）。step の頭で読み、ボタンはキーボードの同じキーとして出す
 const pad = new PadInput(input, app);
 Object.assign(window, { __pad: pad, __padTuning: GAMEPAD, __input: input }); // smoke: 偽パッドで不感帯を変えて確かめる
+// 層 padRumble（PBI-68b1）: ヒット・ヒットストップの始まり・叩きつけの着地でパッドを震わせる（読むだけ。未接続・非対応なら呼ばない）
+const rumble = new PadRumble(() => pad.current(), () => hitStop.remainingSteps);
+const slamLand = jump.onSlamLand;
+jump.onSlamLand = () => { slamLand(); rumble.request('land'); };
+Object.assign(window, { __padRumble: rumble });
 
 const loop = startLoop({
   update: (dt) => {
     pad.update();
+    rumble.update();
     // ヒットストップ中: 'all' はシミュレーション全体を止める（入力も溜めたまま次の step へ）。
     // 'keepMove' はプレイヤー移動だけ進め、攻撃（斬撃）と敵は止める。攻撃入力は停止明けまで保留する。
     // smoke 撮影用: pauseSwingTicks > 0 なら振り始めからその tick 数でシミュレーションを止める（描画は続く）。既定 0 = 止めない
