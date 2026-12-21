@@ -108,7 +108,7 @@ export class Jump {
       this.remember(s, canStart);
       if (!canStart) this.cancelSlam();
       else if (slamPressed && this.inSlamGrace) this.slamQueued = true;
-      else if (!this.slamming && (slamPressed || (this.slamQueued && this.vy <= 0))) this.startSlam();
+      else if (!this.slamming && ((this.slamQueued && this.vy <= 0) || (slamPressed && !this.waitsForPeak))) this.startSlam();
     }
     // 最短の押し = 1 tick（踏み切りの tick は必ず押している扱い）
     if (this.airTicks === 0) this.tapped ||= this.fromBuffer && !s.jumpHeld;
@@ -179,6 +179,11 @@ export class Jump {
   /** 今の攻撃を同時押しとみなすか: 先行入力で踏み切った直後でまだ足が地面、または踏み切りから猶予以内の上昇中（頂点を過ぎたら待つものがない） */
   private get inSlamGrace(): boolean {
     return this.airTicks === 0 || (!this.falling && this.vy > 0 && this.airTicks <= toTicks(JUMP_SLAM.grace));
+  }
+
+  /** 頂点を待っている急降下があるか。猶予がある時は、待つ間の再押しでその場で降りず頂点まで待つ（PBI-19a4）。猶予 0 は 19a1 と同じく再押しで降りる */
+  private get waitsForPeak(): boolean {
+    return this.slamQueued && toTicks(JUMP_SLAM.grace) > 0;
   }
 
   /** 急降下を始める。上昇中ならその場で上昇をやめる */

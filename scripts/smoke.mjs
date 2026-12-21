@@ -5263,6 +5263,17 @@ try {
     // 待つ間の連打・ヒットストップ中の同時押し（2 つの止め方）は 1 回だけ頂点から降りる。待つ間の被弾・武器切替・層 OFF で残らない
     const mash = await run({ hold: 50, grace: 0.08, atk: [1, 4] });
     if (mash.n !== '1,1,1,0' || brief(mash) !== '1.20m/21t') errors.push(`PBI-19a3 待つ間の連打の結果が違う ${JSON.stringify(mash)}`);
+    // PBI-19a4: 猶予内の押しで頂点を待つ間は、猶予の外の再押しでも降りず頂点まで待つ（1 回目 0〜4t × 2 回目 +1〜12t、長押し）。猶予 0 は 19a1 どおり再押しで降りる
+    const re = { bad: [], g0: [] };
+    for (let a = 0; a <= 4; a++) for (let d = 1; d <= 12; d++) {
+      const r = await run({ hold: 50, grace: 0.08, atk: [a, a + d] });
+      if (r.left || r.n !== '1,1,1,0' || brief(r) !== '1.20m/21t') re.bad.push(`${a}+${d} ${brief(r)}`);
+    }
+    const mash4 = await run({ hold: 50, grace: 0.08, atk: [0, 2, 4, 6] });
+    for (const d of [1, 6, 12]) re.g0.push(brief(await run({ hold: 50, grace: 0, atk: [0, d] })));
+    await p.evaluate(() => { const i = document.querySelector('input[data-tuning="slamGrace"]'); i.value = 0.08; i.dispatchEvent(new Event('input')); });
+    if (re.bad.length || mash4.n !== '1,1,1,0' || brief(mash4) !== '1.20m/21t') errors.push(`PBI-19a4 待つ間の再押しで降りる ${JSON.stringify({ bad: re.bad, mash4 })}`);
+    if (re.g0.some((b) => b === '1.20m/21t')) errors.push(`PBI-19a4 猶予 0 の再押しが 19a1 と違う ${re.g0.join(' ')}`);
     const stops = [];
     for (const mode of ['keepMove', 'all']) {
       const r = await run({ hold: 60, atk: [3], js: [3, `window.__hitStop.mode = '${mode}'; window.__hitStop.add(8)`] });
@@ -5282,7 +5293,7 @@ try {
     }
     if (fromUrl !== '0.15,0.15') errors.push(`PBI-19a3 URL の slamGrace が往復しない ${fromUrl}`);
     await p.close();
-    console.log(`smoke: PBI-19a3 同時押しの猶予（最高点/着地）${table.join(' | ')} | 連打 ${brief(mash)} | ヒットストップ中 ${stops.join(' ')} | 段差 0.9m ${step.join(' ')}`);
+    console.log(`smoke: PBI-19a3 同時押しの猶予（最高点/着地）${table.join(' | ')} | 連打 ${brief(mash)} | 19a4 再押し 0〜4t×+1〜12t ${60 - re.bad.length}/60 が 1.20m/21t 連打 0,2,4,6t ${brief(mash4)} 猶予 0 再押し +1/+6/+12t ${re.g0.join(' ')} | ヒットストップ中 ${stops.join(' ')} | 段差 0.9m ${step.join(' ')}`);
   });
   // PBI-19a2: 急降下で着地した tick に、足元の半径 slamRadius 内の敵へ 1 回ずつ当たる（高さの差は見ない）
   T(async () => {
