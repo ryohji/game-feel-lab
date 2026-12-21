@@ -2294,6 +2294,7 @@ try {
   });
   T(async () => {
     const { wp, W } = await weaponPage(true);
+    await lightDraw(wp); // PBI-65b: tick 送りの節なので描画だけ間引く（節 19・21 で各約 5s 短縮、数値行は不変）
     try {
       // PBI-14a: 槍は Q のサイクルに入る（剣 → 大剣 → 槍 → ハンマー）。突きは剣・大剣の半径の外の敵に届き、続けて入力で払いが出る
       await wp.goto(pathToFileURL(html).href);
@@ -2614,6 +2615,7 @@ try {
   });
   T(async () => {
     const { wp, W } = await weaponPage(true);
+    await lightDraw(wp); // PBI-65b: tick 送りの節なので描画だけ間引く（節 19・21 で各約 5s 短縮、数値行は不変）
     const q = await qRes;
     if (!q) return;
     const { w0, w1 } = q;
