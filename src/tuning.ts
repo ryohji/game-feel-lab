@@ -1254,6 +1254,8 @@ export const LAYERS = [
   { id: 'jumpSlamStop', label: '叩きつけ 止め', defaultOn: false },
   /** 叩きつけの沈み（PBI-19b3。JUMP_SLAM_SINK）: 急降下の着地でカメラを下へ沈ませ、減衰振動で戻す（ハンマーの衝撃波の沈み込みと同じ形。層 hammerShockwave とは別）。沈みの量は叩き始めた高さ（落差）に比例。当たる敵がいなくても沈む。見た目だけ。OFF = 沈まない */
   { id: 'jumpSlamSink', label: '叩きつけ 沈み', defaultOn: false },
+  /** 叩きつけの輪（PBI-19b2。JUMP_SLAM_RING）: 急降下の着地点（着地面の高さ）に輪を出し、当たりの半径 JUMP_SLAM.radius まで広げて消す（ハンマーの衝撃波の輪と同じ色・薄れ方。敵は押さない）。当たる敵がいなくても出る。見た目だけ。OFF = 輪を出さない */
+  { id: 'jumpSlamRing', label: '叩きつけ 輪', defaultOn: false },
   /** ゲームパッド振動（PBI-68b1。PAD_RUMBLE）: 接続中のパッドの vibrationActuator（dual-rumble）で、ヒット・ヒットストップ・叩きつけの着地を震わせる。読むだけでゲームの状態は変えない。非対応ブラウザ・未接続では呼ばない。OFF = 振動なし */
   { id: 'padRumble', label: 'パッド 振動', defaultOn: false },
   /** 草の揺れ（PBI-08a1。PROP_SWAY）: 敵の配置の周りにプリミティブの草むらを置き、振りの軌跡（武器の刃の線が tick 間に掃いた範囲）から届く距離以内の草が、振りの向きに倒れて戻る。当たり・空振りを問わない。見た目だけ（当たり・敵の動きは変えない）。OFF = 草を出さない */
@@ -1744,8 +1746,8 @@ export const LAYER_PANEL = {
     /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */
     {
       option: 'jumpGroup', panel: 'layersJump',
-      /** PBI-68b1: 入力のグループがないので、パッドの振動もこの列へ（7 → 8 件。ラベルは変えない）。PBI-19b3: 叩きつけの沈みを止めの次へ（9 件） */
-      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpSlam', 'jumpSlamStop', 'jumpSlamSink', 'padRumble'] as readonly string[],
+      /** PBI-68b1: 入力のグループがないので、パッドの振動もこの列へ（7 → 8 件。ラベルは変えない）。PBI-19b3: 叩きつけの沈みを止めの次へ（9 件）。PBI-19b2: 叩きつけの輪を沈みの次へ（10 件） */
+      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpSlam', 'jumpSlamStop', 'jumpSlamSink', 'jumpSlamRing', 'padRumble'] as readonly string[],
       labels: { open: 'ジャンプ ▲', closed: 'ジャンプ ▼' }, defaultOpen: false,
     },
     /** PBI-08a1: プロップ（場に置く物）の応答の層を、既存の列の位置を変えないよう最後の列へ */
@@ -2274,6 +2276,20 @@ export const JUMP_SLAM_SINK = {
   decay: 7,
   /** この時間 (s) を過ぎたら打ち切って基準へ戻す */
   duration: 0.6,
+};
+
+/**
+ * 叩きつけの輪（PBI-19b2。層 jumpSlamRing）: 急降下の着地（当たりの有無を問わない）で、着地点の着地面の高さ + lift (m) に輪を出す。
+ * 外径は startRatio × 半径から expandTime (s) で当たりの半径（JUMP_SLAM.radius。着地の時の値）まで広がり、そこで holdTime (s) かけて薄れて消える。
+ * 太さ width (m)。色・不透明度・分割数はハンマーの衝撃波の輪（SHOCKWAVE.ringColor / ringOpacity / ringSegments）と同じ。
+ * 時間はシミュレーション時間（ヒットストップ中は止まる。止まっている間も startRatio の大きさで見える）。半径は当たりのスライダー slamRadius に従う
+ */
+export const JUMP_SLAM_RING = {
+  startRatio: 0.35,
+  expandTime: 0.12,
+  holdTime: 0.2,
+  width: 0.3,
+  lift: 0.03,
 };
 
 /**

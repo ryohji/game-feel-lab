@@ -5103,7 +5103,7 @@ try {
         over: Object.entries(avoid).filter(([, a]) => btns.some((r) => r.l < a.r && a.l < r.r && r.t < a.b && a.t < r.b)).map(([k]) => k), out: btns.some((r) => r.l < 0 || r.b > innerHeight),
       };
     });
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpSlam,jumpSlamStop,jumpSlamSink,padRumble' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,padRumble' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
@@ -5508,6 +5508,99 @@ try {
     await hp.close();
     if (ham[0].tr !== ham[1].tr || !ham[0].hits || !(ham[0].lo < ham[0].y0 - 0.05)) errors.push(`PBI-19b3 ハンマーの振り・衝撃波の沈みが層 ON/OFF で違う ${JSON.stringify(ham.map((r) => [r.hits, r.lo, r.y0]))}`);
     console.log(`smoke: PBI-19b3 叩きつけの沈み（m/m 0.2。高さ: 目標/実測の最深）${table.join(' | ')} | ハンマー ON/OFF 毎 tick ${ham[0].tr === ham[1].tr ? '一致' : '差'}（当たり ${ham[0].hits} 衝撃波の沈み ${(ham[0].y0 - ham[0].lo).toFixed(3)}m）-> screenshots/smoke-jump-slam-sink-{on,off}-{960,390}.png`);
+  });
+  // PBI-19b2: 叩きつけの輪（層 jumpSlamRing）。同時押しで頂点から降り、当たりの半径（slamRadius）3 点で輪の外径の最大が ±0.05m。段差 0.9m の上では着地面の高さに出る。
+  // 当たる敵がいない着地でも出る・ON/OFF で当たり（tick・数・ダメージ）と着地点が同じ・OFF で出ない・ハンマー（衝撃波 ON）の当たりと敵の位置・輪の半径は毎 tick 同じ。
+  // 844x390 で全グループ全開の時、列のボタンとジャンプボタンの重なり（横 px）が 1.41px を超えない。ON/OFF のスクショ 960x540・390x844
+  T(async () => {
+    const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamRing): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(slamRing): ${e.message}`));
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpStep=1&jumpSlamRing=1`);
+    await p.waitTicks(1);
+    const fromUrl = await p.evaluate(() => [window.__layers.isOn('jumpSlamRing'), new URLSearchParams(window.__urlState.query()).get('jumpSlamRing')].join());
+    // at = 足元の位置、far = 敵を遠くへ、radius = slamRadius、shotAt = 着地から何 tick 後に止めて返すか（スクショ用）
+    const run = (o) => p.evaluate((o) => new Promise((res) => {
+      const P = window.__player.position; const j = window.__jump; const G = window.__gfl; const S = window.__slamRing; const E = window.__enemies.map((e) => e.root.position);
+      const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+      const tune = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = v; i.dispatchEvent(new Event('input')); };
+      window.__ringHome ??= E.map((e) => e.clone());
+      tune('jumpHeight', 1.2); tune('slamRadius', o.radius ?? 2.1);
+      for (const [k, v] of Object.entries({ hitFeedback: false, jumpSlamRing: true, ...o.on })) window.__layers.set(k, v);
+      P.set(...(o.at || [0, 0, 0])); j.lastX = P.x; j.lastZ = P.z;
+      E.forEach((e, i) => { if (o.far) e.set(50 + i, 0, 50); else if (o.at) e.set(P.x + (i < 2 ? 1 - 2 * i : 50 + i), 0, P.z + (i < 2 ? 1.2 : 50)); else e.copy(window.__ringHome[i]); });
+      const c = [j.lands, S.count]; let last = G.hits; let n = 0; let wide = 0; let seen = 0; const r = { land: 0, hits: [], at: '', ring: '' };
+      const fire = (m) => { if (m === 1) { key(1, 'KeyF'); key(1, 'Space'); } if (m === 3) key(0, 'Space'); };
+      const f = () => {
+        n++;
+        if (!r.land && j.lands > c[0]) { r.land = n; r.at = [P.x, P.y, P.z].map((v) => v.toFixed(3)).join(); r.ring = S.visible ? [S.last.x, S.last.y, S.last.z].map((v) => v.toFixed(3)).join() : ''; }
+        if (G.hits !== last) { r.hits.push([n, G.hits - last, G.lastHitDamage]); last = G.hits; }
+        wide = Math.max(wide, S.radius); if (S.visible) seen++;
+        if (n === (o.shotAt !== undefined && r.land ? r.land + o.shotAt : 60)) { key(0, 'KeyF'); res({ ...r, wide, seen, max: S.last.radius, added: S.count - c[1], vis: S.visible, left: j.airborne }); return; }
+        fire(n + 1);
+        window.__smokeRaf(f);
+      };
+      fire(1);
+      window.__smokeRaf(f);
+    }), o);
+    const same = (a, b) => JSON.stringify(a.hits) === JSON.stringify(b.hits) && a.land === b.land && a.at === b.at && !a.left && !b.left;
+    const table = [];
+    for (const radius of [1, 2.1, 3.5]) {
+      const on = await run({ radius }); const off = await run({ radius, on: { jumpSlamRing: false } }); const far = await run({ radius, far: true });
+      if (!same(on, off) || !on.land || on.added !== 1 || Math.abs(on.wide - radius) > 0.05 || Math.abs(on.max - radius) > 1e-9 || on.ring !== on.at || on.vis || !on.seen
+        || off.added || off.seen || off.wide || far.hits.length || far.added !== 1 || Math.abs(far.wide - radius) > 0.05) errors.push(`PBI-19b2 半径 ${radius}m の輪が違う ${JSON.stringify({ on, off, far })}`);
+      table.push(`${radius}m→${on.wide.toFixed(3)}m（${on.seen}t 当たり ${on.hits.map((h) => h[1]).join() || 0} 敵なし ${far.wide.toFixed(3)}m）`);
+    }
+    // 段差 0.9m の上: 輪は着地面の高さ（0.9m）に出る
+    const st = await run({ at: [0, 0.9, -6] }); const stOff = await run({ at: [0, 0.9, -6], on: { jumpSlamRing: false } });
+    if (!same(st, stOff) || st.at !== '0.000,0.900,-6.000' || st.ring !== st.at || Math.abs(st.wide - 2.1) > 0.05 || stOff.added) errors.push(`PBI-19b2 段差の上の輪が違う ${JSON.stringify({ st, stOff })}`);
+    if (fromUrl !== 'true,1') errors.push(`PBI-19b2 URL の jumpSlamRing が往復しない ${fromUrl}`);
+    // スクショ: 半径 2.1m で着地から 8 tick（ON は広がりきった輪）
+    for (const [w, h] of [[960, 540], [390, 844]]) {
+      await p.setViewportSize({ width: w, height: h });
+      for (const on of [true, false]) {
+        const r = await run({ shotAt: 8, on: { jumpSlamRing: on } });
+        await shotLabel(p, `jumpSlamRing ${on ? 'ON' : 'OFF'}  着地 +8t 輪の外径 ${on ? r.wide.toFixed(2) : 0}m`);
+        await p.screenshot({ path: resolve(root, `screenshots/smoke-jump-slam-ring-${on ? 'on' : 'off'}-${w}.png`) });
+      }
+    }
+    await p.evaluate(() => document.getElementById('smoke-label')?.remove());
+    await p.close();
+    // ハンマー（衝撃波 ON）: 層 ON/OFF で当たり・敵の位置・衝撃波の輪の半径が毎 tick 同じ
+    const hp = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
+    hp.on('pageerror', (e) => errors.push(`pageerror(slamRing hammer): ${e.message}`));
+    const ham = [];
+    for (const on of [1, 0]) {
+      await hp.goto(`${pathToFileURL(html).href}?enemyAI=0&weapon=hammer&hammerShockwave=1&jump=1&jumpSlam=1&jumpSlamRing=${on}`);
+      await hp.waitTicks(1);
+      ham.push(await hp.evaluate(() => new Promise((res) => {
+        const G = window.__gfl; const W = window.__shockwave; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+        const tr = []; let n = 0; let wide = 0;
+        const f = () => { n++; if (n === 1) key(1, 'Space'); if (n === 3) key(0, 'Space'); wide = Math.max(wide, W.ringRadius); tr.push([G.hits, W.ringRadius.toFixed(4), W.pushes, window.__enemies.map((e) => e.root.position.x.toFixed(3)).join('/')].join()); if (n === 90) res({ hits: G.hits, wide, pushes: W.pushes, tr: tr.join('|') }); else window.__smokeRaf(f); };
+        window.__smokeRaf(f);
+      })));
+    }
+    await hp.close();
+    if (ham[0].tr !== ham[1].tr || !ham[0].hits || !(ham[0].wide > 1)) errors.push(`PBI-19b2 ハンマーの振り・衝撃波が層 ON/OFF で違う ${JSON.stringify(ham.map((r) => [r.hits, r.wide, r.pushes]))}`);
+    // 844x390 で全グループ全開: 列のボタンとジャンプボタンの重なり（横 px。縦も重なるものだけ）
+    const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+    const lp = await lightDraw(await ctx.newPage());
+    lp.on('pageerror', (e) => errors.push(`pageerror(slamRing 844): ${e.message}`));
+    await lp.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&jump=1&jumpVariable=1&defense=1&enemyAI=0&weapon=greatsword`);
+    await lp.evaluate(() => new Promise((res) => window.__smokeRaf(res)));
+    for (const id of ['weaponGroup', 'weaponExtraGroup', 'defenseGroup', 'laserGroup', 'jumpGroup', 'propGroup']) await lp.click(`button[data-option="${id}"]`);
+    const ov = await lp.evaluate(() => {
+      const j = document.querySelector('[data-option="jumpButton"]').getBoundingClientRect(); let mx = 0;
+      for (const col of document.querySelectorAll('[data-panel^="layers"]')) {
+        const c = col.getBoundingClientRect();
+        for (const b of col.querySelectorAll('button')) { const r = b.getBoundingClientRect(); if (!r.width) continue; const ox = Math.min(r.right, j.right) - Math.max(r.left, j.left); const oy = Math.min(r.bottom, c.bottom, j.bottom) - Math.max(r.top, c.top, j.top); if (ox > 0 && oy > 0) mx = Math.max(mx, ox); }
+      }
+      const ring = document.querySelector('button[data-layer="jumpSlamRing"]');
+      return { mx, ring: ring?.parentElement.dataset.panel, next: ring?.nextElementSibling?.dataset.layer, prev: ring?.previousElementSibling?.dataset.layer };
+    });
+    await ctx.close();
+    if (ov.mx > 1.41 || ov.ring !== 'layersJump' || ov.prev !== 'jumpSlamSink' || ov.next !== 'padRumble') errors.push(`PBI-19b2 844x390 の列とジャンプボタンの重なり・輪のボタンの位置が違う ${JSON.stringify(ov)}`);
+    console.log(`smoke: PBI-19b2 叩きつけの輪（半径→外径の最大）${table.join(' | ')} | 段差の上 高さ ${st.ring.split(',')[1]}m 外径 ${st.wide.toFixed(3)}m | ハンマー ON/OFF 毎 tick ${ham[0].tr === ham[1].tr ? '一致' : '差'}（当たり ${ham[0].hits} 衝撃波 ${ham[0].wide.toFixed(2)}m） | 844x390 全開の重なり 横 ${ov.mx.toFixed(2)}px -> screenshots/smoke-jump-slam-ring-{on,off}-{960,390}.png`);
   });
   // PBI-08a1: 草の揺れ（層 propSway。既定 OFF。グループ「プロップ」）。tick 送り。剣の 1 振りで、刃の先端の円（外端半径）から 0/0.5/1/1.5/2/2.5m 外の輪（120 点）の最大角を表に出す
   // （遠いほど増えない・届く距離 1.5m 以上は 0。当たった振り/空振りの両方）。9 武器で、振りの範囲の角度の中の草は回転の向き（回らない武器は向いている方）へ倒れる。

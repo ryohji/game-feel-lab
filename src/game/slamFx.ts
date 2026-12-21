@@ -77,6 +77,15 @@ class Strip {
   }
 }
 
+/** 床に寝かせた平面（最初は隠す・不透明度 0）。叩きつけの輪（PBI-19b2。jumpSlamRing.ts）も使う */
+export function flatMesh(scene: THREE.Scene, geo: THREE.BufferGeometry, color: number): THREE.Mesh {
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2;
+  m.visible = false;
+  scene.add(m);
+  return m;
+}
+
 const tmp = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -112,13 +121,7 @@ export class SlamFx {
     this.radial = new Strip(scene, F.trailMaxSamples);
     this.side = new Strip(scene, F.trailMaxSamples);
 
-    const flat = (geo: THREE.BufferGeometry, color: number): THREE.Mesh => {
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
-      m.rotation.x = -Math.PI / 2;
-      m.visible = false;
-      scene.add(m);
-      return m;
-    };
+    const flat = (geo: THREE.BufferGeometry, color: number): THREE.Mesh => flatMesh(scene, geo, color);
     this.shadow = flat(new THREE.CircleGeometry(1, F.segments), F.shadowColor);
     this.fill = flat(new THREE.CircleGeometry(1, F.segments), F.ringColor);
     this.ring = flat(new THREE.RingGeometry(1, 1, F.segments), F.ringColor);

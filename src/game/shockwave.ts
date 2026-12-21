@@ -15,6 +15,11 @@ export function cameraDipOffset(dip: number, t: number, freq: number, decay: num
   return -dip * Math.exp(-decay * t) * Math.cos(2 * Math.PI * freq * t);
 }
 
+/** 輪の不透明度: 半径 r が最大 maxR に近づくほど薄く（maxR 0 なら 0）。叩きつけの輪（PBI-19b2。jumpSlamRing.ts）も同じ式を使う */
+export function ringFadeOpacity(base: number, r: number, maxR: number): number {
+  return base * (1 - (maxR > 0 ? r / maxR : 1));
+}
+
 interface Wave {
   x: number;
   z: number;
@@ -99,7 +104,7 @@ export class Shockwave {
         w.mesh.geometry.dispose();
         w.mesh.geometry = new THREE.RingGeometry(inner, r, S.ringSegments);
       }
-      (w.mesh.material as THREE.MeshBasicMaterial).opacity = S.ringOpacity * (1 - (maxR > 0 ? r / maxR : 1));
+      (w.mesh.material as THREE.MeshBasicMaterial).opacity = ringFadeOpacity(S.ringOpacity, r, maxR);
     }
     const done = this.waves.filter((w) => this.radiusOf(w) >= S.radius * w.scale);
     for (const w of done) this.dispose(w);

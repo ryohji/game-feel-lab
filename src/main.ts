@@ -31,6 +31,7 @@ import { Defense, createDefenseButton } from './game/defense';
 import { Jump, createJumpButton } from './game/jump';
 import { JumpSlamStop } from './game/jumpSlamStop';
 import { JumpSlamSink } from './game/jumpSlamSink';
+import { JumpSlamRing } from './game/jumpSlamRing';
 import { PropSway } from './game/propSway';
 import { JustEvade } from './game/justEvade';
 import { GuardBounce } from './game/guardBounce';
@@ -204,14 +205,16 @@ Object.assign(window, { __defense: defense });
 const jump = new Jump(scene, player);
 const slamStop = new JumpSlamStop();
 const slamSink = new JumpSlamSink();
+const slamRing = new JumpSlamRing(scene);
 input.setJumpEnabled(() => jump.on);
 /** 跳べるか: 攻撃中・被弾中・防御中（判定待ち含む）・突撃中は跳べない */
 const canJump = (): boolean => !combat.isSwinging && !hurt.stunned && !defense.busy && !spearCharge.charging && !greatswordCharge.charging;
-Object.assign(window, { __jump: jump, __slamStop: slamStop, __slamSink: slamSink });
+Object.assign(window, { __jump: jump, __slamStop: slamStop, __slamSink: slamSink, __slamRing: slamRing });
 // PBI-19a2: 急降下の着地で足元の敵に当てる。止め・のけぞり・音などは他の攻撃と同じ hit イベントで動く
 // 層 jumpSlamStop（PBI-19b1）: 当たった着地だけ、叩き始めた高さに応じた止めを足す（ヒットの層の止めとは別。当たり・ダメージ・着地点は変えない）
 // 層 jumpSlamSink（PBI-19b3）: 当たりの有無を問わず、叩き始めた高さに応じてカメラを沈ませる（見た目だけ）
-jump.onSlamLand = () => { hitStop.beginAttack(); slamStop.land(jump.slamDrop, combat.slamHit(), (steps) => hitStop.add(steps)); slamSink.land(jump.slamDrop); };
+// 層 jumpSlamRing（PBI-19b2）: 当たりの有無を問わず、着地点（着地面の高さ）に当たりの半径まで広がる輪を出す（見た目だけ）
+jump.onSlamLand = () => { hitStop.beginAttack(); slamStop.land(jump.slamDrop, combat.slamHit(), (steps) => hitStop.add(steps)); slamSink.land(jump.slamDrop); slamRing.land(player.position.x, player.position.y, player.position.z); };
 /** 層 jumpBuffer（PBI-10a2）: 覚えたジャンプと、空中で押してまだ poll されていない押しを捨てる（武器切替・層 OFF・リセット・blur） */
 const forgetJump = (): void => { jump.forget(); if (jump.airborne) input.dropJump(); };
 window.addEventListener('blur', forgetJump);
@@ -471,6 +474,7 @@ const loop = startLoop({
     combat.update(dt, state.attackHeld);
     shockwave.updateSim(dt);
     slamSink.updateSim(dt);
+    slamRing.updateSim(dt);
     reaction.updateSim(dt);
     hurt.updateSim(dt);
     jump.settle(); // PBI-10a3: プレイヤーの移動を全部済ませた後に 1 回だけ（段差の押し戻し・縁からの落下）
