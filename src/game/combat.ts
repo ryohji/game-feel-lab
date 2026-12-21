@@ -1095,12 +1095,14 @@ export class Combat {
   }
 
   /** ジャンプ叩きつけの着地（PBI-19a2）: 足元の半径内の敵へ 1 回ずつ当てる。高さの差は見ない（checkHits と同じく x/z だけ）。振りではないので振りの倍率は掛けない */
-  slamHit(): void {
+  slamHit(): number {
     this.startAngle = this.player.facing + (this.step?.motion.startOffset ?? 0); // attackFacing（押す向きの前方寄せ）= 今の向き
     const p = this.player.position;
+    let n = 0;
     for (const e of this.enemies) {
-      if (Math.hypot(e.root.position.x - p.x, e.root.position.z - p.z) <= JUMP_SLAM.radius) this.registerExternalHit(e, JUMP_SLAM.damage, false);
+      if (Math.hypot(e.root.position.x - p.x, e.root.position.z - p.z) <= JUMP_SLAM.radius) { this.registerExternalHit(e, JUMP_SLAM.damage, false); n++; }
     }
+    return n;
   }
 
   /** 振り以外のヒット（PBI-58: 突撃の弾き・串刺し・切り上げ）を通常の攻撃と同じくヒット数・hit イベント（ダメージ・hitStreak など）に数える。charge = ヒットストップは呼ぶ側が持つ */

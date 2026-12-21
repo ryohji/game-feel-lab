@@ -33,6 +33,9 @@ export class Jump {
   /** 急降下中か / 頂点を待っている急降下があるか（ジャンプと攻撃の同時押し） */
   slamming = false;
   slamQueued = false;
+  /** 急降下を始めた足元の高さ (m) と、直前の急降下の着地での落差 = 始めた高さ − 着地面の高さ (m。0 以上。層 jumpSlamStop が使う。PBI-19b1) */
+  private slamFrom = 0;
+  slamDrop = 0;
   /** 急降下で着地した tick に呼ぶ（足元は着地点に置いた後、先行入力の踏み切りより前） */
   onSlamLand: () => void = () => {};
   /** この tick に空中で攻撃が押されたか（filter が控え、update が使う） */
@@ -183,6 +186,7 @@ export class Jump {
     this.slamming = true;
     this.slamQueued = false;
     this.vy = Math.min(this.vy, 0);
+    this.slamFrom = this.height;
     this.slams++;
   }
 
@@ -217,6 +221,7 @@ export class Jump {
   private land(ground: number): void {
     const slammed = this.slamming;
     const speed = slammed ? Math.max(-this.vy, JUMP_SLAM.speed) : -this.vy;
+    if (slammed) this.slamDrop = Math.max(0, this.slamFrom - ground);
     this.reset();
     this.player.position.y = ground;
     this.lands++;

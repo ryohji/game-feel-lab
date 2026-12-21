@@ -1250,6 +1250,8 @@ export const LAYERS = [
   { id: 'coyote', label: 'コヨーテタイム', defaultOn: false },
   /** ジャンプ叩きつけ（PBI-19a1。JUMP_SLAM）: 空中で攻撃を押すと急降下する（全武器共通）、着地で足元の半径 JUMP_SLAM.radius 内の敵に当たる（PBI-19a2）。ジャンプと攻撃の同時押し（猶予 JUMP_SLAM.grace 以内のずれを含む）は頂点で降りる。層 jump も ON の時だけ効く。OFF = 空中の攻撃は捨てる */
   { id: 'jumpSlam', label: 'ジャンプ 叩きつけ', defaultOn: false },
+  /** 叩きつけの止め（PBI-19b1。JUMP_SLAM_STOP）: 急降下の着地で敵に当たった時、叩き始めた高さ（着地面からの落差）に応じてヒットストップを足す。当たらない着地では足さない。層 jumpSlam も ON の時だけ意味がある。OFF = 19a2 の止め（ヒットの層の分）だけ */
+  { id: 'jumpSlamStop', label: '叩きつけ 止め', defaultOn: false },
 ] as const;
 
 /**
@@ -1736,7 +1738,7 @@ export const LAYER_PANEL = {
     /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */
     {
       option: 'jumpGroup', panel: 'layersJump',
-      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpSlam'] as readonly string[],
+      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpSlam', 'jumpSlamStop'] as readonly string[],
       labels: { open: 'ジャンプ ▲', closed: 'ジャンプ ▼' }, defaultOpen: false,
     },
   ],
@@ -2212,6 +2214,16 @@ export const JUMP_SLAM = {
 };
 
 /**
+ * 叩きつけの止め（PBI-19b1。層 jumpSlamStop）: 急降下の着地で 1 体以上に当たった時、ヒットの層の止め（HIT_STOP。振りの上限 5 step）とは別に
+ * round(落差 m × stepsPerMeter) step（上限 maxSteps）を足す。落差 = 急降下を始めた足元の高さ − 着地面の高さ。高いほど減らない。スライダー slamStopPerMeter
+ * 既定 4: 0.2/0.4/0.6/0.9/1.2m → 1/2/2/4/5 step（+ ヒットの層の 3 step）
+ */
+export const JUMP_SLAM_STOP = {
+  stepsPerMeter: 4,
+  maxSteps: 12,
+};
+
+/**
  * 練習用の段差（PBI-10a3。層 jumpStep）。height は普通のタップ（0.1 秒以下。最高点 0.9m 未満）では届かず、長押しなら乗れる高さ（PBI-19a3 で 0.6 → 0.9m）。
  * 位置は敵の初期配置（中心から 1.6〜3.8m）の外。depth は、壁ぎわから既定のジャンプで前へ押したままでも越えずに乗れる長さ（0.9m より上にいる 0.3s × 5m/s = 1.5m より長い）。
  * 足元の中心が天面の上にある間だけ支える。横の壁はカプセルの下端の丸みに合わせる（src/game/jumpStep.ts）。
@@ -2660,6 +2672,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'slamSpeed', label: '叩きつけ 降りる速さ(m/s)', target: JUMP_SLAM, key: 'speed', min: 10, max: 40, step: 1 },
   { id: 'slamGrace', label: '叩きつけ 同時猶予(s)', target: JUMP_SLAM, key: 'grace', min: 0, max: 0.15, step: 0.01 },
   { id: 'slamRadius', label: '叩きつけ 当たりの半径(m)', target: JUMP_SLAM, key: 'radius', min: 0.5, max: 4, step: 0.1 },
+  { id: 'slamStopPerMeter', label: '叩きつけ 止め(step/m)', target: JUMP_SLAM_STOP, key: 'stepsPerMeter', min: 0, max: 10, step: 0.5 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
 ];
 
