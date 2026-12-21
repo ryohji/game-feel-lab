@@ -4495,6 +4495,7 @@ try {
       else if (opt === 'weaponExtraGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-weapon-extra-pc-540.png') });
       else if (opt === 'laserGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-laser-pc-540.png') });
       else if (opt === 'jumpGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-pc-540.png') });
+      else if (opt === 'propGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-prop-pc-540.png') });
       else await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-weapon-pc-540.png') });
       await hp.click(`button[data-option="${opt}"]`); // 閉じて元の配置に戻す（以降の計測は従来どおり）
     }
@@ -4594,7 +4595,8 @@ try {
         }
         return out;
       });
-      const fadeBad = Object.entries(fades).filter(([, [more, ...f]]) => f.join() !== (more > 4 ? 'both,top,bottom' : 'none-,none-,none-'));
+      // PBI-08a1: はみ出しが数 px（≤ 8）の列は、中ほどへ送ると片側の残りが端の遊び（scrollEndSlackPx）以下になり得るので、中ほどは top/bottom/both のどれでもよい
+      const fadeBad = Object.entries(fades).filter(([, [more, ...f]]) => (more > 8 ? f.join() !== 'both,top,bottom' : more > 4 ? !['both', 'top', 'bottom'].includes(f[0]) || f.slice(1).join() !== 'top,bottom' : f.join() !== 'none-,none-,none-'));
       if (fadeBad.length || Object.keys(fades).length !== groups.length + 1 || !Object.values(fades).some(([more]) => more > 4)) errors.push(`PBI-28b 960x540 全開で列の端のフェードが続きと合わない ${JSON.stringify(fades)}`);
       console.log(`smoke: PBI-28b 960x540 laser 全開の列のフェード（はみ出し px, 中ほど, 下端, 上端） ${JSON.stringify(fades)}`);
       await gp.screenshot({ path: resolve(root, 'screenshots/smoke-panel-overlap-pc-540.png') });
@@ -4913,7 +4915,7 @@ try {
       };
       await checkHp('通常');
       if (width > 600) {
-        const toggles = ['weaponGroup', 'weaponExtraGroup', 'defenseGroup', 'laserGroup', 'jumpGroup'];
+        const toggles = ['weaponGroup', 'weaponExtraGroup', 'defenseGroup', 'laserGroup', 'jumpGroup', 'propGroup']; // PBI-08a1: プロップ
         for (const id of toggles) await bp.click(`button[data-option="${id}"]`);
         await checkHp('グループ全開');
         for (const id of toggles) await bp.click(`button[data-option="${id}"]`);
@@ -5097,7 +5099,7 @@ try {
       const avoid = { 段差: area(-1.6, 1.6, 0.9, -7.4, -4.6), プレイヤー: area(px - 0.4, px + 0.4, 1.8, pz - 0.4, pz + 0.4), 武器: rect(document.querySelector('[data-option="weaponSwitch"]')), ジャンプ: rect(document.querySelector('[data-option="jumpButton"]')) };
       const g = window.__layerGroups;
       return {
-        ids: g[g.length - 1].layers.join(), defense: g.find((d) => d.option === 'defenseGroup').layers.length, col: [Math.min(...btns.map((r) => r.l)), Math.max(...btns.map((r) => r.r)), Math.max(...btns.map((r) => r.b))].map(Math.round), stepLeft: Math.round(avoid.段差.l),
+        ids: g.find((d) => d.option === 'jumpGroup').layers.join(), defense: g.find((d) => d.option === 'defenseGroup').layers.length, col: [Math.min(...btns.map((r) => r.l)), Math.max(...btns.map((r) => r.r)), Math.max(...btns.map((r) => r.b))].map(Math.round), stepLeft: Math.round(avoid.段差.l),
         over: Object.entries(avoid).filter(([, a]) => btns.some((r) => r.l < a.r && a.l < r.r && r.t < a.b && a.t < r.b)).map(([k]) => k), out: btns.some((r) => r.l < 0 || r.b > innerHeight),
       };
     });
@@ -5506,6 +5508,103 @@ try {
     await hp.close();
     if (ham[0].tr !== ham[1].tr || !ham[0].hits || !(ham[0].lo < ham[0].y0 - 0.05)) errors.push(`PBI-19b3 ハンマーの振り・衝撃波の沈みが層 ON/OFF で違う ${JSON.stringify(ham.map((r) => [r.hits, r.lo, r.y0]))}`);
     console.log(`smoke: PBI-19b3 叩きつけの沈み（m/m 0.2。高さ: 目標/実測の最深）${table.join(' | ')} | ハンマー ON/OFF 毎 tick ${ham[0].tr === ham[1].tr ? '一致' : '差'}（当たり ${ham[0].hits} 衝撃波の沈み ${(ham[0].y0 - ham[0].lo).toFixed(3)}m）-> screenshots/smoke-jump-slam-sink-{on,off}-{960,390}.png`);
+  });
+  // PBI-08a1: 草の揺れ（層 propSway。既定 OFF。グループ「プロップ」）。tick 送り。剣の 1 振りで、刃の先端の円（外端半径）から 0/0.5/1/1.5/2/2.5m 外の輪（120 点）の最大角を表に出す
+  // （遠いほど増えない・届く距離 1.5m 以上は 0。当たった振り/空振りの両方）。9 武器で、振りの範囲の角度の中の草は回転の向き（回らない武器は向いている方）へ倒れる。
+  // 層 ON/OFF で当たり・敵の位置が毎 tick 一致（敵 AI ON）、OFF で草なし。URL の往復。ON/OFF のスクショ 960x540・390x844
+  T(async () => {
+    const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(propSway): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(propSway): ${e.message}`));
+    const DS = [0, 0.5, 1, 1.5, 2, 2.5];
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&propSway=1&propSwayAngle=40&propSwayReach=2`);
+    await p.waitTicks(1);
+    const fromUrl = await p.evaluate(() => ['propSwayAngle', 'propSwayReach'].map((k) => [Number(document.querySelector(`input[data-tuning="${k}"]`).value), new URLSearchParams(window.__urlState.query()).get(k)].join()).join('|'));
+    if (fromUrl !== '40,40|2,2') errors.push(`PBI-08a1 URL の propSwayAngle/propSwayReach が往復しない ${fromUrl}`);
+    // o.ring: 半径 0.25〜3.5m・48 方向の点で向きを見る / o.ds: 外端 + d の輪で最大角。o.far = 敵を遠くへ（空振り）
+    const run = (o) => p.evaluate((o) => new Promise((res) => {
+      const S = window.__propSway; const P = window.__player.position; const pv = window.__player.swordPivot; const G = window.__gfl;
+      const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+      const tune = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = v; i.dispatchEvent(new Event('input')); };
+      tune('propSwayAngle', 50); tune('propSwayReach', 1.5);
+      const E = window.__enemies.map((e) => e.root.position);
+      window.__propHome ??= E.map((e) => e.clone());
+      E.forEach((e, i) => { if (o.far) e.set(50 + i, 0, 50); else e.copy(window.__propHome[i]); });
+      P.set(0, 0, 0);
+      const m = window.__player.weaponModel; const outer = m.handleOffset + m.length; const pts = [];
+      if (o.ring) for (let r = 0.25; r <= 3.51; r += 0.25) for (let k = 0; k < 48; k++) { const a = (k / 48) * Math.PI * 2; pts.push([r * Math.cos(a), -r * Math.sin(a)]); }
+      else for (const d of o.ds) for (let k = 0; k < 120; k++) { const a = (k / 120) * Math.PI * 2; pts.push([(outer + d) * Math.cos(a), -(outer + d) * Math.sin(a)]); }
+      S.setTest(pts); S.resetPeaks();
+      let n = 0; let yaw = null; let y0 = 0; let dyaw = 0; let lo = 0; let hi = 0; const h0 = G.hits;
+      const f = () => {
+        n++;
+        if (n === 1) key(1, 'Space'); if (n === 3) key(0, 'Space');
+        if (pv.visible) { if (yaw !== null) dyaw += Math.atan2(Math.sin(pv.rotation.y - yaw), Math.cos(pv.rotation.y - yaw)); else y0 = pv.rotation.y; yaw = pv.rotation.y; lo = Math.min(lo, dyaw); hi = Math.max(hi, dyaw); }
+        if (n < 120) { window.__smokeRaf(f); return; }
+        const fx = Math.cos(window.__player.facing); const fz = -Math.sin(window.__player.facing); const rot = Math.abs(dyaw) > 0.17;
+        let sw = 0; let ok = 0;
+        for (const u of S.tufts) {
+          if (!u.pushes || Math.hypot(u.x, u.z) < m.handleOffset) continue;
+          if (rot) { const a = Math.atan2(-u.z, u.x) - y0; if (![-2, -1, 0, 1, 2].some((k) => a + k * 2 * Math.PI > lo + 0.17 && a + k * 2 * Math.PI < hi - 0.17)) continue; }
+          sw++;
+          // 回る武器: 回転の向き（反時計回りなら x·dirZ − z·dirX < 0）。回らない武器: 向いている方と 45° 以内
+          if (rot ? Math.sign(u.x * u.dirZ - u.z * u.dirX) === -Math.sign(dyaw) : u.dirX * fx + u.dirZ * fz > 0.7) ok++;
+        }
+        const peaks = o.ds ? o.ds.map((_, i) => Math.max(...S.tufts.slice(i * 120, i * 120 + 120).map((u) => u.peak))) : null;
+        S.setTest(null);
+        res({ sw, ok, turn: Math.round((dyaw * 180) / Math.PI), hits: G.hits - h0, peaks });
+      };
+      window.__smokeRaf(f);
+    }), o);
+    const hit = await run({ ds: DS }); const miss = await run({ ds: DS, far: true });
+    const tab = DS.map((d, i) => `${d}m ${hit.peaks[i].toFixed(1)}/${miss.peaks[i].toFixed(1)}°`);
+    const mono = (a) => a.every((v, i) => i === 0 || v <= a[i - 1] + 1e-9);
+    if (!hit.hits || miss.hits || !mono(hit.peaks) || !mono(miss.peaks) || !(hit.peaks[0] > 45 && miss.peaks[0] > 45) || hit.peaks.slice(3).some((v) => v) || miss.peaks.slice(3).some((v) => v) || hit.peaks.some((v, i) => Math.abs(v - miss.peaks[i]) > 1e-9)) errors.push(`PBI-08a1 剣の軌跡からの距離と最大角が違う ${JSON.stringify({ hit, miss })}`);
+    const dirs = [];
+    for (const w of ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser']) {
+      await p.goto(`${pathToFileURL(html).href}?weapon=${w}&enemyAI=0&propSway=1`);
+      await p.waitTicks(1);
+      const r = await run({ ring: true });
+      if (!r.sw || r.ok !== r.sw) errors.push(`PBI-08a1 ${w} の草の倒れる向きが振りの向きと合わない ${JSON.stringify(r)}`);
+      dirs.push(`${w} ${r.ok}/${r.sw}${r.turn ? `(${r.turn}°)` : ''}`);
+    }
+    // 層 ON/OFF: 敵 AI ON・剣で 2 振り。当たり・敵の位置が毎 tick 一致、OFF で草なし
+    const tr = [];
+    for (const on of [1, 0]) {
+      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&hitFeedback=1&hitReaction=1&propSway=${on}`);
+      await p.waitTicks(1);
+      tr.push(await p.evaluate(() => new Promise((res) => {
+        const G = window.__gfl; const S = window.__propSway; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+        const t = []; let n = 0; let bent = 0;
+        const f = () => {
+          n++; if (n === 1 || n === 50) key(1, 'Space'); if (n === 3 || n === 52) key(0, 'Space');
+          bent = Math.max(bent, S.tufts.filter((u) => Math.abs(S.angleOf(u)) > 1).length);
+          t.push([G.hits, window.__enemies.map((e) => `${e.root.position.x.toFixed(4)}/${e.root.position.z.toFixed(4)}`).join(';')].join());
+          if (n === 120) res({ hits: G.hits, tr: t.join('|'), shown: S.visibleCount, bent }); else window.__smokeRaf(f);
+        };
+        window.__smokeRaf(f);
+      })));
+    }
+    if (tr[0].tr !== tr[1].tr || !tr[0].hits || tr[0].shown !== 30 || !tr[0].bent || tr[1].shown || tr[1].bent) errors.push(`PBI-08a1 層 ON/OFF で当たり・敵の動きが違う、または OFF で草が出る ${JSON.stringify(tr.map((r) => [r.hits, r.shown, r.bent]))}`);
+    // スクショ: 剣の振りの途中（14 tick 目）
+    for (const [w, h] of [[960, 540], [390, 844]]) {
+      await p.setViewportSize({ width: w, height: h });
+      for (const on of [1, 0]) {
+        await p.goto(`${pathToFileURL(html).href}?enemyAI=0&propSway=${on}`);
+        await p.waitTicks(1);
+        const b = await p.evaluate(() => new Promise((res) => {
+          const S = window.__propSway; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+          let n = 0; const f = () => { n++; if (n === 1) key(1, 'Space'); if (n === 3) key(0, 'Space'); if (n === 14) res(S.tufts.filter((u) => Math.abs(S.angleOf(u)) > 1).length); else window.__smokeRaf(f); };
+          window.__smokeRaf(f);
+        }));
+        if (on ? !b : b) errors.push(`PBI-08a1 ${w}x${h} 層 ${on ? 'ON で倒れた草がない' : 'OFF で草が倒れている'} ${b}`);
+        await shotLabel(p, `propSway ${on ? 'ON' : 'OFF'}  剣の振りの途中 倒れている草 ${b}`);
+        await p.screenshot({ path: resolve(root, `screenshots/smoke-prop-sway-${on ? 'on' : 'off'}-${w}.png`) });
+      }
+    }
+    await p.evaluate(() => document.getElementById('smoke-label')?.remove());
+    await p.close();
+    console.log(`smoke: PBI-08a1 草の揺れ（強さ 50° 届く距離 1.5m。剣の外端からの距離: 当たり/空振りの最大角）${tab.join(' | ')}（当たり ${hit.hits}） | 向き 一致/範囲内 ${dirs.join(' ')} | ON/OFF 毎 tick ${tr[0].tr === tr[1].tr ? '一致' : '差'}（当たり ${tr[0].hits} 草 ${tr[0].shown}/${tr[1].shown} 倒れた最大 ${tr[0].bent}） | URL ${fromUrl} -> screenshots/smoke-prop-sway-{on,off}-{960,390}.png`);
   });
   // PBI-07b 層4 視点切替: OFF = S011 の姿勢。ON で俯瞰/寄りを切替（PC はキー V、スマホは画面ボタン）。
   // 各視点で落ち着いてから撮影し、プレイヤーと敵 6 体が画面内（NDC |x|,|y| ≤ 1）にあることを数値で確かめる。OFF で S011 の姿勢に完全に戻る。
