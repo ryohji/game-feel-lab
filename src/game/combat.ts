@@ -331,6 +331,11 @@ export class Combat {
   }
 
   /** 振りの途中か硬直中（武器の見た目の差し替えを待つ） */
+  /** 刃が振りの最中か（溜め・予備動作・硬直を除く。射撃武器は撃っている/構えている間）。草の揺れ（PBI-08a1）が読む */
+  get sweeping(): boolean {
+    return this.swinging || this.magicBusy;
+  }
+
   get isSwinging(): boolean {
     return this.pressing || this.lunging || this.charging || this.windupLeft > 0 || this.swinging || this.recoveryLeft > 0 || this.magicBusy;
   }

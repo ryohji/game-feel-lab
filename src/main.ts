@@ -31,6 +31,7 @@ import { Defense, createDefenseButton } from './game/defense';
 import { Jump, createJumpButton } from './game/jump';
 import { JumpSlamStop } from './game/jumpSlamStop';
 import { JumpSlamSink } from './game/jumpSlamSink';
+import { PropSway } from './game/propSway';
 import { JustEvade } from './game/justEvade';
 import { GuardBounce } from './game/guardBounce';
 import { Parry } from './game/parry';
@@ -267,6 +268,9 @@ const greatswordChargeFx = new GreatswordChargeFx(scene, greatswordCharge, camer
 Object.assign(window, { __spearCharge: spearCharge, __greatswordCharge: greatswordCharge, __spearChargeFx: spearChargeFx, __greatswordChargeFx: greatswordChargeFx });
 // テスト用: 槍の突きが遠い敵に届くかを smoke で確かめる（向きと敵位置）
 Object.assign(window, { __player: player, __enemies: enemies });
+// 層 propSway（PBI-08a1）: 敵の初期配置の周りの草むら。振りの軌跡から届く距離以内の草が振りの向きに倒れて戻る（見た目だけ）
+const propSway = new PropSway(scene, player, enemies, () => combat.sweeping);
+Object.assign(window, { __propSway: propSway });
 
 // --- 層3a: カメラシェイク（cameraShake 層が ON のときだけ反応） ---
 const shake = new CameraShake(camera);
@@ -475,6 +479,7 @@ const loop = startLoop({
     guardBounce.updateSim(dt);
     parry.updateSim(dt);
     chargeCounter.updateSim();
+    propSway.updateSim(dt); // PBI-08a1: combat・移動の後の刃の位置で草を倒す（見た目だけ）
     if (combat.swings !== lastSwingCount) { lastSwingCount = combat.swings; debug.swingStartTick = tick; }
     if (wasSwinging && !combat.isSwinging) debug.swingEndTick = tick;
     wasSwinging = combat.isSwinging;

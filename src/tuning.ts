@@ -1256,6 +1256,8 @@ export const LAYERS = [
   { id: 'jumpSlamSink', label: '叩きつけ 沈み', defaultOn: false },
   /** ゲームパッド振動（PBI-68b1。PAD_RUMBLE）: 接続中のパッドの vibrationActuator（dual-rumble）で、ヒット・ヒットストップ・叩きつけの着地を震わせる。読むだけでゲームの状態は変えない。非対応ブラウザ・未接続では呼ばない。OFF = 振動なし */
   { id: 'padRumble', label: 'パッド 振動', defaultOn: false },
+  /** 草の揺れ（PBI-08a1。PROP_SWAY）: 敵の配置の周りにプリミティブの草むらを置き、振りの軌跡（武器の刃の線が tick 間に掃いた範囲）から届く距離以内の草が、振りの向きに倒れて戻る。当たり・空振りを問わない。見た目だけ（当たり・敵の動きは変えない）。OFF = 草を出さない */
+  { id: 'propSway', label: '草の揺れ', defaultOn: false },
 ] as const;
 
 /**
@@ -1745,6 +1747,12 @@ export const LAYER_PANEL = {
       /** PBI-68b1: 入力のグループがないので、パッドの振動もこの列へ（7 → 8 件。ラベルは変えない）。PBI-19b3: 叩きつけの沈みを止めの次へ（9 件） */
       layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpSlam', 'jumpSlamStop', 'jumpSlamSink', 'padRumble'] as readonly string[],
       labels: { open: 'ジャンプ ▲', closed: 'ジャンプ ▼' }, defaultOpen: false,
+    },
+    /** PBI-08a1: プロップ（場に置く物）の応答の層を、既存の列の位置を変えないよう最後の列へ */
+    {
+      option: 'propGroup', panel: 'layersProp',
+      layers: ['propSway'] as readonly string[],
+      labels: { open: 'プロップ ▲', closed: 'プロップ ▼' }, defaultOpen: false,
     },
   ],
 };
@@ -2269,6 +2277,40 @@ export const JUMP_SLAM_SINK = {
 };
 
 /**
+ * 草の揺れ（PBI-08a1。層 propSway）。敵の初期配置ごとに tuftsPerEnemy 個の草むらを clusterRadius (m) の輪に置く（向きは等間隔 + clusterStartAngle）。
+ * 毎 tick（シミュレーション step。ヒットストップ中は止まる）、見えている武器の刃（柄の端〜先端の線。二刀は 2 本）が前の tick から今の tick までに
+ * 掃いた四角形（地面へ投影）と各草むらの距離 d を測り、d < reach なら最大角 = maxAngleDeg × (1 − d/reach) で倒す（遠いほど増えない。reach の外は 0）。
+ * 倒れる向き = 最も近い刃の点が tick 間に動いた向き（刃に沿って手元へ戻る分は捨てる。動いていなければ刃の水平の向き = 弓・魔法の構え）。
+ * 1 回の振り（刃が見えている間）では、それまでより近づいた tick だけ倒し直す。
+ * 倒れた後の角度 = 最大角 × e^(−decay·t) × cos(2π·freq·t)（t は倒れてからのシミュレーション時間、duration で 0 に戻す）。今の角度より大きい時だけ倒し直す。
+ * 振り = 刃が振りの最中（combat.sweeping。溜め・予備動作・硬直は含まない。射撃武器は構え・撃っている間）。
+ * スライダー propSwayAngle（maxAngleDeg）・propSwayReach（reach）
+ */
+export const PROP_SWAY = {
+  /** 揺れの強さ: 軌跡の上（d = 0）での最大角（度） */
+  maxAngleDeg: 50,
+  /** 届く距離 (m): 軌跡からこの距離以上の草は揺れない */
+  reach: 1.5,
+  freq: 2.5,
+  decay: 3.5,
+  /** 倒れてからこの時間 (s) で打ち切って直立に戻す */
+  duration: 1.6,
+  /** 向きの判定: tick 間の刃の動きがこの長さ (m) 未満なら「動いていない」として刃の外向きに倒す */
+  minMove: 0.001,
+  tuftsPerEnemy: 5,
+  clusterRadius: 0.75,
+  clusterStartAngle: 0.3,
+  /** 1 つの草むらの葉（円錐）の数・高さ (m)・根元の半径 (m)・根元の散らばり (m)・外への開き（ラジアン） */
+  blades: 3,
+  bladeHeight: 0.38,
+  bladeRadius: 0.035,
+  bladeSpread: 0.07,
+  bladeLean: 0.25,
+  bladeSegments: 4,
+  color: 0x4ade80,
+};
+
+/**
  * 練習用の段差（PBI-10a3。層 jumpStep）。height は普通のタップ（0.1 秒以下。最高点 0.9m 未満）では届かず、長押しなら乗れる高さ（PBI-19a3 で 0.6 → 0.9m）。
  * 位置は敵の初期配置（中心から 1.6〜3.8m）の外。depth は、壁ぎわから既定のジャンプで前へ押したままでも越えずに乗れる長さ（0.9m より上にいる 0.3s × 5m/s = 1.5m より長い）。
  * 足元の中心が天面の上にある間だけ支える。横の壁はカプセルの下端の丸みに合わせる（src/game/jumpStep.ts）。
@@ -2722,6 +2764,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
   { id: 'rumbleStrength', label: 'パッド振動 強さの倍率', target: PAD_RUMBLE, key: 'strengthScale', min: 0, max: 2, step: 0.05 },
   { id: 'rumbleLength', label: 'パッド振動 長さの倍率', target: PAD_RUMBLE, key: 'durationScale', min: 0, max: 2, step: 0.05 },
+  { id: 'propSwayAngle', label: '草の揺れ 強さ(度)', target: PROP_SWAY, key: 'maxAngleDeg', min: 0, max: 80, step: 1 },
+  { id: 'propSwayReach', label: '草の揺れ 届く距離(m)', target: PROP_SWAY, key: 'reach', min: 0, max: 3, step: 0.1 },
 ];
 
 /** スライダー群の見た目 */
