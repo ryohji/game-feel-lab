@@ -5105,7 +5105,7 @@ try {
         over: Object.entries(avoid).filter(([, a]) => btns.some((r) => r.l < a.r && a.l < r.r && r.t < a.b && a.t < r.b)).map(([k]) => k), out: btns.some((r) => r.l < 0 || r.b > innerHeight),
       };
     });
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,padRumble' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
@@ -5613,8 +5613,98 @@ try {
       return { mx, ring: ring?.parentElement.dataset.panel, next: ring?.nextElementSibling?.dataset.layer, prev: ring?.previousElementSibling?.dataset.layer };
     });
     await ctx.close();
-    if (ov.mx > 1.41 || ov.ring !== 'layersJump' || ov.prev !== 'jumpSlamSink' || ov.next !== 'padRumble') errors.push(`PBI-19b2 844x390 の列とジャンプボタンの重なり・輪のボタンの位置が違う ${JSON.stringify(ov)}`);
+    if (ov.mx > 1.41 || ov.ring !== 'layersJump' || ov.prev !== 'jumpSlamSink' || ov.next !== 'jumpSlamTelegraph') errors.push(`PBI-19b2 844x390 の列とジャンプボタンの重なり・輪のボタンの位置が違う ${JSON.stringify(ov)}`);
     console.log(`smoke: PBI-19b2 叩きつけの輪（半径→外径の最大）${table.join(' | ')} | 段差の上 高さ ${st.ring.split(',')[1]}m 外径 ${st.wide.toFixed(3)}m | ハンマー ON/OFF 毎 tick ${ham[0].tr === ham[1].tr ? '一致' : '差'}（当たり ${ham[0].hits} 衝撃波 ${ham[0].wide.toFixed(2)}m） | 844x390 全開の重なり 横 ${ov.mx.toFixed(2)}px | 同 tick スクショ ${slamShots} -> screenshots/smoke-jump-slam-ring-{on,off}-{960,390}.png`);
+  });
+  // PBI-19b4: 叩きつけの予兆円（層 jumpSlamTelegraph）。同時押しで頂点から降りる間、円の半径が当たりの半径（slamRadius）3 点で ±0.05m、
+  // 着地の直前の円の中心 = 実際の着地点（段差 0.9m の上でも着地面の高さ）。着地・被弾・武器切替・層 OFF の後は残らない。
+  // ON/OFF で当たり（tick・数・ダメージ）と着地点が同じ・OFF で出ない。844x390 で全グループ全開の時、列のボタンとジャンプボタンの重なりが 1.41px を超えない。ON/OFF のスクショ 960x540・390x844
+  T(async () => {
+    const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamTele): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(slamTele): ${e.message}`));
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpStep=1&jumpSlamTelegraph=1`);
+    await p.waitTicks(1);
+    const fromUrl = await p.evaluate(() => [window.__layers.isOn('jumpSlamTelegraph'), new URLSearchParams(window.__urlState.query()).get('jumpSlamTelegraph')].join());
+    // at = 足元の位置、radius = slamRadius、cut = 円が出て 2 tick 後に実行する式（被弾・武器切替・層 OFF）、shotAt = 円が出て何 tick 後に止めて返すか（スクショ用）
+    const run = (o) => p.evaluate((o) => new Promise((res) => {
+      const P = window.__player.position; const j = window.__jump; const G = window.__gfl; const S = window.__slamTelegraph; const E = window.__enemies.map((e) => e.root.position);
+      const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+      const tune = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = v; i.dispatchEvent(new Event('input')); };
+      window.__teleHome ??= E.map((e) => e.clone());
+      j.reset(); // 前の run の落下（武器切替・被弾の後）を残さない
+      tune('jumpHeight', 1.2); tune('slamRadius', o.radius ?? 2.1);
+      for (const [k, v] of Object.entries({ hitFeedback: false, jumpSlamTelegraph: true, ...o.on })) window.__layers.set(k, v);
+      P.set(...(o.at || [0, 0, 0])); j.lastX = P.x; j.lastZ = P.z;
+      E.forEach((e, i) => { if (o.at) e.set(P.x + (i < 2 ? 1 - 2 * i : 50 + i), 0, P.z + (i < 2 ? 1.2 : 50)); else e.copy(window.__teleHome[i]); });
+      const c0 = j.lands; let last = G.hits; let n = 0; let first = 0; let lo = Infinity; let hi = 0; let seen = 0; let after = 0; let center = '';
+      const r = { land: 0, hits: [], at: '', cut: -1 };
+      const fire = (m) => { if (m === 1) { key(1, 'KeyF'); key(1, 'Space'); } if (m === 3) key(0, 'Space'); };
+      const f = () => {
+        n++;
+        if (!r.land && j.lands > c0) { r.land = n; r.at = [P.x, P.y, P.z].map((v) => v.toFixed(3)).join(); }
+        if (G.hits !== last) { r.hits.push([n, G.hits - last, G.lastHitDamage]); last = G.hits; }
+        if (S.visible) { seen++; first ||= n; lo = Math.min(lo, S.radius); hi = Math.max(hi, S.radius); center = [S.last.x, S.last.y, S.last.z].map((v) => v.toFixed(3)).join(); }
+        if (S.visible && (r.land || r.cut >= 0)) after++;
+        if (o.cut && first && n === first + 2 && r.cut < 0) { r.cut = n; new Function(o.cut)(); }
+        const end = o.shotAt !== undefined ? (first ? first + o.shotAt : 0) : r.land ? r.land + 3 : r.cut >= 0 ? r.cut + 3 : 0;
+        if (n === end || n === 90) { key(0, 'KeyF'); res({ ...r, seen, lo: seen ? lo : 0, hi, center, after, vis: S.visible, slamming: j.slamming, left: j.airborne }); return; }
+        fire(n + 1);
+        window.__smokeRaf(f);
+      };
+      fire(1);
+      window.__smokeRaf(f);
+    }), o);
+    const same = (a, b) => JSON.stringify(a.hits) === JSON.stringify(b.hits) && a.land === b.land && a.at === b.at && !a.left && !b.left;
+    const table = [];
+    for (const radius of [1, 2.1, 3.5]) {
+      const on = await run({ radius }); const off = await run({ radius, on: { jumpSlamTelegraph: false } });
+      if (!same(on, off) || !on.land || !on.seen || Math.abs(on.lo - radius) > 0.05 || Math.abs(on.hi - radius) > 0.05 || on.center !== on.at || on.after || on.vis || off.seen) errors.push(`PBI-19b4 半径 ${radius}m の予兆円が違う ${JSON.stringify({ on, off })}`);
+      table.push(`${radius}m→${on.lo.toFixed(3)}〜${on.hi.toFixed(3)}m（${on.seen}t 当たり ${on.hits.map((h) => h[1]).join() || 0}）`);
+    }
+    // 段差 0.9m の上: 円は着地面の高さ（0.9m）に出て、中心は着地点
+    const st = await run({ at: [0, 0.9, -6] }); const stOff = await run({ at: [0, 0.9, -6], on: { jumpSlamTelegraph: false } });
+    if (!same(st, stOff) || st.at !== '0.000,0.900,-6.000' || st.center !== st.at || Math.abs(st.hi - 2.1) > 0.05 || st.after || stOff.seen) errors.push(`PBI-19b4 段差の上の予兆円が違う ${JSON.stringify({ st, stOff })}`);
+    // スクショ: 半径 2.1m で円が出て 1 tick（急降下の途中）
+    for (const [w, h] of [[960, 540], [390, 844]]) {
+      await p.setViewportSize({ width: w, height: h });
+      for (const on of [true, false]) {
+        const r = await run({ shotAt: on ? 1 : undefined, on: { jumpSlamTelegraph: on } });
+        if (on && !r.vis) errors.push(`PBI-19b4 スクショ ${w} で予兆円が見えない ${JSON.stringify(r)}`);
+        await shotLabel(p, `jumpSlamTelegraph ${on ? 'ON  急降下中 円の半径 ' + r.hi.toFixed(2) + 'm' : 'OFF  着地 +3t'}`);
+        await p.screenshot({ path: resolve(root, `screenshots/smoke-jump-slam-telegraph-${on ? 'on' : 'off'}-${w}.png`) });
+      }
+    }
+    await p.evaluate(() => document.getElementById('smoke-label')?.remove());
+    await p.setViewportSize({ width: 960, height: 540 });
+    // 急降下の途中の被弾・武器切替・層 OFF: その後 3 tick 円が出ない
+    const cuts = [];
+    for (const [name, src] of [['被弾', 'window.__hurt.hit({ x: 2, y: 0, z: 0 }, window.__gfl.tick)'], ['武器切替', 'document.querySelector(\'[data-option="weaponSwitch"]\').click()'], ['層 OFF', 'window.__layers.set("jumpSlamTelegraph", false)']]) {
+      const r = await run({ cut: src });
+      if (r.cut < 0 || r.after > 1 || r.vis) errors.push(`PBI-19b4 ${name}の後に予兆円が残る ${JSON.stringify(r)}`);
+      cuts.push(`${name} ${r.vis || r.after > 1 ? '残る' : '消える'}`);
+    }
+    if (fromUrl !== 'true,1') errors.push(`PBI-19b4 URL の jumpSlamTelegraph が往復しない ${fromUrl}`);
+    await p.close();
+    // 844x390 で全グループ全開: 列のボタンとジャンプボタンの重なり（横 px。縦も重なるものだけ）
+    const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+    const lp = await lightDraw(await ctx.newPage());
+    lp.on('pageerror', (e) => errors.push(`pageerror(slamTele 844): ${e.message}`));
+    await lp.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&jump=1&jumpVariable=1&defense=1&enemyAI=0&weapon=greatsword`);
+    await lp.evaluate(() => new Promise((res) => window.__smokeRaf(res)));
+    for (const id of ['weaponGroup', 'weaponExtraGroup', 'defenseGroup', 'laserGroup', 'jumpGroup', 'propGroup']) await lp.click(`button[data-option="${id}"]`);
+    const ov = await lp.evaluate(() => {
+      const j = document.querySelector('[data-option="jumpButton"]').getBoundingClientRect(); let mx = 0; let laser = 0;
+      for (const col of document.querySelectorAll('[data-panel^="layers"]')) {
+        const c = col.getBoundingClientRect();
+        for (const b of col.querySelectorAll('button')) { const r = b.getBoundingClientRect(); if (!r.width) continue; const ox = Math.min(r.right, j.right) - Math.max(r.left, j.left); const oy = Math.min(r.bottom, c.bottom, j.bottom) - Math.max(r.top, c.top, j.top); if (ox > 0 && oy > 0) { mx = Math.max(mx, ox); if (/laser/i.test(col.dataset.panel)) laser = Math.max(laser, ox); } }
+      }
+      const t = document.querySelector('button[data-layer="jumpSlamTelegraph"]');
+      return { mx, laser, col: t?.parentElement.dataset.panel, next: t?.nextElementSibling?.dataset.layer, prev: t?.previousElementSibling?.dataset.layer };
+    });
+    await ctx.close();
+    if (ov.mx > 1.41 || ov.col !== 'layersJump' || ov.prev !== 'jumpSlamRing' || ov.next !== 'padRumble') errors.push(`PBI-19b4 844x390 の列とジャンプボタンの重なり・予兆のボタンの位置が違う ${JSON.stringify(ov)}`);
+    console.log(`smoke: PBI-19b4 叩きつけの予兆円（半径→円の半径 最小〜最大）${table.join(' | ')} | 段差の上 高さ ${st.center.split(',')[1]}m 中心=着地点 ${st.center === st.at ? '一致' : '差'} | ${cuts.join(' ')} | 844x390 全開の重なり 横 ${ov.mx.toFixed(2)}px（レーザー列 ${ov.laser.toFixed(2)}px） -> screenshots/smoke-jump-slam-telegraph-{on,off}-{960,390}.png`);
   });
   // PBI-08a1: 草の揺れ（層 propSway。既定 OFF。グループ「プロップ」）。tick 送り。剣の 1 振りで、刃の先端の円（外端半径）から 0/0.5/1/1.5/2/2.5m 外の輪（120 点）の最大角を表に出す
   // （遠いほど増えない・届く距離 1.5m 以上は 0。当たった振り/空振りの両方）。9 武器で、振りの範囲の角度の中の草は回転の向き（回らない武器は向いている方）へ倒れる。

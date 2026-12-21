@@ -1256,6 +1256,8 @@ export const LAYERS = [
   { id: 'jumpSlamSink', label: '叩きつけ 沈み', defaultOn: false },
   /** 叩きつけの輪（PBI-19b2。JUMP_SLAM_RING）: 急降下の着地点（着地面の高さ）に輪を出し、当たりの半径 JUMP_SLAM.radius まで広げて消す（ハンマーの衝撃波の輪と同じ色・薄れ方。敵は押さない）。当たる敵がいなくても出る。見た目だけ。OFF = 輪を出さない */
   { id: 'jumpSlamRing', label: '叩きつけ 輪', defaultOn: false },
+  /** 叩きつけの予兆円（PBI-19b4。JUMP_SLAM_TELEGRAPH）: 急降下の間だけ、足元の真下の着地面（段差の上なら天面）に当たりの半径 JUMP_SLAM.radius の円を出す。着地・被弾・武器切替・層 OFF で消す。見た目だけ。OFF = 円を出さない */
+  { id: 'jumpSlamTelegraph', label: '叩きつけ 予兆', defaultOn: false },
   /** ゲームパッド振動（PBI-68b1。PAD_RUMBLE）: 接続中のパッドの vibrationActuator（dual-rumble）で、ヒット・ヒットストップ・叩きつけの着地を震わせる。読むだけでゲームの状態は変えない。非対応ブラウザ・未接続では呼ばない。OFF = 振動なし */
   { id: 'padRumble', label: 'パッド 振動', defaultOn: false },
   /** 草の揺れ（PBI-08a1。PROP_SWAY）: 敵の配置の周りにプリミティブの草むらを置き、振りの軌跡（武器の刃の線が tick 間に掃いた範囲）から届く距離以内の草が、振りの向きに倒れて戻る。当たり・空振りを問わない。見た目だけ（当たり・敵の動きは変えない）。OFF = 草を出さない */
@@ -1746,8 +1748,8 @@ export const LAYER_PANEL = {
     /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */
     {
       option: 'jumpGroup', panel: 'layersJump',
-      /** PBI-68b1: 入力のグループがないので、パッドの振動もこの列へ（7 → 8 件。ラベルは変えない）。PBI-19b3: 叩きつけの沈みを止めの次へ（9 件）。PBI-19b2: 叩きつけの輪を沈みの次へ（10 件） */
-      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpSlam', 'jumpSlamStop', 'jumpSlamSink', 'jumpSlamRing', 'padRumble'] as readonly string[],
+      /** PBI-68b1: 入力のグループがないので、パッドの振動もこの列へ（7 → 8 件。ラベルは変えない）。PBI-19b3: 叩きつけの沈みを止めの次へ（9 件）。PBI-19b2: 叩きつけの輪を沈みの次へ（10 件）。PBI-19b4: 予兆円を輪の次へ（11 件） */
+      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpSlam', 'jumpSlamStop', 'jumpSlamSink', 'jumpSlamRing', 'jumpSlamTelegraph', 'padRumble'] as readonly string[],
       labels: { open: 'ジャンプ ▲', closed: 'ジャンプ ▼' }, defaultOpen: false,
     },
     /** PBI-08a1: プロップ（場に置く物）の応答の層を、既存の列の位置を変えないよう最後の列へ */
@@ -2290,6 +2292,20 @@ export const JUMP_SLAM_RING = {
   holdTime: 0.2,
   width: 0.3,
   lift: 0.03,
+};
+
+/**
+ * 叩きつけの予兆円（PBI-19b4。層 jumpSlamTelegraph）: 急降下の間（jump.slamming）、足元の真下の着地面の高さ + lift (m) に
+ * 外径 = 当たりの半径（JUMP_SLAM.radius。スライダー slamRadius。毎 tick 参照）の円を出す。縁の太さ width (m)・縁の不透明度 edgeOpacity、内側の塗り fillOpacity。
+ * 色は color。着地・被弾・武器切替・層 OFF で消す（急降下が終われば出さない）
+ */
+export const JUMP_SLAM_TELEGRAPH = {
+  color: 0xff5a5a,
+  width: 0.08,
+  edgeOpacity: 0.7,
+  fillOpacity: 0.15,
+  lift: 0.02,
+  segments: 48,
 };
 
 /**

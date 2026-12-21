@@ -234,6 +234,12 @@ export class Jump {
     if (slammed) this.onSlamLand();
   }
 
+  /** 今の足元の真下で支える地面の高さ (m。段差の上なら天面。急降下の予兆円 PBI-19b4 が使う) */
+  groundBelow(): number {
+    const p = this.player.position;
+    return this.step.ground(p.x, p.z, p.y);
+  }
+
   /** 描画: 足元の影。高いほど小さく薄い */
   updateFx(): void {
     this.shadow.visible = this.airborne;

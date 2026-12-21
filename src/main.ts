@@ -32,6 +32,7 @@ import { Jump, createJumpButton } from './game/jump';
 import { JumpSlamStop } from './game/jumpSlamStop';
 import { JumpSlamSink } from './game/jumpSlamSink';
 import { JumpSlamRing } from './game/jumpSlamRing';
+import { JumpSlamTelegraph } from './game/jumpSlamTelegraph';
 import { PropSway } from './game/propSway';
 import { JustEvade } from './game/justEvade';
 import { GuardBounce } from './game/guardBounce';
@@ -206,10 +207,12 @@ const jump = new Jump(scene, player);
 const slamStop = new JumpSlamStop();
 const slamSink = new JumpSlamSink();
 const slamRing = new JumpSlamRing(scene);
+/** 層 jumpSlamTelegraph（PBI-19b4）: 急降下の間、着地面に当たりの範囲の円（見た目だけ） */
+const slamTelegraph = new JumpSlamTelegraph(scene, jump, player);
 input.setJumpEnabled(() => jump.on);
 /** 跳べるか: 攻撃中・被弾中・防御中（判定待ち含む）・突撃中は跳べない */
 const canJump = (): boolean => !combat.isSwinging && !hurt.stunned && !defense.busy && !spearCharge.charging && !greatswordCharge.charging;
-Object.assign(window, { __jump: jump, __slamStop: slamStop, __slamSink: slamSink, __slamRing: slamRing });
+Object.assign(window, { __jump: jump, __slamStop: slamStop, __slamSink: slamSink, __slamRing: slamRing, __slamTelegraph: slamTelegraph });
 // PBI-19a2: 急降下の着地で足元の敵に当てる。止め・のけぞり・音などは他の攻撃と同じ hit イベントで動く
 // 層 jumpSlamStop（PBI-19b1）: 当たった着地だけ、叩き始めた高さに応じた止めを足す（ヒットの層の止めとは別。当たり・ダメージ・着地点は変えない）
 // 層 jumpSlamSink（PBI-19b3）: 当たりの有無を問わず、叩き始めた高さに応じてカメラを沈ませる（見た目だけ）
@@ -443,6 +446,7 @@ const loop = startLoop({
       player.update(dt, s);
       jump.update(dt, s, canJump() && !pendingAttack); // 移動と同じく停止中も進める
       jump.settle();
+      slamTelegraph.sync();
       pendingAttack ||= s.attackPressed && !jump.slamQueued; // 同時押しの攻撃は急降下に使った（層 jumpSlam）
       if (s.attackPressed) pendingTarget = s.attackTarget;
       return;
@@ -478,6 +482,7 @@ const loop = startLoop({
     reaction.updateSim(dt);
     hurt.updateSim(dt);
     jump.settle(); // PBI-10a3: プレイヤーの移動を全部済ませた後に 1 回だけ（段差の押し戻し・縁からの落下）
+    slamTelegraph.sync();
     ai.update(dt);
     justEvade.updateSim();
     guardBounce.updateSim(dt);
@@ -584,6 +589,7 @@ const loop = startLoop({
     debug.timeScale = Math.min(justEvade.timeScale(hitStopping), parry.timeScale(hitStopping));
     debug.ghosts = justEvade.ghostCount;
     jump.updateFx();
+    slamTelegraph.sync();
     defenseButton.update(defense.on, defense.state, defense.holdProgress);
     debug.hurtLean = hurt.lean;
     if (hurt.count !== leanPeakCount) { leanPeakCount = hurt.count; debug.hurtLeanPeak = 0; }
