@@ -106,6 +106,39 @@ export const INPUT = {
   jumpKeys: ['KeyF'],
 };
 
+/**
+ * PBI-68a ゲームパッド（Gamepad API の standard 配置の番号）。ボタンはキーボードの同じキーを押したことにする（操作の中身はキーボードと共通）。
+ * 割当は「ボタンの刻印」で揃える: Xbox の A = Switch の A（位置は Xbox が下、Switch が右）。X/Y は刻印が入れ替わるので位置で揃える（左 = 攻撃）。
+ * 未接続なら何もしない（キーボード・タッチの挙動は不変）。
+ */
+export const GAMEPAD = {
+  /** 左スティックの不感帯（0..1、半径）。これ未満は 0、外側は 0..1 に引き伸ばす */
+  deadZone: 0.15,
+  /** 感度（不感帯の外の傾きに掛ける倍率。長さは 1 で頭打ち） */
+  sensitivity: 1,
+  /** 左スティックの軸番号（x, y。y は下が +） */
+  stickAxes: [0, 1] as [number, number],
+  /** アナログのボタン（LT/RT など）を押したとみなす値 */
+  pressThreshold: 0.5,
+  /** 十字キー（standard 配置 12..15）も移動に使う */
+  dpad: { up: 12, down: 13, left: 14, right: 15 },
+  /** 操作ごとのボタン番号。standard = Xbox / DualSense（0 下 A×, 1 右 B○, 2 左 X□, 3 上 Y△, 4 LB, 5 RB, 6 LT, 7 RT, 8 Back） */
+  layouts: {
+    standard: { attack: [2, 7], defense: [1, 6], jump: [0], charge: [3], weapon: [5], view: [4] },
+    /** Switch Pro（0 下 B, 1 右 A, 2 左 Y, 3 上 X）: 刻印 A = ジャンプ、B = 防御 */
+    switchPro: { attack: [2, 7], defense: [0, 6], jump: [1], charge: [3], weapon: [5], view: [4] },
+  } as Record<'standard' | 'switchPro', Record<'attack' | 'defense' | 'jump' | 'charge' | 'weapon' | 'view', number[]>>,
+  /** Gamepad.id にこれが含まれれば Switch Pro の割当（小文字で比較。057e = 任天堂のベンダー ID） */
+  switchProIds: ['057e', 'pro controller', 'nintendo'],
+  /** 接続/切断の表示 */
+  toast: {
+    connected: '🎮 接続: ', disconnected: '🎮 切断: ', layoutLabels: { standard: '', switchPro: '（Switch 配置）' },
+    showMs: 2500, nameMax: 28,
+    /** 位置: 武器ボタン（WEAPON_UI 左上 132px）の下。上端の層の列・右の層ボタン・右下のジャンプ/防御に掛からない */
+    left: '8px', top: '180px', maxWidth: 'min(360px, calc(100vw - 96px))', font: '13px sans-serif', color: '#fff', background: 'rgba(0,0,0,0.65)', padding: '4px 10px', radius: '6px',
+  },
+};
+
 export const CAPSULE = {
   capSegments: 6,
   radialSegments: 16,

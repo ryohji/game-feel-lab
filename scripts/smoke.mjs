@@ -5937,6 +5937,129 @@ try {
   await dp.close();
   await ctx.close();
   }, true);
+  // PBI-68a: ゲームパッド（tick 送り）。navigator.getGamepads を偽パッドに差し替え、ボタン/スティックの結果がキーボードと同じか、
+  // Switch Pro の A/B（刻印）の割当、不感帯 5 点の移動の表、切断で押しが残らないか、接続表示が UI に重ならないかを見る
+  T(async () => {
+    const t0 = Date.now();
+    const shots = [];
+    const sizes = [[960, 540], [390, 844]];
+    let tableLine = ''; let eqLine = ''; let swLine = ''; let dcLine = '';
+    for (const [w, h] of sizes) {
+      const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: w, height: h } })));
+      p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(gamepad): ${m.text()}`); });
+      p.on('pageerror', (e) => errors.push(`pageerror(gamepad): ${e.message}`));
+      await p.addInitScript(() => { window.__fakePads = []; navigator.getGamepads = () => window.__fakePads; });
+      const open = (q = '') => p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0${q}`);
+      // n tick 進める。ev = [tick, 種類, ...]（その tick の step より前）: ['pad', id|null] 接続/切断、['b', 番号, 0/1]、['ax', x, y]、['k', 0/1, code, shift]
+      const run = (o) => p.evaluate((o) => new Promise((res) => {
+        const P = window.__player.position; const g = window.__gfl; const j = window.__jump;
+        if (o.dz !== undefined) window.__padTuning.deadZone = o.dz;
+        const mk = (id) => ({ id, index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: [...Array(17)].map(() => ({ pressed: false, value: 0 })) });
+        const fire = (n) => o.ev.forEach((e) => {
+          if (e[0] !== n) return;
+          const pad = window.__fakePads[0];
+          if (e[1] === 'pad') window.__fakePads = e[2] ? [mk(e[2])] : [];
+          else if (e[1] === 'b') { pad.buttons[e[2]] = { pressed: !!e[3], value: e[3] }; }
+          else if (e[1] === 'ax') { pad.axes[0] = e[2]; pad.axes[1] = e[3]; }
+          else if (e[1] === 'k') window.dispatchEvent(new KeyboardEvent(e[2] ? 'keydown' : 'keyup', { code: e[3], shiftKey: !!e[4] }));
+        });
+        P.set(0, 0, 0); j.lastX = 0; j.lastZ = 0;
+        const s0 = [g.swings, g.evades, j.jumps, window.__pad.connects, window.__pad.disconnects];
+        const r = { peak: 0, charged: 0 };
+        let n = 0;
+        const f = () => {
+          n++;
+          r.peak = Math.max(r.peak, P.y);
+          if (window.__spearCharge.charging) r.charged++;
+          if (n === o.n) {
+            const t = document.querySelector('[data-ui="gamepad"]');
+            res({ ...r, x: +P.x.toFixed(4), z: +P.z.toFixed(4), swings: g.swings - s0[0], evades: g.evades - s0[1], jumps: j.jumps - s0[2], conn: window.__pad.connects - s0[3], disc: window.__pad.disconnects - s0[4], weapon: g.weapon, view: window.__cameraView.mode, layout: window.__pad.layout, toast: t && t.style.display !== 'none' ? t.textContent : '' });
+            return;
+          }
+          fire(n + 1);
+          window.__smokeRaf(f);
+        };
+        fire(1);
+        window.__smokeRaf(f);
+      }), o);
+      const XBOX = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)';
+      const PRO = 'Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)';
+      if (w === 960) {
+        // 操作ごとに パッド と キーボード を同じ URL・同じ tick で比べる（1 操作 1 読み込み x 2）
+        const cases = [
+          ['移動', '', [[1, 'ax', 1, 0], [21, 'ax', 0, 0]], [[1, 'k', 1, 'KeyD'], [21, 'k', 0, 'KeyD']], 30],
+          ['十字', '', [[1, 'b', 12, 1], [21, 'b', 12, 0]], [[1, 'k', 1, 'KeyW'], [21, 'k', 0, 'KeyW']], 30],
+          ['攻撃', '', [[1, 'b', 2, 1], [3, 'b', 2, 0]], [[1, 'k', 1, 'Space'], [3, 'k', 0, 'Space']], 40],
+          ['防御', '&defense=1', [[1, 'b', 1, 1], [3, 'b', 1, 0]], [[1, 'k', 1, 'Space', 1], [3, 'k', 0, 'Space']], 40],
+          ['ジャンプ', '&jump=1&jumpVariable=1', [[1, 'b', 0, 1], [40, 'b', 0, 0]], [[1, 'k', 1, 'KeyF'], [40, 'k', 0, 'KeyF']], 80],
+          ['突撃', '&weapon=spear&spearCharge=1', [[1, 'b', 3, 1], [50, 'b', 3, 0]], [[1, 'k', 1, 'KeyK'], [50, 'k', 0, 'KeyK']], 70],
+          ['武器', '', [[1, 'b', 5, 1], [3, 'b', 5, 0]], [[1, 'k', 1, 'KeyQ'], [3, 'k', 0, 'KeyQ']], 5],
+          ['視点', '&cameraAngle=1', [[1, 'b', 4, 1], [3, 'b', 4, 0]], [[1, 'k', 1, 'KeyV'], [3, 'k', 0, 'KeyV']], 5],
+        ];
+        const eq = [];
+        const pick = (r) => ({ x: r.x, z: r.z, swings: r.swings, evades: r.evades, jumps: r.jumps, peak: +r.peak.toFixed(3), charged: r.charged, weapon: r.weapon, view: r.view });
+        for (const [name, q, padEv, keyEv, n] of cases) {
+          await open(q);
+          const a = await run({ n, ev: [[1, 'pad', XBOX], ...padEv.map(([t, ...e]) => [t + 1, ...e])] });
+          await open(q);
+          const b = await run({ n, ev: [[1, 'pad', null], ...keyEv.map(([t, ...e]) => [t + 1, ...e])] });
+          const [pa, pb] = [pick(a), pick(b)];
+          const did = { 移動: pa.x > 0, 十字: pa.z < 0, 攻撃: pa.swings === 1, 防御: pa.evades === 1, ジャンプ: pa.jumps === 1, 突撃: pa.charged > 0, 武器: pa.weapon !== 'sword', 視点: pa.view !== 'overhead' }[name];
+          if (!did) errors.push(`PBI-68a ${name} がパッドで起きない ${JSON.stringify(pa)}`);
+          if (JSON.stringify(pa) !== JSON.stringify(pb)) errors.push(`PBI-68a ${name} がパッドとキーボードで違う pad=${JSON.stringify(pa)} key=${JSON.stringify(pb)}`);
+          eq.push(`${name} ${name === '移動' || name === '十字' ? `${pa.x || pa.z}m` : name === '攻撃' ? `振り${pa.swings}` : name === '防御' ? `回避${pa.evades}` : name === 'ジャンプ' ? `${pa.peak}m` : name === '突撃' ? `${pa.charged}t` : name === '武器' ? pa.weapon : pa.view}`);
+        }
+        eqLine = eq.join(' ');
+        // Switch Pro: 刻印 A（右 = 1）でジャンプ、刻印 B（下 = 0）で防御。Xbox は逆の位置
+        await open('&defense=1&jump=1');
+        const sw = [];
+        for (const [id, b, want] of [[PRO, 1, 'jumps'], [PRO, 0, 'evades'], [XBOX, 0, 'jumps'], [XBOX, 1, 'evades']]) {
+          const r = await run({ n: 60, ev: [[1, 'pad', id], [2, 'b', b, 1], [4, 'b', b, 0], [59, 'pad', null]] });
+          const other = want === 'jumps' ? 'evades' : 'jumps';
+          if (r[want] !== 1 || r[other] !== 0) errors.push(`PBI-68a ${id.slice(0, 14)} のボタン ${b} が ${want} にならない ${JSON.stringify(r)}`);
+          sw.push(`${id.startsWith('Pro') ? 'Pro' : 'Xbox'} b${b}=${want === 'jumps' ? 'ジャンプ' : '防御'}`);
+        }
+        swLine = sw.join(' ');
+        // 切断: 攻撃（溜め）とジャンプを押したまま抜く → 押しが残らない（次の tick で attackHeld / jumpHeld が false）
+        await open('&jump=1&weapon=hammer');
+        const dc = await run({ n: 12, ev: [[1, 'pad', XBOX], [2, 'b', 2, 1], [2, 'b', 0, 1], [2, 'ax', 1, 0], [6, 'pad', null]] });
+        const held = await p.evaluate(() => [...window.__input.keys].join());
+        const x1 = dc.x;
+        const dc2 = await run({ n: 10, ev: [] });
+        if (dc.conn !== 1 || dc.disc !== 1 || !dc.toast.includes('切断') || dc2.x !== 0 || held !== '') errors.push(`PBI-68a 切断で押し/移動が残る ${JSON.stringify({ dc, dc2, held })}`);
+        dcLine = `切断 接続${dc.conn} 切断${dc.disc} 抜いた後 10t の移動 ${dc2.x}m（抜く前 ${x1}m）`;
+        // 不感帯 0〜0.3 の 5 点 x 傾き: 20 tick 右へ倒した移動距離（m）。傾き <= 不感帯は 0、外は (r - dz)/(1 - dz) に比例、1.0 はキーボードと同じ
+        await open();
+        const full = (await run({ ev: [[1, 'pad', null], [2, 'k', 1, 'KeyD'], [22, 'k', 0, 'KeyD']], n: 22 })).x;
+        const rows = [];
+        for (const dz of [0, 0.075, 0.15, 0.225, 0.3]) {
+          const cells = [];
+          let last = -1;
+          for (const r of [0.05, 0.1, 0.2, 0.3, 0.6, 1]) {
+            const m = await run({ n: 20, dz, ev: [[1, 'pad', XBOX], [1, 'ax', r, 0]] });
+            const want = r <= dz ? 0 : full * Math.min(1, (r - dz) / (1 - dz));
+            if (Math.abs(m.x - want) > 1e-3 || m.x < last || m.z !== 0) errors.push(`PBI-68a 不感帯 ${dz} 傾き ${r} の移動 ${m.x}m（計算 ${want.toFixed(4)}）`);
+            last = m.x;
+            cells.push(`${r}:${m.x.toFixed(2)}`);
+          }
+          rows.push(`dz${dz} ${cells.join(' ')}`);
+          await run({ n: 2, dz: 0.15, ev: [[1, 'pad', null]] });
+        }
+        tableLine = `不感帯 x 傾き → 20t の移動m（キーボード ${full.toFixed(2)}）${rows.join(' | ')}`;
+      }
+      // 接続表示のスクショ: 他の UI に重ならない
+      await open('&jump=1&defense=1');
+      const c = await run({ n: 3, ev: [[1, 'pad', PRO]] });
+      const ov = await uiOverlaps(p, '[data-ui="gamepad"]');
+      if (!c.toast.includes('接続') || !ov.visible || !ov.inView || ov.over.length) errors.push(`PBI-68a ${w}x${h} 接続表示 ${JSON.stringify({ c, ov })}`);
+      await p.screenshot({ path: resolve(root, `screenshots/smoke-gamepad-${w}x${h}.png`) });
+      shots.push(`${w}x${h} ${c.layout}「${c.toast}」重なり ${ov.over.length}`);
+      await p.close();
+    }
+    console.log(`smoke: PBI-68a パッド=キーボード ${eqLine} | 割当 ${swLine} | ${dcLine}`);
+    console.log(`smoke: PBI-68a ${tableLine}`);
+    console.log(`smoke: PBI-68a 接続表示 ${shots.join(' / ')} -> screenshots/smoke-gamepad-{960x540,390x844}.png (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   await runTasks();
 } finally {
   await browser.close();

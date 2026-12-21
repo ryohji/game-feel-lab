@@ -56,6 +56,8 @@ export class Input {
   private attackPointers = new Set<number>();
   private stickOrigin = { x: 0, y: 0 };
   private stick = { x: 0, y: 0 };
+  /** ゲームパッドの移動（PBI-68a。PadInput が step ごとに入れる。未接続なら 0） */
+  private pad = { x: 0, y: 0 };
 
   constructor(private target: HTMLElement) {
     window.addEventListener('keydown', this.onKeyDown);
@@ -66,6 +68,9 @@ export class Input {
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
   }
+
+  /** ゲームパッドの左スティック/十字キーの移動（PBI-68a） */
+  setPadMove(x: number, y: number): void { this.pad.x = x; this.pad.y = y; }
 
   /** 敵の拾い上げを設定する（PBI-39b） */
   setPicker(fn: TargetPicker | null): void { this.picker = fn; }
@@ -129,6 +134,7 @@ export class Input {
       if (d) { x += d[0]; y += d[1]; }
     }
     if (this.stickId !== null) { x += this.stick.x; y += this.stick.y; }
+    if (this.pad.x !== 0 || this.pad.y !== 0) { x += this.pad.x; y += this.pad.y; }
     const len = Math.hypot(x, y);
     if (len > 1) { x /= len; y /= len; }
     const attackPressed = this.attackQueued;

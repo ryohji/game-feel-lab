@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, COMBO, DAMAGE_NUMBERS, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
+import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
+import { PadInput } from './engine/gamepad';
 import { Player } from './game/player';
 import { spawnEnemies } from './game/enemies';
 import { Combat } from './game/combat';
@@ -394,8 +395,13 @@ if (sheet) hud.avoid(sheet);
 /** 被弾の操作不能中（層 playerHurt）: 移動と新しい攻撃入力を捨てる。押し続け（attackHeld）は通す（溜めの離しで暴発させない） */
 const stunFilter = (s: InputState): InputState => (hurt.stunned ? { ...s, moveX: 0, moveY: 0, attackPressed: false, attackTarget: null } : s);
 
+// PBI-68a: ゲームパッド（未接続なら何もしない）。step の頭で読み、ボタンはキーボードの同じキーとして出す
+const pad = new PadInput(input, app);
+Object.assign(window, { __pad: pad, __padTuning: GAMEPAD, __input: input }); // smoke: 偽パッドで不感帯を変えて確かめる
+
 const loop = startLoop({
   update: (dt) => {
+    pad.update();
     // ヒットストップ中: 'all' はシミュレーション全体を止める（入力も溜めたまま次の step へ）。
     // 'keepMove' はプレイヤー移動だけ進め、攻撃（斬撃）と敵は止める。攻撃入力は停止明けまで保留する。
     // smoke 撮影用: pauseSwingTicks > 0 なら振り始めからその tick 数でシミュレーションを止める（描画は続く）。既定 0 = 止めない
