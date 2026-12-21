@@ -5101,7 +5101,7 @@ try {
         over: Object.entries(avoid).filter(([, a]) => btns.some((r) => r.l < a.r && a.l < r.r && r.t < a.b && a.t < r.b)).map(([k]) => k), out: btns.some((r) => r.l < 0 || r.b > innerHeight),
       };
     });
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpSlam,jumpSlamStop,padRumble' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpSlam,jumpSlamStop,jumpSlamSink,padRumble' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
@@ -5434,6 +5434,78 @@ try {
     await hp.close();
     if (ham[0].tr !== ham[1].tr || !ham[0].hits) errors.push(`PBI-19b1 ハンマーの振りが層 ON/OFF で違う ${JSON.stringify(ham.map((r) => [r.hits, r.stop]))}`);
     console.log(`smoke: PBI-19b1 叩きつけの止め（step/m 4。高さ: 層だけ/ヒットの層 ON で ON vs OFF）${table.join(' | ')} | 敵なし 0 | 段差の上 1.2m ${st.stop} | ハンマー ON/OFF 毎 tick ${ham[0].tr === ham[1].tr ? '一致' : '差'}（当たり ${ham[0].hits} 止め ${ham[0].stop}）-> screenshots/smoke-jump-slam-stop-{on,off}-{960,390}.png`);
+  });
+  // PBI-19b3: 叩きつけの沈み（層 jumpSlamSink）。同時押しで頂点から降り、叩き始めの高さ（jumpHeight）5 点で沈みの深さ（目標 dip と、カメラに掛かった最も深い値）を表に出す。
+  // 高いほど減らない・当たる敵がいない着地でも沈む・ON/OFF で当たり（tick・数・ダメージ）と着地点が同じ・ハンマー（衝撃波 ON）のカメラと当たりは毎 tick 同じ。ON/OFF のスクショ 960x540・390x844
+  T(async () => {
+    const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamSink): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(slamSink): ${e.message}`));
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpSlamSink=1&slamSinkPerMeter=0.3`);
+    await p.waitTicks(1);
+    const fromUrl = await p.evaluate(() => [Number(document.querySelector('input[data-tuning="slamSinkPerMeter"]').value), new URLSearchParams(window.__urlState.query()).get('slamSinkPerMeter')].join());
+    // h = jumpHeight（同時押しなので頂点 = 叩き始めの高さ）。far = 敵を遠くへ。shotAt = 着地から何 tick 後に止めて返すか（スクショ用）
+    const run = (o) => p.evaluate((o) => new Promise((res) => {
+      const P = window.__player.position; const j = window.__jump; const G = window.__gfl; const S = window.__slamSink; const E = window.__enemies.map((e) => e.root.position);
+      const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+      const tune = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = v; i.dispatchEvent(new Event('input')); };
+      window.__sinkHome ??= E.map((e) => e.clone());
+      tune('jumpHeight', o.h); tune('slamSinkPerMeter', 0.2);
+      for (const [k, v] of Object.entries({ hitFeedback: false, jumpSlamSink: true, ...o.on })) window.__layers.set(k, v);
+      P.set(0, 0, 0); j.lastX = P.x; j.lastZ = P.z;
+      E.forEach((e, i) => { if (o.far) e.set(50 + i, 0, 50); else e.copy(window.__sinkHome[i]); });
+      const c = [j.lands, S.count]; let last = G.hits; let n = 0; let deep = 0; const r = { land: 0, hits: [], at: '' };
+      const fire = (m) => { if (m === 1) { key(1, 'KeyF'); key(1, 'Space'); } if (m === 3) key(0, 'Space'); };
+      const f = () => {
+        n++;
+        if (!r.land && j.lands > c[0]) { r.land = n; r.at = [P.x, P.y, P.z].map((v) => v.toFixed(3)).join(); }
+        if (G.hits !== last) { r.hits.push([n, G.hits - last, G.lastHitDamage]); last = G.hits; }
+        deep = Math.max(deep, -S.offset);
+        if (n === (o.shotAt !== undefined && r.land ? r.land + o.shotAt : 90)) { key(0, 'KeyF'); res({ ...r, deep, dip: S.last.dip, drop: S.last.drop, added: S.count - c[1], rest: S.offset, left: j.airborne }); return; }
+        fire(n + 1);
+        window.__smokeRaf(f);
+      };
+      fire(1);
+      window.__smokeRaf(f);
+    }), o);
+    const same = (a, b) => JSON.stringify(a.hits) === JSON.stringify(b.hits) && a.land === b.land && a.at === b.at && !a.left && !b.left;
+    const table = []; let prev = 0;
+    for (const h of [0.2, 0.4, 0.6, 0.9, 1.2]) {
+      const on = await run({ h }); const off = await run({ h, on: { jumpSlamSink: false } }); const far = await run({ h, far: true });
+      if (!same(on, off) || on.hits.length !== 1 || on.hits[0][1] !== 2 || on.hits[0][2] !== 2 || on.deep < prev || on.deep <= 0 || on.added !== 1 || Math.abs(on.dip - on.drop * 0.2) > 1e-9 || on.rest
+        || off.deep || off.added || far.hits.length || far.added !== 1 || Math.abs(far.deep - on.deep) > 1e-9) errors.push(`PBI-19b3 高さ ${h}m の沈みが違う ${JSON.stringify({ on, off, far })}`);
+      prev = on.deep;
+      table.push(`${h}m(落差 ${on.drop.toFixed(2)}) ${on.dip.toFixed(3)}/${on.deep.toFixed(3)}m 敵なし ${far.deep.toFixed(3)}`);
+    }
+    if (fromUrl !== '0.3,0.3') errors.push(`PBI-19b3 URL の slamSinkPerMeter が往復しない ${fromUrl}`);
+    // スクショ: 1.2m で着地した tick（ON は一番深く沈んだところ）
+    for (const [w, h] of [[960, 540], [390, 844]]) {
+      await p.setViewportSize({ width: w, height: h });
+      for (const on of [true, false]) {
+        const r = await run({ h: 1.2, shotAt: 0, on: { jumpSlamSink: on } });
+        await shotLabel(p, `jumpSlamSink ${on ? 'ON' : 'OFF'}  1.2m 着地の tick 沈み ${(-r.rest).toFixed(3)}m`);
+        await p.screenshot({ path: resolve(root, `screenshots/smoke-jump-slam-sink-${on ? 'on' : 'off'}-${w}.png`) });
+      }
+    }
+    await p.evaluate(() => document.getElementById('smoke-label')?.remove());
+    await p.close();
+    // ハンマー（衝撃波 ON）: 層 ON/OFF で振りの当たり・カメラの高さが毎 tick 同じ
+    const hp = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
+    hp.on('pageerror', (e) => errors.push(`pageerror(slamSink hammer): ${e.message}`));
+    const ham = [];
+    for (const on of [1, 0]) {
+      await hp.goto(`${pathToFileURL(html).href}?enemyAI=0&weapon=hammer&hammerShockwave=1&jump=1&jumpSlam=1&jumpSlamSink=${on}`);
+      await hp.waitTicks(1);
+      ham.push(await hp.evaluate(() => new Promise((res) => {
+        const G = window.__gfl; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+        const tr = []; let n = 0; let lo = Infinity; const cam = window.__cameraView.camera;
+        const f = () => { n++; if (n === 1) key(1, 'Space'); if (n === 3) key(0, 'Space'); lo = Math.min(lo, cam.position.y); tr.push([G.hits, cam.position.y.toFixed(5), window.__enemies.map((e) => e.root.position.x.toFixed(3)).join('/')].join()); if (n === 90) res({ hits: G.hits, lo, y0: Number(tr[0].split(',')[1]), tr: tr.join('|') }); else window.__smokeRaf(f); };
+        window.__smokeRaf(f);
+      })));
+    }
+    await hp.close();
+    if (ham[0].tr !== ham[1].tr || !ham[0].hits || !(ham[0].lo < ham[0].y0 - 0.05)) errors.push(`PBI-19b3 ハンマーの振り・衝撃波の沈みが層 ON/OFF で違う ${JSON.stringify(ham.map((r) => [r.hits, r.lo, r.y0]))}`);
+    console.log(`smoke: PBI-19b3 叩きつけの沈み（m/m 0.2。高さ: 目標/実測の最深）${table.join(' | ')} | ハンマー ON/OFF 毎 tick ${ham[0].tr === ham[1].tr ? '一致' : '差'}（当たり ${ham[0].hits} 衝撃波の沈み ${(ham[0].y0 - ham[0].lo).toFixed(3)}m）-> screenshots/smoke-jump-slam-sink-{on,off}-{960,390}.png`);
   });
   // PBI-07b 層4 視点切替: OFF = S011 の姿勢。ON で俯瞰/寄りを切替（PC はキー V、スマホは画面ボタン）。
   // 各視点で落ち着いてから撮影し、プレイヤーと敵 6 体が画面内（NDC |x|,|y| ≤ 1）にあることを数値で確かめる。OFF で S011 の姿勢に完全に戻る。

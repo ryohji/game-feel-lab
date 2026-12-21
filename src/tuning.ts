@@ -1252,6 +1252,8 @@ export const LAYERS = [
   { id: 'jumpSlam', label: 'ジャンプ 叩きつけ', defaultOn: false },
   /** 叩きつけの止め（PBI-19b1。JUMP_SLAM_STOP）: 急降下の着地で敵に当たった時、叩き始めた高さ（着地面からの落差）に応じてヒットストップを足す。当たらない着地では足さない。層 jumpSlam も ON の時だけ意味がある。OFF = 19a2 の止め（ヒットの層の分）だけ */
   { id: 'jumpSlamStop', label: '叩きつけ 止め', defaultOn: false },
+  /** 叩きつけの沈み（PBI-19b3。JUMP_SLAM_SINK）: 急降下の着地でカメラを下へ沈ませ、減衰振動で戻す（ハンマーの衝撃波の沈み込みと同じ形。層 hammerShockwave とは別）。沈みの量は叩き始めた高さ（落差）に比例。当たる敵がいなくても沈む。見た目だけ。OFF = 沈まない */
+  { id: 'jumpSlamSink', label: '叩きつけ 沈み', defaultOn: false },
   /** ゲームパッド振動（PBI-68b1。PAD_RUMBLE）: 接続中のパッドの vibrationActuator（dual-rumble）で、ヒット・ヒットストップ・叩きつけの着地を震わせる。読むだけでゲームの状態は変えない。非対応ブラウザ・未接続では呼ばない。OFF = 振動なし */
   { id: 'padRumble', label: 'パッド 振動', defaultOn: false },
 ] as const;
@@ -1740,8 +1742,8 @@ export const LAYER_PANEL = {
     /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */
     {
       option: 'jumpGroup', panel: 'layersJump',
-      /** PBI-68b1: 入力のグループがないので、パッドの振動もこの列へ（7 → 8 件。ラベルは変えない） */
-      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpSlam', 'jumpSlamStop', 'padRumble'] as readonly string[],
+      /** PBI-68b1: 入力のグループがないので、パッドの振動もこの列へ（7 → 8 件。ラベルは変えない）。PBI-19b3: 叩きつけの沈みを止めの次へ（9 件） */
+      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpSlam', 'jumpSlamStop', 'jumpSlamSink', 'padRumble'] as readonly string[],
       labels: { open: 'ジャンプ ▲', closed: 'ジャンプ ▼' }, defaultOpen: false,
     },
   ],
@@ -2252,6 +2254,21 @@ export const JUMP_SLAM_STOP = {
 };
 
 /**
+ * 叩きつけの沈み（PBI-19b3。層 jumpSlamSink）: 急降下の着地（当たりの有無を問わない）で、カメラを下へ dip = min(落差 m × dipPerMeter, maxDip) (m) ずらし、
+ * ハンマーの衝撃波の沈み込み（SHOCKWAVE.cameraDip/Freq/Decay/Duration）と同じ式 −dip·e^(−decay·t)·cos(2π·freq·t) で戻す。t はシミュレーション時間（ヒットストップ中は沈んだまま）。
+ * 落差は 19b1 と同じ（急降下を始めた足元の高さ − 着地面の高さ）。高いほど減らない。スライダー slamSinkPerMeter
+ * 既定 0.2: 0.2/0.4/0.6/0.9/1.2m → 0.04/0.08/0.12/0.18/0.24m（ハンマーの溜め最大 0.22m と同程度）
+ */
+export const JUMP_SLAM_SINK = {
+  dipPerMeter: 0.2,
+  maxDip: 0.5,
+  freq: 6,
+  decay: 7,
+  /** この時間 (s) を過ぎたら打ち切って基準へ戻す */
+  duration: 0.6,
+};
+
+/**
  * 練習用の段差（PBI-10a3。層 jumpStep）。height は普通のタップ（0.1 秒以下。最高点 0.9m 未満）では届かず、長押しなら乗れる高さ（PBI-19a3 で 0.6 → 0.9m）。
  * 位置は敵の初期配置（中心から 1.6〜3.8m）の外。depth は、壁ぎわから既定のジャンプで前へ押したままでも越えずに乗れる長さ（0.9m より上にいる 0.3s × 5m/s = 1.5m より長い）。
  * 足元の中心が天面の上にある間だけ支える。横の壁はカプセルの下端の丸みに合わせる（src/game/jumpStep.ts）。
@@ -2700,6 +2717,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'slamSpeed', label: '叩きつけ 降りる速さ(m/s)', target: JUMP_SLAM, key: 'speed', min: 10, max: 40, step: 1 },
   { id: 'slamGrace', label: '叩きつけ 同時猶予(s)', target: JUMP_SLAM, key: 'grace', min: 0, max: 0.15, step: 0.01 },
   { id: 'slamRadius', label: '叩きつけ 当たりの半径(m)', target: JUMP_SLAM, key: 'radius', min: 0.5, max: 4, step: 0.1 },
+  { id: 'slamSinkPerMeter', label: '叩きつけ 沈み(m/m)', target: JUMP_SLAM_SINK, key: 'dipPerMeter', min: 0, max: 0.5, step: 0.01 },
   { id: 'slamStopPerMeter', label: '叩きつけ 止め(step/m)', target: JUMP_SLAM_STOP, key: 'stepsPerMeter', min: 0, max: 10, step: 0.5 },
   { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
   { id: 'rumbleStrength', label: 'パッド振動 強さの倍率', target: PAD_RUMBLE, key: 'strengthScale', min: 0, max: 2, step: 0.05 },

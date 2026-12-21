@@ -10,6 +10,11 @@ import type { Enemy } from './enemies';
 
 const LAYER = 'hammerShockwave';
 
+/** 沈み込みの式（着弾から t 秒、深さ dip m）。叩きつけの沈み（PBI-19b3。jumpSlamSink.ts）も同じ式を使う */
+export function cameraDipOffset(dip: number, t: number, freq: number, decay: number): number {
+  return -dip * Math.exp(-decay * t) * Math.cos(2 * Math.PI * freq * t);
+}
+
 interface Wave {
   x: number;
   z: number;
@@ -107,7 +112,7 @@ export class Shockwave {
     this.camApplied = 0;
     if (this.camT < 0) return;
     if (this.camT > S.cameraDuration) { this.camT = -1; return; }
-    const off = -S.cameraDip * this.camScale * Math.exp(-S.cameraDecay * this.camT) * Math.cos(2 * Math.PI * S.cameraFreq * this.camT);
+    const off = cameraDipOffset(S.cameraDip * this.camScale, this.camT, S.cameraFreq, S.cameraDecay);
     camera.position.y += off;
     this.camApplied = off;
   }

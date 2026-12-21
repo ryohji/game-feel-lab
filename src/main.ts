@@ -30,6 +30,7 @@ import { TapAttack } from './game/tapAttack';
 import { Defense, createDefenseButton } from './game/defense';
 import { Jump, createJumpButton } from './game/jump';
 import { JumpSlamStop } from './game/jumpSlamStop';
+import { JumpSlamSink } from './game/jumpSlamSink';
 import { JustEvade } from './game/justEvade';
 import { GuardBounce } from './game/guardBounce';
 import { Parry } from './game/parry';
@@ -201,13 +202,15 @@ Object.assign(window, { __defense: defense });
 // 層 jump / jumpVariable（PBI-10a1）: ジャンプ（F / ジャンプボタン）。空中は横移動だけ（攻撃・防御の入力は捨てる。層 jumpSlam なら攻撃で急降下）。敵の攻撃の当たりは高さを見ない。OFF = 跳ばない
 const jump = new Jump(scene, player);
 const slamStop = new JumpSlamStop();
+const slamSink = new JumpSlamSink();
 input.setJumpEnabled(() => jump.on);
 /** 跳べるか: 攻撃中・被弾中・防御中（判定待ち含む）・突撃中は跳べない */
 const canJump = (): boolean => !combat.isSwinging && !hurt.stunned && !defense.busy && !spearCharge.charging && !greatswordCharge.charging;
-Object.assign(window, { __jump: jump, __slamStop: slamStop });
+Object.assign(window, { __jump: jump, __slamStop: slamStop, __slamSink: slamSink });
 // PBI-19a2: 急降下の着地で足元の敵に当てる。止め・のけぞり・音などは他の攻撃と同じ hit イベントで動く
 // 層 jumpSlamStop（PBI-19b1）: 当たった着地だけ、叩き始めた高さに応じた止めを足す（ヒットの層の止めとは別。当たり・ダメージ・着地点は変えない）
-jump.onSlamLand = () => { hitStop.beginAttack(); slamStop.land(jump.slamDrop, combat.slamHit(), (steps) => hitStop.add(steps)); };
+// 層 jumpSlamSink（PBI-19b3）: 当たりの有無を問わず、叩き始めた高さに応じてカメラを沈ませる（見た目だけ）
+jump.onSlamLand = () => { hitStop.beginAttack(); slamStop.land(jump.slamDrop, combat.slamHit(), (steps) => hitStop.add(steps)); slamSink.land(jump.slamDrop); };
 /** 層 jumpBuffer（PBI-10a2）: 覚えたジャンプと、空中で押してまだ poll されていない押しを捨てる（武器切替・層 OFF・リセット・blur） */
 const forgetJump = (): void => { jump.forget(); if (jump.airborne) input.dropJump(); };
 window.addEventListener('blur', forgetJump);
@@ -463,6 +466,7 @@ const loop = startLoop({
     blastFx.updateSim(dt); // PBI-28b: 同じ tick の輪の半径を写す
     combat.update(dt, state.attackHeld);
     shockwave.updateSim(dt);
+    slamSink.updateSim(dt);
     reaction.updateSim(dt);
     hurt.updateSim(dt);
     jump.settle(); // PBI-10a3: プレイヤーの移動を全部済ませた後に 1 回だけ（段差の押し戻し・縁からの落下）
@@ -577,10 +581,12 @@ const loop = startLoop({
     debug.hurtLeanPeak = Math.max(debug.hurtLeanPeak, hurt.lean);
     slamFx.removeCamera(camera);
     shockwave.removeCamera(camera);
+    slamSink.removeCamera(camera);
     view.update(realDt);
     shake.update(realDt);
     debug.shake = shake.amount;
     shockwave.applyCamera(camera);
+    slamSink.applyCamera(camera);
     slamFx.applyCamera(camera);
     debug.slamSideCam = slamFx.sideCamAmount;
     zoom.update(realDt, debug.freezeFx);
