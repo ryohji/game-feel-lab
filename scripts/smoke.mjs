@@ -5555,15 +5555,27 @@ try {
     const st = await run({ at: [0, 0.9, -6] }); const stOff = await run({ at: [0, 0.9, -6], on: { jumpSlamRing: false } });
     if (!same(st, stOff) || st.at !== '0.000,0.900,-6.000' || st.ring !== st.at || Math.abs(st.wide - 2.1) > 0.05 || stOff.added) errors.push(`PBI-19b2 段差の上の輪が違う ${JSON.stringify({ st, stOff })}`);
     if (fromUrl !== 'true,1') errors.push(`PBI-19b2 URL の jumpSlamRing が往復しない ${fromUrl}`);
-    // スクショ: 半径 2.1m で着地から 8 tick（ON は広がりきった輪）
+    // スクショ: 半径 2.1m で着地から 8 tick（ON は広がりきった輪）。PBI-69: HUD の hits はページの累計なので、撮る前に読み込み直して 0 から数え、
+    // 同じ tick の ON/OFF で HUD の hits = G.hits = この 1 回の当たり数 で、ON/OFF 一致を確かめる（S045 の 20/22 は前の run の累計の差だった）
+    const shots = [];
     for (const [w, h] of [[960, 540], [390, 844]]) {
       await p.setViewportSize({ width: w, height: h });
       for (const on of [true, false]) {
+        await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpStep=1&jumpSlamRing=1`);
+        await p.waitTicks(1);
         const r = await run({ shotAt: 8, on: { jumpSlamRing: on } });
-        await shotLabel(p, `jumpSlamRing ${on ? 'ON' : 'OFF'}  着地 +8t 輪の外径 ${on ? r.wide.toFixed(2) : 0}m`);
+        const hud = await p.evaluate(() => ({ text: document.querySelector('[data-ui="hud"]')?.textContent ?? '', total: window.__gfl.hits }));
+        const own = r.hits.reduce((a, x) => a + x[1], 0);
+        shots.push({ w, on, land: r.land, hud: hud.text, total: hud.total, own });
+        await shotLabel(p, `jumpSlamRing ${on ? 'ON' : 'OFF'}  着地 +8t 輪の外径 ${on ? r.wide.toFixed(2) : 0}m  当たり ${own}`);
         await p.screenshot({ path: resolve(root, `screenshots/smoke-jump-slam-ring-${on ? 'on' : 'off'}-${w}.png`) });
       }
     }
+    for (let i = 0; i < shots.length; i += 2) {
+      const [a, b] = [shots[i], shots[i + 1]];
+      if ([a, b].some((s) => s.hud !== `hits: ${s.total}` || s.total !== s.own) || a.total !== b.total || a.land !== b.land || !a.own) errors.push(`PBI-69 19b2 ${a.w} の同 tick ON/OFF スクショで HUD の hits と当たり数が合わない ${JSON.stringify([a, b])}`);
+    }
+    const slamShots = shots.map((s) => `${s.w}${s.on ? 'ON' : 'OFF'} HUD ${s.hud.replace('hits: ', '')}/当たり ${s.own}`).join(' ');
     await p.evaluate(() => document.getElementById('smoke-label')?.remove());
     await p.close();
     // ハンマー（衝撃波 ON）: 層 ON/OFF で当たり・敵の位置・衝撃波の輪の半径が毎 tick 同じ
@@ -5600,7 +5612,7 @@ try {
     });
     await ctx.close();
     if (ov.mx > 1.41 || ov.ring !== 'layersJump' || ov.prev !== 'jumpSlamSink' || ov.next !== 'padRumble') errors.push(`PBI-19b2 844x390 の列とジャンプボタンの重なり・輪のボタンの位置が違う ${JSON.stringify(ov)}`);
-    console.log(`smoke: PBI-19b2 叩きつけの輪（半径→外径の最大）${table.join(' | ')} | 段差の上 高さ ${st.ring.split(',')[1]}m 外径 ${st.wide.toFixed(3)}m | ハンマー ON/OFF 毎 tick ${ham[0].tr === ham[1].tr ? '一致' : '差'}（当たり ${ham[0].hits} 衝撃波 ${ham[0].wide.toFixed(2)}m） | 844x390 全開の重なり 横 ${ov.mx.toFixed(2)}px -> screenshots/smoke-jump-slam-ring-{on,off}-{960,390}.png`);
+    console.log(`smoke: PBI-19b2 叩きつけの輪（半径→外径の最大）${table.join(' | ')} | 段差の上 高さ ${st.ring.split(',')[1]}m 外径 ${st.wide.toFixed(3)}m | ハンマー ON/OFF 毎 tick ${ham[0].tr === ham[1].tr ? '一致' : '差'}（当たり ${ham[0].hits} 衝撃波 ${ham[0].wide.toFixed(2)}m） | 844x390 全開の重なり 横 ${ov.mx.toFixed(2)}px | 同 tick スクショ ${slamShots} -> screenshots/smoke-jump-slam-ring-{on,off}-{960,390}.png`);
   });
   // PBI-08a1: 草の揺れ（層 propSway。既定 OFF。グループ「プロップ」）。tick 送り。剣の 1 振りで、刃の先端の円（外端半径）から 0/0.5/1/1.5/2/2.5m 外の輪（120 点）の最大角を表に出す
   // （遠いほど増えない・届く距離 1.5m 以上は 0。当たった振り/空振りの両方）。9 武器で、振りの範囲の角度の中の草は回転の向き（回らない武器は向いている方）へ倒れる。
@@ -5680,6 +5692,7 @@ try {
     }
     if (tr[0].tr !== tr[1].tr || !tr[0].hits || tr[0].shown !== 30 || !tr[0].bent || tr[1].shown || tr[1].bent) errors.push(`PBI-08a1 層 ON/OFF で当たり・敵の動きが違う、または OFF で草が出る ${JSON.stringify(tr.map((r) => [r.hits, r.shown, r.bent]))}`);
     // スクショ: 剣の振りの途中（14 tick 目）
+    const swayShots = [];
     for (const [w, h] of [[960, 540], [390, 844]]) {
       await p.setViewportSize({ width: w, height: h });
       for (const on of [1, 0]) {
@@ -5691,12 +5704,20 @@ try {
           window.__smokeRaf(f);
         }));
         if (on ? !b : b) errors.push(`PBI-08a1 ${w}x${h} 層 ${on ? 'ON で倒れた草がない' : 'OFF で草が倒れている'} ${b}`);
-        await shotLabel(p, `propSway ${on ? 'ON' : 'OFF'}  剣の振りの途中 倒れている草 ${b}`);
+        // PBI-69: 同じ tick（14）の HUD の hits と G.hits（読み込み直後から数える）
+        const hud = await p.evaluate(() => ({ text: document.querySelector('[data-ui="hud"]')?.textContent ?? '', total: window.__gfl.hits }));
+        swayShots.push({ w, on, hud: hud.text, total: hud.total });
+        await shotLabel(p, `propSway ${on ? 'ON' : 'OFF'}  剣の振りの途中 倒れている草 ${b}  当たり ${hud.total}`);
         await p.screenshot({ path: resolve(root, `screenshots/smoke-prop-sway-${on ? 'on' : 'off'}-${w}.png`) });
       }
     }
+    for (let i = 0; i < swayShots.length; i += 2) {
+      const [a, b] = [swayShots[i], swayShots[i + 1]];
+      if ([a, b].some((x) => x.hud !== `hits: ${x.total}`) || a.total !== b.total) errors.push(`PBI-69 08a1 ${a.w} の同 tick ON/OFF スクショで HUD の hits が合わない ${JSON.stringify([a, b])}`);
+    }
     await p.evaluate(() => document.getElementById('smoke-label')?.remove());
     await p.close();
+    console.log(`smoke: PBI-69 08a1 同 tick スクショ ${swayShots.map((x) => `${x.w}${x.on ? 'ON' : 'OFF'} HUD ${x.hud.replace('hits: ', '')}/当たり ${x.total}`).join(' ')}`);
     console.log(`smoke: PBI-08a1 草の揺れ（強さ 50° 届く距離 1.5m。剣の外端からの距離: 当たり/空振りの最大角）${tab.join(' | ')}（当たり ${hit.hits}） | 向き 一致/範囲内 ${dirs.join(' ')} | ON/OFF 毎 tick ${tr[0].tr === tr[1].tr ? '一致' : '差'}（当たり ${tr[0].hits} 草 ${tr[0].shown}/${tr[1].shown} 倒れた最大 ${tr[0].bent}） | URL ${fromUrl} -> screenshots/smoke-prop-sway-{on,off}-{960,390}.png`);
   });
   // PBI-07b 層4 視点切替: OFF = S011 の姿勢。ON で俯瞰/寄りを切替（PC はキー V、スマホは画面ボタン）。
