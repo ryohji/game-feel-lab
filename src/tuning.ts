@@ -1793,15 +1793,15 @@ export const LAYER_PANEL = {
     /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */
     {
       option: 'jumpGroup', panel: 'layersJump',
-      /** PBI-10b1: 頂点の滞空をコヨーテの次へ（12 件）。PBI-68b1: 入力のグループがないので、パッドの振動もこの列へ（7 → 8 件。ラベルは変えない）。PBI-19b3: 叩きつけの沈みを止めの次へ（9 件）。PBI-19b2: 叩きつけの輪を沈みの次へ（10 件）。PBI-19b4: 予兆円を輪の次へ（11 件）。PBI-10b2: 落下の重力増を頂点の滞空の次へ（13 件） */
-      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpHang', 'jumpFall', 'jumpSlam', 'jumpSlamStop', 'jumpSlamSink', 'jumpSlamRing', 'jumpSlamTelegraph', 'padRumble'] as readonly string[],
+      /** PBI-10b1: 頂点の滞空をコヨーテの次へ（12 件）。PBI-68b1: 入力のグループがないので、パッドの振動もこの列へ（7 → 8 件。ラベルは変えない）。PBI-19b3: 叩きつけの沈みを止めの次へ（9 件）。PBI-19b2: 叩きつけの輪を沈みの次へ（10 件）。PBI-19b4: 予兆円を輪の次へ（11 件）。PBI-10b2: 落下の重力増を頂点の滞空の次へ。13 件で 960x540 の列に収まらないので、パッドの振動はプロップの列の最後へ（12 件） */
+      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpHang', 'jumpFall', 'jumpSlam', 'jumpSlamStop', 'jumpSlamSink', 'jumpSlamRing', 'jumpSlamTelegraph'] as readonly string[],
       labels: { open: 'ジャンプ ▲', closed: 'ジャンプ ▼' }, defaultOpen: false,
     },
     /** PBI-08a1: プロップ（場に置く物）の応答の層を、既存の列の位置を変えないよう最後の列へ */
     {
       option: 'propGroup', panel: 'layersProp',
-      /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件）。PBI-08b2: 木箱が壊れるをその次へ（4 件） */
-      layers: ['propSway', 'propHang', 'propRoll', 'propBreak'] as readonly string[],
+      /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件）。PBI-08b2: 木箱が壊れるをその次へ（4 件）。PBI-10b2: ジャンプの列が一杯になったので、パッドの振動を最後へ（5 件。ラベルは変えない） */
+      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'padRumble'] as readonly string[],
       labels: { open: 'プロップ ▲', closed: 'プロップ ▼' }, defaultOpen: false,
     },
   ],

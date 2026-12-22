@@ -5168,7 +5168,7 @@ try {
         over: Object.entries(avoid).filter(([, a]) => btns.some((r) => r.l < a.r && a.l < r.r && r.t < a.b && a.t < r.b)).map(([k]) => k), out: btns.some((r) => r.l < 0 || r.b > innerHeight),
       };
     });
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
@@ -5766,7 +5766,7 @@ try {
       return { mx, laser, col: t?.parentElement.dataset.panel, next: t?.nextElementSibling?.dataset.layer, prev: t?.previousElementSibling?.dataset.layer };
     });
     await ctx.close();
-    if (ov.mx > 1.41 || ov.col !== 'layersJump' || ov.prev !== 'jumpSlamRing' || ov.next !== 'padRumble') errors.push(`PBI-19b4 844x390 の列とジャンプボタンの重なり・予兆のボタンの位置が違う ${JSON.stringify(ov)}`);
+    if (ov.mx > 1.41 || ov.col !== 'layersJump' || ov.prev !== 'jumpSlamRing' || ov.next !== undefined) errors.push(`PBI-19b4 844x390 の列とジャンプボタンの重なり・予兆のボタンの位置が違う ${JSON.stringify(ov)}`);
     console.log(`smoke: PBI-19b4 叩きつけの予兆円（半径→円の半径 最小〜最大）${table.join(' | ')} | 段差の上 高さ ${st.center.split(',')[1]}m 中心=着地点 ${st.center === st.at ? '一致' : '差'} | ${cuts.join(' ')} | 844x390 全開の重なり 横 ${ov.mx.toFixed(2)}px（レーザー列 ${ov.laser.toFixed(2)}px） -> screenshots/smoke-jump-slam-telegraph-{on,off}-{960,390}.png`);
   });
   // PBI-08a1: 草の揺れ（層 propSway。既定 OFF。グループ「プロップ」）。tick 送り。剣の 1 振りで、刃の先端の円（外端半径）から 0/0.5/1/1.5/2/2.5m 外の輪（120 点）の最大角を表に出す
@@ -7375,9 +7375,9 @@ try {
         one.push(`${name}${r.calls.length}`);
       }
       await open('&padRumble=1&jump=1');
-      // 390x844 は層の列がボトムシートの中なので、パッド振動のボタンがあるかだけ見る。960x540 は列を開いて画面内か見る
-      const btn = await p.evaluate((pc) => { if (pc) document.querySelector('button[data-option="jumpGroup"]').click(); const b = pc ? [...document.querySelectorAll('[data-panel="layersJump"] button')].pop() : [...document.querySelectorAll('button')].find((x) => x.textContent.includes('パッド 振動')); const r = b.getBoundingClientRect(); return { t: b.textContent, out: pc && (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.width === 0) }; }, w === 960);
-      if (!btn.t.includes('振動') || btn.out) errors.push(`PBI-68b1 ${w}x${h} ジャンプの列のパッド振動ボタン ${JSON.stringify(btn)}`);
+      // 390x844 は層の列がボトムシートの中なので、パッド振動のボタンがあるかだけ見る。960x540 は列を開いて画面内か見る（PBI-10b2: ジャンプの列が一杯になりプロップの列の最後へ）
+      const btn = await p.evaluate((pc) => { if (pc) document.querySelector('button[data-option="propGroup"]').click(); const b = [...document.querySelectorAll(pc ? '[data-panel="layersProp"] button' : 'button')].find((x) => x.textContent.includes('パッド 振動')); const r = b.getBoundingClientRect(); return { t: b.textContent, out: pc && (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.width === 0) }; }, w === 960);
+      if (!btn.t.includes('振動') || btn.out) errors.push(`PBI-68b1 ${w}x${h} プロップの列のパッド振動ボタン ${JSON.stringify(btn)}`);
       await p.screenshot({ path: resolve(root, `screenshots/smoke-pad-rumble-${w}x${h}.png`) });
       shots.push(`${w}x${h} ${one.join(' ')}「${btn.t}」`);
       await p.close();
