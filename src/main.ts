@@ -284,7 +284,7 @@ Object.assign(window, { __propSway: propSway });
 const propHang = new PropHang(scene, player, player.position.clone(), () => combat.sweeping);
 Object.assign(window, { __propHang: propHang });
 // 層 propRoll（PBI-08b1）: プレイヤーの初期位置の周りの樽・木箱。刃が当たると振りの向きに押されて転がり/滑り、摩擦で止まる（見た目だけ）
-const propRoll = new PropRoll(scene, player, player.position.clone(), () => combat.sweeping, () => combat.weaponId);
+const propRoll = new PropRoll(scene, player, player.position.clone(), () => combat.sweeping, () => combat.weaponId, enemies); // PBI-08b3: 敵・プレイヤーと押し合う（樽だけが動く）
 Object.assign(window, { __propRoll: propRoll });
 
 // --- 層3a: カメラシェイク（cameraShake 層が ON のときだけ反応） ---

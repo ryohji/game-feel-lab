@@ -2414,8 +2414,22 @@ export const PROP_HANG = {
  * 刃の動く向き（草の揺れと同じ sweepDir）へ 速さ = pushSpeed × weaponPush[武器]（無ければ weaponPushDefault）× pushScale (m/s) を与える（動いていれば足す）。
  * 地面の摩擦で減速: 減速度 = friction × gravity × (樽 rollFrictionMul / 木箱 1)。移動距離 = v²/(2a)、止まるまで = v/a（摩擦に対して単調に減る）。
  * 樽は進む向きへ向きを変え、進んだ距離 / barrelRadius だけ転がる。木箱は滑るだけ。時間はシミュレーション時間（ヒットストップ中は止まる）。
- * 見た目だけ（当たり・敵・プレイヤーには触らず、物どうし・敵とはぶつからない）。
+ * 見た目だけ（当たり・敵・プレイヤーには触らない）。
+ * 押し合いと場の端（PBI-08b3）: 樽・木箱は半径 bodyRadius[種類] の円。毎 tick（移動・押した後）solveIters 回まわして
+ * 樽どうしは半分ずつ押し離し法線方向の速度を反発係数 barrelBounce で交換、敵・プレイヤー（半径 ENEMIES/PLAYER.radius。足元が bodyHeight 以上なら無視）からは
+ * 樽だけを押し出し相手の速度（前 tick との差。bodySpeedMax で頭打ち）に対して bodyBounce で跳ねる（敵・プレイヤーは動かさない = 一方向）。
+ * 段差（層 jumpStep ON の時だけ）と場の端（床 FLOOR.size の内側 edgeInset）は壁: 押し戻して wallBounce で跳ね返る。最後に場の端へ必ず収める。
  * スライダー propRollPush（pushScale）・propRollFriction（friction）
+ *
+ * weaponPush の表（PBI-08b3 で決定。重さの順: 鞭 < 双剣 < 剣 < 槍 < 大剣 < ハンマー。摩擦 0.6・倍率 1 の平地で 1 振り後に転がる/滑る距離）:
+ * | 武器 | weaponPush | 速さ m/s | 樽 m | 木箱 m |
+ * | whip 鞭 | 0.7 | 1.75 | 0.43 | 0.26 |
+ * | twin 双剣 | 0.8 | 2.00 | 0.57 | 0.34 |
+ * | sword 剣 | 1.0 | 2.50 | 0.89 | 0.53 |
+ * | spear 槍 | 1.1 | 2.75 | 1.07 | 0.64 |
+ * | greatsword 大剣 | 1.4 | 3.50 | 1.74 | 1.04 |
+ * | hammer ハンマー | 1.8 | 4.50 | 2.87 | 1.72 |
+ * | その他（弓・魔法・レーザー。刃の軌跡がある時だけ） | weaponPushDefault 1 | 2.50 | 0.89 | 0.53 |
  */
 export const PROP_ROLL = {
   /** 押す強さの倍率 */
@@ -2434,8 +2448,28 @@ export const PROP_ROLL = {
   /** この速さ (m/s) 未満で止める */
   stopSpeed: 0.02,
   gravity: 9.8,
-  /** 置き場所: プレイヤーの初期位置からの [角度（度。x 軸から反時計回り）, 距離 (m), 0 = 樽 / 1 = 木箱]。敵（30° + 60°·k）・ランタン（60°·k）の間の向き */
-  places: [[15, 1.5, 0], [95, 1.8, 1], [165, 1.3, 0], [215, 1.9, 0], [275, 1.6, 1], [335, 2.0, 0]] as [number, number, number][],
+  /** 置き場所: プレイヤーの初期位置からの [角度（度。x 軸から反時計回り）, 距離 (m), 0 = 樽 / 1 = 木箱]。敵（30° + 60°·k）・ランタン（60°·k）の間の向き。
+   *  PBI-08b3: 初期位置で敵・プレイヤーと重ならない（中心距離 ≥ bodyRadius + 敵の半径）ように 15°/1.5 → 0°/1.4、275°/1.6 → 270°/1.3 */
+  places: [[0, 1.4, 0], [95, 1.8, 1], [165, 1.3, 0], [215, 1.9, 0], [270, 1.3, 1], [335, 2.0, 0]] as [number, number, number][],
+  /** 押し合いの円の半径 (m)。[樽（横倒しの円柱の足跡 0.56×0.6 を囲む）, 木箱（0.5 角の内接 0.25 と外接 0.35 の間）] */
+  bodyRadius: [0.3, 0.3] as [number, number],
+  /** 敵・プレイヤーの足元がこの高さ (m) 以上なら樽の上を越える（押し合わない）。樽の高さ 2 × barrelRadius 程度 */
+  bodyHeight: 0.5,
+  /** 押し合いを解く反復回数（樽が詰まった時に 1 tick で解き切る） */
+  solveIters: 6,
+  /** 反発係数: 樽どうし / 敵・プレイヤー / 壁（場の端・段差） */
+  barrelBounce: 0.6,
+  bodyBounce: 0.3,
+  wallBounce: 0.4,
+  /** 敵・プレイヤーの速さ（前 tick との差 / dt）の上限 (m/s)。smoke の瞬間移動で樽が飛ばないように */
+  bodySpeedMax: 8,
+  /** 挟まれた物の逃がし: 反復の後にこれ (m) より深く重なっていたら、重ならない一番近い点へ移す。移す先は円の外へ escapeGap (m) 足し、
+   *  中心からこの距離 (m) 以内の円だけを候補に使う */
+  squeezeSlack: 0.0001,
+  escapeGap: 0.002,
+  escapeReach: 1.5,
+  /** 場の端: 床の端からこの距離 (m) 内側を壁にする */
+  edgeInset: 0,
   barrelRadius: 0.28,
   barrelLength: 0.6,
   barrelSegments: 12,
