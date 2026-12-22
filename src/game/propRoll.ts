@@ -4,7 +4,8 @@
 // 時間はシミュレーション時間（updateSim。ヒットストップ中は止まる）。見た目だけで、当たり・敵・プレイヤーには触らない。
 // PBI-08b3: 樽・木箱は円。樽どうしは押し合って跳ね、敵・プレイヤーからは樽だけが押し出されて跳ね（一方向。敵・プレイヤーは動かさない）、
 // 段差（層 jumpStep）と場の端で止まって跳ね返る。
-// PBI-08b2（層 propBreak。propRoll が ON の時だけ）: 木箱は breakHits 回目の当たりで割れて破片を飛ばし、debrisLife 秒で消える。
+// PBI-08b2（層 propBreak）: 木箱は breakHits 回目の当たりで割れて破片を飛ばし、debrisLife 秒で消える。
+// PBI-08b4: propBreak だけ ON（propRoll OFF）なら木箱だけを置き（樽は出さない）、押さず・押し合わずに当たりを数えて割る。
 import * as THREE from 'three';
 import { ENEMIES, FLOOR, JUMP_STEP, PLAYER, PROP_BREAK as K, PROP_ROLL as R } from '../tuning';
 import { layers } from '../engine/layers';
@@ -111,9 +112,9 @@ export class PropRoll {
     }
     this.barrels = this.sceneBarrels;
     this.reset();
-    this.group.visible = layers.isOn(LAYER);
+    this.group.visible = layers.isOn(LAYER) || layers.isOn(BREAK);
     scene.add(this.group);
-    layers.subscribe((id, on) => { if (id === LAYER) { this.group.visible = on; this.reset(); } else if (id === BREAK) this.reset(); });
+    layers.subscribe((id) => { if (id === LAYER || id === BREAK) { this.group.visible = layers.isOn(LAYER) || layers.isOn(BREAK); this.reset(); } });
   }
 
   private newBarrel(x: number, z: number, kind: number, mu: number | null, obj: THREE.Object3D | null): Barrel {
@@ -125,7 +126,7 @@ export class PropRoll {
     for (const b of this.barrels) {
       b.x = b.x0; b.z = b.z0; b.vx = b.vz = 0; b.roll = 0; b.moving = false;
       b.hits = 0; b.broken = false; b.brokeAt = 0; b.brokeTime = -1;
-      if (b.obj) b.obj.visible = true;
+      if (b.obj) b.obj.visible = !!b.kind || layers.isOn(LAYER); // PBI-08b4: propBreak だけ ON なら樽は出さない
       for (const d of b.debris ?? []) { d.alive = false; d.mesh.visible = false; }
       this.pose(b);
     }
@@ -147,9 +148,10 @@ export class PropRoll {
     for (const b of this.barrels) { b.pushes = 0; b.stopSec = -1; }
   }
 
-  /** smoke 用: 見えている物の数（層 OFF なら 0） */
+  /** smoke 用: 見えている物の数（層 OFF なら 0。propBreak だけ ON なら木箱の数。割れた木箱も数える） */
   get visibleCount(): number {
-    return this.group.visible ? this.sceneBarrels.length : 0;
+    if (!this.group.visible) return 0;
+    return layers.isOn(LAYER) ? this.sceneBarrels.length : this.sceneBarrels.filter((b) => b.kind).length;
   }
 
   /** smoke 用（PBI-08b2）: 飛んでいる破片の数・割れた木箱の数 */
@@ -175,12 +177,14 @@ export class PropRoll {
 
   /** シミュレーション step（combat・移動の後。ヒットストップ中は呼ばれない） */
   updateSim(dt: number): void {
-    if (!layers.isOn(LAYER)) return;
+    const roll = layers.isOn(LAYER);
+    const breakOn = layers.isOn(BREAK);
+    if (!roll && !breakOn) return;
     this.time += dt;
     // 進めて摩擦で減速（速さが 0 を跨いだら止める）
     this.updateDebris(dt);
     for (const b of this.barrels) {
-      if (!b.moving || b.broken) continue;
+      if (!roll || !b.moving || b.broken) continue;
       const v = Math.hypot(b.vx, b.vz);
       const nv = v - this.decel(b) * dt;
       if (nv <= R.stopSpeed) {
@@ -204,15 +208,14 @@ export class PropRoll {
     if (prev) {
       const yaw = this.player.swordPivot.rotation.y;
       const speed = propRollSpeed(this.weaponId());
-      const breakOn = layers.isOn(BREAK);
       for (const b of this.barrels) {
-        if (b.sweep === this.sweepId || b.broken) continue;
+        if (b.sweep === this.sweepId || b.broken || (!roll && !b.kind)) continue; // PBI-08b4: propBreak だけ ON なら木箱だけ
         let best = Infinity; let bi = 0;
         for (let i = 0; i < cur.length; i++) {
           const d = sweptDist(b.x, b.z, prev[i], cur[i]);
           if (d < best) { best = d; bi = i; }
         }
-        if (best > R.contactRadius || speed <= 0) continue;
+        if (best > R.contactRadius || (roll && speed <= 0)) continue; // PBI-08b4: 割るだけなら押す強さは見ない
         b.sweep = this.sweepId;
         const [mx, mz] = sweepDir(b.x, b.z, prev[bi], cur[bi], yaw);
         const ml = Math.hypot(mx, mz);
@@ -222,12 +225,13 @@ export class PropRoll {
           b.hits++;
           if (b.hits >= Math.max(1, Math.round(K.breakHits))) { b.pushes++; this.shatter(b); continue; }
         }
+        if (!roll) { b.pushes++; continue; } // PBI-08b4: propBreak だけ ON なら置いたまま（押さない）
         b.vx += b.dirX * speed * b.push; b.vz += b.dirZ * speed * b.push;
         if (!b.moving) { b.moving = true; b.since = this.time; b.stopSec = -1; }
         b.pushes++;
       }
     }
-    this.collide(dt);
+    if (roll) this.collide(dt);
     for (const b of this.barrels) this.pose(b);
   }
 

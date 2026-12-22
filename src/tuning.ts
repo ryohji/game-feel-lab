@@ -1301,7 +1301,7 @@ export const LAYERS = [
   { id: 'propHang', label: '吊り下げ物の揺れ', defaultOn: false },
   /** 樽が転がる（PBI-08b1。PROP_ROLL）: プレイヤーの初期位置の周りに樽・木箱を置き、刃（草の揺れと同じ刃の掃いた範囲）が当たると振りの向きに押し出し、樽は転がり木箱は滑って地面の摩擦で止まる。見た目だけ（当たりを吸わない。敵・プレイヤーの動きは変えない）。OFF = 樽・木箱を出さない */
   { id: 'propRoll', label: '樽が転がる', defaultOn: false },
-  /** 木箱が壊れる（PBI-08b2。PROP_BREAK）: 層 propRoll の木箱に刃が breakHits 回当たる（1 振り 1 回）と割れて破片が飛び、debrisLife 秒で消える。層 propRoll が ON の時だけ働く（木箱は propRoll の物）。見た目だけ（当たり・敵の動きは変えない）。OFF = 木箱は割れない（08b1 の滑るだけ） */
+  /** 木箱が壊れる（PBI-08b2。PROP_BREAK）: 層 propRoll の木箱に刃が breakHits 回当たる（1 振り 1 回）と割れて破片が飛び、debrisLife 秒で消える。層 propRoll OFF でも木箱だけを置き（樽は出さない）、動かさずに割る（PBI-08b4）。見た目だけ（当たり・敵の動きは変えない）。OFF = 木箱は割れない（08b1 の滑るだけ。propRoll も OFF なら何も置かない） */
   { id: 'propBreak', label: '木箱が壊れる', defaultOn: false },
 ] as const;
 
@@ -2500,7 +2500,7 @@ export const PROP_ROLL = {
  * breakHits 回目の当たりで木箱を消して（押さない）debrisCount 個の破片を出す。破片の初速 = 当たりの向き × debrisSpeed
  * + 水平に均等な向き（i / debrisCount 周）× debrisSpread + 上へ debrisUp（偶数番は × debrisUpAlt）。重力 gravity で落ち、
  * 地面で debrisBounce で跳ね水平は debrisGroundFriction を掛ける。debrisLife 秒（シミュレーション時間）で消え、最後の debrisShrink 秒で縮む。
- * 割れた木箱は押し合い・当たりから外れる。乱数なし（毎回同じ飛び方）。スライダー propBreakHits（breakHits = 耐久回数）
+ * 割れた木箱は押し合い・当たりから外れる。乱数なし（毎回同じ飛び方）。PBI-08b4: 層 propRoll OFF でも、places の木箱だけを置いたまま（押さない・押し合わない）同じ判定で数えて割る。スライダー propBreakHits（breakHits = 耐久回数）
  */
 export const PROP_BREAK = {
   /** 耐久回数（この回数目の当たりで割れる） */
