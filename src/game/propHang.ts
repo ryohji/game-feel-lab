@@ -1,6 +1,7 @@
 // 吊り下げ物の揺れ（PBI-08a2。層 propHang。既定 OFF）: プレイヤーの初期位置の周りに柱から吊るしたランタンを置き、
 // 振りの軌跡（草の揺れ propSway と同じ「刃の線が tick 間に掃いた四角形」）からの距離で、2 次元の振り子として揺らす。
 // 刃が当たる（hitRadius 以内）と大きく、風圧だけ（windReach 以内）なら小さく。押す向きは草と同じ（刃の動く向き）。
+// 距離は高さも見る（PBI-08a3: 刃の高さとランタンの高さの差が heightReach を超えた分を縦の隔たりとして足す）。
 // 時間はシミュレーション時間（updateSim。ヒットストップ中は止まる）。見た目だけで、当たり・敵・プレイヤーには触らない。
 import * as THREE from 'three';
 import { PROP_HANG as H } from '../tuning';
@@ -12,9 +13,10 @@ const LAYER = 'propHang';
 const axis = new THREE.Vector3();
 
 interface Lantern {
-  /** ランタン（吊り点の真下）の x/z */
+  /** ランタン（吊り点の真下）の x/z と、静止したランタンの中心の高さ y (m。PBI-08a3) */
   x: number;
   z: number;
+  y: number;
   /** 振れ角ベクトル（度。x/z の向きへ振れた量）と角速度（度/s） */
   ax: number;
   az: number;
@@ -32,6 +34,26 @@ interface Lantern {
   stopSec: number;
   /** 揺らす吊り点（null = 試験用の点） */
   obj: THREE.Object3D | null;
+}
+
+/** 静止したランタンの中心の高さ (m): 吊り点から紐の長さとランタンの半分の高さだけ下 */
+export function propHangRestY(): number {
+  return H.pivotY - H.ropeLength - H.lanternHeight / 2;
+}
+
+/**
+ * PBI-08a3: 高さを入れた距離 (m)。d = 地面へ投影した軌跡からの距離、y = ランタンの高さ、p/c = 前/今の刃の線分（i 番目）。
+ * 刃の上でランタンに最も近い点（今の線分へ射影した割合 u）の、tick 間に通った高さの範囲 [前, 今] とランタンの高さの差から
+ * heightReach を引いた分（負は 0）を縦の隔たりとし、√(d² + 隔たり²)。隔たりが 0（地上の振り）なら d そのまま
+ */
+export function propHangDist(d: number, x: number, z: number, y: number, p: Seg, c: Seg): number {
+  const dx = c[2] - c[0], dz = c[3] - c[1];
+  const l2 = dx * dx + dz * dz;
+  const u = l2 > 0 ? Math.max(0, Math.min(1, ((x - c[0]) * dx + (z - c[1]) * dz) / l2)) : 0;
+  const yc = c[4] + (c[5] - c[4]) * u, yp = p[4] + (p[5] - p[4]) * u;
+  const dy = y < Math.min(yc, yp) ? Math.min(yc, yp) - y : y > Math.max(yc, yp) ? y - Math.max(yc, yp) : 0;
+  const gap = Math.max(0, dy - Math.max(0, H.heightReach));
+  return gap > 0 ? Math.hypot(d, gap) : d;
 }
 
 /** 軌跡からの距離 d (m) で押す強さ（度。ampScale を掛ける前。層の ON/OFF は見ない） */
@@ -76,7 +98,7 @@ export class PropHang {
       pivot.position.set(x, H.pivotY, z);
       pivot.add(new THREE.Mesh(ropeGeo, poleMat), new THREE.Mesh(lampGeo, lampMat));
       this.group.add(pole, arm, pivot);
-      this.sceneLanterns.push(this.newLantern(x, z, pivot));
+      this.sceneLanterns.push(this.newLantern(x, z, propHangRestY(), pivot));
     }
     this.lanterns = this.sceneLanterns;
     this.group.visible = layers.isOn(LAYER);
@@ -84,8 +106,8 @@ export class PropHang {
     layers.subscribe((id, on) => { if (id === LAYER) { this.group.visible = on; this.reset(); } });
   }
 
-  private newLantern(x: number, z: number, obj: THREE.Object3D | null): Lantern {
-    return { x, z, ax: 0, az: 0, vx: 0, vz: 0, moving: false, since: 0, sweep: -1, sweepAmp: 0, peak: 0, pushes: 0, stopSec: -1, obj };
+  private newLantern(x: number, z: number, y: number, obj: THREE.Object3D | null): Lantern {
+    return { x, z, y, ax: 0, az: 0, vx: 0, vz: 0, moving: false, since: 0, sweep: -1, sweepAmp: 0, peak: 0, pushes: 0, stopSec: -1, obj };
   }
 
   /** 静止に戻し、刃の記録を捨てる */
@@ -94,10 +116,10 @@ export class PropHang {
     this.prev = null;
   }
 
-  /** smoke 用: 試験用の点（メッシュなし）に置き換える。null で元のランタンへ */
-  setTest(points: [number, number][] | null): void {
+  /** smoke 用: 試験用の点（メッシュなし。[x, z] か [x, z, 高さ]。高さを省くと静止したランタンの高さ）に置き換える。null で元のランタンへ */
+  setTest(points: ([number, number] | [number, number, number])[] | null): void {
     this.reset();
-    this.lanterns = points ? points.map(([x, z]) => this.newLantern(x, z, null)) : this.sceneLanterns;
+    this.lanterns = points ? points.map(([x, z, y]) => this.newLantern(x, z, y ?? propHangRestY(), null)) : this.sceneLanterns;
     this.reset();
   }
 
@@ -148,7 +170,7 @@ export class PropHang {
       for (const l of this.lanterns) {
         let best = Infinity; let bi = 0;
         for (let i = 0; i < cur.length; i++) {
-          const d = sweptDist(l.x, l.z, prev[i], cur[i]);
+          const d = propHangDist(sweptDist(l.x, l.z, prev[i], cur[i]), l.x, l.z, l.y, prev[i], cur[i]);
           if (d < best) { best = d; bi = i; }
         }
         const push = propHangPush(best) * Math.max(0, H.ampScale);

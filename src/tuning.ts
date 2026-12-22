@@ -2392,6 +2392,9 @@ export const PROP_SWAY = {
  *   d ≤ hitRadius（刃が当たる）: hitAngleDeg / hitRadius < d < windReach（風圧）: windAngleDeg × (1 − (d − hitRadius)/(windReach − hitRadius)) / それ以外: 0
  * 押す強さ × ampScale を、1 回の振りの中でそれまでの最大を超えた分だけ、角速度（× ω0）として刃の動く向きへ足す（向きは草の揺れと同じ）。
  * 振幅（√(θ² + (θ'/ω0)²)）は maxAngleDeg で頭打ち。stopDeg 未満になったら止める（止まるまでの秒 = 動き出してから止まるまで）。
+ * PBI-08a3: d は高さも見る。刃の上で最も近い点が tick 間に通った高さの範囲と、静止したランタンの中心の高さ（pivotY − ropeLength − lanternHeight/2）
+ *   の差から heightReach を引いた分（負は 0）を縦の隔たり g とし、d ← √(d² + g²)。地上の振り（刃の高さ 0.8m、ランタン 1.14m）は g = 0 で 08a2 のまま、
+ *   ジャンプ中の振り（刃が高い）は遠くなり弱く押す
  * スライダー propHangAmp（ampScale）・propHangDamping（damping）
  */
 export const PROP_HANG = {
@@ -2405,6 +2408,8 @@ export const PROP_HANG = {
   /** 風圧: hitRadius のすぐ外での押す強さ（度）と、届く距離 (m。これ以上は揺れない） */
   windAngleDeg: 14,
   windReach: 1.4,
+  /** 刃とランタンの高さの差がこれ以内なら同じ高さとみなす (m。PBI-08a3。地上の振りの差 0.34m より大きく、ジャンプの頂点の差 0.86m より小さく) */
+  heightReach: 0.4,
   /** 振幅の上限（度）と、止めるしきい値（度） */
   maxAngleDeg: 75,
   stopDeg: 1,

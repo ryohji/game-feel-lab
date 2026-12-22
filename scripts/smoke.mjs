@@ -5866,6 +5866,39 @@ try {
       dstop.push(d.rows[0].stop);
     }
     if (!dstop.every((v, i) => i === 0 || v < dstop[i - 1])) errors.push(`PBI-08a2 減衰と止まるまでの秒が単調でない ${dstop}`);
+    // PBI-08a3: 高さ差。剣の 1 振り（半径 1.5m の輪 = 刃が当たる距離）で、ランタンの高さを刃の高さから dh ずらした輪 5 つの最大振れ角。
+    // 地上の振り（ランタンは刃の上）と、ジャンプ中の振り（ジャンプは振りの途中に始められないので、プレイヤーを最高点 JUMP.height に置いたまま振る。ランタンは刃の下）。
+    // ジャンプ中は静止したランタンの高さの輪も足す（実際の配置: 刃との差 0.86m）。読み込み直して 1 回ずつ
+    const DH = [0, 0.4, 0.8, 1.2, 1.6]; const hgt = {};
+    for (const jump of [0, 1]) {
+      await p.goto(`${pathToFileURL(html).href}?enemyAI=0&propHang=1`);
+      await p.waitTicks(1);
+      hgt[jump] = await p.evaluate(({ DH, jump }) => new Promise((res) => {
+        const H = window.__propHang; const P = window.__player;
+        const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+        window.__enemies.forEach((e, i) => e.root.position.set(50 + i, 0, 50));
+        const hy = jump ? Number(document.querySelector('input[data-tuning="jumpHeight"]').value) : 0;
+        P.position.set(0, 0, 0); // 高さは毎 tick の頭で置く（読み込み前から浮かせると落下中になり振れない）
+        const by = hy + P.swordPivot.position.y; const r = 1.5; const rings = jump ? [...DH.map((d) => by - d), null] : DH.map((d) => by + d);
+        const pts = [];
+        for (const y of rings) for (let k = 0; k < 120; k++) { const a = (k / 120) * Math.PI * 2; pts.push(y === null ? [r * Math.cos(a), -r * Math.sin(a)] : [r * Math.cos(a), -r * Math.sin(a), y]); }
+        H.setTest(pts); H.resetPeaks();
+        let n = 0;
+        const f = () => {
+          n++; P.position.y = hy;
+          if (n === 1) key(1, 'Space'); if (n === 3) key(0, 'Space');
+          if (n < 10 || (n < 900 && H.lanterns.some((l) => l.moving))) { window.__smokeRaf(f); return; }
+          const peaks = rings.map((_, i) => Math.max(0, ...H.lanterns.slice(i * 120, i * 120 + 120).map((l) => l.peak)));
+          const restY = H.lanterns[H.lanterns.length - 1].y;
+          H.setTest(null);
+          res({ peaks, by, restY });
+        };
+        window.__smokeRaf(f);
+      }), { DH, jump });
+    }
+    const gH = hgt[0].peaks; const jH = hgt[1].peaks.slice(0, 5); const jRest = hgt[1].peaks[5];
+    if (gH[0] !== hitR[2].peak || !nonInc(gH) || !nonInc(jH) || !(gH[4] < gH[0]) || !(jH[4] < jH[0]) || !(jRest < hitR[2].peak)) errors.push(`PBI-08a3 高さ差の最大振れ角が違う（地上 dh0 = 08a2 の 1.5m ${hitR[2].peak}、高さ差に単調減、ジャンプ中の静止ランタン < 地上）${JSON.stringify(hgt)}`);
+    const htab = `地上 ${DH.map((d, i) => `${d}m ${gH[i].toFixed(1)}°`).join(' ')} | ジャンプ中 ${DH.map((d, i) => `${d}m ${jH[i].toFixed(1)}°`).join(' ')} 静止ランタン(差 ${(hgt[1].by - hgt[1].restY).toFixed(2)}m) ${jRest.toFixed(1)}°`;
     // 層 ON/OFF: 敵 AI ON・剣で 2 振り。当たり・敵の位置が毎 tick 一致、OFF でランタンなし
     const tr = [];
     for (const on of [1, 0]) {
@@ -5909,7 +5942,7 @@ try {
     }
     await p.evaluate(() => document.getElementById('smoke-label')?.remove());
     await p.close();
-    console.log(`smoke: PBI-08a2 吊り下げ物の揺れ（倍率 1・減衰 1.6。プレイヤーからの距離: 最大振れ角/止まるまで）${tab.join(' | ')} | 減衰 ${DAMP.map((d, i) => `${d}→${dstop[i].toFixed(2)}s`).join(' ')} | ON/OFF 毎 tick ${tr[0].tr === tr[1].tr ? '一致' : '差'}（当たり ${tr[0].hits} ランタン ${tr[0].shown}/${tr[1].shown} 揺れた最大 ${tr[0].swung}） | 同 tick スクショ ${shots.map((x) => `${x.w}${x.on ? 'ON' : 'OFF'} t${x.tick} 当たり ${x.total}`).join(' ')} | URL ${fromUrl} -> screenshots/smoke-prop-hang-{on,off}-{960,390}.png`);
+    console.log(`smoke: PBI-08a2 吊り下げ物の揺れ（倍率 1・減衰 1.6。プレイヤーからの距離: 最大振れ角/止まるまで）${tab.join(' | ')} | 減衰 ${DAMP.map((d, i) => `${d}→${dstop[i].toFixed(2)}s`).join(' ')} | 08a3 高さ差（1.5m）${htab} | ON/OFF 毎 tick ${tr[0].tr === tr[1].tr ? '一致' : '差'}（当たり ${tr[0].hits} ランタン ${tr[0].shown}/${tr[1].shown} 揺れた最大 ${tr[0].swung}） | 同 tick スクショ ${shots.map((x) => `${x.w}${x.on ? 'ON' : 'OFF'} t${x.tick} 当たり ${x.total}`).join(' ')} | URL ${fromUrl} -> screenshots/smoke-prop-hang-{on,off}-{960,390}.png`);
   });
   // PBI-08b1: 樽が転がる（層 propRoll。既定 OFF。グループ「プロップ」）。tick 送り。敵を遠くへ置いて 1 振り（空振り）。
   // 剣・大剣・ハンマー × 摩擦 5 点（試験用の点に摩擦を持たせ 1 振りでまとめて測る）で、押された点の移動距離・止まるまでの秒を表に出す
