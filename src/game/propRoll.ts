@@ -4,14 +4,16 @@
 // 時間はシミュレーション時間（updateSim。ヒットストップ中は止まる）。見た目だけで、当たり・敵・プレイヤーには触らない。
 // PBI-08b3: 樽・木箱は円。樽どうしは押し合って跳ね、敵・プレイヤーからは樽だけが押し出されて跳ね（一方向。敵・プレイヤーは動かさない）、
 // 段差（層 jumpStep）と場の端で止まって跳ね返る。
+// PBI-08b2（層 propBreak。propRoll が ON の時だけ）: 木箱は breakHits 回目の当たりで割れて破片を飛ばし、debrisLife 秒で消える。
 import * as THREE from 'three';
-import { ENEMIES, FLOOR, JUMP_STEP, PLAYER, PROP_ROLL as R } from '../tuning';
+import { ENEMIES, FLOOR, JUMP_STEP, PLAYER, PROP_BREAK as K, PROP_ROLL as R } from '../tuning';
 import { layers } from '../engine/layers';
 import { bladeSegs, sweepDir, sweptDist, type Seg } from './propSway';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
 
 const LAYER = 'propRoll';
+const BREAK = 'propBreak';
 const yAxis = new THREE.Vector3(0, 1, 0);
 const zAxis = new THREE.Vector3(0, 0, 1);
 const qYaw = new THREE.Quaternion();
@@ -45,6 +47,21 @@ interface Barrel {
   dirZ: number;
   stopSec: number;
   obj: THREE.Object3D | null;
+  /** PBI-08b2: 割れる当たりの回数（層 propBreak ON の時だけ数える）・割れたか・割れた時の当たりの回数（0 = まだ）・割れたシミュレーション時刻 */
+  hits: number;
+  broken: boolean;
+  brokeAt: number;
+  brokeTime: number;
+  /** 破片（scene の木箱だけ。試験用の点は null） */
+  debris: Debris[] | null;
+}
+
+interface Debris {
+  mesh: THREE.Mesh;
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  age: number;
+  alive: boolean;
 }
 
 /** 武器 id の当たりの強さで押す速さ (m/s。pushScale を掛けた後。層の ON/OFF は見ない) */
@@ -72,6 +89,8 @@ export class PropRoll {
     const barrelGeo = new THREE.CylinderGeometry(R.barrelRadius, R.barrelRadius, R.barrelLength, R.barrelSegments);
     barrelGeo.rotateX(Math.PI / 2);
     const crateGeo = new THREE.BoxGeometry(R.crateSize, R.crateSize, R.crateSize);
+    const debrisGeo = new THREE.BoxGeometry(K.debrisSize, K.debrisSize, K.debrisSize);
+    const debrisMat = new THREE.MeshStandardMaterial({ color: K.debrisColor });
     for (const [deg, r, kind] of R.places) {
       const a = THREE.MathUtils.degToRad(deg);
       const x = center.x + Math.cos(a) * r, z = center.z - Math.sin(a) * r;
@@ -79,22 +98,37 @@ export class PropRoll {
       this.group.add(m);
       const b = this.newBarrel(x, z, kind, null, m);
       b.heading = a; // 樽の軸は置いた向きに直交（プレイヤーへ転がれる向き）
+      if (kind) {
+        b.debris = [];
+        for (let i = 0; i < K.debrisCount; i++) {
+          const dm = new THREE.Mesh(debrisGeo, debrisMat);
+          dm.visible = false;
+          this.group.add(dm);
+          b.debris.push({ mesh: dm, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0, alive: false });
+        }
+      }
       this.sceneBarrels.push(b);
     }
     this.barrels = this.sceneBarrels;
     this.reset();
     this.group.visible = layers.isOn(LAYER);
     scene.add(this.group);
-    layers.subscribe((id, on) => { if (id === LAYER) { this.group.visible = on; this.reset(); } });
+    layers.subscribe((id, on) => { if (id === LAYER) { this.group.visible = on; this.reset(); } else if (id === BREAK) this.reset(); });
   }
 
   private newBarrel(x: number, z: number, kind: number, mu: number | null, obj: THREE.Object3D | null): Barrel {
-    return { x0: x, z0: z, x, z, vx: 0, vz: 0, kind, mu, push: 1, heading: 0, roll: 0, moving: false, since: 0, sweep: -1, pushes: 0, dirX: 0, dirZ: 0, stopSec: -1, obj };
+    return { x0: x, z0: z, x, z, vx: 0, vz: 0, kind, mu, push: 1, heading: 0, roll: 0, moving: false, since: 0, sweep: -1, pushes: 0, dirX: 0, dirZ: 0, stopSec: -1, obj, hits: 0, broken: false, brokeAt: 0, brokeTime: -1, debris: null };
   }
 
   /** 置いた位置・静止に戻し、刃の記録を捨てる */
   reset(): void {
-    for (const b of this.barrels) { b.x = b.x0; b.z = b.z0; b.vx = b.vz = 0; b.roll = 0; b.moving = false; this.pose(b); }
+    for (const b of this.barrels) {
+      b.x = b.x0; b.z = b.z0; b.vx = b.vz = 0; b.roll = 0; b.moving = false;
+      b.hits = 0; b.broken = false; b.brokeAt = 0; b.brokeTime = -1;
+      if (b.obj) b.obj.visible = true;
+      for (const d of b.debris ?? []) { d.alive = false; d.mesh.visible = false; }
+      this.pose(b);
+    }
     this.prev = null;
     this.prevBody.clear();
   }
@@ -118,6 +152,17 @@ export class PropRoll {
     return this.group.visible ? this.sceneBarrels.length : 0;
   }
 
+  /** smoke 用（PBI-08b2）: 飛んでいる破片の数・割れた木箱の数 */
+  get debrisAlive(): number {
+    let n = 0;
+    for (const b of this.barrels) for (const d of b.debris ?? []) if (d.alive && d.mesh.visible) n++;
+    return n;
+  }
+
+  get brokenCount(): number {
+    return this.barrels.filter((b) => b.broken).length;
+  }
+
   /** 置いた位置からの移動距離 (m) */
   movedOf(b: Barrel): number {
     return Math.hypot(b.x - b.x0, b.z - b.z0);
@@ -133,8 +178,9 @@ export class PropRoll {
     if (!layers.isOn(LAYER)) return;
     this.time += dt;
     // 進めて摩擦で減速（速さが 0 を跨いだら止める）
+    this.updateDebris(dt);
     for (const b of this.barrels) {
-      if (!b.moving) continue;
+      if (!b.moving || b.broken) continue;
       const v = Math.hypot(b.vx, b.vz);
       const nv = v - this.decel(b) * dt;
       if (nv <= R.stopSpeed) {
@@ -158,8 +204,9 @@ export class PropRoll {
     if (prev) {
       const yaw = this.player.swordPivot.rotation.y;
       const speed = propRollSpeed(this.weaponId());
+      const breakOn = layers.isOn(BREAK);
       for (const b of this.barrels) {
-        if (b.sweep === this.sweepId) continue;
+        if (b.sweep === this.sweepId || b.broken) continue;
         let best = Infinity; let bi = 0;
         for (let i = 0; i < cur.length; i++) {
           const d = sweptDist(b.x, b.z, prev[i], cur[i]);
@@ -170,6 +217,11 @@ export class PropRoll {
         const [mx, mz] = sweepDir(b.x, b.z, prev[bi], cur[bi], yaw);
         const ml = Math.hypot(mx, mz);
         b.dirX = mx / ml; b.dirZ = mz / ml;
+        // PBI-08b2: 木箱は耐久回数目の当たりで割れる（押さない）
+        if (breakOn && b.kind) {
+          b.hits++;
+          if (b.hits >= Math.max(1, Math.round(K.breakHits))) { b.pushes++; this.shatter(b); continue; }
+        }
         b.vx += b.dirX * speed * b.push; b.vz += b.dirZ * speed * b.push;
         if (!b.moving) { b.moving = true; b.since = this.time; b.stopSec = -1; }
         b.pushes++;
@@ -180,6 +232,45 @@ export class PropRoll {
   }
 
   /** 押し合いに加わる敵・プレイヤー: [x, z, 半径, 速度 x, 速度 z]（足元が bodyHeight 以上なら除く） */
+  /** PBI-08b2: 木箱を割る。押し合いから外し、破片を当たりの向きへ飛ばす（乱数なし） */
+  private shatter(b: Barrel): void {
+    b.broken = true; b.brokeAt = b.hits; b.brokeTime = this.time;
+    b.vx = b.vz = 0; b.moving = false;
+    if (b.obj) b.obj.visible = false;
+    const n = b.debris?.length ?? 0;
+    b.debris?.forEach((d, i) => {
+      const a = (i / n) * Math.PI * 2;
+      d.x = b.x + Math.cos(a) * R.crateSize * 0.25; d.z = b.z - Math.sin(a) * R.crateSize * 0.25; d.y = R.crateSize / 2;
+      d.vx = b.dirX * K.debrisSpeed + Math.cos(a) * K.debrisSpread;
+      d.vz = b.dirZ * K.debrisSpeed - Math.sin(a) * K.debrisSpread;
+      d.vy = K.debrisUp * (i % 2 ? 1 : K.debrisUpAlt);
+      d.age = 0; d.alive = true; d.mesh.visible = true;
+      d.mesh.rotation.set(0, a, 0); d.mesh.scale.setScalar(1);
+      d.mesh.position.set(d.x, d.y, d.z);
+    });
+  }
+
+  /** PBI-08b2: 破片を進める。重力で落ち地面で跳ね、debrisLife 秒で消える（最後の debrisShrink 秒で縮む） */
+  private updateDebris(dt: number): void {
+    const floor = K.debrisSize / 2;
+    for (const b of this.barrels) for (const d of b.debris ?? []) {
+      if (!d.alive) continue;
+      d.age += dt;
+      if (d.age >= K.debrisLife - 1e-9) { d.alive = false; d.mesh.visible = false; continue; }
+      d.vy -= K.gravity * dt;
+      d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+      if (d.y < floor) {
+        d.y = floor;
+        if (d.vy < 0) { d.vy = -K.debrisBounce * d.vy; d.vx *= K.debrisGroundFriction; d.vz *= K.debrisGroundFriction; }
+      }
+      const spin = K.debrisSpin * Math.hypot(d.vx, d.vz) / Math.max(1e-6, K.debrisSpeed);
+      d.mesh.rotation.x += spin * dt; d.mesh.rotation.z += spin * dt * 0.7;
+      const rest = K.debrisLife - d.age;
+      d.mesh.scale.setScalar(K.debrisShrink > 0 ? Math.min(1, rest / K.debrisShrink) : 1);
+      d.mesh.position.set(d.x, d.y, d.z);
+    }
+  }
+
   private bodies(dt: number): [number, number, number, number, number][] {
     const out: [number, number, number, number, number][] = [];
     const add = (key: object, p: THREE.Vector3, r: number): void => {
@@ -202,7 +293,7 @@ export class PropRoll {
   /** 押し合い（PBI-08b3）: 樽どうし・敵とプレイヤー・段差・場の端。位置を押し戻し、法線方向の速度を跳ね返す */
   private collide(dt: number): void {
     if (this.noCollide) return;
-    const bs = this.barrels;
+    const bs = this.barrels.filter((b) => !b.broken);
     const bodies = this.bodies(dt);
     const step = layers.isOn('jumpStep');
     for (let it = 0; it < R.solveIters; it++) {
@@ -244,7 +335,7 @@ export class PropRoll {
     const lim = FLOOR.size / 2 - R.edgeInset - r;
     if (Math.abs(x) > lim + slack || Math.abs(z) > lim + slack) return false;
     for (const [bx, bz, br] of bodies) if (Math.hypot(x - bx, z - bz) < br + r - slack) return false;
-    for (const c of this.barrels) if (c !== b && Math.hypot(x - c.x, z - c.z) < R.bodyRadius[c.kind] + r - slack) return false;
+    for (const c of this.barrels) if (c !== b && !c.broken && Math.hypot(x - c.x, z - c.z) < R.bodyRadius[c.kind] + r - slack) return false;
     if (step) {
       const qx = THREE.MathUtils.clamp(x, JUMP_STEP.x - JUMP_STEP.width / 2, JUMP_STEP.x + JUMP_STEP.width / 2);
       const qz = THREE.MathUtils.clamp(z, JUMP_STEP.z - JUMP_STEP.depth / 2, JUMP_STEP.z + JUMP_STEP.depth / 2);
@@ -257,7 +348,7 @@ export class PropRoll {
   private escape(b: Barrel, bodies: [number, number, number, number, number][], step: boolean): void {
     const r = R.bodyRadius[b.kind];
     const circles: [number, number, number][] = bodies.map(([x, z, br]) => [x, z, br + r + R.escapeGap]);
-    for (const c of this.barrels) if (c !== b) circles.push([c.x, c.z, R.bodyRadius[c.kind] + r + R.escapeGap]);
+    for (const c of this.barrels) if (c !== b && !c.broken) circles.push([c.x, c.z, R.bodyRadius[c.kind] + r + R.escapeGap]);
     const near = circles.filter(([x, z, m]) => Math.hypot(b.x - x, b.z - z) < m + R.escapeReach);
     const cand: [number, number][] = [];
     for (const [x, z, m] of near) {
@@ -318,7 +409,7 @@ export class PropRoll {
   /** smoke 用: 今の重なり (m。負 = 一番近い隙間)。bb 樽どうし・be 樽と敵・bp 樽とプレイヤー（足元が bodyHeight 以上は除く）、
    *  edge = 場の端までの一番近い隙間、step = 段差までの一番近い隙間（層 jumpStep OFF なら -Infinity）、out = 場の外の数、inStep = 段差に食い込んだ数 */
   overlaps(): { bb: number; be: number; bp: number; edge: number; step: number; out: number; inStep: number } {
-    const bs = this.barrels; let bb = -Infinity, be = -Infinity, bp = -Infinity, edge = -Infinity, st = -Infinity, out = 0, inStep = 0;
+    const bs = this.barrels.filter((b) => !b.broken); let bb = -Infinity, be = -Infinity, bp = -Infinity, edge = -Infinity, st = -Infinity, out = 0, inStep = 0;
     for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) bb = Math.max(bb, R.bodyRadius[bs[i].kind] + R.bodyRadius[bs[j].kind] - Math.hypot(bs[i].x - bs[j].x, bs[i].z - bs[j].z));
     const pen = (b: Barrel, p: THREE.Vector3, r: number): number => (p.y >= R.bodyHeight ? -Infinity : r + R.bodyRadius[b.kind] - Math.hypot(b.x - p.x, b.z - p.z));
     const step = layers.isOn('jumpStep');

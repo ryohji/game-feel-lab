@@ -6104,6 +6104,107 @@ try {
     await p.close();
     console.log(`smoke: PBI-08b3 樽の押し合いと場の端（めり込み最大 樽どうし/敵/プレイヤー）当て試験 ${mm(hit.mx.bb)}/${mm(hit.mx.be)}/${mm(hit.mx.bp)} 場の端 ${mm(hit.mx.edge)} 段差 ${mm(hit.mx.step)} 場の外 ${hit.out} 段差の中 ${hit.inStep}（${hit.n} 点） | 敵 AI ${mm(on.mx.bb)}/${mm(on.mx.be)}/${mm(on.mx.bp)} 場の外 ${on.out} 接触 ${on.touch} tick | 押す強さ ${PUSH.join('/')}→ ${WEAPONS.map((w) => `${w} ${push[w].map((x) => x.d.toFixed(2)).join('/')}m`).join(' | ')} | ON/OFF 毎 tick ${on.tr === off.tr ? '一致' : '差'}（当たり ${on.hits} 被弾 ${on.ph} 位置のずれ最大 ${dpos.toFixed(4)}m 樽 ${on.shown}/${off.shown} 動いた ${on.moved}/${off.moved}） | 同 tick スクショ ${tr.map((x, i) => `390${i ? 'OFF' : 'ON'} t${x.shot.tick} 当たり ${x.shot.total}`).join(' ')} -> screenshots/smoke-prop-push-{on,off}-390.png`);
   });
+  // PBI-08b2: 木箱が壊れる（層 propBreak。層 propRoll の木箱に乗せる。既定 OFF）。tick 送り・390x844。
+  // (1) 耐久 1〜5: 木箱の試験用の点（押さない）を 2 重の輪に置き D+1 振り。割れた点は全部 D 回目の当たりで割れ、割れない点は当たり < D
+  // (2) 消える秒: 耐久 1 で場の木箱を 1 振りで割り、破片が全部消えるまでのシミュレーション秒を実測（PROP_BREAK.debrisLife）
+  // (3) 敵 AI ON で層 ON/OFF の当たり・敵とプレイヤーの位置が毎 tick 一致 (4) 割れる瞬間のスクショ 390x844・960x540（読み込み直して同じ tick）
+  T(async () => {
+    const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 390, height: 844 } })));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(propBreak): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(propBreak): ${e.message}`));
+    const DUR = [1, 2, 3, 4, 5]; const GAP = 50;
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&propRoll=1&propBreak=1&propBreakHits=4`);
+    await p.waitTicks(1);
+    const fromUrl = await p.evaluate(() => [Number(document.querySelector('input[data-tuning="propBreakHits"]').value), new URLSearchParams(window.__urlState.query()).get('propBreakHits')].join());
+    if (fromUrl !== '4,4') errors.push(`PBI-08b2 URL の propBreakHits が往復しない ${fromUrl}`);
+    const dur = await p.evaluate(([DUR, GAP]) => new Promise((res) => {
+      const R = window.__propRoll; const G = window.__gfl; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+      window.__enemies.forEach((e, k) => e.root.position.set(50 + k, 0, 50));
+      const rows = []; let di = 0; let n = 0; const h0 = G.hits;
+      const start = () => {
+        const i = document.querySelector('input[data-tuning="propBreakHits"]'); i.value = DUR[di]; i.dispatchEvent(new Event('input'));
+        window.__player.position.set(0, 0, 0);
+        const pts = []; const N = 72;
+        for (const r of [0.8, 1.2]) for (let k = 0; k < N; k++) { const a = (k / N) * Math.PI * 2; pts.push([r * Math.cos(a), -r * Math.sin(a), undefined, 1, 0]); }
+        R.setTest(pts); n = 0;
+      };
+      start();
+      const f = () => {
+        n++; const D = DUR[di];
+        for (let s = 0; s <= D; s++) { if (n === 1 + s * GAP) key(1, 'Space'); if (n === 3 + s * GAP) key(0, 'Space'); }
+        if (n < (D + 1) * GAP + 20) { window.__smokeRaf(f); return; }
+        const bs = R.barrels; const br = bs.filter((b) => b.broken);
+        rows.push({ D, broken: br.length, at: [...new Set(br.map((b) => b.brokeAt))].join('/'), over: br.filter((b) => b.pushes !== D).length, under: bs.filter((b) => !b.broken && b.hits >= D).length, maxHit: Math.max(...bs.map((b) => b.hits)) });
+        di++;
+        if (di < DUR.length) { start(); window.__smokeRaf(f); } else { R.setTest(null); res({ rows, hits: G.hits - h0 }); }
+      };
+      window.__smokeRaf(f);
+    }), [DUR, GAP]);
+    for (const r of dur.rows) if (!r.broken || r.at !== String(r.D) || r.over || r.under || r.maxHit !== r.D) errors.push(`PBI-08b2 耐久 ${r.D} で割れる当たりの回数が違う ${JSON.stringify(r)}`);
+    if (dur.hits) errors.push(`PBI-08b2 耐久の試験で敵に当たった ${dur.hits}`);
+    // (2) 消える秒（場の木箱。耐久 1）
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&propRoll=1&propBreak=1&propBreakHits=1`);
+    await p.waitTicks(1);
+    const life = await p.evaluate(() => new Promise((res) => {
+      const R = window.__propRoll; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+      const crates = R.barrels.filter((b) => b.kind); const gone = crates.map(() => -1); let n = 0; let top = 0; let peak = 0;
+      const f = () => {
+        n++; if (n === 1) key(1, 'Space'); if (n === 3) key(0, 'Space');
+        crates.forEach((b, i) => {
+          const alive = b.debris.filter((d) => d.mesh.visible).length;
+          for (const d of b.debris) if (d.mesh.visible) top = Math.max(top, d.y);
+          if (b.broken && !alive && gone[i] < 0) gone[i] = R.time - b.brokeTime;
+        });
+        peak = Math.max(peak, R.debrisAlive);
+        if (n < 200) { window.__smokeRaf(f); return; }
+        res({ gone, top, peak, alive: R.debrisAlive, broken: R.brokenCount, shownCrates: crates.filter((b) => b.obj.visible).length, meshes: crates.flatMap((b) => b.debris).filter((d) => d.mesh.visible).length });
+      };
+      window.__smokeRaf(f);
+    }));
+    const LIFE = 1.2; const DT = 1 / 60; // PROP_BREAK.debrisLife・LOOP.fixedDt
+    if (life.broken !== 2 || life.gone.some((g) => g < LIFE - 1e-6 || g > LIFE + DT + 1e-6) || life.alive || life.meshes || life.shownCrates || !(life.top > 0.3) || life.peak !== 16) errors.push(`PBI-08b2 破片が debrisLife 秒で消えない、または残る ${JSON.stringify(life)}`);
+    // (3) 敵 AI ON で層 ON/OFF（耐久 1・剣で 3 振り）
+    const tr = [];
+    for (const on of [1, 0]) {
+      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&hitFeedback=1&hitReaction=1&playerHurt=1&propRoll=1&propBreakHits=1&propBreak=${on}`);
+      await p.waitTicks(1);
+      tr.push(await p.evaluate(() => new Promise((res) => {
+        const G = window.__gfl; const R = window.__propRoll; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+        const t = []; let n = 0;
+        const f = () => {
+          n++; for (const s of [1, 60, 120]) { if (n === s) key(1, 'Space'); if (n === s + 2) key(0, 'Space'); }
+          const pl = window.__player.position;
+          t.push([G.hits, G.playerHits, G.hp, `${pl.x.toFixed(6)}/${pl.z.toFixed(6)}`, window.__enemies.map((e) => `${e.root.position.x.toFixed(6)}/${e.root.position.z.toFixed(6)}`).join(';')].join());
+          if (n === 200) res({ tr: t.join('|'), hits: G.hits, broken: R.brokenCount }); else window.__smokeRaf(f);
+        };
+        window.__smokeRaf(f);
+      })));
+    }
+    if (tr[0].tr !== tr[1].tr || !tr[0].hits || !tr[0].broken || tr[1].broken) errors.push(`PBI-08b2 層 ON/OFF で当たり・敵とプレイヤーの動きが違う、または OFF で割れる ${JSON.stringify(tr.map((r) => [r.hits, r.broken]))}`);
+    // (4) 割れる瞬間のスクショ（耐久 1・剣の 1 振り・20 tick 目。読み込み直して同じ tick）
+    const shots = [];
+    for (const [w, h] of [[390, 844], [960, 540]]) {
+      await p.setViewportSize({ width: w, height: h });
+      for (const on of [1, 0]) {
+        await p.goto(`${pathToFileURL(html).href}?enemyAI=0&propRoll=1&propBreakHits=1&propBreak=${on}`);
+        await p.waitTicks(1);
+        const s = await p.evaluate(() => new Promise((res) => {
+          const R = window.__propRoll; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+          let n = 0; const f = () => { n++; if (n === 1) key(1, 'Space'); if (n === 3) key(0, 'Space'); if (n === 20) res({ broken: R.brokenCount, debris: R.debrisAlive }); else window.__smokeRaf(f); };
+          window.__smokeRaf(f);
+        }));
+        const hud = await p.evaluate(() => ({ text: document.querySelector('[data-ui="hud"]')?.textContent ?? '', total: window.__gfl.hits, tick: window.__gfl.tick }));
+        shots.push({ w, on, ...s, hud: hud.text, total: hud.total, tick: hud.tick });
+        if (on ? !s.broken || !s.debris : s.broken || s.debris) errors.push(`PBI-08b2 ${w} 層 ${on ? 'ON で割れていない' : 'OFF で割れた'} ${JSON.stringify(s)}`);
+        await shotLabel(p, `propBreak ${on ? 'ON' : 'OFF'}  割れた木箱 ${s.broken}  破片 ${s.debris}  当たり ${hud.total}`);
+        await p.screenshot({ path: resolve(root, `screenshots/smoke-prop-break-${on ? 'on' : 'off'}-${w}.png`) });
+      }
+    }
+    for (let i = 0; i < shots.length; i += 2) if (shots.slice(i, i + 2).some((x) => x.hud !== `hits: ${x.total}`) || shots[i].total !== shots[i + 1].total || shots[i].tick !== shots[i + 1].tick) errors.push(`PBI-08b2 ${shots[i].w} の同 tick ON/OFF スクショで HUD の hits・tick が合わない ${JSON.stringify(shots)}`);
+    await p.evaluate(() => document.getElementById('smoke-label')?.remove());
+    await p.close();
+    console.log(`smoke: PBI-08b2 木箱が壊れる（耐久→割れた点/割れた当たりの回数）${dur.rows.map((r) => `${r.D}→${r.broken}点/${r.at}回`).join(' ')} | 破片が消える秒 ${life.gone.map((g) => g.toFixed(3)).join('/')}s（debrisLife ${LIFE}。最大 ${life.peak} 個・最高 ${life.top.toFixed(2)}m・200 tick 後 残り ${life.alive}） | ON/OFF 毎 tick ${tr[0].tr === tr[1].tr ? '一致' : '差'}（当たり ${tr[0].hits} 割れた ${tr[0].broken}/${tr[1].broken}） | 同 tick スクショ ${shots.map((x) => `${x.w}${x.on ? 'ON' : 'OFF'} t${x.tick} 割れ ${x.broken} 破片 ${x.debris}`).join(' ')} | URL ${fromUrl} -> screenshots/smoke-prop-break-{on,off}-{390,960}.png`);
+  });
   // PBI-07b 層4 視点切替: OFF = S011 の姿勢。ON で俯瞰/寄りを切替（PC はキー V、スマホは画面ボタン）。
   // 各視点で落ち着いてから撮影し、プレイヤーと敵 6 体が画面内（NDC |x|,|y| ≤ 1）にあることを数値で確かめる。OFF で S011 の姿勢に完全に戻る。
   const checkViews = async (newPage, tag, touch) => {

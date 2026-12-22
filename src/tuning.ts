@@ -1286,6 +1286,8 @@ export const LAYERS = [
   { id: 'propHang', label: '吊り下げ物の揺れ', defaultOn: false },
   /** 樽が転がる（PBI-08b1。PROP_ROLL）: プレイヤーの初期位置の周りに樽・木箱を置き、刃（草の揺れと同じ刃の掃いた範囲）が当たると振りの向きに押し出し、樽は転がり木箱は滑って地面の摩擦で止まる。見た目だけ（当たりを吸わない。敵・プレイヤーの動きは変えない）。OFF = 樽・木箱を出さない */
   { id: 'propRoll', label: '樽が転がる', defaultOn: false },
+  /** 木箱が壊れる（PBI-08b2。PROP_BREAK）: 層 propRoll の木箱に刃が breakHits 回当たる（1 振り 1 回）と割れて破片が飛び、debrisLife 秒で消える。層 propRoll が ON の時だけ働く（木箱は propRoll の物）。見た目だけ（当たり・敵の動きは変えない）。OFF = 木箱は割れない（08b1 の滑るだけ） */
+  { id: 'propBreak', label: '木箱が壊れる', defaultOn: false },
 ] as const;
 
 /**
@@ -1779,8 +1781,8 @@ export const LAYER_PANEL = {
     /** PBI-08a1: プロップ（場に置く物）の応答の層を、既存の列の位置を変えないよう最後の列へ */
     {
       option: 'propGroup', panel: 'layersProp',
-      /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件） */
-      layers: ['propSway', 'propHang', 'propRoll'] as readonly string[],
+      /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件）。PBI-08b2: 木箱が壊れるをその次へ（4 件） */
+      layers: ['propSway', 'propHang', 'propRoll', 'propBreak'] as readonly string[],
       labels: { open: 'プロップ ▲', closed: 'プロップ ▼' }, defaultOpen: false,
     },
   ],
@@ -2479,6 +2481,36 @@ export const PROP_ROLL = {
 };
 
 /**
+ * 木箱が壊れる（PBI-08b2。層 propBreak。層 propRoll の木箱に乗せる）。刃の当たり（propRoll と同じ判定。1 回の振りで 1 回）を数え、
+ * breakHits 回目の当たりで木箱を消して（押さない）debrisCount 個の破片を出す。破片の初速 = 当たりの向き × debrisSpeed
+ * + 水平に均等な向き（i / debrisCount 周）× debrisSpread + 上へ debrisUp（偶数番は × debrisUpAlt）。重力 gravity で落ち、
+ * 地面で debrisBounce で跳ね水平は debrisGroundFriction を掛ける。debrisLife 秒（シミュレーション時間）で消え、最後の debrisShrink 秒で縮む。
+ * 割れた木箱は押し合い・当たりから外れる。乱数なし（毎回同じ飛び方）。スライダー propBreakHits（breakHits = 耐久回数）
+ */
+export const PROP_BREAK = {
+  /** 耐久回数（この回数目の当たりで割れる） */
+  breakHits: 3,
+  debrisCount: 8,
+  /** 破片の一辺 (m) */
+  debrisSize: 0.14,
+  /** 当たりの向きの速さ・水平に散る速さ・上への速さ (m/s) */
+  debrisSpeed: 2.2,
+  debrisSpread: 1.4,
+  debrisUp: 3.2,
+  debrisUpAlt: 0.6,
+  /** 回転の速さ (rad/s) */
+  debrisSpin: 9,
+  gravity: 9.8,
+  /** 地面で跳ねる時の反発係数（縦）と水平速度に掛ける倍率 */
+  debrisBounce: 0.35,
+  debrisGroundFriction: 0.6,
+  /** 破片が消えるまで (s) と、最後に縮む長さ (s) */
+  debrisLife: 1.2,
+  debrisShrink: 0.3,
+  debrisColor: 0xd97706,
+};
+
+/**
  * 練習用の段差（PBI-10a3。層 jumpStep）。height は普通のタップ（0.1 秒以下。最高点 0.9m 未満）では届かず、長押しなら乗れる高さ（PBI-19a3 で 0.6 → 0.9m）。
  * 位置は敵の初期配置（中心から 1.6〜3.8m）の外。depth は、壁ぎわから既定のジャンプで前へ押したままでも越えずに乗れる長さ（0.9m より上にいる 0.3s × 5m/s = 1.5m より長い）。
  * 足元の中心が天面の上にある間だけ支える。横の壁はカプセルの下端の丸みに合わせる（src/game/jumpStep.ts）。
@@ -2938,6 +2970,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'propHangDamping', label: '吊り下げ物 減衰(1/s)', target: PROP_HANG, key: 'damping', min: 0.4, max: 6, step: 0.1 },
   { id: 'propRollPush', label: '樽 押す強さの倍率', target: PROP_ROLL, key: 'pushScale', min: 0, max: 2, step: 0.05 },
   { id: 'propRollFriction', label: '樽 摩擦', target: PROP_ROLL, key: 'friction', min: 0.1, max: 2, step: 0.05 },
+  { id: 'propBreakHits', label: '木箱 耐久回数', target: PROP_BREAK, key: 'breakHits', min: 1, max: 5, step: 1 },
 ];
 
 /** スライダー群の見た目 */
