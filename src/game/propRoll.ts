@@ -6,6 +6,7 @@
 // 段差（層 jumpStep）と場の端で止まって跳ね返る。
 // PBI-08b2（層 propBreak）: 木箱は breakHits 回目の当たりで割れて破片を飛ばし、debrisLife 秒で消える。
 // PBI-08b4: propBreak だけ ON（propRoll OFF）なら木箱だけを置き（樽は出さない）、押さず・押し合わずに当たりを数えて割る。
+// PBI-08b5: その固定の木箱は静的な障害物（足跡 = crateSize 角の箱）。足元が木箱の高さより下の敵・プレイヤーを箱の外へ押し戻す。割れたら通れる。
 import * as THREE from 'three';
 import { ENEMIES, FLOOR, JUMP_STEP, PLAYER, PROP_BREAK as K, PROP_ROLL as R } from '../tuning';
 import { layers } from '../engine/layers';
@@ -82,6 +83,8 @@ export class PropRoll {
   private noCollide = false;
   /** 敵・プレイヤーの前 tick の位置（速さを出す） */
   private prevBody = new Map<object, [number, number]>();
+  /** PBI-08b5: 固定の木箱で押し戻した後の敵・プレイヤーの位置（前 tick。中心まで入った時に来た側へ戻す） */
+  private prevBlock = new Map<object, [number, number]>();
 
   constructor(scene: THREE.Scene, private player: Player, center: THREE.Vector3, private sweeping: () => boolean, private weaponId: () => string, private enemies: Enemy[] = []) {
     const barrelMat = new THREE.MeshStandardMaterial({ color: R.barrelColor });
@@ -132,6 +135,7 @@ export class PropRoll {
     }
     this.prev = null;
     this.prevBody.clear();
+    this.prevBlock.clear();
   }
 
   /** smoke 用: 試験用の点（メッシュなし。[x, z, 摩擦（省略 = スライダー）, 種類, 押す強さの倍率（省略 = 1）]）に置き換える。null で元の物へ。
@@ -181,6 +185,7 @@ export class PropRoll {
     const breakOn = layers.isOn(BREAK);
     if (!roll && !breakOn) return;
     this.time += dt;
+    if (!roll) this.block(); // PBI-08b5: propBreak だけ ON の木箱は動かない障害物（刃の判定より先に、移動を済ませた位置を押し戻す）
     // 進めて摩擦で減速（速さが 0 を跨いだら止める）
     this.updateDebris(dt);
     for (const b of this.barrels) {
@@ -235,7 +240,54 @@ export class PropRoll {
     for (const b of this.barrels) this.pose(b);
   }
 
-  /** 押し合いに加わる敵・プレイヤー: [x, z, 半径, 速度 x, 速度 z]（足元が bodyHeight 以上なら除く） */
+  /** PBI-08b5: 固定の木箱（割れていない木箱）の当たりに加わる敵・プレイヤー [位置, 半径, 前 tick の位置を覚える鍵] */
+  private blockBodies(): [THREE.Vector3, number, object][] {
+    const out: [THREE.Vector3, number, object][] = [[this.player.position, PLAYER.radius, this.player]];
+    for (const e of this.enemies) if (e.root.visible) out.push([e.root.position, ENEMIES.radius, e]);
+    return out;
+  }
+
+  /** PBI-08b5: 敵・プレイヤーの円を、割れていない木箱の足跡（crateSize 角。向きは固定）の外へ押し戻す。足元が木箱の高さ以上なら越える。
+   *  外にいれば一番近い点から半径だけ離し、中心まで入っていたら前 tick に外にいた軸の側へ（両方・不明なら浅い方へ）出す */
+  private block(): void {
+    const h = R.crateSize / 2;
+    const crates = this.barrels.filter((b) => b.kind && !b.broken);
+    for (const [p, r, key] of this.blockBodies()) {
+      const pv = this.prevBlock.get(key);
+      if (p.y < R.crateSize) for (const b of crates) {
+        const dx = p.x - b.x, dz = p.z - b.z;
+        const ox = dx - THREE.MathUtils.clamp(dx, -h, h), oz = dz - THREE.MathUtils.clamp(dz, -h, h);
+        const d = Math.hypot(ox, oz);
+        if (d > 0) {
+          if (d < r) { p.x += ox * (r / d - 1); p.z += oz * (r / d - 1); }
+          continue;
+        }
+        const px = pv ? pv[0] - b.x : dx, pz = pv ? pv[1] - b.z : dz;
+        const outX = Math.abs(px) > h, outZ = Math.abs(pz) > h;
+        const sx = Math.sign(outX ? px : dx) || 1, sz = Math.sign(outZ ? pz : dz) || 1;
+        const alongX = outX !== outZ ? outX : h - sx * dx < h - sz * dz;
+        if (alongX) p.x = b.x + sx * (h + r); else p.z = b.z + sz * (h + r);
+      }
+      this.prevBlock.set(key, [p.x, p.z]);
+    }
+  }
+
+  /** smoke 用（PBI-08b5）: 割れていない木箱の足跡への食い込み (m。負 = 一番近い隙間)。player / enemy と、中心が足跡の中にある数（足元が木箱の高さ以上は除く） */
+  blockOverlaps(): { player: number; enemy: number; inside: number } {
+    const h = R.crateSize / 2; let player = -Infinity, enemy = -Infinity, inside = 0;
+    for (const b of this.barrels) {
+      if (!b.kind || b.broken) continue;
+      for (const [p, r, key] of this.blockBodies()) {
+        if (p.y >= R.crateSize) continue;
+        const dx = Math.abs(p.x - b.x) - h, dz = Math.abs(p.z - b.z) - h;
+        const d = dx > 0 || dz > 0 ? Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) : Math.max(dx, dz);
+        if (d <= 0) inside++;
+        if (key === this.player) player = Math.max(player, r - d); else enemy = Math.max(enemy, r - d);
+      }
+    }
+    return { player, enemy, inside };
+  }
+
   /** PBI-08b2: 木箱を割る。押し合いから外し、破片を当たりの向きへ飛ばす（乱数なし） */
   private shatter(b: Barrel): void {
     b.broken = true; b.brokeAt = b.hits; b.brokeTime = this.time;
@@ -275,6 +327,7 @@ export class PropRoll {
     }
   }
 
+  /** 押し合いに加わる敵・プレイヤー: [x, z, 半径, 速度 x, 速度 z]（足元が bodyHeight 以上なら除く） */
   private bodies(dt: number): [number, number, number, number, number][] {
     const out: [number, number, number, number, number][] = [];
     const add = (key: object, p: THREE.Vector3, r: number): void => {
