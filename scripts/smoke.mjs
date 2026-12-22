@@ -5907,6 +5907,101 @@ try {
     await p.close();
     console.log(`smoke: PBI-08a2 吊り下げ物の揺れ（倍率 1・減衰 1.6。プレイヤーからの距離: 最大振れ角/止まるまで）${tab.join(' | ')} | 減衰 ${DAMP.map((d, i) => `${d}→${dstop[i].toFixed(2)}s`).join(' ')} | ON/OFF 毎 tick ${tr[0].tr === tr[1].tr ? '一致' : '差'}（当たり ${tr[0].hits} ランタン ${tr[0].shown}/${tr[1].shown} 揺れた最大 ${tr[0].swung}） | 同 tick スクショ ${shots.map((x) => `${x.w}${x.on ? 'ON' : 'OFF'} t${x.tick} 当たり ${x.total}`).join(' ')} | URL ${fromUrl} -> screenshots/smoke-prop-hang-{on,off}-{960,390}.png`);
   });
+  // PBI-08b1: 樽が転がる（層 propRoll。既定 OFF。グループ「プロップ」）。tick 送り。敵を遠くへ置いて 1 振り（空振り）。
+  // 剣・大剣・ハンマー × 摩擦 5 点（試験用の点に摩擦を持たせ 1 振りでまとめて測る）で、押された点の移動距離・止まるまでの秒を表に出す
+  // （摩擦に対して単調に減り、武器の当たりの強さの順）。動いた向きが押した向き（刃の動く向き）と一致、剣は全点が同じ回り。
+  // 層 ON/OFF で当たり・敵とプレイヤーの位置が毎 tick 一致（敵 AI ON）、OFF で樽なし。URL の往復。ON/OFF のスクショ 390x844（読み込み直して同じ tick）
+  T(async () => {
+    const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 390, height: 844 } })));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(propRoll): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(propRoll): ${e.message}`));
+    const MU = [0.3, 0.6, 0.9, 1.2, 1.5]; const WEAPONS = ['sword', 'greatsword', 'hammer'];
+    let fromUrl = '';
+    const tab = {};
+    for (const weapon of WEAPONS) {
+      const q = weapon === 'sword' ? '&propRollPush=1.5&propRollFriction=0.9' : '';
+      await p.goto(`${pathToFileURL(html).href}?weapon=${weapon}&enemyAI=0&propRoll=1${q}`);
+      await p.waitTicks(1);
+      if (q) fromUrl = await p.evaluate(() => ['propRollPush', 'propRollFriction'].map((k) => [Number(document.querySelector(`input[data-tuning="${k}"]`).value), new URLSearchParams(window.__urlState.query()).get(k)].join()).join('|'));
+      tab[weapon] = await p.evaluate((MU) => new Promise((res) => {
+        const R = window.__propRoll; const G = window.__gfl;
+        const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+        const i = document.querySelector('input[data-tuning="propRollPush"]'); i.value = 1; i.dispatchEvent(new Event('input'));
+        window.__enemies.forEach((e, k) => e.root.position.set(50 + k, 0, 50));
+        window.__player.position.set(0, 0, 0);
+        const pts = []; const N = 72; const RS = [0.8, 1.2, 1.6];
+        for (const mu of MU) for (const r of RS) for (let k = 0; k < N; k++) { const a = (k / N) * Math.PI * 2; pts.push([r * Math.cos(a), -r * Math.sin(a), mu]); }
+        R.setTest(pts); R.resetPeaks();
+        let n = 0; const h0 = G.hits;
+        const f = () => {
+          n++;
+          if (n === 1) key(1, 'Space'); if (n === 3) key(0, 'Space');
+          if (n < 90 || (n < 600 && R.barrels.some((b) => b.moving))) { window.__smokeRaf(f); return; }
+          const per = RS.length * N;
+          let dirOk = 0; let dirN = 0; const turn = new Set();
+          const rows = MU.map((_, g) => {
+            const bs = R.barrels.slice(g * per, g * per + per).filter((b) => b.pushes);
+            for (const b of bs) {
+              const d = R.movedOf(b); const ux = (b.x - b.x0) / d; const uz = (b.z - b.z0) / d;
+              dirN++; if (ux * b.dirX + uz * b.dirZ > 0.999) dirOk++;
+              turn.add(Math.sign(b.x0 * uz - b.z0 * ux));
+            }
+            const ds = bs.map((b) => R.movedOf(b)); const ts = bs.map((b) => b.stopSec);
+            return { n: bs.length, d: Math.max(0, ...ds), dMin: Math.min(...ds), t: Math.max(0, ...ts), still: bs.filter((b) => b.moving || b.stopSec < 0).length, multi: bs.filter((b) => b.pushes > 1).length };
+          });
+          R.setTest(null);
+          res({ rows, ticks: n, hits: G.hits - h0, dirOk, dirN, turn: [...turn].join('/') });
+        };
+        window.__smokeRaf(f);
+      }), MU);
+    }
+    if (fromUrl !== '1.5,1.5|0.9,0.9') errors.push(`PBI-08b1 URL の propRollPush/propRollFriction が往復しない ${fromUrl}`);
+    const dec = (a) => a.every((v, i) => i === 0 || v < a[i - 1]);
+    for (const w of WEAPONS) {
+      const t = tab[w];
+      if (t.hits || t.rows.some((r) => !r.n || r.still || r.multi || r.d - r.dMin > 0.02) || !dec(t.rows.map((r) => r.d)) || !dec(t.rows.map((r) => r.t)) || t.dirOk !== t.dirN || (w === 'sword' && t.turn.split('/').length !== 1)) errors.push(`PBI-08b1 ${w} の移動距離・止まるまでの秒・向きが違う ${JSON.stringify(t)}`);
+    }
+    for (let g = 0; g < MU.length; g++) if (!(tab.sword.rows[g].d < tab.greatsword.rows[g].d && tab.greatsword.rows[g].d < tab.hammer.rows[g].d)) errors.push(`PBI-08b1 摩擦 ${MU[g]} で武器の強さの順に遠くへ行かない`);
+    // 層 ON/OFF: 敵 AI ON・剣で 2 振り。当たり・敵とプレイヤーの位置が毎 tick 一致、OFF で樽なし
+    const tr = [];
+    for (const on of [1, 0]) {
+      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&hitFeedback=1&hitReaction=1&propRoll=${on}`);
+      await p.waitTicks(1);
+      tr.push(await p.evaluate(() => new Promise((res) => {
+        const G = window.__gfl; const R = window.__propRoll; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+        const t = []; let n = 0;
+        const f = () => {
+          n++; if (n === 1 || n === 50) key(1, 'Space'); if (n === 3 || n === 52) key(0, 'Space');
+          const pl = window.__player.position;
+          t.push([G.hits, `${pl.x.toFixed(4)}/${pl.z.toFixed(4)}`, window.__enemies.map((e) => `${e.root.position.x.toFixed(4)}/${e.root.position.z.toFixed(4)}`).join(';')].join());
+          if (n === 120) res({ hits: G.hits, tr: t.join('|'), shown: R.visibleCount, moved: R.barrels.filter((b) => R.movedOf(b) > 0.01).length }); else window.__smokeRaf(f);
+        };
+        window.__smokeRaf(f);
+      })));
+    }
+    if (tr[0].tr !== tr[1].tr || !tr[0].hits || tr[0].shown !== 6 || !tr[0].moved || tr[1].shown || tr[1].moved) errors.push(`PBI-08b1 層 ON/OFF で当たり・敵とプレイヤーの動きが違う、または OFF で樽が出る ${JSON.stringify(tr.map((r) => [r.hits, r.shown, r.moved]))}`);
+    // スクショ 390x844: 剣の振りの後（24 tick 目）。読み込み直して同じ tick
+    const shots = [];
+    for (const on of [1, 0]) {
+      await p.goto(`${pathToFileURL(html).href}?enemyAI=0&propRoll=${on}`);
+      await p.waitTicks(1);
+      const b = await p.evaluate(() => new Promise((res) => {
+        const R = window.__propRoll; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+        let n = 0; const f = () => { n++; if (n === 1) key(1, 'Space'); if (n === 3) key(0, 'Space'); if (n === 24) res(R.barrels.filter((b) => b.moving).length); else window.__smokeRaf(f); };
+        window.__smokeRaf(f);
+      }));
+      if (on ? !b : b) errors.push(`PBI-08b1 390x844 層 ${on ? 'ON で動いている樽がない' : 'OFF で樽が動いている'} ${b}`);
+      const hud = await p.evaluate(() => ({ text: document.querySelector('[data-ui="hud"]')?.textContent ?? '', total: window.__gfl.hits, tick: window.__gfl.tick }));
+      shots.push({ on, hud: hud.text, total: hud.total, tick: hud.tick });
+      await shotLabel(p, `propRoll ${on ? 'ON' : 'OFF'}  剣の振りの後 動いている樽 ${b}  当たり ${hud.total}`);
+      await p.screenshot({ path: resolve(root, `screenshots/smoke-prop-roll-${on ? 'on' : 'off'}-390.png`) });
+    }
+    if (shots.some((x) => x.hud !== `hits: ${x.total}`) || shots[0].total !== shots[1].total || shots[0].tick !== shots[1].tick) errors.push(`PBI-08b1 390 の同 tick ON/OFF スクショで HUD の hits・tick が合わない ${JSON.stringify(shots)}`);
+    await p.evaluate(() => document.getElementById('smoke-label')?.remove());
+    await p.close();
+    const row = (w) => MU.map((mu, g) => `${mu}→${tab[w].rows[g].d.toFixed(2)}m/${tab[w].rows[g].t.toFixed(2)}s`).join(' ');
+    console.log(`smoke: PBI-08b1 樽が転がる（倍率 1。摩擦→移動距離/止まるまで）${WEAPONS.map((w) => `${w} ${row(w)}（押した点 ${tab[w].rows[0].n}）`).join(' | ')} | 向き 一致 ${WEAPONS.map((w) => `${tab[w].dirOk}/${tab[w].dirN}`).join(' ')} 剣の回り ${tab.sword.turn} | ON/OFF 毎 tick ${tr[0].tr === tr[1].tr ? '一致' : '差'}（当たり ${tr[0].hits} 樽 ${tr[0].shown}/${tr[1].shown} 動いた ${tr[0].moved}/${tr[1].moved}） | 同 tick スクショ ${shots.map((x) => `390${x.on ? 'ON' : 'OFF'} t${x.tick} 当たり ${x.total}`).join(' ')} | URL ${fromUrl} -> screenshots/smoke-prop-roll-{on,off}-390.png`);
+  });
   // PBI-07b 層4 視点切替: OFF = S011 の姿勢。ON で俯瞰/寄りを切替（PC はキー V、スマホは画面ボタン）。
   // 各視点で落ち着いてから撮影し、プレイヤーと敵 6 体が画面内（NDC |x|,|y| ≤ 1）にあることを数値で確かめる。OFF で S011 の姿勢に完全に戻る。
   const checkViews = async (newPage, tag, touch) => {

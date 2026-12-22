@@ -1284,6 +1284,8 @@ export const LAYERS = [
   { id: 'propSway', label: '草の揺れ', defaultOn: false },
   /** 吊り下げ物の揺れ（PBI-08a2。PROP_HANG）: プレイヤーの初期位置の周りに柱から吊るしたランタンを置き、振りの軌跡（草の揺れと同じ刃の掃いた範囲）からの距離で振り子として揺らす。刃が当たる（hitRadius 以内）と大きく、風圧だけ（windReach 以内）なら小さく。見た目だけ（当たり・敵の動きは変えない）。OFF = 吊り下げ物を出さない */
   { id: 'propHang', label: '吊り下げ物の揺れ', defaultOn: false },
+  /** 樽が転がる（PBI-08b1。PROP_ROLL）: プレイヤーの初期位置の周りに樽・木箱を置き、刃（草の揺れと同じ刃の掃いた範囲）が当たると振りの向きに押し出し、樽は転がり木箱は滑って地面の摩擦で止まる。見た目だけ（当たりを吸わない。敵・プレイヤーの動きは変えない）。OFF = 樽・木箱を出さない */
+  { id: 'propRoll', label: '樽が転がる', defaultOn: false },
 ] as const;
 
 /**
@@ -1777,8 +1779,8 @@ export const LAYER_PANEL = {
     /** PBI-08a1: プロップ（場に置く物）の応答の層を、既存の列の位置を変えないよう最後の列へ */
     {
       option: 'propGroup', panel: 'layersProp',
-      /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件） */
-      layers: ['propSway', 'propHang'] as readonly string[],
+      /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件） */
+      layers: ['propSway', 'propHang', 'propRoll'] as readonly string[],
       labels: { open: 'プロップ ▲', closed: 'プロップ ▼' }, defaultOpen: false,
     },
   ],
@@ -2407,6 +2409,42 @@ export const PROP_HANG = {
 };
 
 /**
+ * 樽が転がる（PBI-08b1。層 propRoll）。プレイヤーの初期位置から (角度, 距離, 種類) の places に樽（横倒しの円柱）・木箱を置く。
+ * 毎 tick、草の揺れと同じ刃の掃いた四角形（地面へ投影）と物の (x, z) の距離が contactRadius 以下なら「当たり」。1 回の振りで 1 度だけ、
+ * 刃の動く向き（草の揺れと同じ sweepDir）へ 速さ = pushSpeed × weaponPush[武器]（無ければ weaponPushDefault）× pushScale (m/s) を与える（動いていれば足す）。
+ * 地面の摩擦で減速: 減速度 = friction × gravity × (樽 rollFrictionMul / 木箱 1)。移動距離 = v²/(2a)、止まるまで = v/a（摩擦に対して単調に減る）。
+ * 樽は進む向きへ向きを変え、進んだ距離 / barrelRadius だけ転がる。木箱は滑るだけ。時間はシミュレーション時間（ヒットストップ中は止まる）。
+ * 見た目だけ（当たり・敵・プレイヤーには触らず、物どうし・敵とはぶつからない）。
+ * スライダー propRollPush（pushScale）・propRollFriction（friction）
+ */
+export const PROP_ROLL = {
+  /** 押す強さの倍率 */
+  pushScale: 1,
+  /** 地面の摩擦係数（減速度 = friction × gravity。樽は rollFrictionMul を掛ける） */
+  friction: 0.6,
+  /** 刃が当たった時に与える速さ (m/s。武器の倍率を掛ける前) */
+  pushSpeed: 2.5,
+  /** 武器ごとの当たりの強さ（pushSpeed に掛ける）。無い武器は weaponPushDefault */
+  weaponPush: { sword: 1, twin: 0.8, spear: 1.1, greatsword: 1.4, hammer: 1.8, whip: 0.7 } as Record<string, number>,
+  weaponPushDefault: 1,
+  /** 刃の掃いた範囲からこの距離 (m) 以内なら当たり（樽の半径 + 刃の厚み） */
+  contactRadius: 0.35,
+  /** 樽の転がり摩擦は滑り摩擦のこの倍（転がる方が遠くまで行く） */
+  rollFrictionMul: 0.6,
+  /** この速さ (m/s) 未満で止める */
+  stopSpeed: 0.02,
+  gravity: 9.8,
+  /** 置き場所: プレイヤーの初期位置からの [角度（度。x 軸から反時計回り）, 距離 (m), 0 = 樽 / 1 = 木箱]。敵（30° + 60°·k）・ランタン（60°·k）の間の向き */
+  places: [[15, 1.5, 0], [95, 1.8, 1], [165, 1.3, 0], [215, 1.9, 0], [275, 1.6, 1], [335, 2.0, 0]] as [number, number, number][],
+  barrelRadius: 0.28,
+  barrelLength: 0.6,
+  barrelSegments: 12,
+  crateSize: 0.5,
+  barrelColor: 0x92400e,
+  crateColor: 0xb45309,
+};
+
+/**
  * 練習用の段差（PBI-10a3。層 jumpStep）。height は普通のタップ（0.1 秒以下。最高点 0.9m 未満）では届かず、長押しなら乗れる高さ（PBI-19a3 で 0.6 → 0.9m）。
  * 位置は敵の初期配置（中心から 1.6〜3.8m）の外。depth は、壁ぎわから既定のジャンプで前へ押したままでも越えずに乗れる長さ（0.9m より上にいる 0.3s × 5m/s = 1.5m より長い）。
  * 足元の中心が天面の上にある間だけ支える。横の壁はカプセルの下端の丸みに合わせる（src/game/jumpStep.ts）。
@@ -2864,6 +2902,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'propSwayReach', label: '草の揺れ 届く距離(m)', target: PROP_SWAY, key: 'reach', min: 0, max: 3, step: 0.1 },
   { id: 'propHangAmp', label: '吊り下げ物 振れ幅の倍率', target: PROP_HANG, key: 'ampScale', min: 0, max: 2, step: 0.05 },
   { id: 'propHangDamping', label: '吊り下げ物 減衰(1/s)', target: PROP_HANG, key: 'damping', min: 0.4, max: 6, step: 0.1 },
+  { id: 'propRollPush', label: '樽 押す強さの倍率', target: PROP_ROLL, key: 'pushScale', min: 0, max: 2, step: 0.05 },
+  { id: 'propRollFriction', label: '樽 摩擦', target: PROP_ROLL, key: 'friction', min: 0.1, max: 2, step: 0.05 },
 ];
 
 /** スライダー群の見た目 */

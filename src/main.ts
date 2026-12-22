@@ -36,6 +36,7 @@ import { JumpSlamRing } from './game/jumpSlamRing';
 import { JumpSlamTelegraph } from './game/jumpSlamTelegraph';
 import { PropSway } from './game/propSway';
 import { PropHang } from './game/propHang';
+import { PropRoll } from './game/propRoll';
 import { JustEvade } from './game/justEvade';
 import { GuardBounce } from './game/guardBounce';
 import { Parry } from './game/parry';
@@ -282,6 +283,9 @@ Object.assign(window, { __propSway: propSway });
 // 層 propHang（PBI-08a2）: プレイヤーの初期位置の周りの吊り下げランタン。刃が当たると大きく、風圧だけなら小さく振り子として揺れる（見た目だけ）
 const propHang = new PropHang(scene, player, player.position.clone(), () => combat.sweeping);
 Object.assign(window, { __propHang: propHang });
+// 層 propRoll（PBI-08b1）: プレイヤーの初期位置の周りの樽・木箱。刃が当たると振りの向きに押されて転がり/滑り、摩擦で止まる（見た目だけ）
+const propRoll = new PropRoll(scene, player, player.position.clone(), () => combat.sweeping, () => combat.weaponId);
+Object.assign(window, { __propRoll: propRoll });
 
 // --- 層3a: カメラシェイク（cameraShake 層が ON のときだけ反応） ---
 const shake = new CameraShake(camera);
@@ -498,6 +502,7 @@ const loop = startLoop({
     chargeCounter.updateSim();
     propSway.updateSim(dt); // PBI-08a1: combat・移動の後の刃の位置で草を倒す（見た目だけ）
     propHang.updateSim(dt); // PBI-08a2: 同じ刃の位置で吊り下げ物を押す（見た目だけ）
+    propRoll.updateSim(dt); // PBI-08b1: 同じ刃の位置で樽・木箱を押す（見た目だけ）
     if (combat.swings !== lastSwingCount) { lastSwingCount = combat.swings; debug.swingStartTick = tick; }
     if (wasSwinging && !combat.isSwinging) debug.swingEndTick = tick;
     wasSwinging = combat.isSwinging;
