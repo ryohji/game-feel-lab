@@ -3,7 +3,7 @@
 // - 側面: 足元が天面より低い間は壁。カプセルの下端は丸いので、天面から depth 下がった時に縁から離れる距離は √(depth(2r - depth))（depth ≥ r で r）。
 //   縁から歩いて落ちる時も 0 から広がるので、急に横へ飛ばされない。角は丸く、壁沿いに滑る。
 import * as THREE from 'three';
-import { JUMP, JUMP_STEP as S, PLAYER } from '../tuning';
+import { JUMP, JUMP_CORNER, JUMP_STEP as S, PLAYER } from '../tuning';
 import { layers } from '../engine/layers';
 
 export class JumpStep {
@@ -30,6 +30,27 @@ export class JumpStep {
   /** (x, z) で、高さ fromY から下りた時に足を支える地面の高さ (m)。段差がなければ床 0 */
   ground(x: number, z: number, fromY: number): number {
     return this.on && fromY >= S.height - JUMP.landEpsilon && this.over(x, z) ? S.height : 0;
+  }
+
+  /**
+   * 角の補正（PBI-10b3。層 jumpCorner は呼ぶ側で見る）: 足元が天面より下・reach 以内で、側面に触れている（pushOut が動かす）なら、
+   * 足元の中心を天面の縁の内側（JUMP_CORNER.edgeInset）へ寄せて true を返す（高さは呼ぶ側で天面に乗せる）。触れていなければ何もせず false
+   */
+  liftOnCorner(p: THREE.Vector3, reach: number): boolean {
+    const below = S.height - p.y;
+    if (!this.on || below <= JUMP.landEpsilon || below > reach) return false;
+    const r = PLAYER.radius;
+    const margin = below >= r ? r : Math.sqrt(below * (2 * r - below));
+    const hx = S.width / 2;
+    const hz = S.depth / 2;
+    const cx = Math.min(hx, Math.max(-hx, p.x - S.x));
+    const cz = Math.min(hz, Math.max(-hz, p.z - S.z));
+    if (Math.hypot(p.x - S.x - cx, p.z - S.z - cz) >= margin) return false;
+    const ix = Math.max(0, hx - JUMP_CORNER.edgeInset);
+    const iz = Math.max(0, hz - JUMP_CORNER.edgeInset);
+    p.x = S.x + Math.min(ix, Math.max(-ix, cx));
+    p.z = S.z + Math.min(iz, Math.max(-iz, cz));
+    return true;
   }
 
   /** 側面に食い込んだ p を外へ戻す。prevX / prevZ = 前の tick の位置（速い移動でも、来た側へ戻す） */

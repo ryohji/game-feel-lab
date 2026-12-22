@@ -4707,6 +4707,53 @@ try {
     console.log(`smoke: PBI-10b2 落下の重力増 最高点/着地 tick ${out.join(' ')}`);
     await p.close();
   });
+  // PBI-10b3: 層 jumpCorner（角の補正）。段差（0.9m）の手前の壁ぎわで W を押したまま、最高点が天面より「不足」m 低いジャンプ（長押し）をする。
+  // 補正幅 5 点（0 を含む）× 不足 5 点で、不足 ≤ 補正幅の時だけ天面（0.9m）に乗り、それ以外は床へ落ちる。乗った後は天面に立ったまま。補正幅 0.2 でも縁から歩いて降りられる
+  T(async () => {
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(jumpCorner): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(jumpCorner): ${e.message}`));
+    await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0&jump=1&jumpVariable=1&jumpStep=1&jumpCorner=1`);
+    // at に置いて n tick。keys = [tick, 押す(1)/離す(0), code]（その tick の step より前）。stopZ = ここより奥へ来たら W を離す。tune はスライダーの刻みを外して入れる
+    const run = (o) => p.evaluate((o) => new Promise((res) => {
+      const P = window.__player.position; const j = window.__jump;
+      const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+      const fire = (n) => o.keys.forEach((k) => { if (k[0] === n) key(k[1], k[2]); });
+      for (const [k, v] of Object.entries(o.tune)) { const i = document.querySelector(`input[data-tuning="${k}"]`); i.step = 'any'; i.value = v; i.dispatchEvent(new Event('input')); }
+      P.set(...o.at); j.lastX = P.x; j.lastZ = P.z;
+      let n = 0; let lands = j.lands; const land = []; let bad = 0;
+      const f = () => {
+        n++;
+        if (j.lands > lands) land.push(n, P.y); lands = j.lands;
+        const d = Math.hypot(Math.max(0, Math.abs(P.x) - 1.6), Math.max(0, Math.abs(P.z + 6) - 1.4));
+        if (P.y < 0 || (P.y < 0.9 - 1e-6 && d <= 0) || (!j.airborne && P.y !== 0 && P.y !== 0.9)) bad++;
+        if (o.stopZ !== undefined && P.z < o.stopZ) key(0, 'KeyW');
+        if (n === o.n) { ['KeyW', 'KeyS', 'KeyF'].forEach((k) => key(0, k)); res({ land, bad, end: [P.y, P.z], air: j.airborne }); return; }
+        fire(n + 1);
+        window.__smokeRaf(f);
+      };
+      fire(1);
+      window.__smokeRaf(f);
+    }), o);
+    const rows = [];
+    for (const short of [0.02, 0.05, 0.08, 0.12, 0.18, 0.25]) {
+      const cells = [];
+      for (const reach of [0, 0.05, 0.1, 0.15, 0.2]) {
+        const r = await run({ at: [0, 0, -4.2], n: 60, stopZ: -5, tune: { jumpHeight: 0.9 - short, jumpCornerReach: reach }, keys: [[1, 1, 'KeyW'], [1, 1, 'KeyF'], [50, 0, 'KeyF']] });
+        const want = short <= reach + 1e-9 ? 0.9 : 0;
+        if (r.bad || r.air || r.land.length !== 2 || r.land[1] !== want || r.end[0] !== want) errors.push(`PBI-10b3 不足 ${short}m 補正幅 ${reach}m で乗れた/落ちたが違う ${JSON.stringify({ want, ...r })}`);
+        cells.push(`${r.land[1] === 0.9 ? '乗' : '落'}${r.land[0]}t`);
+      }
+      rows.push(`不足${short}: ${cells.join(' ')}`);
+    }
+    const off = await run({ at: [0, 0.9, -4.9], n: 60, tune: { jumpCornerReach: 0.2 }, keys: [[1, 1, 'KeyS']] });
+    if (off.bad || off.air || off.land[1] !== 0 || off.end[0] !== 0) errors.push(`PBI-10b3 補正幅 0.2 で縁から歩いて降りられない ${JSON.stringify(off)}`);
+    // 仮置き: ジャンプの列が一杯なので、プロップの列（並びは層の定義順。960x540 で列を開くと画面内）
+    const btn = await p.evaluate(() => { document.querySelector('button[data-option="propGroup"]').click(); const b = document.querySelector('button[data-layer="jumpCorner"]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return { col: b.parentElement.dataset.panel, order: [...b.parentElement.querySelectorAll('button[data-layer]')].map((x) => x.dataset.layer).join(), inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === b, t: b.textContent }; });
+    if (btn.col !== 'layersProp' || !btn.order.split(',').includes('propSway') || !btn.inView || !btn.t.includes('角の補正')) errors.push(`PBI-10b3 960x540 角の補正のボタンの位置が違う/映らない ${JSON.stringify(btn)}`);
+    console.log(`smoke: PBI-10b3 角の補正 乗れた/落ちた（補正幅 0/0.05/0.1/0.15/0.2m）${rows.join(' | ')} | 縁から歩いて降りる 補正幅 0.2: 床 ${off.land[0]}t | ボタン ${btn.col}（${btn.order}）画面内 ${btn.inView}`);
+    await p.close();
+  });
   // PBI-10a1: 層 jump / jumpVariable。最高点 (m)・着地 tick が設定値から計算した値と合う。攻撃中・被弾中・防御中は跳べず、空中は横移動だけ。層 OFF / ON で跳ばない時は同じ
   T(async () => {
     const url = (q) => `${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&${q}`;

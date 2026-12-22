@@ -12,9 +12,11 @@
 // - jumpHang: |vy| が踏み切りの初速 × JUMP_HANG.speedRatio より小さい間、重力を JUMP_HANG.gravityScale 倍に弱める（PBI-10b1。跳ばずに縁から落ちる間と急降下中は効かない）。速さの帯の出入りは step の途中で区切って積分する（integrate）。
 //   帯は「vy の境目と、境目より下で掛ける倍率」の組なので、落下時の重力増（PBI-10b2）は gravityScale に vy < −帯 の倍率を足すだけで同時 ON にできる。層 OFF の時は 10a の式のまま（毎 tick 同じ値）。
 // - jumpFall: 頂点を過ぎたら（vy ≤ 0。jumpHang も ON なら帯の下 vy ≤ −帯）重力を JUMP_FALL.gravityScale 倍に強める（PBI-10b2。跳ばずに縁から落ちる間と急降下中は効かない）。integrate の倍率に足してある。
+// - jumpCorner: 段差の角に足がわずかに掛かった（上昇中でなく、天面より JUMP_CORNER.reach 以内の下で側面に触れた）tick に、settle で縁の内側へ寄せて天面に乗せる（PBI-10b3。jumpStep.ts の liftOnCorner）。
+//   跳ばずに縁から落ちる間は効かない。段差の下側がないので頭の補正はない。層 OFF の時は何もしない（押し戻しの前に 1 回見るだけ）。
 // 空中では攻撃・防御の入力を捨てる（filter）。攻撃の押しは層 jumpSlam ON の時だけ、捨てる前に控えて急降下に使う。
 import * as THREE from 'three';
-import { JUMP as J, JUMP_FALL, JUMP_HANG, JUMP_SLAM, LOOP, MOBILE_PANEL, PLAYER } from '../tuning';
+import { JUMP as J, JUMP_CORNER, JUMP_FALL, JUMP_HANG, JUMP_SLAM, JUMP_STEP, LOOP, MOBILE_PANEL, PLAYER } from '../tuning';
 import { layers } from '../engine/layers';
 import { events } from '../engine/events';
 import type { InputState } from '../engine/input';
@@ -138,9 +140,7 @@ export class Jump {
     this.airTicks++;
     const ground = this.step.ground(this.player.position.x, this.player.position.z, from);
     if (this.vy < 0 && y <= ground + J.landEpsilon) {
-      const b = this.buffered;
-      this.land(ground);
-      if (b) this.takeOff(b);
+      this.touchDown(ground);
       return;
     }
     this.player.position.y = y;
@@ -150,6 +150,7 @@ export class Jump {
   /** この tick の移動（歩き・回避・踏み込み・突撃・被弾）を全部済ませた後に 1 回: 段差の側面から押し戻し、足元に地面がなければ落ち始める（層 jumpStep） */
   settle(): void {
     const p = this.player.position;
+    if (this.airborne && !this.falling && this.vy <= 0 && layers.isOn('jumpCorner') && this.step.liftOnCorner(p, JUMP_CORNER.reach)) this.touchDown(JUMP_STEP.height);
     this.step.pushOut(p, this.lastX, this.lastZ);
     this.lastX = p.x;
     this.lastZ = p.z;
@@ -259,6 +260,13 @@ export class Jump {
     this.airTicks = 0;
     this.jumps++;
     events.emit('jump', { entityId: this.player.id, speed: this.vy });
+  }
+
+  /** 着地し、覚えていたジャンプの押しがあればその tick に踏み切る */
+  private touchDown(ground: number): void {
+    const b = this.buffered;
+    this.land(ground);
+    if (b) this.takeOff(b);
   }
 
   private land(ground: number): void {

@@ -1287,6 +1287,8 @@ export const LAYERS = [
   { id: 'jumpHang', label: 'ジャンプ 頂点の滞空', defaultOn: false },
   /** 落下の重力増（PBI-10b2。JUMP_FALL）: 頂点を過ぎたら（上下の速さが下向き）重力を JUMP_FALL.gravityScale 倍に強めて速く落ちる。層 jumpHang も ON の時は滞空の帯を抜けてから強める。層 jump も ON の時だけ効く。急降下中・跳ばずに縁から落ちる間は効かない。OFF = 放物線のまま */
   { id: 'jumpFall', label: 'ジャンプ 落下の重力増', defaultOn: false },
+  /** 角の補正（PBI-10b3。JUMP_CORNER）: 段差の角に足がわずかに掛かったまま下がり始めたら（天面より JUMP_CORNER.reach 以内の下で側面に触れた）、天面の縁の内側へ寄せて天面に乗せる。層 jump・jumpStep も ON の時だけ効く。跳ばずに縁から落ちる間と上昇中は効かない。OFF = 側面で押し戻されて床へ落ちる */
+  { id: 'jumpCorner', label: 'ジャンプ 角の補正', defaultOn: false },
   /** ジャンプ叩きつけ（PBI-19a1。JUMP_SLAM）: 空中で攻撃を押すと急降下する（全武器共通）、着地で足元の半径 JUMP_SLAM.radius 内の敵に当たる（PBI-19a2）。ジャンプと攻撃の同時押し（猶予 JUMP_SLAM.grace 以内のずれを含む）は頂点で降りる。層 jump も ON の時だけ効く。OFF = 空中の攻撃は捨てる */
   { id: 'jumpSlam', label: 'ジャンプ 叩きつけ', defaultOn: false },
   /** 叩きつけの止め（PBI-19b1。JUMP_SLAM_STOP）: 急降下の着地で敵に当たった時、叩き始めた高さ（着地面からの落差）に応じてヒットストップを足す。当たらない着地では足さない。層 jumpSlam も ON の時だけ意味がある。OFF = 19a2 の止め（ヒットの層の分）だけ */
@@ -1800,8 +1802,8 @@ export const LAYER_PANEL = {
     /** PBI-08a1: プロップ（場に置く物）の応答の層を、既存の列の位置を変えないよう最後の列へ */
     {
       option: 'propGroup', panel: 'layersProp',
-      /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件）。PBI-08b2: 木箱が壊れるをその次へ（4 件）。PBI-10b2: ジャンプの列が一杯になったので、パッドの振動を最後へ（5 件。ラベルは変えない） */
-      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'padRumble'] as readonly string[],
+      /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件）。PBI-08b2: 木箱が壊れるをその次へ（4 件）。PBI-10b2: ジャンプの列が一杯になったので、パッドの振動を最後へ（5 件。ラベルは変えない）。PBI-10b3（仮）: ジャンプの列は 13 件で 960x540 に収まらない（最後の層が映らない）ので、角の補正もここへ（6 件。列の中の並びは層の定義順なので先頭に出る）。ジャンプの層を 2 列に分けるまでの仮置き */
+      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'padRumble', 'jumpCorner'] as readonly string[],
       labels: { open: 'プロップ ▲', closed: 'プロップ ▼' }, defaultOpen: false,
     },
   ],
@@ -2599,6 +2601,18 @@ export const JUMP_STEP = {
 };
 
 /**
+ * 角の補正（PBI-10b3。層 jumpCorner。段差 JUMP_STEP の角だけ）。上昇中でなく（vy ≤ 0）、足元が天面より 0 より下・reach 以内で、側面に触れている（jumpStep.ts の押し戻しが効く）tick に、
+ * 足元の中心を天面の縁の内側へ寄せて（横へ動くのは最大 √(reach(2r − reach))。r = PLAYER.radius）天面に乗せる（着地。足元を上へ最大 reach 持ち上げる）。
+ * 跳ばずに縁から落ちている間は効かない（縁から歩いて降りられなくならないように）。段差の下側（頭をぶつける天井）はないので、頭の補正はない。
+ */
+export const JUMP_CORNER = {
+  /** 補正幅 (m): 天面からこの深さまで足が下がっていても乗せる（0 = 補正なし）。スライダー jumpCornerReach */
+  reach: 0.1,
+  /** 寄せる先を天面の縁からこれだけ内側にする (m)。縁ちょうどだと計算の丸めで「天面の上でない」になり、乗った次の tick に落ちることがある */
+  edgeInset: 0.01,
+};
+
+/**
  * 気持ちよく躱す（PBI-42。層 justEvade。層 defense の回避に乗せる）。嘘はすべてここ:
  * - 無敵は回避の見た目（DEFENSE.evadeTime）より invulnExtra 秒長い（tick 整数に切り上げ）。
  * - ジャスト判定の窓は広め: 回避を始めた時、届く距離（attackReach + reachMargin）にいる敵の攻撃判定が出るまで window 秒以内、
@@ -3030,6 +3044,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'coyoteTime', label: 'コヨーテ 猶予(s)', target: JUMP, key: 'coyoteTime', min: 0, max: 0.3, step: 0.01 },
   { id: 'jumpHangScale', label: '頂点の滞空 重力の倍率', target: JUMP_HANG, key: 'gravityScale', min: 0.05, max: 1, step: 0.05 },
   { id: 'jumpFallScale', label: '落下 重力の倍率', target: JUMP_FALL, key: 'gravityScale', min: 1, max: 4, step: 0.25 },
+  { id: 'jumpCornerReach', label: '角の補正 幅(m)', target: JUMP_CORNER, key: 'reach', min: 0, max: 0.3, step: 0.01 },
   { id: 'jumpHangBand', label: '頂点の滞空 帯(初速比)', target: JUMP_HANG, key: 'speedRatio', min: 0, max: 1, step: 0.05 },
   { id: 'slamSpeed', label: '叩きつけ 降りる速さ(m/s)', target: JUMP_SLAM, key: 'speed', min: 10, max: 40, step: 1 },
   { id: 'slamGrace', label: '叩きつけ 同時猶予(s)', target: JUMP_SLAM, key: 'grace', min: 0, max: 0.15, step: 0.01 },
