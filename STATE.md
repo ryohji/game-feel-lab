@@ -2,6 +2,6 @@ status: in_progress
 sprint: 050
 started_at: 2026-12-23T00:18Z
 last_run: 2026-12-23
-next: S050 T5 QA から（T1〜T4 完了、Dev 計 369.0k）。→ T6 PO。node_modules が空なら npm ci
+next: S050 T6 PO レビューから（T1〜T5 完了、ここまで 442.1k）。node_modules が空なら npm ci
 next_sprint_owner_request: なし（68a は S043 で完了）。上限は 1 スプリント 500k、実行は 5 時間ごと
 blocked: なし（Q-3 はクローズ: 実行 5 時間ごと。保険として started_at から 2 時間以内の in_progress は後発が何もせず終わる）
