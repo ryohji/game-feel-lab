@@ -7139,6 +7139,127 @@ try {
     lines.forEach((l) => console.log(`smoke: PBI-68b2 ${l}`));
     console.log(`smoke: PBI-68b2 ${shots.join(' / ')} -> screenshots/smoke-pad-panel-{960x540,390x844}.png (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-68b3: パッドの層パネルの仕上げ（tick 送り）。未接続では案内なし、接続中だけ「Back/− でパネル」、開いている間は LB/RB でページの先頭へ飛び
+  // 一番下のスライダーまでの手数（Back・RB/LB・十字キー・A を 1 手）を数える。開いている間の LB/RB はゲームに渡らず、閉じた後の LB/RB は キーボードの V/Q と毎 tick 同じ
+  T(async () => {
+    const t0 = Date.now();
+    const shots = [];
+    const lines = [];
+    const XBOX = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)';
+    for (const [w, h] of [[960, 540], [390, 844]]) {
+      const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: w, height: h } })));
+      p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(padPage): ${m.text()}`); });
+      p.on('pageerror', (e) => errors.push(`pageerror(padPage): ${e.message}`));
+      await p.addInitScript(() => {
+        window.__fakePads = []; navigator.getGamepads = () => window.__fakePads;
+        const raf = (f) => (window.__smokeRaf || requestAnimationFrame)(f);
+        const tick = (n = 1) => new Promise((res) => { let k = 0; const f = () => (k++ < n ? raf(f) : res()); f(); });
+        const set = (b, v) => { window.__fakePads[0].buttons[b] = { pressed: !!v, value: v }; };
+        window.__nv = {
+          tick, set,
+          connect: (id) => { window.__fakePads = [{ id, index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: [...Array(17)].map(() => ({ pressed: false, value: 0 })) }]; },
+          press: async (b) => { set(b, 1); await tick(1); set(b, 0); await tick(1); },
+        };
+      });
+      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0&defense=1`);
+      await p.evaluate(() => window.__layers && true);
+      const r = await p.evaluate(async (id) => {
+        const N = window.__nv; const nav = window.__padNav; const T = window.__padTuning;
+        const out = { errs: [] };
+        const hintEl = () => document.querySelector('[data-ui="padHint"]');
+        const hintShown = () => { const e = hintEl(); return !!e && e.style.display !== 'none' && e.getClientRects().length > 0; };
+        const name = (e) => e?.dataset.layer || e?.dataset.tuning || e?.dataset.option || '';
+        await N.tick(5);
+        out.before = hintShown();
+        if (out.before) out.errs.push('未接続なのに案内が出る');
+        N.connect(id); await N.tick(2);
+        out.closedText = hintShown() ? hintEl().textContent : '';
+        if (out.closedText !== T.hint.closed.standard) out.errs.push(`接続中の案内 ${JSON.stringify(out.closedText)}`);
+        // 案内がボタン・トーストと重ならない
+        const hb = hintEl().getBoundingClientRect();
+        const over = [...document.querySelectorAll('button, [data-ui="gamepad"]')].filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').filter((e) => { const b = e.getBoundingClientRect(); return b.left < hb.right && b.right > hb.left && b.top < hb.bottom && b.bottom > hb.top; });
+        out.hintInView = hb.left >= 0 && hb.top >= 0 && hb.right <= innerWidth && hb.bottom <= innerHeight;
+        if (over.length || !out.hintInView) out.errs.push(`案内が重なる/画面外 ${over.map((e) => e.dataset.option || e.dataset.ui || e.textContent).join(',')} ${JSON.stringify(hb)}`);
+        let moves = 0; const mv = async (b) => { moves++; await N.press(b); };
+        await mv(8);
+        if (!nav.open) { out.errs.push('Back で開かない'); return out; }
+        out.openText = hintEl().textContent;
+        if (out.openText !== T.hint.open.standard) out.errs.push(`開いている時の案内 ${JSON.stringify(out.openText)}`);
+        // スマホ幅: 層 ▼ を開かなくても調整値へ RB で届く。RB で調整値 ▼ へ
+        const pg0 = nav.pages; const g = window.__gfl; const wp0 = g.weapon; const vm0 = window.__cameraView.mode;
+        for (let i = 0; i < 40 && name(nav.selected) !== 'tuningToggle'; i++) await mv(5);
+        out.toTuning = moves;
+        if (name(nav.selected) !== 'tuningToggle') { out.errs.push('RB で調整値 ▼ に届かない'); return out; }
+        await mv(0);
+        const atToggle = moves;
+        const all = () => nav.items();
+        const sl = () => all().filter((e) => e.dataset.tuning);
+        const last = sl()[sl().length - 1];
+        out.sliders = sl().length; out.pagesIn = nav.pageStarts().filter((i) => all()[i].dataset.tuning).length;
+        // RB で一番下のスライダーのページへ、下で一番下へ
+        for (let i = 0; i < 60 && nav.selected !== last; i++) {
+          const items = all(); const ci = items.indexOf(nav.selected); const li = items.indexOf(last);
+          const next = nav.pageStarts().find((s) => s > ci);
+          await mv(next !== undefined && next <= li ? 5 : 13);
+        }
+        out.rb = moves - atToggle; out.rbTotal = moves;
+        if (nav.selected !== last) out.errs.push('RB + 下で一番下のスライダーに届かない');
+        // LB: 一番下のスライダー → LB でそのページの先頭 → LB で前のページ
+        const pi = (e) => all().indexOf(e);
+        const s0 = pi(nav.selected); await N.press(4); const s1 = pi(nav.selected); await N.press(4); const s2 = pi(nav.selected);
+        const st = nav.pageStarts(); const k = st.indexOf(s1);
+        out.lb = `${s0}→${s1}→${s2}`;
+        if (k < 1 || s1 >= s0 || s2 !== st[k - 1]) out.errs.push(`LB でページの先頭/前のページへ行かない ${out.lb} 先頭 ${st.join(',')}`);
+        // 調整値 ▼ から LB（回って最後のページ）+ 上で一番下のスライダーへ
+        for (let i = 0; i < 300 && name(nav.selected) !== 'tuningToggle'; i++) await N.press(12);
+        let m2 = 0;
+        for (let i = 0; i < 10 && pi(nav.selected) < pi(last); i++) { await N.press(4); m2++; } // 前のページへ回って一番下のページの次（初期化ボタン）まで
+        for (let i = 0; i < 40 && nav.selected !== last; i++) { await N.press(pi(nav.selected) > pi(last) ? 12 : 13); m2++; }
+        out.lbRoute = m2; out.lbTotal = atToggle + m2;
+        if (out.lbTotal > 20) out.errs.push(`一番下のスライダーまで ${out.lbTotal} 手（20 手以内）`);
+        if (nav.selected !== last) out.errs.push('LB + 上で一番下のスライダーに届かない');
+        // 開いている間の LB/RB はゲームへ渡らない
+        out.openGame = { pages: nav.pages - pg0, weapon: g.weapon === wp0, view: window.__cameraView.mode === vm0 };
+        if (!out.openGame.weapon || !out.openGame.view) out.errs.push(`開いている間に LB/RB が武器・視点を変えた ${JSON.stringify(out.openGame)}`);
+        return out;
+      }, XBOX);
+      await p.screenshot({ path: resolve(root, `screenshots/smoke-pad-page-${w}x${h}.png`) });
+      const c = await p.evaluate(async () => {
+        const N = window.__nv; const nav = window.__padNav; const g = window.__gfl; const V = window.__cameraView;
+        const out = { errs: [] };
+        await N.press(1); await N.tick(2);
+        if (nav.open) out.errs.push('B で閉じない');
+        const pg = nav.pages;
+        // 閉じた後: パッド LB/RB とキーボード V/Q を 1 回ずつ押し、武器・視点を毎 tick 比べる
+        const trace = async (down, up) => { const t = []; down(); for (let i = 0; i < 6; i++) { await N.tick(1); t.push(`${g.weapon}/${V.mode}`); } up(); for (let i = 0; i < 6; i++) { await N.tick(1); t.push(`${g.weapon}/${V.mode}`); } return t; };
+        const key = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code }));
+        const res = [];
+        for (const [b, code] of [[5, 'KeyQ'], [4, 'KeyV']]) {
+          const w0 = `${g.weapon}/${V.mode}`;
+          const tp = await trace(() => N.set(b, 1), () => N.set(b, 0));
+          const w1 = `${g.weapon}/${V.mode}`;
+          // 元に戻す（同じ数だけキーで回す）ではなく、比べるのは「押す前 → 押した後」の変わり方: パッドの後にキーで同じ所から
+          const tk = await trace(() => key('keydown', code), () => key('keyup', code));
+          const ch = (t, s) => t.map((v) => (v === s ? 0 : 1)).join('');
+          const cp = ch(tp, w0); const ck = ch(tk, w1);
+          res.push(`${b === 5 ? 'RB' : 'LB'} ${cp === ck ? 'eq' : 'NE'} ${w0}→${w1}`);
+          if (cp !== ck || (b === 5 && !cp.includes('1'))) out.errs.push(`閉じた後の ${b === 5 ? 'RB' : 'LB'} がキーボードと違う pad=${tp.join()} key=${tk.join()}`);
+        }
+        out.closed = `${res.join(' / ')} pages+${nav.pages - pg}`;
+        if (nav.pages !== pg) out.errs.push('閉じている間に LB/RB でページが動いた');
+        window.__fakePads = []; await N.tick(2);
+        const e = document.querySelector('[data-ui="padHint"]');
+        if (e && e.style.display !== 'none') out.errs.push('切断後も案内が出る');
+        return out;
+      });
+      for (const e of [...r.errs, ...(c.errs || [])]) errors.push(`PBI-68b3 ${w}x${h} ${e}`);
+      lines.push(`${w}x${h} 案内 未接続${r.before ? 'あり' : 'なし'}→「${r.closedText}」→開「${r.openText}」 | スライダー ${r.sliders} 本 ${r.pagesIn} ページ | 一番下まで: Back+RB で調整値▼ ${r.toTuning} 手 + A + RB/下 ${r.rb} 手 = ${r.rbTotal} 手、調整値▼から LB+上 ${r.lbRoute} 手 = ${r.lbTotal} 手 | LB ${r.lb} | 開時 ${JSON.stringify(r.openGame)} | 閉後 ${c.closed}`);
+      shots.push(`${w}x${h} 案内 画面内 ${r.hintInView}`);
+      await p.close();
+    }
+    lines.forEach((l) => console.log(`smoke: PBI-68b3 ${l}`));
+    console.log(`smoke: PBI-68b3 ${shots.join(' / ')} -> screenshots/smoke-pad-page-{960x540,390x844}.png (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   await runTasks();
 } finally {
   await browser.close();

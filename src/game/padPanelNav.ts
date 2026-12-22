@@ -2,6 +2,7 @@
 // 十字キー上下でパネルの見えているボタン・スライダーを順に選び（端で反対側へ回る）、A で押す（層の ON/OFF・グループの開閉・調整値の開閉など）。
 // 左右はスライダーなら値を 1 目盛り動かし（押し続けで繰り返し・加速）、ボタンなら隣の列の一番近いボタンへ移る。B でも閉じる。
 // 開いている間は PadInput がゲームへの移動・ボタンを止める。閉じている間は Back の押下を見張るだけで何もしない。
+// PBI-68b3: 開いている間だけ LB/RB でページ（グループ）の先頭へ飛ぶ（閉じている間の LB/RB は従来どおりゲームへ）。
 import { GAMEPAD as G } from '../tuning';
 import type { PadLayout } from '../engine/gamepad';
 
@@ -20,6 +21,8 @@ export class PadPanelNav {
   opens = 0;
   clicks = 0;
   nudges = 0;
+  /** smoke 用: LB/RB でページを送った回数 */
+  pages = 0;
   private prev = new Set<number>();
   private held: Record<Dir, number> = { up: 0, down: 0, left: 0, right: 0 };
   private blocked: Record<Dir, boolean> = { up: false, down: false, left: false, right: false };
@@ -35,6 +38,8 @@ export class PadPanelNav {
     const toggle = edge(N.toggleButtons);
     const cancel = edge(N.cancel[layout]);
     const confirm = edge(N.confirm[layout]);
+    const pageNext = edge(N.pageNext);
+    const pagePrev = edge(N.pagePrev);
     this.prev = now;
     if (!this.open) {
       if (!toggle) return false;
@@ -52,6 +57,7 @@ export class PadPanelNav {
       if (!shown(this.selected)) this.select(this.initial());
       else this.reveal();
     }
+    if (pageNext !== pagePrev) this.page(pageNext ? 1 : -1);
     for (const d of DIRS) {
       if (!now.has(G.dpad[d])) { this.held[d] = 0; this.blocked[d] = false; continue; }
       if (this.blocked[d]) continue;
@@ -74,6 +80,32 @@ export class PadPanelNav {
   /** 見えているボタン・スライダー（DOM の順 = 列ごとに上から） */
   items(): HTMLElement[] {
     return [...this.root.querySelectorAll<HTMLElement>('button, input[type="range"]')].filter(shown);
+  }
+
+  /** ページの先頭（items() の index）。説明は tuning の GAMEPAD.panelNav.sliderPageSize */
+  pageStarts(all = this.items()): number[] {
+    const kind = (el: HTMLElement) => (isRange(el) ? 'range' : el.dataset.layer !== undefined ? 'layer' : 'other');
+    const starts: number[] = [];
+    let ranges = 0;
+    all.forEach((el, i) => {
+      const r = isRange(el);
+      const head = i === 0 || el.hasAttribute('aria-expanded') || kind(el) !== kind(all[i - 1]) || (r && ranges % N.sliderPageSize === 0);
+      if (r) ranges++;
+      if (head) starts.push(i);
+    });
+    return starts;
+  }
+
+  private page(dir: 1 | -1): void {
+    const all = this.items();
+    const starts = this.pageStarts(all);
+    if (!starts.length) return;
+    const i = this.selected ? all.indexOf(this.selected) : -1;
+    let to: number;
+    if (dir > 0) to = starts.find((s) => s > i) ?? starts[0];
+    else to = [...starts].reverse().find((s) => s < i) ?? starts[starts.length - 1]; // 途中ならそのページの先頭、先頭なら前のページ
+    this.pages++;
+    this.select(all[to] ?? null);
   }
 
   private initial(): HTMLElement | null {

@@ -149,6 +149,21 @@ export const GAMEPAD = {
     columnYWeight: 3,
     /** 選択中の枠（内側に描く: 列のスクロール枠で切れないように） */
     ring: { outline: '3px solid #38bdf8', outlineOffset: '-3px' },
+    /**
+     * PBI-68b3 グループ（ページ）送り: 開いている間だけ LB（4）で前、RB（5）で次のページの先頭へ（端で反対側へ回る。閉じている間は従来どおり視点・武器切替）。
+     * ページの先頭 = 見えている最初の要素・開閉ボタン（aria-expanded を持つ）・種類（層 / スライダー / その他のボタン）が変わる所・スライダー sliderPageSize 本ごと。
+     * LB はページの途中ならそのページの先頭へ、先頭なら前のページへ
+     */
+    pagePrev: [4] as readonly number[],
+    pageNext: [5] as readonly number[],
+    sliderPageSize: 16,
+  },
+  /** PBI-68b3 パッド接続中だけ出す案内（閉じている時 = 開き方、開いている時 = ページ送りと閉じ方）。未接続・切断後は出さない */
+  hint: {
+    closed: { standard: '🎮 Back でパネル', switchPro: '🎮 − でパネル' } as Record<'standard' | 'switchPro', string>,
+    open: { standard: '🎮 LB/RB ページ・B 閉じる', switchPro: '🎮 L/R ページ・B 閉じる' } as Record<'standard' | 'switchPro', string>,
+    /** 位置: 接続の表示（toast top 180px、1 行 約 26px）の下。左上の武器ボタン・右の層の列に掛からない */
+    left: '8px', top: '212px', font: '12px sans-serif', color: '#e0f2fe', background: 'rgba(0,0,0,0.5)', padding: '3px 8px', radius: '6px',
   },
   /** 接続/切断の表示 */
   toast: {

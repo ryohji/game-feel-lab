@@ -34,6 +34,9 @@ export const shapeStick = (ax: number, ay: number, deadZone = G.deadZone, sensit
 /** PBI-68b2: 層パネルの十字キー操作（src/game/padPanelNav.ts）。step が true の間はゲームへ入力を渡さない */
 export interface PadPanel { step(pad: Gamepad, layout: PadLayout): boolean; close(): void }
 
+/** PBI-68b3: 接続中だけ出す案内（閉 = 開き方、開 = ページ送り・閉じ方） */
+export const padHintText = (layout: PadLayout, open: boolean): string => (open ? G.hint.open : G.hint.closed)[layout];
+
 const pressed = (b: GamepadButton | undefined): boolean => !!b && (b.pressed || b.value >= G.pressThreshold);
 
 export class PadInput {
@@ -51,6 +54,7 @@ export class PadInput {
   panel: PadPanel | null = null;
   private toast: HTMLDivElement | null = null;
   private toastTimer = 0;
+  private hint: HTMLDivElement | null = null;
 
   constructor(private input: Input, private parent: HTMLElement) {}
 
@@ -72,6 +76,7 @@ export class PadInput {
     }
     const map = G.layouts[this.layout];
     const panelOpen = this.panel?.step(pad, this.layout) ?? false;
+    if (this.panel) this.paintHint(padHintText(this.layout, panelOpen));
     if (panelOpen) {
       if (!this.inPanel) { for (const a of this.held) this.key(a, false); this.held.clear(); this.input.setPadMove(0, 0); }
       this.inPanel = true;
@@ -111,6 +116,7 @@ export class PadInput {
     this.panel?.close();
     this.inPanel = false;
     this.swallow.clear();
+    this.paintHint(null);
     this.disconnects++;
     this.show(G.toast.disconnected + this.name());
     this.index = -1;
@@ -126,6 +132,24 @@ export class PadInput {
   private name(): string {
     const n = this.id.replace(/\s*\(.*$/, '').trim() || this.id;
     return n.length > G.toast.nameMax ? `${n.slice(0, G.toast.nameMax)}…` : n;
+  }
+
+  /** 案内を出す（null = 隠す）。未接続のうちは要素を作らない */
+  private paintHint(text: string | null): void {
+    if (text === null) { if (this.hint) this.hint.style.display = 'none'; return; }
+    if (!this.hint) {
+      const H = G.hint;
+      const el = document.createElement('div');
+      el.dataset.ui = 'padHint';
+      Object.assign(el.style, {
+        position: 'absolute', left: H.left, top: H.top, font: H.font, color: H.color, background: H.background,
+        padding: H.padding, borderRadius: H.radius, pointerEvents: 'none', whiteSpace: 'nowrap',
+      });
+      this.parent.appendChild(el);
+      this.hint = el;
+    }
+    if (this.hint.textContent !== text) this.hint.textContent = text;
+    this.hint.style.display = '';
   }
 
   private show(text: string): void {
