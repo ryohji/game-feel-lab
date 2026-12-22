@@ -158,7 +158,9 @@ const runTasks = async () => {
   const lanes = Number(process.env.SMOKE_LANES) || smokeRun.lanes || 1;
   const bufs = tasks.map(() => []);
   // 並行時だけ長い節を先に流す（1 本なら従来の順）
-  const order = [...tasks.keys()].sort((a, b) => (lanes > 1 ? Number(tasks[b].heavy) - Number(tasks[a].heavy) : 0) || a - b);
+  // PBI-65c: SMOKE_ONLY=18 や SMOKE_ONLY=18,19 で指定の節だけ流す（計測・調べ用。指定がなければ全節）
+  const only = process.env.SMOKE_ONLY ? new Set(process.env.SMOKE_ONLY.split(',').map(Number)) : null;
+  const order = [...tasks.keys()].filter((i) => !only || only.has(i)).sort((a, b) => (lanes > 1 ? Number(tasks[b].heavy) - Number(tasks[a].heavy) : 0) || a - b);
   let next = 0;
   await Promise.all([...Array(lanes)].map(async () => {
     while (next < order.length) {
@@ -1940,14 +1942,16 @@ try {
   }, true);
   T(async () => {
     const { wp, W } = await weaponPage(false);
+    await lightDraw(wp); // PBI-65c: 下の読み込みは全て ?fixedClock=1&smokeHold=1（計測は evaluate 内で combat.update を直接回すので、ページの時間を止めても値は同じ）
+    const HOLD_Q = '&fixedClock=1&smokeHold=1';
     try {
       // PBI-38a: 大剣の振り始めの重さ。tick 固定（1/60 s）で combat.update を直接回して決定的に測る:
       // 判定開始の遅れ（入力 → swing の tick 数）と、軌跡の角速度（振りの前半/後半の平均、度/s）
       {
         const measure = async (query) => {
           // PBI-54: 大剣は comboChain 既定 ON。振り始めの重さは 1 入力 1 回転（comboChain OFF）で測る
-          await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&comboChain=0${query}`);
-          await wp.waitForFunction(() => window.__gfl?.weaponLength > 0, null, { timeout: 3000 }).catch(() => {});
+          await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&comboChain=0${HOLD_Q}${query}`);
+          await tickUntil(wp, () => window.__gfl?.weaponLength > 0, 3000); // PBI-65c: smokeHold では武器の反映に 1 tick 要る（実時間の待ちだと 3s 待ち切る）
           return wp.evaluate(() => {
             const dt = 1 / 60;
             const c = window.__combat;
@@ -1983,8 +1987,8 @@ try {
       // PBI-56: 大剣既定（comboChain ON）の 1・2 段目にも振り始めの重さ。段ごとに 判定開始の遅れ（入力 → swing の tick）と角速度 前半/後半（度/s）を tick 固定で測る
       {
         const chainRun = async (query) => {
-          await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&fixedClock=1${query}`);
-          await wp.waitForFunction(() => window.__gfl?.weaponLength > 0, null, { timeout: 3000 }).catch(() => {});
+          await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword${HOLD_Q}${query}`);
+          await tickUntil(wp, () => window.__gfl?.weaponLength > 0, 3000);
           return wp.evaluate(() => {
             const dt = 1 / 60; const deg = 180 / Math.PI;
             const c = window.__combat; const pivot = window.__player.swordPivot;
@@ -2033,8 +2037,8 @@ try {
       // 前方の着弾点（プレイヤー相対）と当たった敵。敵 0 = 着弾点の上、敵 1 = 足元近く（前 0.8m）、敵 2 = 横（70°・2m）。他は遠く
       {
         const slamRun = async (query) => {
-          await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0${query}`);
-          await wp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
+          await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0${HOLD_Q}${query}`);
+          await tickUntil(wp, () => window.__gfl?.weapon === 'hammer', 3000);
           return wp.evaluate(() => {
             const dt = 1 / 60;
             const c = window.__combat;
@@ -2063,8 +2067,8 @@ try {
         if (slamOff.kind !== 'arc' || slamOff.hit !== '0,1,2' || slamOff.pitch !== 0) errors.push(`PBI-38b hammerSlam OFF で S013 の横扇と違う ${JSON.stringify(slamOff)}`);
         // S015 の端: ハンマーで lunge を有効にしても長押しの溜めが数えられる。遠い敵をタップして押し続け（詰めの間も）→ 離した時の強さが、詰めなし（敵が間合い内）と同じ
         const lungeCharge = async (far) => {
-          await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0&hammerCharge=1&holdMoves=1&lungeHammerDist=4&lungeHammerMax=8`);
-          await wp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
+          await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0&hammerCharge=1&holdMoves=1&lungeHammerDist=4&lungeHammerMax=8${HOLD_Q}`);
+          await tickUntil(wp, () => window.__gfl?.weapon === 'hammer', 3000);
           return wp.evaluate((far) => {
             const dt = 1 / 60;
             const c = window.__combat;
@@ -2089,11 +2093,11 @@ try {
         if (!(lcFar.lunges > 0 && lcFar.moved > 0) || lcFar.power !== lcNear.power || !(lcFar.power > (await wp.evaluate(() => window.__tuning.get('hammerMinPower'))))) errors.push(`PBI-38b ハンマーで lunge 有効時に長押しの溜めが数えられない far=${JSON.stringify(lcFar)} near=${JSON.stringify(lcNear)}`);
         // 390px: 縦の振り下ろしの途中を保存
         const sctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-        const sp = await sctx.newPage();
+        const sp = await lightDraw(await sctx.newPage());
         sp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slam390): ${m.text()}`); });
         sp.on('pageerror', (e) => errors.push(`pageerror(slam390): ${e.message}`));
-        await sp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0&hammerDuration=1.5`);
-        await sp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
+        await sp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0&hammerDuration=1.5${HOLD_Q}`);
+        await tickUntil(sp, () => window.__gfl?.weapon === 'hammer', 3000);
         const mid = await sp.evaluate(() => {
           const c = window.__combat;
           if (window.__ai?.enabled) window.__ai.toggle();
@@ -2111,7 +2115,7 @@ try {
         // 振り始めから同じ tick（振り下ろし途中）で止め、ON / 部品 OFF の 2 枚を保存。層 hammerSlam OFF も同 tick で見た目 0 を確かめる
         const fxShot = async (q, file) => {
           const fctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-          const fp = tickify(await fctx.newPage()); // PBI-55c: smokeHold で開いてから止める tick までを決定的に（並列で ON/部品 OFF の tick がずれない）
+          const fp = tickify(await lightDraw(await fctx.newPage())); // PBI-55c: smokeHold で開いてから止める tick までを決定的に（並列で ON/部品 OFF の tick がずれない）
           fp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamFx${q}): ${m.text()}`); });
           fp.on('pageerror', (e) => errors.push(`pageerror(slamFx${q}): ${e.message}`));
           await fp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0&hammerDuration=1.5&cameraAngle=1&fixedClock=1&smokeHold=1${q}`);
@@ -2188,7 +2192,7 @@ try {
         // 層 holdMoves OFF（URL）は同じ手順で見せ方 0。ON のページで止めたまま層を OFF → 1 tick 進めて消えるのも確かめる。数値ラベルは調整値ボタンに重ならない
         const gsShot = async (q, file, toggle = false) => {
           const gctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-          const gp = tickify(await gctx.newPage());
+          const gp = tickify(await lightDraw(await gctx.newPage()));
           gp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(gsSlamFx${q}): ${m.text()}`); });
           gp.on('pageerror', (e) => errors.push(`pageerror(gsSlamFx${q}): ${e.message}`));
           await gp.goto(`${pathToFileURL(html).href}?weapon=greatsword&softAim=0&lunge=0&cameraAngle=1&fixedClock=1&smokeHold=1${q}`);
