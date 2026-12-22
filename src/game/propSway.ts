@@ -29,7 +29,7 @@ interface Tuft {
 }
 
 /** 刃の線分: 柄の端 (x, z)・先端 (x, z)・柄の端と先端の高さ y（距離は地面へ投影した x/z で測り、向きの「手元へ戻る分」は 3D で見る） */
-type Seg = [number, number, number, number, number, number];
+export type Seg = [number, number, number, number, number, number];
 
 const v0 = new THREE.Vector3();
 const v1 = new THREE.Vector3();
@@ -60,7 +60,7 @@ function inTri(px: number, pz: number, ax: number, az: number, bx: number, bz: n
 }
 
 /** 刃が前の線分 prev から今の線分 cur まで掃いた四角形と点の距離（中なら 0） */
-function sweptDist(px: number, pz: number, p: Seg, c: Seg): number {
+export function sweptDist(px: number, pz: number, p: Seg, c: Seg): number {
   if (inTri(px, pz, p[0], p[1], p[2], p[3], c[2], c[3]) || inTri(px, pz, p[0], p[1], c[2], c[3], c[0], c[1])) return 0;
   return Math.min(
     segDist(px, pz, p[0], p[1], p[2], p[3]), segDist(px, pz, c[0], c[1], c[2], c[3]),
@@ -72,6 +72,48 @@ function sweptDist(px: number, pz: number, p: Seg, c: Seg): number {
 export function propSwayAngle(d: number): number {
   if (!(S.reach > 0) || d >= S.reach) return 0;
   return Math.max(0, S.maxAngleDeg) * (1 - Math.max(0, d) / S.reach);
+}
+
+/** 見えている刃の線分（地面へ投影。柄の端 → 先端）。武器が見えていなければ空 */
+export function bladeSegs(player: Player): Seg[] {
+  const pv = player.swordPivot;
+  const sword = player.sword;
+  if (!pv.visible) return []; // 鞭はしなりの見た目（whipFx）が刃のメッシュを隠すので、回転軸の表示だけを見る
+  // matrixWorld は書き換えない（描画前の行列の更新に任せ、層 ON/OFF で他の処理が読む行列を変えない）。局所の位置・回転から組み立てる
+  const local = (o: THREE.Object3D, m: THREE.Matrix4) => m.compose(o.position, o.quaternion, o.scale);
+  const base = local(player.root, mRoot).multiply(local(pv, mTmp)).multiply(local(sword, mTmp2));
+  const half = player.weaponModel.length / 2;
+  const out: Seg[] = [];
+  const twin = sword.getObjectByName('twin');
+  for (const m of [base, twin ? mTwin.copy(base).multiply(local(twin, mTmp)) : null]) {
+    if (!m) continue;
+    v0.set(-half, 0, 0).applyMatrix4(m);
+    v1.set(half, 0, 0).applyMatrix4(m);
+    out.push([v0.x, v0.z, v1.x, v1.z, v0.y, v1.y]);
+  }
+  return out;
+}
+
+/** 草・吊り下げ物を押す向き。yaw = 回転軸の y 回転（刃が動いていない時の向き） */
+export function sweepDir(px: number, pz: number, p: Seg, c: Seg, yaw: number): [number, number] {
+  // 向き: 刃の上で最も近い点（今の線分への射影の割合 u）が tick 間に動いた向き。動いていなければ刃の水平の向き（構え・撃つ向き）
+  const dx = c[2] - c[0], dz = c[3] - c[1];
+  const l2 = dx * dx + dz * dz;
+  const u = l2 > 0 ? Math.max(0, Math.min(1, ((px - c[0]) * dx + (pz - c[1]) * dz) / l2)) : 1;
+  let mx = (c[0] + dx * u) - (p[0] + (p[2] - p[0]) * u);
+  let mz = (c[1] + dz * u) - (p[1] + (p[3] - p[1]) * u);
+  // 刃の向き（3D）に沿って手元へ戻る分（弓・魔法の反動、突きの戻り）は捨てる: 草は振り・突き・撃つ向きにだけ倒れる。
+  // 3D で見るのは、頭上を越える縦の振り（ハンマー）では投影した刃が後ろを向き、前への振りを「戻る」と取り違えるため
+  const dy = c[5] - c[4];
+  const my = (c[4] + dy * u) - (p[4] + (p[5] - p[4]) * u);
+  const l3 = l2 + dy * dy;
+  const back = l3 > 0 ? Math.min(0, (mx * dx + my * dy + mz * dz) / l3) : 0;
+  mx -= back * dx; mz -= back * dz;
+  if (Math.hypot(mx, mz) < S.minMove) {
+    // 刃の水平の向き（回転軸の y 回転）。投影した刃は頭上の縦の振りで後ろを向くので使わない
+    mx = Math.cos(yaw); mz = -Math.sin(yaw);
+  }
+  return [mx, mz];
 }
 
 export class PropSway {
@@ -154,24 +196,8 @@ export class PropSway {
     return t.amp * Math.exp(-S.decay * t.t) * Math.cos(2 * Math.PI * S.freq * t.t);
   }
 
-  /** 見えている刃の線分（地面へ投影。柄の端 → 先端）。武器が見えていなければ空 */
   private blades(): Seg[] {
-    const pv = this.player.swordPivot;
-    const sword = this.player.sword;
-    if (!pv.visible) return []; // 鞭はしなりの見た目（whipFx）が刃のメッシュを隠すので、回転軸の表示だけを見る
-    // matrixWorld は書き換えない（描画前の行列の更新に任せ、層 ON/OFF で他の処理が読む行列を変えない）。局所の位置・回転から組み立てる
-    const local = (o: THREE.Object3D, m: THREE.Matrix4) => m.compose(o.position, o.quaternion, o.scale);
-    const base = local(this.player.root, mRoot).multiply(local(pv, mTmp)).multiply(local(sword, mTmp2));
-    const half = this.player.weaponModel.length / 2;
-    const out: Seg[] = [];
-    const twin = sword.getObjectByName('twin');
-    for (const m of [base, twin ? mTwin.copy(base).multiply(local(twin, mTmp)) : null]) {
-      if (!m) continue;
-      v0.set(-half, 0, 0).applyMatrix4(m);
-      v1.set(half, 0, 0).applyMatrix4(m);
-      out.push([v0.x, v0.z, v1.x, v1.z, v0.y, v1.y]);
-    }
-    return out;
+    return bladeSegs(this.player);
   }
 
   /** シミュレーション step（combat・移動の後。ヒットストップ中は呼ばれない） */
@@ -200,24 +226,7 @@ export class PropSway {
         if (t.sweep !== this.sweepId) { t.sweep = this.sweepId; t.sweepAmp = 0; }
         if (amp <= t.sweepAmp || amp <= Math.abs(this.angleOf(t))) continue;
         t.sweepAmp = amp;
-        // 向き: 刃の上で最も近い点（今の線分への射影の割合 u）が tick 間に動いた向き。動いていなければ刃の水平の向き（構え・撃つ向き）
-        const c = cur[bi], p = prev[bi];
-        const dx = c[2] - c[0], dz = c[3] - c[1];
-        const l2 = dx * dx + dz * dz;
-        const u = l2 > 0 ? Math.max(0, Math.min(1, ((t.x - c[0]) * dx + (t.z - c[1]) * dz) / l2)) : 1;
-        let mx = (c[0] + dx * u) - (p[0] + (p[2] - p[0]) * u);
-        let mz = (c[1] + dz * u) - (p[1] + (p[3] - p[1]) * u);
-        // 刃の向き（3D）に沿って手元へ戻る分（弓・魔法の反動、突きの戻り）は捨てる: 草は振り・突き・撃つ向きにだけ倒れる。
-        // 3D で見るのは、頭上を越える縦の振り（ハンマー）では投影した刃が後ろを向き、前への振りを「戻る」と取り違えるため
-        const dy = c[5] - c[4];
-        const my = (c[4] + dy * u) - (p[4] + (p[5] - p[4]) * u);
-        const l3 = l2 + dy * dy;
-        const back = l3 > 0 ? Math.min(0, (mx * dx + my * dy + mz * dz) / l3) : 0;
-        mx -= back * dx; mz -= back * dz;
-        if (Math.hypot(mx, mz) < S.minMove) {
-          // 刃の水平の向き（回転軸の y 回転）。投影した刃は頭上の縦の振りで後ろを向くので使わない
-          mx = Math.cos(yaw); mz = -Math.sin(yaw);
-        }
+        const [mx, mz] = sweepDir(t.x, t.z, prev[bi], cur[bi], yaw);
         const ml = Math.hypot(mx, mz);
         t.dirX = mx / ml; t.dirZ = mz / ml;
         t.amp = amp; t.t = 0; t.pushes++;

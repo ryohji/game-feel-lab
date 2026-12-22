@@ -1282,6 +1282,8 @@ export const LAYERS = [
   { id: 'padRumble', label: 'パッド 振動', defaultOn: false },
   /** 草の揺れ（PBI-08a1。PROP_SWAY）: 敵の配置の周りにプリミティブの草むらを置き、振りの軌跡（武器の刃の線が tick 間に掃いた範囲）から届く距離以内の草が、振りの向きに倒れて戻る。当たり・空振りを問わない。見た目だけ（当たり・敵の動きは変えない）。OFF = 草を出さない */
   { id: 'propSway', label: '草の揺れ', defaultOn: false },
+  /** 吊り下げ物の揺れ（PBI-08a2。PROP_HANG）: プレイヤーの初期位置の周りに柱から吊るしたランタンを置き、振りの軌跡（草の揺れと同じ刃の掃いた範囲）からの距離で振り子として揺らす。刃が当たる（hitRadius 以内）と大きく、風圧だけ（windReach 以内）なら小さく。見た目だけ（当たり・敵の動きは変えない）。OFF = 吊り下げ物を出さない */
+  { id: 'propHang', label: '吊り下げ物の揺れ', defaultOn: false },
 ] as const;
 
 /**
@@ -1775,7 +1777,8 @@ export const LAYER_PANEL = {
     /** PBI-08a1: プロップ（場に置く物）の応答の層を、既存の列の位置を変えないよう最後の列へ */
     {
       option: 'propGroup', panel: 'layersProp',
-      layers: ['propSway'] as readonly string[],
+      /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件） */
+      layers: ['propSway', 'propHang'] as readonly string[],
       labels: { open: 'プロップ ▲', closed: 'プロップ ▼' }, defaultOpen: false,
     },
   ],
@@ -2363,6 +2366,47 @@ export const PROP_SWAY = {
 };
 
 /**
+ * 吊り下げ物の揺れ（PBI-08a2。層 propHang）。プレイヤーの初期位置から (角度, 距離) の places に柱を立て、腕の先 (高さ pivotY) から
+ * 長さ ropeLength の紐でランタンを吊るす（柱は吊り点から外へ armLength）。ランタンは 2 次元の振り子（角度ベクトル θ。度）:
+ *   θ'' = −ω0²·θ − damping·θ'（ω0 = √(gravity/ropeLength)。シミュレーション時間で毎 tick。ヒットストップ中は止まる）
+ * 毎 tick、草の揺れと同じ刃の掃いた四角形（地面へ投影）とランタンの (x, z) の距離 d を測り、押す強さ（度）を決める:
+ *   d ≤ hitRadius（刃が当たる）: hitAngleDeg / hitRadius < d < windReach（風圧）: windAngleDeg × (1 − (d − hitRadius)/(windReach − hitRadius)) / それ以外: 0
+ * 押す強さ × ampScale を、1 回の振りの中でそれまでの最大を超えた分だけ、角速度（× ω0）として刃の動く向きへ足す（向きは草の揺れと同じ）。
+ * 振幅（√(θ² + (θ'/ω0)²)）は maxAngleDeg で頭打ち。stopDeg 未満になったら止める（止まるまでの秒 = 動き出してから止まるまで）。
+ * スライダー propHangAmp（ampScale）・propHangDamping（damping）
+ */
+export const PROP_HANG = {
+  /** 振れ幅の倍率（押す強さに掛ける） */
+  ampScale: 1,
+  /** 減衰 (1/s)。大きいほど早く止まる（振幅は e^(−damping·t/2) で減る。2ω0 ≈ 8.9 未満の範囲で使う） */
+  damping: 1.6,
+  /** 刃が当たった時の押す強さ（度）と、当たりとみなす距離 (m) */
+  hitAngleDeg: 40,
+  hitRadius: 0.2,
+  /** 風圧: hitRadius のすぐ外での押す強さ（度）と、届く距離 (m。これ以上は揺れない） */
+  windAngleDeg: 14,
+  windReach: 1.4,
+  /** 振幅の上限（度）と、止めるしきい値（度） */
+  maxAngleDeg: 75,
+  stopDeg: 1,
+  gravity: 9.8,
+  ropeLength: 0.5,
+  /** 吊り点の高さ (m)・柱から吊り点までの腕の長さ (m) */
+  pivotY: 1.75,
+  armLength: 0.5,
+  /** 置き場所: プレイヤーの初期位置からの [角度（度。x 軸から反時計回り）, 距離 (m)]。敵の配置（30° + 60°·k）の間の向き。剣の届く 2.1m の内外を混ぜる */
+  places: [[0, 2.3], [60, 1.4], [120, 2.6], [180, 1.8], [240, 3.2], [300, 1.2]] as [number, number][],
+  poleRadius: 0.035,
+  ropeRadius: 0.008,
+  lanternRadius: 0.12,
+  lanternHeight: 0.22,
+  lanternSegments: 8,
+  poleColor: 0x8b5a2b,
+  lanternColor: 0xf59e0b,
+  lanternEmissive: 0x7c2d12,
+};
+
+/**
  * 練習用の段差（PBI-10a3。層 jumpStep）。height は普通のタップ（0.1 秒以下。最高点 0.9m 未満）では届かず、長押しなら乗れる高さ（PBI-19a3 で 0.6 → 0.9m）。
  * 位置は敵の初期配置（中心から 1.6〜3.8m）の外。depth は、壁ぎわから既定のジャンプで前へ押したままでも越えずに乗れる長さ（0.9m より上にいる 0.3s × 5m/s = 1.5m より長い）。
  * 足元の中心が天面の上にある間だけ支える。横の壁はカプセルの下端の丸みに合わせる（src/game/jumpStep.ts）。
@@ -2818,6 +2862,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'rumbleLength', label: 'パッド振動 長さの倍率', target: PAD_RUMBLE, key: 'durationScale', min: 0, max: 2, step: 0.05 },
   { id: 'propSwayAngle', label: '草の揺れ 強さ(度)', target: PROP_SWAY, key: 'maxAngleDeg', min: 0, max: 80, step: 1 },
   { id: 'propSwayReach', label: '草の揺れ 届く距離(m)', target: PROP_SWAY, key: 'reach', min: 0, max: 3, step: 0.1 },
+  { id: 'propHangAmp', label: '吊り下げ物 振れ幅の倍率', target: PROP_HANG, key: 'ampScale', min: 0, max: 2, step: 0.05 },
+  { id: 'propHangDamping', label: '吊り下げ物 減衰(1/s)', target: PROP_HANG, key: 'damping', min: 0.4, max: 6, step: 0.1 },
 ];
 
 /** スライダー群の見た目 */
