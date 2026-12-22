@@ -2491,6 +2491,10 @@ export const PROP_BREAK = {
   /** 耐久回数（この回数目の当たりで割れる） */
   breakHits: 3,
   debrisCount: 8,
+  /** 破片の出る輪の半径（木箱の一辺に対する比） */
+  debrisRingFrac: 0.25,
+  /** 破片の z 軸回転の x 軸回転に対する比 */
+  debrisSpinZRatio: 0.7,
   /** 破片の一辺 (m) */
   debrisSize: 0.14,
   /** 当たりの向きの速さ・水平に散る速さ・上への速さ (m/s) */

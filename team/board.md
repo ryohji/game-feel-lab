@@ -4,7 +4,7 @@
 結論が出たら 1 行要約を `team/decisions.md` に移し、ここから消す。
 
 ## 開発チーム内の相談
-- [S048 QA・軽微] propRoll.ts の破片に tuning.ts 外の数値が 2 つ（再現: `grep -nE 'crateSize \* 0\.25|dt \* 0\.7' src/game/propRoll.ts` → 出現位置の半径比 0.25・z 回転比 0.7）。PROP_BREAK へ移すか次スプリントで判断 @Dev-Feel
+（未解決なし）
 
 ## オーナーへの質問
 ### [Q-2] @オーナー 実機での調整値のお願い（PO, 2026-12-13 / S013 後に更新）

@@ -240,7 +240,7 @@ export class PropRoll {
     const n = b.debris?.length ?? 0;
     b.debris?.forEach((d, i) => {
       const a = (i / n) * Math.PI * 2;
-      d.x = b.x + Math.cos(a) * R.crateSize * 0.25; d.z = b.z - Math.sin(a) * R.crateSize * 0.25; d.y = R.crateSize / 2;
+      d.x = b.x + Math.cos(a) * R.crateSize * K.debrisRingFrac; d.z = b.z - Math.sin(a) * R.crateSize * K.debrisRingFrac; d.y = R.crateSize / 2;
       d.vx = b.dirX * K.debrisSpeed + Math.cos(a) * K.debrisSpread;
       d.vz = b.dirZ * K.debrisSpeed - Math.sin(a) * K.debrisSpread;
       d.vy = K.debrisUp * (i % 2 ? 1 : K.debrisUpAlt);
@@ -264,7 +264,7 @@ export class PropRoll {
         if (d.vy < 0) { d.vy = -K.debrisBounce * d.vy; d.vx *= K.debrisGroundFriction; d.vz *= K.debrisGroundFriction; }
       }
       const spin = K.debrisSpin * Math.hypot(d.vx, d.vz) / Math.max(1e-6, K.debrisSpeed);
-      d.mesh.rotation.x += spin * dt; d.mesh.rotation.z += spin * dt * 0.7;
+      d.mesh.rotation.x += spin * dt; d.mesh.rotation.z += spin * dt * K.debrisSpinZRatio;
       const rest = K.debrisLife - d.age;
       d.mesh.scale.setScalar(K.debrisShrink > 0 ? Math.min(1, rest / K.debrisShrink) : 1);
       d.mesh.position.set(d.x, d.y, d.z);
