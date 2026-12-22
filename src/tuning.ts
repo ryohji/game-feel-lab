@@ -2432,6 +2432,9 @@ export const PROP_HANG = {
    * slamImpact = 着地の叩きつけで押す: 着弾点（着地した足元の高さ）から x/z の距離が JUMP_SLAM.radius × slamImpactRadiusScale を超えた分と、
    * 高さの差から heightReach を引いた分の √ を、刃と同じ押す強さの式（hitRadius/windReach）に通して外向きに押す。
    * 強さの倍率 = slamImpactMinScale（落差 0）〜 1（落差 slamImpactFullDrop m 以上）。false で S049 の挙動（急降下・着地では揺れない）
+   * PBI-08a5（叩きつけの風圧）: 着地の叩きつけだけ、高さの差から引く分を heightReach ではなく slamImpactHeightReach (m) にする
+   * （足元からこの高さまでを同じ高さとみなす。既定 1.2 = 静止したランタンの高さ 1.14m を含む。0.4 = heightReach と同じで S050 の挙動）。
+   * 押す強さに slamImpactBoost を掛ける（1 = S050。落差の倍率と掛け合わせるので高く跳ぶほど大きい）
    */
   slamDescent: true,
   slamDescentReachScale: 1,
@@ -2439,6 +2442,8 @@ export const PROP_HANG = {
   slamImpactRadiusScale: 1,
   slamImpactMinScale: 0.5,
   slamImpactFullDrop: 1.2,
+  slamImpactHeightReach: 1.2,
+  slamImpactBoost: 1.5,
   /** 振幅の上限（度）と、止めるしきい値（度） */
   maxAngleDeg: 75,
   stopDeg: 1,

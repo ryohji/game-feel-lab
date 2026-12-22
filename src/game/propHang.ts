@@ -131,17 +131,17 @@ export class PropHang {
     if (layers.isOn(LAYER)) this.impact = { x, y, z, drop };
   }
 
-  /** 着弾点からの距離 (m。PBI-08a4): x/z は叩きつけの半径を超えた分、高さは差から heightReach を引いた分 */
+  /** 着弾点からの距離 (m。PBI-08a4): x/z は叩きつけの半径を超えた分、高さは差から slamImpactHeightReach を引いた分（PBI-08a5。S050 は heightReach） */
   static impactDist(l: { x: number; z: number; y: number }, ix: number, iy: number, iz: number): number {
     const dh = Math.max(0, Math.hypot(l.x - ix, l.z - iz) - JUMP_SLAM.radius * Math.max(0, H.slamImpactRadiusScale));
-    const gap = Math.max(0, Math.abs(l.y - iy) - Math.max(0, H.heightReach));
+    const gap = Math.max(0, Math.abs(l.y - iy) - Math.max(0, H.slamImpactHeightReach));
     return gap > 0 ? Math.hypot(dh, gap) : dh;
   }
 
-  /** 叩きつけの強さの倍率（PBI-08a4）: 落差 0 で slamImpactMinScale、slamImpactFullDrop (m) 以上で 1 */
+  /** 叩きつけの強さの倍率（PBI-08a4）: 落差 0 で slamImpactMinScale、slamImpactFullDrop (m) 以上で 1。それに slamImpactBoost を掛ける（PBI-08a5） */
   static impactScale(drop: number): number {
     const k = H.slamImpactFullDrop > 0 ? Math.min(1, Math.max(0, drop) / H.slamImpactFullDrop) : 1;
-    return H.slamImpactMinScale + (1 - H.slamImpactMinScale) * k;
+    return (H.slamImpactMinScale + (1 - H.slamImpactMinScale) * k) * Math.max(0, H.slamImpactBoost);
   }
 
   /** smoke 用: 試験用の点（メッシュなし。[x, z] か [x, z, 高さ]。高さを省くと静止したランタンの高さ）に置き換える。null で元のランタンへ */
