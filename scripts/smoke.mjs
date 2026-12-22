@@ -4648,6 +4648,29 @@ try {
     }
     console.log(`smoke: PBI-66 レーザー・爆発のグループ ${rows.join(' | ')}`);
   });
+  // PBI-10b1: 層 jumpHang。頂点の重力倍率 5 点で最高点・着地 tick が計算（帯 ±r·v0 の中だけ重力 k 倍: 最高点 H + h_b(1/k−1)、滞空 T + 2(v_b/g)(1/k−1)）と合う。倍率 1 と層 OFF は 1.20m/36t
+  T(async () => {
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(jumpHang): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(jumpHang): ${e.message}`));
+    const H = 1.2, A = 0.6, r = 0.25; const g = (8 * H) / (A * A); const vb = ((4 * H) / A) * r;
+    const out = [];
+    for (const [name, q, k] of [['OFF', 'jumpHang=0', 1], ...[1, 0.75, 0.5, 0.3, 0.1].map((k) => [`×${k}`, `jumpHang=1&jumpHangScale=${k}`, k])]) {
+      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0&jump=1&${q}`);
+      const res = await p.evaluate(() => new Promise((done) => {
+        const key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'KeyF' }));
+        const j = window.__jump; const pl = window.__player; let n = 0; let peak = 0;
+        key('keydown', 'KeyF');
+        const f = () => { n++; peak = Math.max(peak, pl.position.y); if (j.airborne && n < 400) { window.__smokeRaf(f); return; } key('keyup'); done({ peak, ticks: n }); };
+        window.__smokeRaf(f);
+      }));
+      const peak = H + ((vb * vb) / (2 * g)) * (1 / k - 1); const ticks = Math.ceil((A + ((2 * vb) / g) * (1 / k - 1)) * 60 - 1e-6);
+      if (Math.abs(res.peak - peak) > 0.005 || res.ticks !== ticks) errors.push(`PBI-10b1 ${name} の最高点/着地 tick が計算と違う ${JSON.stringify({ res, peak, ticks })}`);
+      out.push(`${name} ${res.peak.toFixed(3)}m/${res.ticks}t`);
+    }
+    console.log(`smoke: PBI-10b1 頂点の滞空 最高点/着地 tick ${out.join(' ')}`);
+    await p.close();
+  });
   // PBI-10a1: 層 jump / jumpVariable。最高点 (m)・着地 tick が設定値から計算した値と合う。攻撃中・被弾中・防御中は跳べず、空中は横移動だけ。層 OFF / ON で跳ばない時は同じ
   T(async () => {
     const url = (q) => `${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&${q}`;
@@ -5109,7 +5132,7 @@ try {
         over: Object.entries(avoid).filter(([, a]) => btns.some((r) => r.l < a.r && a.l < r.r && r.t < a.b && a.t < r.b)).map(([k]) => k), out: btns.some((r) => r.l < 0 || r.b > innerHeight),
       };
     });
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
