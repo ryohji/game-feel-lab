@@ -4,6 +4,7 @@ import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
 import { PadInput } from './engine/gamepad';
 import { PadRumble } from './game/padRumble';
+import { PadPanelNav } from './game/padPanelNav';
 import { Player } from './game/player';
 import { spawnEnemies } from './game/enemies';
 import { Combat } from './game/combat';
@@ -344,7 +345,7 @@ let pendingTarget: string | null = null;
 
 // フィール層トグル（テスト用に window.__layers も公開）。value は URL 共有用
 const onOff = (on: boolean): string => (on ? URL_SHARE.on : URL_SHARE.off);
-createLayerPanel(app, [{
+const layerPanelBox = createLayerPanel(app, [{
   id: 'enemyAI',
   label: () => (ai.enabled ? ENEMY_AI.labels.on : ENEMY_AI.labels.off),
   onClick: () => { ai.toggle(); if (!ai.enabled) { playerHitFlash.clear(); hurt.reset(); justEvade.reset(); guardBounce.reset(); parry.reset(); chargeCounter.reset(); guardFx.clear(); forgetJump(); } },
@@ -414,7 +415,10 @@ const stunFilter = (s: InputState): InputState => (hurt.stunned ? { ...s, moveX:
 
 // PBI-68a: ゲームパッド（未接続なら何もしない）。step の頭で読み、ボタンはキーボードの同じキーとして出す
 const pad = new PadInput(input, app);
-Object.assign(window, { __pad: pad, __padTuning: GAMEPAD, __input: input }); // smoke: 偽パッドで不感帯を変えて確かめる
+Object.assign(window, { __pad: pad, __padTuning: GAMEPAD, __input: input });
+// PBI-68b2: Back/− で層パネルを開き、十字キーと A で操作する（開いている間はゲームに入力を渡さない）
+pad.panel = new PadPanelNav(layerPanelBox);
+Object.assign(window, { __padNav: pad.panel }); // smoke: 偽パッドで不感帯を変えて確かめる
 // 層 padRumble（PBI-68b1）: ヒット・ヒットストップの始まり・叩きつけの着地でパッドを震わせる（読むだけ。未接続・非対応なら呼ばない）
 const rumble = new PadRumble(() => pad.current(), () => hitStop.remainingSteps);
 const slamLand = jump.onSlamLand;

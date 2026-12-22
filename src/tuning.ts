@@ -130,6 +130,26 @@ export const GAMEPAD = {
   } as Record<'standard' | 'switchPro', Record<'attack' | 'defense' | 'jump' | 'charge' | 'weapon' | 'view', number[]>>,
   /** Gamepad.id にこれが含まれれば Switch Pro の割当（小文字で比較。057e = 任天堂のベンダー ID） */
   switchProIds: ['057e', 'pro controller', 'nintendo'],
+  /**
+   * PBI-68b2 十字キーで層パネルを操作: toggleButtons（standard 8 = Back / Switch の −）で開閉。開いている間はゲームに移動・ボタンを渡さない。
+   * 十字キー上下で選択、confirm（刻印 A）で押す、左右はスライダーの値（ボタンなら隣の列へ）、cancel（刻印 B）でも閉じる
+   */
+  panelNav: {
+    toggleButtons: [8] as readonly number[],
+    confirm: { standard: [0], switchPro: [1] } as Record<'standard' | 'switchPro', readonly number[]>,
+    cancel: { standard: [1], switchPro: [0] } as Record<'standard' | 'switchPro', readonly number[]>,
+    /** 押し続けの繰り返し: 押してからこの step 数で始め、以後この間隔（60 step = 1 秒） */
+    repeatDelaySteps: 20,
+    repeatIntervalSteps: 5,
+    /** スライダー: 繰り返しがこの回数を超えたら 1 回に動かす目盛りをこの倍に */
+    fastAfterRepeats: 10,
+    fastStepMul: 5,
+    /** 左右で隣の列を探す: 横に重なってよい px と、縦のずれの重み（横の距離 1 に対して） */
+    columnSlackPx: 2,
+    columnYWeight: 3,
+    /** 選択中の枠（内側に描く: 列のスクロール枠で切れないように） */
+    ring: { outline: '3px solid #38bdf8', outlineOffset: '-3px' },
+  },
   /** 接続/切断の表示 */
   toast: {
     connected: '🎮 接続: ', disconnected: '🎮 切断: ', layoutLabels: { standard: '', switchPro: '（Switch 配置）' },

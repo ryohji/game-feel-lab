@@ -22,7 +22,7 @@ const mobileQuery = (): MediaQueryList => window.matchMedia(`(max-width: ${M.max
  * shareOnly: パネルにボタンを出さず URL 共有だけに載せる切替（例: 武器。専用ボタンは別にある）。
  * 層ボタンの切替より先に反映する（武器の layerDefaults の後に URL のスライダー値で上書きするため、スライダーは最後）。
  */
-export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [], shareOnly: ShareableOption[] = []): void {
+export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [], shareOnly: ShareableOption[] = []): HTMLElement {
   const shared: ShareableOption[] = [...shareOnly, ...options];
   // 既定値を控えてから URL のクエリを反映する（ボタン・スライダーは反映後の値で描く）
   const defaults = captureDefaults(shared);
@@ -189,6 +189,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   paintButtons();
   parent.appendChild(box);
   fitGroups(); // DOM に載ってから寸法が決まる
+  return box; // PBI-68b2: パッドの十字キー操作が見る
 }
 
 const btnStyle = (): Partial<CSSStyleDeclaration> => ({

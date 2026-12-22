@@ -31,6 +31,9 @@ export const shapeStick = (ax: number, ay: number, deadZone = G.deadZone, sensit
   return [(ax / len) * m, (-ay / len) * m];
 };
 
+/** PBI-68b2: 層パネルの十字キー操作（src/game/padPanelNav.ts）。step が true の間はゲームへ入力を渡さない */
+export interface PadPanel { step(pad: Gamepad, layout: PadLayout): boolean; close(): void }
+
 const pressed = (b: GamepadButton | undefined): boolean => !!b && (b.pressed || b.value >= G.pressThreshold);
 
 export class PadInput {
@@ -42,6 +45,10 @@ export class PadInput {
   connects = 0;
   disconnects = 0;
   private held = new Set<Action>();
+  /** パネルを閉じた時に押していたボタン: 離すまでゲームに渡さない（閉じる B が防御にならないように） */
+  private swallow = new Set<Action>();
+  private inPanel = false;
+  panel: PadPanel | null = null;
   private toast: HTMLDivElement | null = null;
   private toastTimer = 0;
 
@@ -63,6 +70,17 @@ export class PadInput {
       this.connects++;
       this.show(G.toast.connected + this.name() + G.toast.layoutLabels[this.layout]);
     }
+    const map = G.layouts[this.layout];
+    const panelOpen = this.panel?.step(pad, this.layout) ?? false;
+    if (panelOpen) {
+      if (!this.inPanel) { for (const a of this.held) this.key(a, false); this.held.clear(); this.input.setPadMove(0, 0); }
+      this.inPanel = true;
+      return;
+    }
+    if (this.inPanel) {
+      this.inPanel = false;
+      for (const a of ACTIONS) if (map[a].some((i) => pressed(pad!.buttons[i]))) this.swallow.add(a);
+    }
     const [ax, ay] = G.stickAxes;
     let [x, y] = shapeStick(pad.axes[ax] ?? 0, pad.axes[ay] ?? 0);
     const d = G.dpad;
@@ -70,9 +88,9 @@ export class PadInput {
     const dy = Number(pressed(pad.buttons[d.up])) - Number(pressed(pad.buttons[d.down]));
     if (dx || dy) { x += dx; y += dy; }
     this.input.setPadMove(x, y);
-    const map = G.layouts[this.layout];
     for (const a of ACTIONS) {
       const on = map[a].some((i) => pressed(pad!.buttons[i]));
+      if (this.swallow.has(a)) { if (!on) this.swallow.delete(a); continue; }
       if (on === this.held.has(a)) continue;
       if (on) this.held.add(a); else this.held.delete(a);
       this.key(a, on);
@@ -90,6 +108,9 @@ export class PadInput {
     for (const a of this.held) this.key(a, false);
     this.held.clear();
     this.input.setPadMove(0, 0);
+    this.panel?.close();
+    this.inPanel = false;
+    this.swallow.clear();
     this.disconnects++;
     this.show(G.toast.disconnected + this.name());
     this.index = -1;

@@ -6630,6 +6630,118 @@ try {
     console.log(`smoke: PBI-68b1 ${noLine} | ${eqLine}`);
     console.log(`smoke: PBI-68b1 ${shots.join(' / ')} -> screenshots/smoke-pad-rumble-{960x540,390x844}.png (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-68b2: パッドで層パネル（tick 送り）。偽パッドで Back を押して開き、十字キー + A だけで全層・全スライダーに届くか、A で層が切り替わるか、
+  // 左右でスライダーの値が 1 目盛り動くか、開いている間は移動・攻撃が効かないか、B で閉じても防御にならないか、閉じた後は十字キーの移動がキーボードと毎 tick 同じかを見る
+  T(async () => {
+    const t0 = Date.now();
+    const shots = [];
+    const lines = [];
+    const XBOX = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)';
+    for (const [w, h] of [[960, 540], [390, 844]]) {
+      const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: w, height: h } })));
+      p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(padNav): ${m.text()}`); });
+      p.on('pageerror', (e) => errors.push(`pageerror(padNav): ${e.message}`));
+      await p.addInitScript(() => {
+        window.__fakePads = []; navigator.getGamepads = () => window.__fakePads;
+        const raf = (f) => (window.__smokeRaf || requestAnimationFrame)(f);
+        const tick = (n = 1) => new Promise((res) => { let k = 0; const f = () => (k++ < n ? raf(f) : res()); f(); });
+        const set = (b, v) => { window.__fakePads[0].buttons[b] = { pressed: !!v, value: v }; };
+        window.__nv = {
+          tick, set,
+          connect: (id) => { window.__fakePads = [{ id, index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: [...Array(17)].map(() => ({ pressed: false, value: 0 })) }]; },
+          press: async (b) => { set(b, 1); await tick(1); set(b, 0); await tick(1); },
+        };
+      });
+      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0&defense=1`);
+      await p.evaluate(() => window.__layers && true); // 読み込み待ち
+      const r = await p.evaluate(async (id) => {
+        const N = window.__nv; const nav = window.__padNav; const g = window.__gfl; const P = window.__player.position;
+        const out = { errs: [] };
+        N.connect(id); await N.tick(2);
+        await N.press(8);
+        if (!nav.open || !nav.selected) { out.errs.push('Back で開かない'); return out; }
+        out.start = nav.selected.dataset.layer || nav.selected.dataset.option;
+        // スマホ幅は層の列が畳まれているので、最初の選択（層 ▼）を A で開いて下で最初の層へ
+        if (nav.selected.dataset.option === 'layersToggle') { await N.press(0); for (let i = 0; i < 20 && !nav.selected.dataset.layer; i++) await N.press(13); }
+        // A で層を切り替える（もう一度 A で戻す）
+        const first = nav.selected;
+        const a0 = first.getAttribute('aria-pressed');
+        await N.press(0);
+        const a1 = first.getAttribute('aria-pressed');
+        await N.press(0);
+        out.toggle = `${first.dataset.layer || first.dataset.option} ${a0}→${a1}→${first.getAttribute('aria-pressed')}`;
+        if (!first.dataset.layer || a0 === a1 || first.getAttribute('aria-pressed') !== a0) out.errs.push(`A で層が切り替わらない ${out.toggle}`);
+        // 開いている間は移動・攻撃が効かない（スティック・十字右・攻撃ボタンを 20 tick）
+        const x0 = P.x; const z0 = P.z; const s0 = g.swings;
+        window.__fakePads[0].axes[0] = 1; N.set(15, 1); N.set(2, 1);
+        await N.tick(20);
+        window.__fakePads[0].axes[0] = 0; N.set(15, 0); N.set(2, 0);
+        await N.tick(2);
+        out.blocked = { dx: +(P.x - x0).toFixed(4), dz: +(P.z - z0).toFixed(4), swings: g.swings - s0 };
+        if (out.blocked.dx || out.blocked.dz || out.blocked.swings) out.errs.push(`開いている間に動く ${JSON.stringify(out.blocked)}`);
+        // 全層に十字キー（下）+ A（閉じたグループ・層の開閉を開く）だけで届く
+        const name = (e) => e.dataset.layer || e.dataset.tuning || e.dataset.option || '';
+        const allL = [...document.querySelectorAll('[data-layer]')].map((e) => e.dataset.layer);
+        const seenL = new Set(); let moves = 0;
+        await N.press(14); await N.press(15); // 左右（列移動）もエラーなく動く
+        for (; moves < 600 && seenL.size < allL.length; moves++) {
+          const e = nav.selected;
+          if (e.getAttribute('aria-expanded') === 'false' && e.dataset.option !== 'tuningToggle') await N.press(0);
+          if (e.dataset.layer) seenL.add(e.dataset.layer);
+          await N.press(13);
+        }
+        out.layers = `${seenL.size}/${allL.length} ${moves}手`;
+        if (seenL.size !== allL.length) out.errs.push(`届かない層 ${allL.filter((l) => !seenL.has(l)).join(',')}`);
+        // 調整値を開いて全スライダーへ（上で回る）
+        for (let i = 0; i < 300 && name(nav.selected) !== 'tuningToggle'; i++) await N.press(12);
+        await N.press(0);
+        const allS = [...document.querySelectorAll('input[data-tuning]')].map((e) => e.dataset.tuning);
+        const seenS = new Set(); moves = 0;
+        for (; moves < 300 && seenS.size < allS.length; moves++) {
+          if (nav.selected.dataset.tuning) seenS.add(nav.selected.dataset.tuning);
+          await N.press(13);
+        }
+        out.sliders = `${seenS.size}/${allS.length} ${moves}手`;
+        if (seenS.size !== allS.length) out.errs.push(`届かないスライダー ${allS.filter((l) => !seenS.has(l)).join(',')}`);
+        // 左右で 1 目盛り
+        for (let i = 0; i < 300 && !(nav.selected.dataset.tuning && +nav.selected.value < +nav.selected.max); i++) await N.press(13);
+        const sl = nav.selected; const sid = sl.dataset.tuning; const st = +sl.step;
+        const v0 = window.__tuning.get(sid); await N.press(15); const v1 = window.__tuning.get(sid); await N.press(14); const v2 = window.__tuning.get(sid);
+        out.slider = `${sid} ${v0}→${v1}→${v2}`;
+        if (Math.abs(v1 - Math.min(+sl.max, v0 + st)) > 1e-9 || Math.abs(v2 - v0) > 1e-9) out.errs.push(`左右で値が 1 目盛り動かない ${out.slider}`);
+        // 選択中の枠が見える（画面内・枠あり・その位置で一番上）
+        const b = sl.getBoundingClientRect(); const cs = getComputedStyle(sl);
+        const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        out.ring = { style: cs.outlineStyle, inView: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, top: !!top && (top === sl || sl.contains(top)) };
+        if (out.ring.style !== 'solid' || !out.ring.inView || !out.ring.top) out.errs.push(`選択中の枠が見えない ${JSON.stringify(out.ring)}`);
+        return out;
+      }, XBOX);
+      await p.screenshot({ path: resolve(root, `screenshots/smoke-pad-panel-${w}x${h}.png`) });
+      // B で閉じる: 押し続けても防御にならず、枠が消え、閉じた後の十字キーの移動はキーボードと毎 tick 同じ
+      const c = await p.evaluate(async () => {
+        const N = window.__nv; const nav = window.__padNav; const g = window.__gfl; const P = window.__player.position; const j = window.__jump;
+        const out = { errs: [] };
+        const sel = nav.selected;
+        const e0 = g.evades;
+        N.set(1, 1); await N.tick(10); N.set(1, 0); await N.tick(2);
+        out.close = { open: nav.open, evades: g.evades - e0, ring: sel.style.outline };
+        if (nav.open || out.close.evades || out.close.ring) out.errs.push(`B で閉じない/防御になる/枠が残る ${JSON.stringify(out.close)}`);
+        const trace = async (down, up) => { P.set(0, 0, 0); j.lastX = 0; j.lastZ = 0; const t = []; down(); for (let i = 0; i < 20; i++) { await N.tick(1); t.push(`${P.x.toFixed(5)},${P.z.toFixed(5)}`); } up(); await N.tick(10); return t; };
+        const tp = await trace(() => N.set(12, 1), () => N.set(12, 0));
+        const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyW' }));
+        const tk = await trace(() => key('keydown'), () => key('keyup'));
+        out.eq = `${tp.filter((v, i) => v === tk[i]).length}/${tk.length}`;
+        if (tp.join() !== tk.join() || tp[19] === tp[0]) out.errs.push(`閉じた後の十字キーがキーボードと違う pad=${tp[19]} key=${tk[19]}`);
+        return out;
+      });
+      for (const e of [...r.errs, ...c.errs]) errors.push(`PBI-68b2 ${w}x${h} ${e}`);
+      lines.push(`${w}x${h} 開始 ${r.start} A ${r.toggle} | 層 ${r.layers} | スライダー ${r.slider ? r.sliders : '-'} ${r.slider ?? ''} | 開時 ${JSON.stringify(r.blocked)} | B閉 ${JSON.stringify(c.close?.evades)} | 閉後=キー ${c.eq}`);
+      shots.push(`${w}x${h} 枠 ${JSON.stringify(r.ring)}`);
+      await p.close();
+    }
+    lines.forEach((l) => console.log(`smoke: PBI-68b2 ${l}`));
+    console.log(`smoke: PBI-68b2 ${shots.join(' / ')} -> screenshots/smoke-pad-panel-{960x540,390x844}.png (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   await runTasks();
 } finally {
   await browser.close();
