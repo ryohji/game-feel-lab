@@ -11,9 +11,10 @@
 //   踏み切りと同じ tick の攻撃と、踏み切りから JUMP_SLAM.grace 以内の上昇中の攻撃（PBI-19a3）は、頂点まで待ってから降りる（先行入力の踏み切りは、足がまだ地面にある次の tick を 0 と数える）。待つ間に猶予の外でもう一度押したら、その場で降りる。急降下中は攻撃・防御・コヨーテのジャンプを受けない（先行入力は着地の tick に跳ぶ）。被弾・武器切替・層 OFF で普通の落下に戻る。
 // - jumpHang: |vy| が踏み切りの初速 × JUMP_HANG.speedRatio より小さい間、重力を JUMP_HANG.gravityScale 倍に弱める（PBI-10b1。跳ばずに縁から落ちる間と急降下中は効かない）。速さの帯の出入りは step の途中で区切って積分する（integrate）。
 //   帯は「vy の境目と、境目より下で掛ける倍率」の組なので、落下時の重力増（PBI-10b2）は gravityScale に vy < −帯 の倍率を足すだけで同時 ON にできる。層 OFF の時は 10a の式のまま（毎 tick 同じ値）。
+// - jumpFall: 頂点を過ぎたら（vy ≤ 0。jumpHang も ON なら帯の下 vy ≤ −帯）重力を JUMP_FALL.gravityScale 倍に強める（PBI-10b2。跳ばずに縁から落ちる間と急降下中は効かない）。integrate の倍率に足してある。
 // 空中では攻撃・防御の入力を捨てる（filter）。攻撃の押しは層 jumpSlam ON の時だけ、捨てる前に控えて急降下に使う。
 import * as THREE from 'three';
-import { JUMP as J, JUMP_HANG, JUMP_SLAM, LOOP, MOBILE_PANEL, PLAYER } from '../tuning';
+import { JUMP as J, JUMP_FALL, JUMP_HANG, JUMP_SLAM, LOOP, MOBILE_PANEL, PLAYER } from '../tuning';
 import { layers } from '../engine/layers';
 import { events } from '../engine/events';
 import type { InputState } from '../engine/input';
@@ -121,7 +122,7 @@ export class Jump {
     const from = this.height;
     let y = from;
     let t = dt;
-    if (layers.isOn('jumpHang') && !this.slamming && !this.falling) {
+    if ((layers.isOn('jumpHang') || layers.isOn('jumpFall')) && !this.slamming && !this.falling) {
       t = 0;
       y = this.integrate(y, dt);
     }
@@ -211,11 +212,11 @@ export class Jump {
   }
 
   /**
-   * 層 jumpHang（PBI-10b1）: dt 秒ぶん vy と高さを進め、新しい高さを返す。重力 = 土台（離した後の上昇中は releaseGravity、他は gravity）× gravityScale(vy)。
+   * 層 jumpHang（PBI-10b1）/ jumpFall（PBI-10b2）: dt 秒ぶん vy と高さを進め、新しい高さを返す。重力 = 土台（離した後の上昇中は releaseGravity、他は gravity）× gravityScale(vy)。
    * 倍率や土台が変わる vy の境目（0 と ±帯）に step の途中で達したら、そこで区切って残りを次の重力で進める（区切りごとは等加速度の式どおり）。
    */
   private integrate(y: number, dt: number): number {
-    const band = this.launchSpeed * Math.max(0, JUMP_HANG.speedRatio);
+    const band = layers.isOn('jumpHang') ? this.launchSpeed * Math.max(0, JUMP_HANG.speedRatio) : 0;
     const variable = this.released && layers.isOn('jumpVariable');
     let t = dt;
     while (t > 0) {
@@ -231,9 +232,11 @@ export class Jump {
     return y;
   }
 
-  /** vy (m/s) で掛ける重力の倍率。境目ちょうどの vy は、これから入る下側の区間の倍率（−band < vy ≤ band が帯）。10b2 は vy ≤ −band の倍率をここに足す */
+  /** vy (m/s) で掛ける重力の倍率。境目ちょうどの vy は、これから入る下側の区間の倍率（−band < vy ≤ band が帯。band 0 = 帯なし）。帯の下 vy ≤ −band は層 jumpFall の倍率（PBI-10b2） */
   private gravityScale(vy: number, band: number): number {
-    return vy <= band && vy > -band ? Math.max(JUMP_HANG.minGravityScale, JUMP_HANG.gravityScale) : 1;
+    if (vy <= band && vy > -band) return Math.max(JUMP_HANG.minGravityScale, JUMP_HANG.gravityScale);
+    if (vy <= -band && layers.isOn('jumpFall')) return Math.max(JUMP_FALL.minGravityScale, JUMP_FALL.gravityScale);
+    return 1;
   }
 
   /** 踏み切る。buffered = 覚えた押しで着地の tick に跳ぶ時 */

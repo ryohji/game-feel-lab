@@ -1285,6 +1285,8 @@ export const LAYERS = [
   { id: 'coyote', label: 'コヨーテタイム', defaultOn: false },
   /** 頂点の滞空（PBI-10b1。JUMP_HANG）: 上下の速さが踏み切りの初速の JUMP_HANG.speedRatio 倍より小さい間（頂点の前後）、重力を JUMP_HANG.gravityScale 倍に弱めて少し浮く。層 jump も ON の時だけ効く。急降下中・跳ばずに縁から落ちる間は効かない。OFF = 放物線のまま */
   { id: 'jumpHang', label: 'ジャンプ 頂点の滞空', defaultOn: false },
+  /** 落下の重力増（PBI-10b2。JUMP_FALL）: 頂点を過ぎたら（上下の速さが下向き）重力を JUMP_FALL.gravityScale 倍に強めて速く落ちる。層 jumpHang も ON の時は滞空の帯を抜けてから強める。層 jump も ON の時だけ効く。急降下中・跳ばずに縁から落ちる間は効かない。OFF = 放物線のまま */
+  { id: 'jumpFall', label: 'ジャンプ 落下の重力増', defaultOn: false },
   /** ジャンプ叩きつけ（PBI-19a1。JUMP_SLAM）: 空中で攻撃を押すと急降下する（全武器共通）、着地で足元の半径 JUMP_SLAM.radius 内の敵に当たる（PBI-19a2）。ジャンプと攻撃の同時押し（猶予 JUMP_SLAM.grace 以内のずれを含む）は頂点で降りる。層 jump も ON の時だけ効く。OFF = 空中の攻撃は捨てる */
   { id: 'jumpSlam', label: 'ジャンプ 叩きつけ', defaultOn: false },
   /** 叩きつけの止め（PBI-19b1。JUMP_SLAM_STOP）: 急降下の着地で敵に当たった時、叩き始めた高さ（着地面からの落差）に応じてヒットストップを足す。当たらない着地では足さない。層 jumpSlam も ON の時だけ意味がある。OFF = 19a2 の止め（ヒットの層の分）だけ */
@@ -1791,8 +1793,8 @@ export const LAYER_PANEL = {
     /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */
     {
       option: 'jumpGroup', panel: 'layersJump',
-      /** PBI-10b1: 頂点の滞空をコヨーテの次へ（12 件）。PBI-68b1: 入力のグループがないので、パッドの振動もこの列へ（7 → 8 件。ラベルは変えない）。PBI-19b3: 叩きつけの沈みを止めの次へ（9 件）。PBI-19b2: 叩きつけの輪を沈みの次へ（10 件）。PBI-19b4: 予兆円を輪の次へ（11 件） */
-      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpHang', 'jumpSlam', 'jumpSlamStop', 'jumpSlamSink', 'jumpSlamRing', 'jumpSlamTelegraph', 'padRumble'] as readonly string[],
+      /** PBI-10b1: 頂点の滞空をコヨーテの次へ（12 件）。PBI-68b1: 入力のグループがないので、パッドの振動もこの列へ（7 → 8 件。ラベルは変えない）。PBI-19b3: 叩きつけの沈みを止めの次へ（9 件）。PBI-19b2: 叩きつけの輪を沈みの次へ（10 件）。PBI-19b4: 予兆円を輪の次へ（11 件）。PBI-10b2: 落下の重力増を頂点の滞空の次へ（13 件） */
+      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpHang', 'jumpFall', 'jumpSlam', 'jumpSlamStop', 'jumpSlamSink', 'jumpSlamRing', 'jumpSlamTelegraph', 'padRumble'] as readonly string[],
       labels: { open: 'ジャンプ ▲', closed: 'ジャンプ ▼' }, defaultOpen: false,
     },
     /** PBI-08a1: プロップ（場に置く物）の応答の層を、既存の列の位置を変えないよう最後の列へ */
@@ -2291,6 +2293,18 @@ export const JUMP_HANG = {
   gravityScale: 0.5,
   /** 倍率の下限（0 で重力が消えて頂点から降りなくならないように） */
   minGravityScale: 0.05,
+};
+
+/**
+ * 落下の重力増（PBI-10b2。層 jumpFall）。頂点を過ぎたら（vy ≤ 0。層 jumpHang も ON なら滞空の帯の下 vy ≤ −帯）重力を gravityScale 倍にする。
+ * 境目は jump.ts の integrate が step の途中でも区切って積分するので、高さ・速さは境目で途切れない（変わるのは重力だけ）。
+ * 既定（高さ 1.2m・滞空 0.6s）: 落下 0.3s → 0.3/√1.5 ≒ 0.245s（18 → 15 tick）。
+ */
+export const JUMP_FALL = {
+  /** 落下中の重力の倍率（1 = 変わらない。大きいほど速く落ちる）。スライダー jumpFallScale */
+  gravityScale: 1.5,
+  /** 倍率の下限（1 未満にして落下を遅くする用途は層 jumpHang に任せる） */
+  minGravityScale: 1,
 };
 
 /**
@@ -3015,6 +3029,7 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'jumpBufferTime', label: 'ジャンプ 先行猶予(s)', target: JUMP, key: 'bufferTime', min: 0, max: 0.3, step: 0.01 },
   { id: 'coyoteTime', label: 'コヨーテ 猶予(s)', target: JUMP, key: 'coyoteTime', min: 0, max: 0.3, step: 0.01 },
   { id: 'jumpHangScale', label: '頂点の滞空 重力の倍率', target: JUMP_HANG, key: 'gravityScale', min: 0.05, max: 1, step: 0.05 },
+  { id: 'jumpFallScale', label: '落下 重力の倍率', target: JUMP_FALL, key: 'gravityScale', min: 1, max: 4, step: 0.25 },
   { id: 'jumpHangBand', label: '頂点の滞空 帯(初速比)', target: JUMP_HANG, key: 'speedRatio', min: 0, max: 1, step: 0.05 },
   { id: 'slamSpeed', label: '叩きつけ 降りる速さ(m/s)', target: JUMP_SLAM, key: 'speed', min: 10, max: 40, step: 1 },
   { id: 'slamGrace', label: '叩きつけ 同時猶予(s)', target: JUMP_SLAM, key: 'grace', min: 0, max: 0.15, step: 0.01 },
