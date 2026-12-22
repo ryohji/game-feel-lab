@@ -281,8 +281,11 @@ Object.assign(window, { __player: player, __enemies: enemies });
 const propSway = new PropSway(scene, player, enemies, () => combat.sweeping);
 Object.assign(window, { __propSway: propSway });
 // 層 propHang（PBI-08a2）: プレイヤーの初期位置の周りの吊り下げランタン。刃が当たると大きく、風圧だけなら小さく振り子として揺れる（見た目だけ）
-const propHang = new PropHang(scene, player, player.position.clone(), () => combat.sweeping);
+const propHang = new PropHang(scene, player, player.position.clone(), () => combat.sweeping, () => jump.slamming);
 Object.assign(window, { __propHang: propHang });
+// PBI-08a4: 急降下のまま着地した tick に、着弾点（足元）と落差を吊り下げ物へ渡す
+const slamLandHang = jump.onSlamLand;
+jump.onSlamLand = () => { slamLandHang(); propHang.slamLand(player.position.x, player.position.y, player.position.z, jump.slamDrop); };
 // 層 propRoll（PBI-08b1）: プレイヤーの初期位置の周りの樽・木箱。刃が当たると振りの向きに押されて転がり/滑り、摩擦で止まる（見た目だけ）
 const propRoll = new PropRoll(scene, player, player.position.clone(), () => combat.sweeping, () => combat.weaponId, enemies); // PBI-08b3: 敵・プレイヤーと押し合う（樽だけが動く）
 Object.assign(window, { __propRoll: propRoll });

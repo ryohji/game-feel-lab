@@ -2,9 +2,11 @@
 // 振りの軌跡（草の揺れ propSway と同じ「刃の線が tick 間に掃いた四角形」）からの距離で、2 次元の振り子として揺らす。
 // 刃が当たる（hitRadius 以内）と大きく、風圧だけ（windReach 以内）なら小さく。押す向きは草と同じ（刃の動く向き）。
 // 距離は高さも見る（PBI-08a3: 刃の高さとランタンの高さの差が heightReach を超えた分を縦の隔たりとして足す）。
+// 急降下（PBI-08a4。層 jumpSlam）: 急降下中は構えた刃の高さが落ちた範囲（x/z は武器の長さを超えた分）で同じように押し、着地の叩きつけは足元（着弾の高さ）から
+// x/z が JUMP_SLAM.radius × slamImpactRadiusScale を超えた分と高さの差（heightReach を引いた分）の √ で同じ押す強さの式に通し、外向きに押す。
 // 時間はシミュレーション時間（updateSim。ヒットストップ中は止まる）。見た目だけで、当たり・敵・プレイヤーには触らない。
 import * as THREE from 'three';
-import { PROP_HANG as H } from '../tuning';
+import { PROP_HANG as H, JUMP_SLAM } from '../tuning';
 import { layers } from '../engine/layers';
 import { bladeSegs, sweepDir, sweptDist, type Seg } from './propSway';
 import type { Player } from './player';
@@ -72,8 +74,14 @@ export class PropHang {
   private sweepId = 0;
   /** シミュレーション時刻 (s。層 ON の間だけ進む) */
   private time = 0;
+  /** 着地の叩きつけ（次の updateSim で押す。PBI-08a4）: 着弾点と落差 (m) */
+  private impact: { x: number; y: number; z: number; drop: number } | null = null;
+  /** smoke 用: 急降下中の刃だけ／叩きつけだけで押す（'' = 両方） */
+  only: '' | 'descent' | 'impact' = '';
+  /** 急降下中の前 tick の構えた刃の高さ (m。急降下していなければ null) */
+  private slamPrevY: number | null = null;
 
-  constructor(scene: THREE.Scene, private player: Player, center: THREE.Vector3, private sweeping: () => boolean) {
+  constructor(scene: THREE.Scene, private player: Player, center: THREE.Vector3, private sweeping: () => boolean, private slamming: () => boolean = () => false) {
     const poleMat = new THREE.MeshStandardMaterial({ color: H.poleColor });
     const lampMat = new THREE.MeshStandardMaterial({ color: H.lanternColor, emissive: H.lanternEmissive });
     const poleGeo = new THREE.CylinderGeometry(H.poleRadius, H.poleRadius, H.pivotY, H.lanternSegments);
@@ -114,6 +122,26 @@ export class PropHang {
   reset(): void {
     for (const l of this.lanterns) { l.ax = l.az = l.vx = l.vz = 0; l.moving = false; this.pose(l); }
     this.prev = null;
+    this.impact = null;
+    this.slamPrevY = null;
+  }
+
+  /** 急降下のまま着地した（PBI-08a4）: 着弾点（足元）と落差 (m)。層 OFF なら覚えない */
+  slamLand(x: number, y: number, z: number, drop: number): void {
+    if (layers.isOn(LAYER)) this.impact = { x, y, z, drop };
+  }
+
+  /** 着弾点からの距離 (m。PBI-08a4): x/z は叩きつけの半径を超えた分、高さは差から heightReach を引いた分 */
+  static impactDist(l: { x: number; z: number; y: number }, ix: number, iy: number, iz: number): number {
+    const dh = Math.max(0, Math.hypot(l.x - ix, l.z - iz) - JUMP_SLAM.radius * Math.max(0, H.slamImpactRadiusScale));
+    const gap = Math.max(0, Math.abs(l.y - iy) - Math.max(0, H.heightReach));
+    return gap > 0 ? Math.hypot(dh, gap) : dh;
+  }
+
+  /** 叩きつけの強さの倍率（PBI-08a4）: 落差 0 で slamImpactMinScale、slamImpactFullDrop (m) 以上で 1 */
+  static impactScale(drop: number): number {
+    const k = H.slamImpactFullDrop > 0 ? Math.min(1, Math.max(0, drop) / H.slamImpactFullDrop) : 1;
+    return H.slamImpactMinScale + (1 - H.slamImpactMinScale) * k;
   }
 
   /** smoke 用: 試験用の点（メッシュなし。[x, z] か [x, z, 高さ]。高さを省くと静止したランタンの高さ）に置き換える。null で元のランタンへ */
@@ -161,6 +189,8 @@ export class PropHang {
       }
     }
     // 刃で押す（草の揺れと同じ軌跡。溜め・予備動作の刃は覚えない）
+    const imp = this.impact;
+    this.impact = null;
     const cur = this.sweeping() ? bladeSegs(this.player) : [];
     const prev = this.prev && this.prev.length === cur.length ? this.prev : null;
     if (cur.length && !this.prev) this.sweepId++;
@@ -173,27 +203,60 @@ export class PropHang {
           const d = propHangDist(sweptDist(l.x, l.z, prev[i], cur[i]), l.x, l.z, l.y, prev[i], cur[i]);
           if (d < best) { best = d; bi = i; }
         }
-        const push = propHangPush(best) * Math.max(0, H.ampScale);
-        if (l.sweep !== this.sweepId) { l.sweep = this.sweepId; l.sweepAmp = 0; }
-        if (push <= l.sweepAmp) continue;
-        // 1 回の振りでは、それまでの最大を超えた分だけ角速度を足す（刃が触れ続けても押し続けない）
-        const add = push - l.sweepAmp;
-        l.sweepAmp = push;
         const [mx, mz] = sweepDir(l.x, l.z, prev[bi], cur[bi], yaw);
-        const ml = Math.hypot(mx, mz);
-        l.vx += (mx / ml) * add * w; l.vz += (mz / ml) * add * w;
-        // 振幅の頭打ち（角速度を縮める）
-        const a = this.amplitude(l);
-        if (a > H.maxAngleDeg) {
-          const vmax2 = (H.maxAngleDeg ** 2 - Math.min(H.maxAngleDeg ** 2, l.ax * l.ax + l.az * l.az)) * w * w;
-          const s = Math.sqrt(vmax2 / (l.vx * l.vx + l.vz * l.vz));
-          l.vx *= s; l.vz *= s;
-        }
-        if (!l.moving) { l.moving = true; l.since = this.time; l.stopSec = -1; }
-        l.pushes++;
+        this.push(l, propHangPush(best) * Math.max(0, H.ampScale), mx, mz);
+      }
+    }
+    const yaw = this.player.swordPivot.rotation.y;
+    // 急降下中（PBI-08a4）: 刃のメッシュは振りの間しか出ないので、構えた刃の高さ（足元 + 回転軸の高さ）が tick 間に落ちた範囲と、
+    // x/z はプレイヤーから武器の長さ × slamDescentReachScale を超えた分で距離を測る。急降下 1 回で 1 回（着地した tick の落ちた分も含む）
+    const descending = H.slamDescent && this.only !== 'impact' && (this.slamming() || imp !== null);
+    if (descending) {
+      const p = this.player.position;
+      const by = p.y + this.player.swordPivot.position.y;
+      if (this.slamPrevY === null) { this.sweepId++; this.slamPrevY = by; }
+      const lo = Math.min(by, this.slamPrevY), hi = Math.max(by, this.slamPrevY);
+      const reach = this.player.weaponModel.length * Math.max(0, H.slamDescentReachScale);
+      for (const l of this.lanterns) {
+        const dh = Math.max(0, Math.hypot(l.x - p.x, l.z - p.z) - reach);
+        const gap = Math.max(0, (l.y < lo ? lo - l.y : l.y > hi ? l.y - hi : 0) - Math.max(0, H.heightReach));
+        let mx = l.x - p.x, mz = l.z - p.z;
+        if (Math.hypot(mx, mz) === 0) { mx = Math.sin(yaw); mz = Math.cos(yaw); }
+        this.push(l, propHangPush(gap > 0 ? Math.hypot(dh, gap) : dh) * Math.max(0, H.ampScale), mx, mz);
+      }
+      this.slamPrevY = by;
+    } else this.slamPrevY = null;
+    // 着地の叩きつけ（PBI-08a4）: 新しい 1 回として、着弾点から外向きに
+    if (imp && H.slamImpact && this.only !== 'descent') {
+      this.sweepId++;
+      const s = PropHang.impactScale(imp.drop) * Math.max(0, H.ampScale);
+      for (const l of this.lanterns) {
+        let mx = l.x - imp.x, mz = l.z - imp.z;
+        if (Math.hypot(mx, mz) === 0) { mx = Math.sin(yaw); mz = Math.cos(yaw); }
+        this.push(l, propHangPush(PropHang.impactDist(l, imp.x, imp.y, imp.z)) * s, mx, mz);
       }
     }
     for (const l of this.lanterns) this.pose(l);
+  }
+
+  /** 今の 1 回（sweepId）で強さ push（度）・向き (mx, mz) に押す。それまでの最大を超えた分だけ角速度を足す（刃が触れ続けても押し続けない） */
+  private push(l: Lantern, push: number, mx: number, mz: number): void {
+    const w = this.omega;
+    if (l.sweep !== this.sweepId) { l.sweep = this.sweepId; l.sweepAmp = 0; }
+    if (push <= l.sweepAmp) return;
+    const add = push - l.sweepAmp;
+    l.sweepAmp = push;
+    const ml = Math.hypot(mx, mz);
+    l.vx += (mx / ml) * add * w; l.vz += (mz / ml) * add * w;
+    // 振幅の頭打ち（角速度を縮める）
+    const a = this.amplitude(l);
+    if (a > H.maxAngleDeg) {
+      const vmax2 = (H.maxAngleDeg ** 2 - Math.min(H.maxAngleDeg ** 2, l.ax * l.ax + l.az * l.az)) * w * w;
+      const s = Math.sqrt(vmax2 / (l.vx * l.vx + l.vz * l.vz));
+      l.vx *= s; l.vz *= s;
+    }
+    if (!l.moving) { l.moving = true; l.since = this.time; l.stopSec = -1; }
+    l.pushes++;
   }
 
   /** 振幅相当（度）: √(θ² + (θ'/ω0)²)。減衰があれば単調に減る */

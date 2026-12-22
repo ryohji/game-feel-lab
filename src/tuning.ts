@@ -2410,6 +2410,19 @@ export const PROP_HANG = {
   windReach: 1.4,
   /** 刃とランタンの高さの差がこれ以内なら同じ高さとみなす (m。PBI-08a3。地上の振りの差 0.34m より大きく、ジャンプの頂点の差 0.86m より小さく) */
   heightReach: 0.4,
+  /**
+   * 急降下（PBI-08a4。層 jumpSlam ON の時）: slamDescent = 急降下中（と着地した tick）も押す。刃のメッシュは振りの間しか出ないので、構えた刃の高さ
+   * （足元 + 回転軸の高さ）が tick 間に落ちた範囲とランタンの高さの差（heightReach を引いた分）と、x/z はプレイヤーから武器の長さ × slamDescentReachScale を超えた分の √。
+   * slamImpact = 着地の叩きつけで押す: 着弾点（着地した足元の高さ）から x/z の距離が JUMP_SLAM.radius × slamImpactRadiusScale を超えた分と、
+   * 高さの差から heightReach を引いた分の √ を、刃と同じ押す強さの式（hitRadius/windReach）に通して外向きに押す。
+   * 強さの倍率 = slamImpactMinScale（落差 0）〜 1（落差 slamImpactFullDrop m 以上）。false で S049 の挙動（急降下・着地では揺れない）
+   */
+  slamDescent: true,
+  slamDescentReachScale: 1,
+  slamImpact: true,
+  slamImpactRadiusScale: 1,
+  slamImpactMinScale: 0.5,
+  slamImpactFullDrop: 1.2,
   /** 振幅の上限（度）と、止めるしきい値（度） */
   maxAngleDeg: 75,
   stopDeg: 1,

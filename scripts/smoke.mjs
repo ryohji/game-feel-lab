@@ -5819,7 +5819,7 @@ try {
   // PBI-08a2: 吊り下げ物の揺れ（層 propHang。既定 OFF。グループ「プロップ」）。tick 送り。敵を遠くへ置いて剣の 1 振り（空振り）。
   // プレイヤーからの距離の輪（各 120 点）で、刃が当たる 5 点（刃の内側）と風圧だけの 5 点（刃の外）の最大振れ角・止まるまでの秒を表に出す
   // （当たり > 風圧、風圧は遠いほど増えない）。減衰 5 点で止まるまでの秒が減る。層 ON/OFF で当たり・敵の位置が毎 tick 一致（敵 AI ON）、OFF でランタンなし。
-  // URL の往復。ON/OFF のスクショ 960x540・390x844（読み込み直して同じ tick）
+  // URL の往復。ON/OFF のスクショ 960x540・390x844（読み込み直して同じ tick）。PBI-08a4: 実際のジャンプの急降下・叩きつけ（跳ぶ高さ 5 点）
   T(async () => {
     const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(propHang): ${m.text()}`); });
@@ -5899,6 +5899,40 @@ try {
     const gH = hgt[0].peaks; const jH = hgt[1].peaks.slice(0, 5); const jRest = hgt[1].peaks[5];
     if (gH[0] !== hitR[2].peak || !nonInc(gH) || !nonInc(jH) || !(gH[4] < gH[0]) || !(jH[4] < jH[0]) || !(jRest < hitR[2].peak)) errors.push(`PBI-08a3 高さ差の最大振れ角が違う（地上 dh0 = 08a2 の 1.5m ${hitR[2].peak}、高さ差に単調減、ジャンプ中の静止ランタン < 地上）${JSON.stringify(hgt)}`);
     const htab = `地上 ${DH.map((d, i) => `${d}m ${gH[i].toFixed(1)}°`).join(' ')} | ジャンプ中 ${DH.map((d, i) => `${d}m ${jH[i].toFixed(1)}°`).join(' ')} 静止ランタン(差 ${(hgt[1].by - hgt[1].restY).toFixed(2)}m) ${jRest.toFixed(1)}°`;
+    // PBI-08a4: 実際のジャンプの急降下・叩きつけ（?jump=1&jumpSlam=1&propHang=1。跳ぶ高さを変えるため jumpVariable=1）。ジャンプを 1/3/5/8/40 tick 押し、
+    // 踏み切りの次の tick に攻撃（同時押しの猶予で頂点から急降下）。半径 1.5m・静止したランタンの高さの輪（120 点）で、急降下中だけ／着地の叩きつけだけの最大振れ角。
+    // 地上の振り（08a3 の地上 dh0 = 08a2 の 1.5m）との差を出す。急降下は高さによらず > 0、叩きつけは落差に単調増・地上より小さい
+    const HOLD = [1, 3, 5, 8, 40]; const slamT = [];
+    for (const hold of HOLD) {
+      const row = { hold };
+      for (const only of ['descent', 'impact']) {
+        await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&propHang=1`);
+        await p.waitTicks(1);
+        Object.assign(row, await p.evaluate(({ hold, only }) => new Promise((res) => {
+          const H = window.__propHang; const P = window.__player; const j = window.__jump;
+          const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+          window.__enemies.forEach((e, i) => e.root.position.set(50 + i, 0, 50));
+          P.position.set(0, 0, 0);
+          const pts = []; for (let k = 0; k < 120; k++) { const a = (k / 120) * Math.PI * 2; pts.push([1.5 * Math.cos(a), -1.5 * Math.sin(a)]); }
+          H.setTest(pts); H.resetPeaks(); H.only = only;
+          let n = 0, top = 0; const s0 = j.slams, l0 = j.lands;
+          const f = () => {
+            n++;
+            if (n === 1) key(1, 'KeyF'); if (n === 1 + hold) key(0, 'KeyF'); if (n === 2) key(1, 'Space'); if (n === 4) key(0, 'Space');
+            top = Math.max(top, P.position.y);
+            if (n < 60 || (n < 900 && H.lanterns.some((l) => l.moving))) { window.__smokeRaf(f); return; }
+            const peak = Math.max(0, ...H.lanterns.map((l) => l.peak));
+            H.only = ''; H.setTest(null);
+            res({ top, [only]: peak, slams: (j.slams - s0) * 10 + (j.lands - l0) });
+          };
+          window.__smokeRaf(f);
+        }), { hold, only }));
+      }
+      slamT.push(row);
+    }
+    const g0 = hitR[2].peak;
+    if (slamT.some((r) => r.slams !== 11 || !(r.descent > 0) || !(r.impact > 0) || !(r.impact < g0)) || !slamT.every((r, i) => i === 0 || (r.top > slamT[i - 1].top && r.impact >= slamT[i - 1].impact))) errors.push(`PBI-08a4 急降下・叩きつけの最大振れ角が違う（急降下 1 回・着地 1 回、急降下 > 0、叩きつけは高さに単調増で地上 ${g0} より小さい）${JSON.stringify(slamT)}`);
+    const stab = `地上 ${g0.toFixed(1)}° | ${slamT.map((r) => `${r.hold}t 高さ ${r.top.toFixed(2)}m 急降下 ${r.descent.toFixed(1)}°(${(r.descent - g0) >= 0 ? '+' : ''}${(r.descent - g0).toFixed(1)}) 着地 ${r.impact.toFixed(1)}°(${(r.impact - g0).toFixed(1)})`).join(' ')}`;
     // 層 ON/OFF: 敵 AI ON・剣で 2 振り。当たり・敵の位置が毎 tick 一致、OFF でランタンなし
     const tr = [];
     for (const on of [1, 0]) {
@@ -5942,7 +5976,7 @@ try {
     }
     await p.evaluate(() => document.getElementById('smoke-label')?.remove());
     await p.close();
-    console.log(`smoke: PBI-08a2 吊り下げ物の揺れ（倍率 1・減衰 1.6。プレイヤーからの距離: 最大振れ角/止まるまで）${tab.join(' | ')} | 減衰 ${DAMP.map((d, i) => `${d}→${dstop[i].toFixed(2)}s`).join(' ')} | 08a3 高さ差（1.5m）${htab} | ON/OFF 毎 tick ${tr[0].tr === tr[1].tr ? '一致' : '差'}（当たり ${tr[0].hits} ランタン ${tr[0].shown}/${tr[1].shown} 揺れた最大 ${tr[0].swung}） | 同 tick スクショ ${shots.map((x) => `${x.w}${x.on ? 'ON' : 'OFF'} t${x.tick} 当たり ${x.total}`).join(' ')} | URL ${fromUrl} -> screenshots/smoke-prop-hang-{on,off}-{960,390}.png`);
+    console.log(`smoke: PBI-08a2 吊り下げ物の揺れ（倍率 1・減衰 1.6。プレイヤーからの距離: 最大振れ角/止まるまで）${tab.join(' | ')} | 減衰 ${DAMP.map((d, i) => `${d}→${dstop[i].toFixed(2)}s`).join(' ')} | 08a3 高さ差（1.5m）${htab} | 08a4 実ジャンプ（1.5m・静止ランタンの高さ）${stab} | ON/OFF 毎 tick ${tr[0].tr === tr[1].tr ? '一致' : '差'}（当たり ${tr[0].hits} ランタン ${tr[0].shown}/${tr[1].shown} 揺れた最大 ${tr[0].swung}） | 同 tick スクショ ${shots.map((x) => `${x.w}${x.on ? 'ON' : 'OFF'} t${x.tick} 当たり ${x.total}`).join(' ')} | URL ${fromUrl} -> screenshots/smoke-prop-hang-{on,off}-{960,390}.png`);
   });
   // PBI-08b1: 樽が転がる（層 propRoll。既定 OFF。グループ「プロップ」）。tick 送り。敵を遠くへ置いて 1 振り（空振り）。
   // 剣・大剣・ハンマー × 摩擦 5 点（試験用の点に摩擦を持たせ 1 振りでまとめて測る）で、押された点の移動距離・止まるまでの秒を表に出す
