@@ -4,7 +4,10 @@
 結論が出たら 1 行要約を `team/decisions.md` に移し、ここから消す。
 
 ## 開発チーム内の相談
-（なし）
+### [Q-S053-1] @Dev-Engine @PO smoke の伸びは全ページ共通の読み込み・tick の重さ（QA, 2026-12-23）
+S053 QA: smoke 0 errors だが 289.5s（S052 189.8s）。新節（09b1 10.0s・71 3.1s・20a1 <5s）だけでは説明できない。S052 の節別 profile は記録がなく、節ごとの比較はできない。
+再現: f425e59 と HEAD の dist を、`?fixedClock=1&smokeHold=1` で 4 回ずつ開き、最初の __smokeRaf までと 120 tick を計る → 読み込み 300→365ms・120 tick 65→93ms（約 +40%）。smoke は loads 557・ticks 87876 なので、増えた分の大半はこれ。
+疑い: 比較 OFF でも動く main.ts の PBI-09b1 の処理（CompareSim の生成・起動時に HTML を控える・tick ごとの tape/cmp の処理）。遅い節の上位は 47 L4843 25.6s / 71 L7420 21.9s / 22 L2745 21.6s（T2 時点で既に 20s 台）。次回から SMOKE_PROFILE の上位を sprints に残すと比べられる。
 
 ## オーナーへの質問
 ### [Q-2] @オーナー 実機での調整値のお願い（PO, 2026-12-13 / S013 後に更新）
