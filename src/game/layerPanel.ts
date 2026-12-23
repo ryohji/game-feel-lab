@@ -97,12 +97,22 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   for (const el of fadeColumns) el.addEventListener('scroll', () => paintFade(el), { passive: true });
   // PBI-64: 左の武器ボタンの横幅に掛かるほど左へ伸びたグループの列は、ボタンの上で止めて列内スクロールにする（掛からない列は従来の高さ）
   const weaponButton = parent.querySelector<HTMLElement>('button[data-option="weaponSwitch"]');
+  // PBI-71: 列は横並び（cols）の中なので縦に縮まず、パネルの下端からはみ出して下の「調整値」ボタンを覆っていた。
+  // 各列の高さを「パネルの下端 − 調整値ボタン（wrap）− 間隔」までに抑える（列の中はスクロール）
+  let tuningWrap: HTMLElement | null = null;
   const fitGroups = () => {
     const w = weaponButton?.getBoundingClientRect();
-    if (w) for (const { col } of groups) {
+    const cs = getComputedStyle(box);
+    const gapPx = parseFloat(cs.rowGap) || 0;
+    const host = (box.offsetParent as HTMLElement | null) ?? document.documentElement;
+    const bottom = host.getBoundingClientRect().top + host.clientHeight - (parseFloat(cs.top) || 0);
+    const reserve = tuningWrap ? tuningWrap.offsetHeight + gapPx : 0;
+    for (const col of fadeColumns) {
       const c = col.getBoundingClientRect();
-      const covers = c.left < w.right && c.right > w.left;
-      col.style.maxHeight = covers ? `min(${P.listMaxHeight}, ${w.top - c.top}px - ${P.gap})` : P.listMaxHeight;
+      const caps = [P.listMaxHeight, `${Math.max(0, bottom - reserve - c.top)}px`];
+      // PBI-64: 左の武器ボタンの横幅に掛かるほど左へ伸びたグループの列は、ボタンの上で止める
+      if (w && col !== list && c.left < w.right && c.right > w.left) caps.push(`${w.top - c.top}px - ${P.gap}`);
+      col.style.maxHeight = `min(${caps.join(', ')})`;
     }
     fadeColumns.forEach(paintFade);
   };
@@ -185,7 +195,8 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   window.addEventListener('resize', fitGroups);
   onWeaponChange(fitGroups); // 武器名の長さでボタンの幅が変わる（ボタンの表示は先に更新済み）
   // スライダー表示中は層・部品ボタンを隠し、パネルを右上に収める（右下の攻撃タップ領域を空ける）
-  box.appendChild(createTuningSliders(currentQuery, (open) => { tuningOpen = open; paintButtons(); }));
+  tuningWrap = createTuningSliders(currentQuery, (open) => { tuningOpen = open; paintButtons(); });
+  box.appendChild(tuningWrap);
   paintButtons();
   parent.appendChild(box);
   fitGroups(); // DOM に載ってから寸法が決まる
