@@ -446,6 +446,8 @@ const urlQuery = () => (window as unknown as { __urlState: { query: () => string
 const cmp = new CompareSim(app, urlQuery(), (id) => weaponLayerDefault(currentWeapon(), id as LayerId));
 const tape = new InputTape(input, renderer.domElement, inPanel, (x, y) => tapAttack.pick(x, y)?.id ?? null);
 tape.feeding = cmp.active;
+/** PBI-72: 比較 OFF（URL に cmp= がない）では tick・描画ごとの比較の処理を呼ばない（比較 ON は読み込み直しで URL に載る = その時だけ B を用意する） */
+const cmpOn = cmp.active;
 // PBI-09a2 比較モード（決定的な再生）: 録画開始と再生は読み込み直して同じ初期状態から。再生中はライブ入力を止め、tick ごとに録画の入力を流す
 const replay = new InputReplay(input, renderer.domElement, inPanel, (id) => { pickOverride = id; });
 const recordPanel = createRecordPanel(tape, replay, layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!, layerPanelBox.querySelector<HTMLElement>('[data-tuning="body"]')!,
@@ -473,7 +475,7 @@ const update = (dt: number): void => {
     // smoke 撮影用: pauseSwingTicks > 0 なら振り始めからその tick 数でシミュレーションを止める（描画は続く）。既定 0 = 止めない
     // smoke 用（PBI-50）: stepBudget >= 0 なら残りの数だけ step を進める（1 step ずつ入力を確かめる）。pauseAtTick に達したら止めて描画の時間も止める（同 tick の ON/OFF スクショ）
     if (debug.simPaused) return;
-    if (!cmp.ready) return; // PBI-09b1: 比較中は B の読み込みが終わるまで tick を進めない（A・B とも tick 1 から）
+    if (cmpOn && !cmp.ready) return; // PBI-09b1: 比較中は B の読み込みが終わるまで tick を進めない（A・B とも tick 1 から）
     if (debug.stepBudget >= 0) { if (debug.stepBudget === 0) return; debug.stepBudget--; }
     if (debug.pauseAtTick >= 0 && tick >= debug.pauseAtTick) { debug.simPaused = true; debug.freezeFx = true; return; }
     tick++;
@@ -482,7 +484,7 @@ const update = (dt: number): void => {
     if (isCompareB ? cmpTraceOn : traceOn) replayTrace.push(traceState());
     const captured = tape.capture(); // PBI-09a1: この tick までに届いた入力を 1 tick 分として切り出す（録画中だけ積む）
     const played = replay.step(); // PBI-09a2: 再生中ならこの tick の入力を流す（録画の capture と同じ位置）
-    if (cmp.active) cmp.step(played ?? captured, traceOn); // PBI-09b1: A がこの tick に受けた入力で B も 1 tick 進める
+    if (cmpOn) cmp.step(played ?? captured, traceOn); // PBI-09b1: A がこの tick に受けた入力で B も 1 tick 進める
     if (replay.playing && replay.index % INPUT_TAPE.playPaintEvery === 0) recordPanel.paint();
     if (hitStop.consume()) {
       // ヒットストップ中はコンボ猶予（ゲーム時間）を進めない
@@ -663,9 +665,9 @@ const render = (_alpha: number, draw: boolean): void => {
     combo.update(realDt, debug.freezeFx);
     debug.combo = combo.visible;
     debug.comboBreaks = combo.breaks;
-    if (draw && !cmp.showingB) renderer.render(scene, camera); // 比較中に B を表示している間は A を描かない
+    if (draw && !(cmpOn && cmp.showingB)) renderer.render(scene, camera); // 比較中に B を表示している間は A を描かない
     else { scene.updateMatrixWorld(); camera.updateMatrixWorld(); } // 描画を省くフレームでも行列は render と同じく更新する
-    cmp.render(draw); // PBI-09b1: B の見た目（火花・カメラなど）も A の描画フレームごとに進める
+    if (cmpOn) cmp.render(draw); // PBI-09b1: B の見た目（火花・カメラなど）も A の描画フレームごとに進める
     smokeEach.forEach((f) => f());
 };
 const loop = startLoop({
@@ -675,7 +677,7 @@ const loop = startLoop({
   fixedClock,
   // PBI-09b1: B（比較モード）は自分のループで時間を進めない（A の tick と描画フレームで進む）
   hold: smokeHold || isCompareB,
-  draw: isCompareB ? () => {} : () => { if (cmp.showingB) cmp.b?.draw(); else renderer.render(scene, camera); },
+  draw: isCompareB ? () => {} : !cmpOn ? () => renderer.render(scene, camera) : () => { if (cmp.showingB) cmp.b?.draw(); else renderer.render(scene, camera); },
 });
 // PBI-09b1: B 側の口。A から渡された入力を録画の再生と同じ道（InputReplay）で流す。層パネルは A のものを上に出すので隠す
 if (isCompareB) {
