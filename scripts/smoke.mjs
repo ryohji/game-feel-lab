@@ -4751,9 +4751,93 @@ try {
     if (off.bad || off.air || off.land[1] !== 0 || off.end[0] !== 0) errors.push(`PBI-10b3 補正幅 0.2 で縁から歩いて降りられない ${JSON.stringify(off)}`);
     // PBI-70: ジャンプの列の最後（並びは層の定義順。960x540 で列を開くと画面内）
     const btn = await p.evaluate(() => { document.querySelector('button[data-option="jumpGroup"]').click(); const b = document.querySelector('button[data-layer="jumpCorner"]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return { col: b.parentElement.dataset.panel, order: [...b.parentElement.querySelectorAll('button[data-layer]')].map((x) => x.dataset.layer).join(), inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === b, t: b.textContent }; });
-    if (btn.col !== 'layersJump' || btn.order !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner' || !btn.inView || !btn.t.includes('角の補正')) errors.push(`PBI-10b3 960x540 角の補正のボタンの位置が違う/映らない ${JSON.stringify(btn)}`);
+    if (btn.col !== 'layersJump' || btn.order !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || !btn.inView || !btn.t.includes('角の補正')) errors.push(`PBI-10b3 960x540 角の補正のボタンの位置が違う/映らない ${JSON.stringify(btn)}`);
     console.log(`smoke: PBI-10b3 角の補正 乗れた/落ちた（補正幅 0/0.05/0.1/0.15/0.2m）${rows.join(' | ')} | 縁から歩いて降りる 補正幅 0.2: 床 ${off.land[0]}t | ボタン ${btn.col}（${btn.order}）画面内 ${btn.inView}`);
     await p.close();
+  });
+  // PBI-20a1: 層 moveAccel（移動の加速・減速カーブ）。D を押して最高速（PLAYER.speed）に届く tick、離して止まる tick が 加速/減速時間 × 60 の切り上げ（0 は 1 tick 目）。
+  // OFF は毎 tick 速度 = 入力 × speed（以前の挙動）。URL のスライダー値・層が読み込まれる。比較モード（cmp=moveAccel）の B 側だけ立ち上がる。ボタンはジャンプの列の最後（960x540 / 390x844 で画面内）
+  T(async () => {
+    const watch = (p, tag) => { p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(moveAccel ${tag}): ${m.text()}`); }); p.on('pageerror', (e) => errors.push(`pageerror(moveAccel ${tag}): ${e.message}`)); };
+    const open = async (q, vp = { width: 960, height: 540 }) => { const p = await lightDraw(await browser.newPage({ viewport: vp })); watch(p, q); await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0&${q}`); await p.evaluate(() => new Promise((r) => window.__smokeRaf(r))); return p; };
+    // keys = [tick, 押す(1)/離す(0), code]（その tick の step より前。離すのを先に）。tune はスライダーの刻みを外して入れる。戻り値 = 毎 tick の [vx, vz]
+    const run = (p, o) => p.evaluate((o) => new Promise((res) => {
+      const pl = window.__player;
+      const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+      const fire = (n) => o.keys.filter((k) => k[0] === n).sort((a, b) => a[1] - b[1]).forEach((k) => key(k[1], k[2]));
+      for (const [k, v] of Object.entries(o.tune || {})) { const i = document.querySelector(`input[data-tuning="${k}"]`); i.step = 'any'; i.value = v; i.dispatchEvent(new Event('input')); }
+      pl.position.set(0, 0, 0);
+      let n = 0; const tr = [];
+      const f = () => { n++; tr.push([pl.vx, pl.vz]); if (n === o.n) { ['KeyW', 'KeyA', 'KeyS', 'KeyD'].forEach((k) => key(0, k)); res(tr); return; } fire(n + 1); window.__smokeRaf(f); };
+      fire(1); window.__smokeRaf(f);
+    }), o);
+    // PLAYER.speed は OFF で D を押した 1 tick 目の速度から読む
+    const ps = await open('');
+    const sp = (await run(ps, { n: 1, keys: [[1, 1, 'KeyD']] }))[0][0];
+    await ps.close();
+    const p = await open('moveAccel=1');
+    const want = (t) => Math.max(1, Math.ceil(t * 60 - 1e-9));
+    const acc = []; const dec = [];
+    for (const t of [0, 0.05, 0.1, 0.2, 0.4]) {
+      const a = await run(p, { n: 40, tune: { moveAccelTime: t, moveDecelTime: 0.1 }, keys: [[1, 1, 'KeyD']] });
+      const ai = a.findIndex((r) => Math.abs(r[0] - sp) < 1e-9) + 1;
+      const mono = a.every((r, i) => i === 0 || r[0] >= a[i - 1][0]);
+      if (ai !== want(t) || !mono) errors.push(`PBI-20a1 加速 ${t}s で最高速の tick が違う/単調でない ${JSON.stringify({ ai, want: want(t), mono })}`);
+      acc.push(`${t}s ${ai}t`);
+      const d = await run(p, { n: 40, tune: { moveAccelTime: 0, moveDecelTime: t }, keys: [[1, 1, 'KeyD'], [10, 0, 'KeyD']] });
+      const di = d.findIndex((r, i) => i >= 9 && r[0] === 0) - 8;
+      const slide = d.slice(9, 9 + want(t) - 1).every((r) => r[0] > 0 && r[0] < sp);
+      if (di !== want(t) || !slide) errors.push(`PBI-20a1 減速 ${t}s で止まる tick が違う/途中で止まった ${JSON.stringify({ di, want: want(t), slide })}`);
+      dec.push(`${t}s ${di}t`);
+    }
+    await p.close();
+    // OFF: 毎 tick 速度 = 入力 × speed
+    const keys = [[1, 1, 'KeyD'], [20, 1, 'KeyW'], [40, 0, 'KeyD'], [55, 0, 'KeyW'], [70, 1, 'KeyA'], [90, 0, 'KeyA'], [91, 1, 'KeyD'], [92, 0, 'KeyD']];
+    const po = await open('moveAccelTime=0.4');
+    const off = await run(po, { n: 100, keys });
+    const exp = (n) => { const h = (c) => { let on = false; keys.forEach((k) => { if (k[2] === c && k[0] <= n) on = !!k[1]; }); return on; }; const x = Number(h('KeyD')) - Number(h('KeyA')); const y = Number(h('KeyW')); const l = Math.hypot(x, y) || 1; return [x / l * sp, -y / l * sp]; };
+    const offBad = off.filter((r, i) => { const e = exp(i + 1); return Math.abs(r[0] - e[0]) > 1e-9 || Math.abs(r[1] - e[1]) > 1e-9; }).length;
+    if (offBad) errors.push(`PBI-20a1 OFF で速度が入力 × speed と違う tick が ${offBad}`);
+    await po.close();
+    // URL: 層とスライダーが読み込まれる
+    const pu = await open('moveAccel=1&moveAccelTime=0.3&moveDecelCurve=3');
+    const url = await pu.evaluate(() => [window.__layers.isOn('moveAccel'), document.querySelector('input[data-tuning="moveAccelTime"]').value, document.querySelector('input[data-tuning="moveDecelCurve"]').value].join());
+    const ua = await run(pu, { n: 30, keys: [[1, 1, 'KeyD']] });
+    const ut = ua.findIndex((r) => Math.abs(r[0] - sp) < 1e-9) + 1;
+    if (url !== 'true,0.3,3' || ut !== 18) errors.push(`PBI-20a1 URL の層/スライダーが効かない ${JSON.stringify({ url, ut })}`);
+    // 960x540: ジャンプの列の最後
+    const btn = await pu.evaluate(() => { document.querySelector('button[data-option="jumpGroup"]').click(); const b = document.querySelector('button[data-layer="moveAccel"]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return { col: b.parentElement.dataset.panel, last: [...b.parentElement.querySelectorAll('button[data-layer]')].at(-1).dataset.layer, inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === b }; });
+    if (btn.col !== 'layersJump' || btn.last !== 'moveAccel' || !btn.inView) errors.push(`PBI-20a1 960x540 加速・減速のボタンの位置が違う/映らない ${JSON.stringify(btn)}`);
+    await pu.close();
+    // 390x844: 列を開いてスクロールすれば押せる。押すと ON
+    const pm = await open('', { width: 390, height: 844 });
+    const mob = await pm.evaluate(async () => {
+      const g = document.querySelector('button[data-option="jumpGroup"]');
+      if (!g.getClientRects().length || getComputedStyle(g).visibility === 'hidden') document.querySelector('[data-option="layersToggle"]').click();
+      g.click();
+      const b = document.querySelector('button[data-layer="moveAccel"]'); b.scrollIntoView({ block: 'nearest' });
+      await new Promise((r) => requestAnimationFrame(() => r()));
+      const r = b.getBoundingClientRect(); const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === b;
+      if (hit) b.click();
+      return { hit, on: window.__layers.isOn('moveAccel') };
+    });
+    if (!mob.hit || !mob.on) errors.push(`PBI-20a1 390x844 加速・減速のボタンが押せない ${JSON.stringify(mob)}`);
+    await pm.close();
+    // 比較: B = moveAccel だけ ON。A は即最高速、B は加速時間（既定 0.1s）で立ち上がる
+    const pc = await open('cmp=moveAccel');
+    await pc.evaluate(() => new Promise((r) => { let k = 0; const f = () => (k++ < 30 ? window.__smokeRaf(f) : r()); f(); }));
+    const cmp = await pc.evaluate(() => new Promise((res) => {
+      const B = document.querySelector('iframe')?.contentWindow;
+      if (!B?.__player) { res({ noB: true }); return; }
+      const key = (on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code: 'KeyD' }));
+      key(true); let n = 0; const a = []; const b = [];
+      const f = () => { n++; a.push(window.__player.vx); b.push(B.__player.vx); if (n === 8) { key(false); res({ a, b, onA: window.__layers.isOn('moveAccel'), onB: B.__layers.isOn('moveAccel') }); return; } window.__smokeRaf(f); };
+      window.__smokeRaf(f);
+    }));
+    const bTick = cmp.b ? cmp.b.findIndex((v) => Math.abs(v - sp) < 1e-9) + 1 : 0;
+    if (cmp.noB || cmp.onA || !cmp.onB || cmp.a.some((v) => v !== sp) || bTick !== 6) errors.push(`PBI-20a1 比較 B 側の加速・減速が違う ${JSON.stringify({ ...cmp, bTick })}`);
+    await pc.close();
+    console.log(`smoke: PBI-20a1 移動の加速・減速 最高速の tick（加速 ${acc.join(' ')}）停止の tick（離してから。減速 ${dec.join(' ')}）| OFF 入力×速さと違う tick ${offBad}/100 | URL ${url} 0.3s→${ut}t | ボタン ${btn.col} 最後 ${btn.last} 画面内 ${btn.inView} 390 押せる ${mob.hit} | 比較 B 最高速 ${bTick}t A ${cmp.a?.[0]}`);
   });
   // PBI-10a1: 層 jump / jumpVariable。最高点 (m)・着地 tick が設定値から計算した値と合う。攻撃中・被弾中・防御中は跳べず、空中は横移動だけ。層 OFF / ON で跳ばない時は同じ
   T(async () => {
@@ -5221,7 +5305,7 @@ try {
     await p.click('button[data-option="jumpGroup"]');
     const lay = await measure('layersJump');
     lay.slamCol = laySlam.col; lay.over = [...new Set([...lay.over, ...laySlam.over])]; lay.out ||= laySlam.out;
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
