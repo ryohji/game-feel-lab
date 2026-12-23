@@ -4,6 +4,7 @@
 import { COMPARE as C, LAYERS, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U } from '../tuning';
 import type { LayerEditor, LayerEditTarget } from '../engine/compareSim';
 import { layers } from '../engine/layers';
+import { mobileQuery } from '../engine/uiKind';
 import { applyState, captureDefaults, encodeState, shareUrl, type ShareableOption } from './urlState';
 import { markLayerTouched, markSliderSet, onWeaponChange, resetToWeaponDefaults } from '../weapons';
 
@@ -21,12 +22,9 @@ let editTarget: LayerEditTarget | null = null;
 /** 共有 URL のクエリへの追加（比較中だけ main が入れる。cmp= の B の構成） */
 let queryExtra: ((q: string) => string) | null = null;
 export const layerEditor: LayerEditor & { setQueryExtra: (fn: (q: string) => string) => void } = {
-  setTarget: () => {}, repaint: () => {}, mountHead: () => {},
+  setTarget: () => {}, repaint: () => {}, mountHead: () => {}, setSplit: () => {},
   setQueryExtra: (fn) => { queryExtra = fn; },
 };
-
-/** スマホ幅か（MOBILE_PANEL.maxWidth 以下）。回転・リサイズで切り替わる */
-const mobileQuery = (): MediaQueryList => window.matchMedia(`(max-width: ${M.maxWidth}px)`);
 
 /**
  * shareOnly: パネルにボタンを出さず URL 共有だけに載せる切替（例: 武器。専用ボタンは別にある）。
@@ -133,9 +131,12 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     }
     fadeColumns.forEach(paintFade);
   };
-  // スマホ幅だけ出す「層 ▲/▼」: 層・部品ボタン列を 1 タップで折りたたむ
+  // スマホ幅と比較の分割中（PBI-09b4）だけ出す「層 ▲/▼」: 層・部品ボタン列を 1 タップで折りたたむ
   const mq = mobileQuery();
   let layersOpen = M.layersDefaultOpen;
+  /** PBI-09b4: 比較の分割中か・その間の列の開閉（分割に入るたびに既定から。単独表示の開閉 layersOpen は出たら元のまま） */
+  let split = false;
+  let splitOpen = C.splitLayersDefaultOpen;
   let tuningOpen = T.defaultOpen;
   const layersToggle = document.createElement('button');
   layersToggle.type = 'button';
@@ -143,10 +144,12 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   Object.assign(layersToggle.style, btnStyle(), { flexShrink: '0' });
   const paintButtons = () => {
     const mobile = mq.matches;
-    layersToggle.style.display = mobile ? '' : 'none';
-    layersToggle.textContent = layersOpen ? M.layersToggleLabels.open : M.layersToggleLabels.closed;
-    layersToggle.setAttribute('aria-expanded', String(layersOpen));
-    const hide = tuningOpen || (mobile && !layersOpen);
+    const foldable = mobile || split;
+    const open = split ? splitOpen : layersOpen;
+    layersToggle.style.display = foldable ? '' : 'none';
+    layersToggle.textContent = open ? M.layersToggleLabels.open : M.layersToggleLabels.closed;
+    layersToggle.setAttribute('aria-expanded', String(open));
+    const hide = tuningOpen || (foldable && !open);
     for (const b of buttons) b.style.display = hide ? 'none' : '';
     list.style.display = hide ? 'none' : 'flex';
     if (head) head.style.display = hide ? 'none' : '';
@@ -165,7 +168,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     fitGroups();
   };
   for (const g of groups) g.toggle.addEventListener('click', () => { g.open = !g.open; paintButtons(); g.toggle.blur(); });
-  layersToggle.addEventListener('click', () => { layersOpen = !layersOpen; paintButtons(); layersToggle.blur(); });
+  layersToggle.addEventListener('click', () => { if (split) splitOpen = !splitOpen; else layersOpen = !layersOpen; paintButtons(); layersToggle.blur(); });
   mq.addEventListener('change', () => { placeColumns(); paintButtons(); });
   box.appendChild(layersToggle);
   for (const def of LAYERS) {
@@ -239,6 +242,13 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     },
     repaint: (id) => { layerPaints.get(id)?.(); fitGroups(); },
     mountHead: (el) => { head = el; box.insertBefore(el, cols); paintButtons(); },
+    // PBI-09b4: 分割中は A の領域（半分）ではなく画面全体を基準に置き、開いた列は全幅の上に重ねる。領域の大きさが変わるので列の高さも詰め直す
+    setSplit: (on) => {
+      if (on !== split) splitOpen = C.splitLayersDefaultOpen;
+      split = on;
+      box.style.position = on ? 'fixed' : 'absolute';
+      paintButtons();
+    },
   } satisfies LayerEditor);
   return box; // PBI-68b2: パッドの十字キー操作が見る
 }

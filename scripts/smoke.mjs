@@ -8025,13 +8025,38 @@ try {
         asp: Math.abs(window.__camera.aspect - a.width / a.height) < 1e-6 && Math.abs(f.contentWindow.__camera.aspect - b.width / b.height) < 1e-6,
         lab: [...document.querySelectorAll('[data-ui="compareLabel"]')].map((d) => (d.style.display !== 'none' ? d.textContent : '')), btn: document.querySelector('button[data-option="compareView"]').textContent };
     });
+    // PBI-09b4: 分割中は層の列が畳まれ、開くと見出し 1〜2 行・層ボタン 1 行で調整値ボタンに重ならない。B 側のボタンの文言（PC/スマホ幅の UI）が A と同じ。確かめたら畳む
+    const splitUi = () => m.evaluate(() => {
+      const q = (d, o) => d.querySelector(`[data-option="${o}"]`);
+      const lt = q(document, 'layersToggle');
+      const seen = () => [...document.querySelectorAll('[data-panel] button')].filter((e) => e.offsetParent);
+      const folded = !!lt.offsetParent && !seen().length;
+      lt.click();
+      const lines = (e) => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size; };
+      const max = (es) => Math.max(...es.map(lines));
+      const list = document.querySelector('[data-panel="layers"]').getBoundingClientRect();
+      const tune = q(document, 'tuningToggle').getBoundingClientRect();
+      const res = { folded, head: max(seen().filter((e) => !e.dataset.layer)), layer: max(seen().filter((e) => e.dataset.layer)), gap: tune.top - list.bottom, inView: list.height > 0 && tune.bottom <= innerHeight && innerWidth - tune.right < 20 };
+      lt.click();
+      const kind = (d) => ['weaponSwitch', 'jumpButton'].map((o) => q(d, o).textContent).join('/');
+      return { ...res, a: kind(document), b: kind(document.querySelector('iframe').contentDocument), refolded: !seen().length };
+    });
+    const uiOk = (u) => u.folded && u.refolded && u.head <= 2 && u.layer === 1 && u.gap >= 0 && u.inView && u.a === u.b;
     await m.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' })));
     const s390 = await split();
+    const u390 = await splitUi();
     await m.screenshot({ path: resolve(root, 'screenshots/smoke-compare-split-390.png') });
-    await m.setViewportSize({ width: 960, height: 540 });
-    // resize イベント（描画の機会に届く）で分割の向きが変わるまで待つ
-    await m.evaluate(async () => { for (let i = 0; i < 100 && document.getElementById('app').getBoundingClientRect().width !== 480; i++) await new Promise((res) => setTimeout(res, 20)); });
+    // resize イベント（描画の機会に届く）で分割の向きが変わり、列を詰め直すまで待つ
+    const resizeSplit = async (width, height) => {
+      await m.setViewportSize({ width, height });
+      await m.evaluate(async (half) => { for (let i = 0; i < 100 && (document.getElementById('app').getBoundingClientRect().width !== half || document.querySelector('canvas').clientWidth !== half); i++) await new Promise((res) => setTimeout(res, 20)); }, width / 2);
+    };
+    await resizeSplit(1280, 720);
+    const u1280 = await splitUi();
+    await resizeSplit(960, 540);
     const s960 = await split();
+    const u960 = await splitUi();
+    await m.screenshot({ path: resolve(root, 'screenshots/smoke-compare-split-960.png') });
     await m.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' })));
     const viewA = await m.evaluate(() => ({ b: window.__cmp.showingB, split: window.__cmp.split, w: document.getElementById('app').getBoundingClientRect().width, lab: [...document.querySelectorAll('[data-ui="compareLabel"]')].every((d) => d.style.display === 'none') }));
     const half = (s, a, b) => JSON.stringify([s.a, s.b]) === JSON.stringify([a, b]);
@@ -8039,8 +8064,11 @@ try {
     const ok = r.active && r.aTick > 0 && r.bTick === r.aTick && r.bOff && btn && viewB.b && viewB.vis === 'visible' && !viewA.b && !viewA.split && viewA.w === 960 && viewA.lab;
     if (!ok) errors.push(`PBI-09b1 390x844 比較の開始/表示切替 ${JSON.stringify({ ...r, btn: !!btn, viewB, viewA })}`);
     if (!sOk(s390) || !sOk(s960) || !half(s390, [0, 0, 390, 422], [0, 422, 390, 422]) || !half(s960, [0, 0, 480, 540], [480, 0, 480, 540])) errors.push(`PBI-09b2 分割表示 ${JSON.stringify({ s390, s960 })}`);
+    const uis = { 390: u390, 960: u960, 1280: u1280 };
+    if (!Object.values(uis).every(uiOk)) errors.push(`PBI-09b4 分割中の層パネル・B 側の UI 種別 ${JSON.stringify(uis)}`);
     out.push(`390x844 開始 tick A ${r.aTick} B ${r.bTick} B 全層 OFF ${r.bOff} 表示切替 ボタン ${viewB.b} B キー 分割 ${s390.split} → A ${!viewA.split}`);
     out.push(`分割 390 上下 ${s390.a[3]}/${s390.b[3]}px 960 左右 ${s960.a[2]}/${s960.b[2]}px 10 tick で A+${s390.dA}/${s960.dA} B+${s390.dB}/${s960.dB} ラベル ${s960.lab.join('・')}`);
+    out.push(`分割の層パネル（畳む・開いた時の見出し/層ボタンの行数・調整値ボタンとの間隔・B の UI）${Object.entries(uis).map(([w, u]) => `${w}: ${u.folded} ${u.head}/${u.layer} ${u.gap}px ${u.a === u.b ? 'A と同じ' : 'NG'}`).join(' ')}`);
     await m.close();
     console.log(`smoke: PBI-09b1 比較 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });

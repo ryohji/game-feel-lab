@@ -3,7 +3,8 @@
 // 層 OFF の間はカメラに一切触れない。OFF にした瞬間に S011 の CAMERA へ即戻す（位置・回転とも同じ計算）。
 // シェイクは基準位置を持つので、視点を動かすたびに setBase で基準を渡す。
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW as V, LAYER_PANEL as P, MOBILE_PANEL as M } from '../tuning';
+import { CAMERA, CAMERA_VIEW as V, LAYER_PANEL as P } from '../tuning';
+import { mobileQuery } from '../engine/uiKind';
 import { layers } from '../engine/layers';
 
 export type ViewMode = 'overhead' | 'close';
@@ -125,7 +126,7 @@ export function createViewSwitcher(parent: HTMLElement, view: CameraView): void 
     touchAction: 'manipulation', userSelect: 'none',
     color: P.colorOff, background: P.bgOff,
   });
-  const mq = window.matchMedia(`(max-width: ${M.maxWidth}px)`);
+  const mq = mobileQuery();
   const paint = () => {
     btn.textContent = V.labels[view.mode] + (mq.matches ? '' : V.keyHint);
     btn.style.display = layers.isOn('cameraAngle') ? '' : 'none';

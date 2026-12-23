@@ -1,6 +1,7 @@
 // 武器切替 UI: PC はキー（WEAPON.switchKeys）、スマホ・PC 共通で画面左上（コンボ表示の下）のボタン。
 // ボタンはキャンバス外の DOM なので仮想スティック・攻撃タップの入力にはならない。
-import { LAYER_PANEL as P, MOBILE_PANEL as M, WEAPON, WEAPON_UI as W } from '../tuning';
+import { LAYER_PANEL as P, WEAPON, WEAPON_UI as W } from '../tuning';
+import { mobileQuery } from '../engine/uiKind';
 import { currentWeapon, cycleWeapon, onWeaponChange } from '../weapons';
 
 export function createWeaponSwitcher(parent: HTMLElement): void {
@@ -14,7 +15,7 @@ export function createWeaponSwitcher(parent: HTMLElement): void {
     touchAction: 'manipulation', userSelect: 'none',
     color: P.colorOff, background: P.bgOff,
   });
-  const mq = window.matchMedia(`(max-width: ${M.maxWidth}px)`);
+  const mq = mobileQuery();
   // キー表示は PC 幅だけ（スマホにはキーがない）
   const paint = () => { btn.textContent = W.labelPrefix + currentWeapon().label + (mq.matches ? '' : W.keyHint); };
   mq.addEventListener('change', paint);

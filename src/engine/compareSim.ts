@@ -39,6 +39,8 @@ export interface LayerEditor {
   setTarget: (t: LayerEditTarget | null) => void;
   repaint: (id: string) => void;
   mountHead: (el: HTMLElement) => void;
+  /** PBI-09b4: 分割の出入り・分割中の向きの変化（列を畳む・画面全体を基準に置く・高さを詰め直す） */
+  setSplit: (on: boolean) => void;
 }
 
 /** 比較の表示（PBI-09b2） */
@@ -90,6 +92,7 @@ export class CompareSim {
   /** B の構成が変わった時に呼ぶ（層ボタンの書き直し） */
   private onLayerB: ((id: string) => void) | null = null;
   private query: (() => string) | null = null;
+  private editor: LayerEditor | null = null;
   private frame: HTMLIFrameElement | null = null;
   private labels: [HTMLDivElement, HTMLDivElement] | null = null;
   private labelA = '';
@@ -244,6 +247,7 @@ export class CompareSim {
       this.labelA = '';
     }
     this.onLayout?.();
+    this.editor?.setSplit(this.split);
   }
 
   /** 層パネルの列に「比較 ON/OFF」と（比較中なら）「表示: A/B」のボタンを足す。panel: A のパネル（比較中は B の iframe より上に出す）。editor: 層ボタンの編集対象の口（PBI-09b3） */
@@ -301,6 +305,7 @@ export class CompareSim {
     this.query = query;
     paintEdit();
     editor.mountHead(edit);
+    this.editor = editor;
     // 表示の切替にすぐ届くよう、層の列が閉じていれば開く（録画・再生の読み込み直しと同じ）
     if (view.offsetParent === null) list.ownerDocument.querySelector<HTMLElement>('[data-option="layersToggle"]')?.click();
   }

@@ -16,7 +16,8 @@
 //   跳ばずに縁から落ちる間は効かない。段差の下側がないので頭の補正はない。層 OFF の時は何もしない（押し戻しの前に 1 回見るだけ）。
 // 空中では攻撃・防御の入力を捨てる（filter）。攻撃の押しは層 jumpSlam ON の時だけ、捨てる前に控えて急降下に使う。
 import * as THREE from 'three';
-import { JUMP as J, JUMP_CORNER, JUMP_FALL, JUMP_HANG, JUMP_SLAM, JUMP_STEP, LOOP, MOBILE_PANEL, PLAYER } from '../tuning';
+import { JUMP as J, JUMP_CORNER, JUMP_FALL, JUMP_HANG, JUMP_SLAM, JUMP_STEP, LOOP, PLAYER } from '../tuning';
+import { mobileQuery } from '../engine/uiKind';
 import { layers } from '../engine/layers';
 import { events } from '../engine/events';
 import type { InputState } from '../engine/input';
@@ -320,7 +321,7 @@ export function createJumpButton(parent: HTMLElement): HTMLButtonElement {
     position: 'absolute', width: b.size, height: b.size, borderRadius: b.radius, font: b.font, color: b.color, background: b.bg, border: b.border,
     touchAction: 'none', userSelect: 'none', webkitUserSelect: 'none', padding: '0', whiteSpace: 'pre', zIndex: b.zIndex,
   });
-  const mq = window.matchMedia(`(max-width: ${MOBILE_PANEL.maxWidth}px)`);
+  const mq = mobileQuery();
   const paint = (): void => {
     Object.assign(el.style, mq.matches ? { left: '', right: b.right, bottom: b.bottom } : { left: b.desktop.left, right: '', bottom: b.desktop.bottom });
     el.textContent = mq.matches ? b.label : b.desktop.label;

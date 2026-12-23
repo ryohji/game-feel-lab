@@ -5,7 +5,8 @@
 // - 防御中（判定待ち含む）の攻撃入力: attackBuffer 秒だけ保持し、防御が明けた時に残っていれば出す。
 // 被弾の操作不能（playerHurt.stunned）中は hurt。防御を打ち切り、保留・バッファを捨てる。パリィ・回避の無敵は PBI-42〜45 でこの状態に乗せる。
 // 層 OFF では入力をそのまま通す（41a のみと同じ）。状態（idle/attack/hurt）だけは smoke 用に出す。
-import { DEFENSE as D, LOOP, MOBILE_PANEL, PLAYER } from '../tuning';
+import { DEFENSE as D, LOOP, PLAYER } from '../tuning';
+import { mobileQuery } from '../engine/uiKind';
 import { layers } from '../engine/layers';
 import type { InputState } from '../engine/input';
 import type { Combat } from './combat';
@@ -257,7 +258,7 @@ export function createDefenseButton(parent: HTMLElement): { el: HTMLButtonElemen
   });
   parent.appendChild(hint);
   // PC 幅は左下へ（右上の層列と重ならない。PBI-50 / QA-18a）。スマホ幅は右下（親指の位置）
-  const mq = window.matchMedia(`(max-width: ${MOBILE_PANEL.maxWidth}px)`);
+  const mq = mobileQuery();
   const k = b.desktop;
   const paintLayout = (): void => {
     const mobile = mq.matches;

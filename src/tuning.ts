@@ -3192,15 +3192,17 @@ export const COMPARE = {
   editLayerBorderB: '1px solid #c084fc',
   /** B を編集中は、A にしか効かない部品・敵 AI などのボタンを押せなくして薄くする */
   editDisabledOpacity: '0.4',
-  /** B の iframe と、比較中の A のパネルの重なり順（パネルが上） */
+  /** B の iframe と、比較中の A のパネルの重なり順（パネルが上。分割のラベル sideLabelStyle.zIndex よりも上） */
   frameZ: '1',
-  panelZ: '2',
+  panelZ: '3',
   /** PBI-09b2: 表示の切替の順（A → B → 分割 → A）。分割の表示名 */
   viewOrder: ['a', 'b', 'split'] as const,
   splitName: 'A|B',
   /** 分割の向き: 幅 ÷ 高さがこれ以上なら左右（A 左・B 右）、未満なら上下（A 上・B 下）。各側は画面の半分（splitFrac） */
   splitSideBySideMinAspect: 1,
   splitFrac: 0.5,
+  /** PBI-09b4: 分割に入った時に層パネルの列を開いておくか（false = 「層 ▼」に畳む。PC 幅でも分割中は開閉ボタンを出し、開くと画面全幅の上に重ねる） */
+  splitLayersDefaultOpen: false,
   /** 分割の各側のラベル（構成名）。side = A/B、name = 構成名 */
   sideLabel: (side: string, name: string) => `${side}: ${name}`,
   /** 構成名（ON の層の数で表す） */

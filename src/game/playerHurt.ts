@@ -2,7 +2,8 @@
 // のけぞり（敵から離れる向きへ押し出し + 体を傾ける）・点滅（無敵の間）・短い操作不能・HP 表示（体力処理なし）。
 // 層 OFF では何もしない（S016: 発光だけ）。押し出し・タイマーはシミュレーション step（updateSim）、点滅・傾きは描画（updateFx）。
 import * as THREE from 'three';
-import { MOBILE_PANEL, PLAYER_HURT as H } from '../tuning';
+import { PLAYER_HURT as H } from '../tuning';
+import { mobileQuery } from '../engine/uiKind';
 import { layers } from '../engine/layers';
 import type { Player } from './player';
 
@@ -37,7 +38,7 @@ export class PlayerHurt {
       font: H.hpFont, color: H.hpColor, pointerEvents: 'none', display: 'none',
     });
     // PC 幅は左下へ（上端の層列の見出しボタンと重ならない。PBI-67）。スマホ幅は上端の中央
-    const mq = window.matchMedia(`(max-width: ${MOBILE_PANEL.maxWidth}px)`);
+    const mq = mobileQuery();
     const place = (): void => {
       Object.assign(this.hpEl.style, mq.matches
         ? { top: H.hpTop, bottom: '', left: '50%', transform: 'translateX(-50%)' }
