@@ -2,20 +2,21 @@
 // 1 か所で集める: window の捕捉フェーズで生の入力イベントを受け（読むだけ。preventDefault/stopPropagation はしない = 録画の有無で挙動は同じ）、
 // main の update が tick を進めるたびに capture() で 1 tick 分を切り出す。パッドのボタンは PadInput がキーボードのキーとして window に出すので
 // キーの列に入り、左スティック/十字キーの移動は Input.padMove() を frame.p に写す。
-// PBI-09a2（決定的な再生）は frames を tick ごとに取り出し、e を同じ順で dispatch し直し、p を Input.setPadMove へ入れる想定。
+// PBI-09a2（決定的な再生）: inputReplay.ts が frames を tick ごとに取り出し、e を同じ順で dispatch し直し、p を Input.setPadMove へ入れる。
 import { INPUT_TAPE as R } from '../tuning';
 import type { Input } from './input';
 
 /**
  * 1 件の入力イベント（短い配列。JSON にそのまま載る）
  * - ['kd' | 'ku', code, flags]           keydown / keyup。flags = KEY_FLAGS のビット和
- * - ['pd', id, kind, button, x, y, target] pointerdown。kind = pointerType の頭文字（m/t/p）、target = targetOf() の記述
+ * - ['pd', id, kind, button, x, y, target, pick?] pointerdown。kind = pointerType の頭文字（m/t/p）、target = targetOf() の記述、
+ *   pick = キャンバスを押した時に敵タップの判定が選んだ敵 id（null = なし。PBI-09a2: 再生でカメラの揺れに左右されず同じ敵を狙う）
  * - ['pm' | 'pu' | 'pc', id, x, y]        押している間の pointermove / pointerup / pointercancel
  * - ['b']                                 window の blur（押しっぱなしの解除）
  */
 export type TapeEvent =
   | ['kd' | 'ku', string, number]
-  | ['pd', number, string, number, number, number, string]
+  | ['pd', number, string, number, number, number, string, (string | null)?]
   | ['pm' | 'pu' | 'pc', number, number, number]
   | ['b'];
 
@@ -49,7 +50,8 @@ export class InputTape {
   /**
    * canvas: 攻撃・スティックのタッチを受ける要素（target 記述 'c'）。ignore: パネル内など録らない要素なら true
    */
-  constructor(private input: Input, private canvas: HTMLElement, private ignore: (t: EventTarget | null) => boolean) {
+  constructor(private input: Input, private canvas: HTMLElement, private ignore: (t: EventTarget | null) => boolean,
+    private pick: ((x: number, y: number) => string | null) | null = null) {
     const o = { capture: true, passive: true };
     window.addEventListener('keydown', (e) => this.key('kd', e), o);
     window.addEventListener('keyup', (e) => this.key('ku', e), o);
@@ -102,7 +104,10 @@ export class InputTape {
   private onDown = (e: PointerEvent): void => {
     if (!this.recording || editable(e.target) || this.ignore(e.target)) return;
     this.down.add(e.pointerId);
-    this.pending.push(['pd', e.pointerId, e.pointerType.charAt(0), e.button, e.clientX, e.clientY, this.targetOf(e.target)]);
+    const target = this.targetOf(e.target);
+    this.pending.push(target === R.canvasTarget && this.pick
+      ? ['pd', e.pointerId, e.pointerType.charAt(0), e.button, e.clientX, e.clientY, target, this.pick(e.clientX, e.clientY)]
+      : ['pd', e.pointerId, e.pointerType.charAt(0), e.button, e.clientX, e.clientY, target]);
   };
 
   private ptr(kind: 'pm' | 'pu' | 'pc', e: PointerEvent): void {

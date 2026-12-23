@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { DAMAGE_NUMBERS as D } from '../tuning';
 import { layers } from '../engine/layers';
 import { onHit, onSwing } from '../engine/events';
+import { seededRandom } from '../engine/rng';
 
 interface Popup {
   el: HTMLDivElement;
@@ -45,14 +46,7 @@ export class DamageNumbers {
 
   /** PBI-61: 乱数を seed から始まる決まった列（mulberry32）にする。固定クロックの smoke で数字を回ごとに一致させる */
   seed(seed: number): void {
-    let a = seed >>> 0;
-    this.rand = () => {
-      a = (a + 0x6d2b79f5) >>> 0;
-      let t = a;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
+    this.rand = seededRandom(seed);
   }
 
   /** 表示中の数 */

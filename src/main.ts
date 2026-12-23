@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMY_AI, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
+import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMY_AI, INPUT_TAPE, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
 import { PadInput } from './engine/gamepad';
 import { InputTape } from './engine/inputTape';
+import { InputReplay } from './engine/inputReplay';
 import { createRecordPanel } from './game/recordPanel';
 import { PadRumble } from './game/padRumble';
 import { PadPanelNav } from './game/padPanelNav';
@@ -128,7 +129,9 @@ const hud = createHud(app);
 
 // --- 敵タップで攻撃（PBI-39b。層 tapAttack）: 敵をタップ/クリックするとその敵へ向き直って振る。狙った敵は combat.targetEnemy ---
 const tapAttack = new TapAttack(scene, camera, renderer.domElement, enemies);
-input.setPicker((x, y) => tapAttack.pick(x, y)?.id ?? null);
+/** PBI-09a2: 再生中だけ、録画の pointerdown が選んだ敵に差し替える（undefined = いつもどおり判定） */
+let pickOverride: string | null | undefined;
+input.setPicker((x, y) => (pickOverride !== undefined ? pickOverride : tapAttack.pick(x, y)?.id ?? null));
 const enemyById = (id: string | null) => (id === null ? null : enemies.find((e) => e.id === id) ?? null);
 Object.assign(window, { __tapAttack: tapAttack, __combat: combat });
 
@@ -434,10 +437,19 @@ pad.panel = new PadPanelNav(layerPanelBox);
 Object.assign(window, { __padNav: pad.panel }); // smoke: 偽パッドで不感帯を変えて確かめる
 // 層 padRumble（PBI-68b1）: ヒット・ヒットストップの始まり・叩きつけの着地でパッドを震わせる（読むだけ。未接続・非対応なら呼ばない）
 // PBI-09a1 比較モード（入力の録画）: 入力を tick ごとのスナップショットにまとめる（パネル内の操作は録らない）。録画ボタンは層列、書き出し/読み込みは調整値シート
-const tape = new InputTape(input, renderer.domElement, (t) => t instanceof Node && layerPanelBox.contains(t));
-createRecordPanel(tape, layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!, layerPanelBox.querySelector<HTMLElement>('[data-tuning="body"]')!,
+const inPanel = (t: EventTarget | null) => t instanceof Node && layerPanelBox.contains(t);
+const tape = new InputTape(input, renderer.domElement, inPanel, (x, y) => tapAttack.pick(x, y)?.id ?? null);
+// PBI-09a2 比較モード（決定的な再生）: 録画開始と再生は読み込み直して同じ初期状態から。再生中はライブ入力を止め、tick ごとに録画の入力を流す
+const replay = new InputReplay(input, renderer.domElement, inPanel, (id) => { pickOverride = id; });
+const recordPanel = createRecordPanel(tape, replay, layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!, layerPanelBox.querySelector<HTMLElement>('[data-tuning="body"]')!,
   () => tick, () => (window as unknown as { __urlState: { query: () => string } }).__urlState.query());
-Object.assign(window, { __tape: tape });
+// 録画・再生の読み込み直しでは見た目のばらつき（ダメージ数字・火花）も同じ種から
+if (recordPanel.mode) { damageNumbers.seed(INPUT_TAPE.seed); sparks.seed(INPUT_TAPE.seed); }
+/** 録画中・再生中の tick ごとの状態（その tick の入力を流す直前 = 前の tick の結果）。smoke が録画と再生の一致を見る */
+const replayTrace: number[][] = [];
+const traceState = (): number[] => [tick, player.position.x, player.position.y, player.position.z, combat.hits, hurt.hp,
+  ...enemies.flatMap((e) => [e.root.position.x, e.root.position.z])];
+Object.assign(window, { __tape: tape, __replay: replay, __replayTrace: replayTrace });
 const rumble = new PadRumble(() => pad.current(), () => hitStop.remainingSteps);
 const slamLand = jump.onSlamLand;
 jump.onSlamLand = () => { slamLand(); rumble.request('land'); };
@@ -445,7 +457,7 @@ Object.assign(window, { __padRumble: rumble });
 
 const loop = startLoop({
   update: (dt) => {
-    pad.update();
+    if (!replay.playing) pad.update(); // 再生中はライブのパッドを読まない（移動は録画の p を入れる）
     rumble.update();
     // ヒットストップ中: 'all' はシミュレーション全体を止める（入力も溜めたまま次の step へ）。
     // 'keepMove' はプレイヤー移動だけ進め、攻撃（斬撃）と敵は止める。攻撃入力は停止明けまで保留する。
@@ -456,7 +468,10 @@ const loop = startLoop({
     if (debug.pauseAtTick >= 0 && tick >= debug.pauseAtTick) { debug.simPaused = true; debug.freezeFx = true; return; }
     tick++;
     debug.tick = tick;
+    if (tape.recording || (replay.playing && replay.index < replay.length)) replayTrace.push(traceState());
     tape.capture(); // PBI-09a1: この tick までに届いた入力を 1 tick 分として切り出す（録画中だけ積む）
+    replay.step(); // PBI-09a2: 再生中ならこの tick の入力を流す（録画の capture と同じ位置）
+    if (replay.playing && replay.index % INPUT_TAPE.playPaintEvery === 0) recordPanel.paint();
     if (hitStop.consume()) {
       // ヒットストップ中はコンボ猶予（ゲーム時間）を進めない
       debug.stoppedSteps++;

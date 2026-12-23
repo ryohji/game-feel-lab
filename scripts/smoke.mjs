@@ -7686,8 +7686,9 @@ try {
       await p.evaluate(() => new Promise((res) => window.__smokeRaf(res)));
       if (!(await p.locator('button[data-option="record"]').isVisible())) await p.click('button[data-option="layersToggle"]');
       const view = await p.evaluate(() => { const b = document.querySelector('button[data-option="record"]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === b; });
-      await p.click('button[data-option="record"]');
-      const started = await p.evaluate(() => window.__tape.recording);
+      // PBI-09a2: 録画開始は読み込み直して tick 0 から録る
+      await Promise.all([p.waitForEvent('load'), p.click('button[data-option="record"]')]);
+      const started = await p.evaluate(() => window.__tape.recording && window.__gfl.tick === 0);
       if (!view || !started) errors.push(`PBI-09a1 ${w}x${h} 録画ボタンが押せない ${JSON.stringify({ view, started })}`);
       if (w !== 960) { out.push(`${w}x${h} ボタン ${view && started ? 'ok' : 'NG'}`); await p.close(); continue; }
       const r = await p.evaluate(async () => {
@@ -7724,6 +7725,78 @@ try {
       await p.close();
     }
     console.log(`smoke: PBI-09a1 録画 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
+  // PBI-09a2 比較モード（決定的な再生）: 剣・ハンマー・ジャンプ叩きつけの 3 場面で、録画（読み込み直して tick 0 から）→ 再生 3 回（読み込み直して同じ初期状態から）。
+  // 毎 tick の状態（tick・プレイヤー位置・hits・プレイヤー HP・敵の位置）が録画中と 3 回とも一致するか。層を 1 つ変えて再生すると入力（録画）は同じで状態だけ変わるか。
+  // 390x844 は再生ボタンが押せるか（押すと再生が始まるか）だけ
+  T(async () => {
+    const t0 = Date.now();
+    const out = [];
+    const N = 150;
+    const scenes = [
+      { name: '剣', q: 'weapon=sword&enemyAI=1&playerHurt=1&hitFeedback=1&hitReaction=1', flip: 'hitReaction',
+        keys: [[5, 1, 'KeyW'], [20, 0, 'KeyW'], [30, 1, 'Space'], [33, 0, 'Space'], [50, 1, 'Space'], [53, 0, 'Space'], [70, 1, 'KeyD'], [72, 1, 'Space'], [75, 0, 'Space'], [95, 0, 'KeyD'], [100, 1, 'Space'], [103, 0, 'Space'], [125, 1, 'Space'], [128, 0, 'Space']] },
+      { name: 'ハンマー', q: 'weapon=hammer&enemyAI=0&hitFeedback=1&hitReaction=1&hammerShockwave=1', flip: 'hammerShockwave',
+        keys: [[5, 1, 'KeyD'], [5, 1, 'KeyW'], [8, 0, 'KeyD'], [8, 0, 'KeyW'], [20, 1, 'Space'], [24, 0, 'Space'], [110, 1, 'KeyA'], [130, 0, 'KeyA']] },
+      { name: '叩きつけ', q: 'weapon=sword&enemyAI=1&playerHurt=1&hitReaction=1&jump=1&jumpSlam=1&jumpSlamStop=1&jumpSlamSink=1', flip: 'jumpSlamStop',
+        keys: [[5, 1, 'KeyW'], [20, 0, 'KeyW'], [25, 1, 'KeyF'], [35, 0, 'KeyF'], [40, 1, 'Space'], [43, 0, 'Space'], [90, 1, 'KeyF'], [100, 0, 'KeyF'], [104, 1, 'Space'], [107, 0, 'Space']] },
+    ];
+    const reload = (p, fn, arg) => Promise.all([p.waitForEvent('load'), p.evaluate(fn, arg)]);
+    const playOut = (p) => p.evaluate(async () => {
+      for (let i = 0; window.__replay.playing && i < 1000; i++) await new Promise((res) => window.__smokeRaf(res));
+      return { playing: window.__replay.playing, trace: JSON.stringify(window.__replayTrace), rec: JSON.stringify(window.__tape.last.frames), weapon: window.__gfl.weapon };
+    });
+    const replayView = (p) => p.evaluate(() => { const b = document.querySelector('button[data-option="replay"]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === b; });
+    for (const [w, h] of [[960, 540], [390, 844]]) {
+      const p = await lightDraw(await browser.newPage({ viewport: { width: w, height: h } }));
+      p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(replay ${w}): ${m.text()}`); });
+      p.on('pageerror', (e) => errors.push(`pageerror(replay ${w}): ${e.message}`));
+      for (const sc of w === 960 ? scenes : scenes.slice(0, 1)) {
+        await p.goto(`${pathToFileURL(html).href}?${sc.q}&fixedClock=1&smokeHold=1`);
+        await reload(p, () => document.querySelector('button[data-option="record"]').click());
+        const rec = await p.evaluate(async ({ keys, N }) => {
+          const g = window.__gfl;
+          for (let i = 0; g.tick < N && i < N * 4; i++) {
+            const t = g.tick;
+            keys.filter((k) => k[0] === t).forEach(([, on, code]) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code })));
+            await new Promise((res) => window.__smokeRaf(res));
+          }
+          document.querySelector('button[data-option="record"]').click();
+          return { trace: JSON.stringify(window.__replayTrace), rec: JSON.stringify(window.__tape.last.frames), hits: g.hits, ticks: g.tick };
+        }, { keys: sc.keys, N });
+        if (w !== 960) {
+          // 再生ボタンが画面内で押せる（要素の中心が自分）→ 押すと読み込み直して再生が始まる
+          const view = await replayView(p);
+          await Promise.all([p.waitForEvent('load'), p.click('button[data-option="replay"]')]);
+          const r = await playOut(p);
+          const ok = view && r.trace === rec.trace;
+          if (!ok) errors.push(`PBI-09a2 ${w}x${h} 再生ボタンが押せない/再生が一致しない ${JSON.stringify({ view, same: r.trace === rec.trace })}`);
+          out.push(`${w}x${h} 再生ボタン ${ok ? 'ok' : 'NG'}`);
+          continue;
+        }
+        const plays = [];
+        for (let k = 0; k < 3; k++) {
+          if (k === 0 && sc === scenes[0]) {
+            // 960x540 でも再生ボタンが画面内で押せる（1 回目はマウスで押す）
+            const view = await replayView(p);
+            if (!view) errors.push(`PBI-09a2 ${w}x${h} 再生ボタンが押せない`);
+            out.push(`${w}x${h} 再生ボタン ${view ? 'ok' : 'NG'}`);
+            await Promise.all([p.waitForEvent('load'), p.click('button[data-option="replay"]')]);
+          } else await reload(p, () => document.querySelector('button[data-option="replay"]').click());
+          plays.push(await playOut(p));
+        }
+        await reload(p, (id) => { window.__layers.toggle(id); document.querySelector('button[data-option="replay"]').click(); }, sc.flip);
+        const flip = await playOut(p);
+        const same = plays.filter((r) => !r.playing && r.trace === rec.trace && r.rec === rec.rec).length;
+        const firstDiff = JSON.parse(flip.trace).find((row, i) => JSON.stringify(row) !== JSON.stringify(JSON.parse(rec.trace)[i]))?.[0] ?? '-';
+        const n = JSON.parse(rec.trace).length;
+        if (same !== 3 || n !== N || rec.hits === 0) errors.push(`PBI-09a2 ${sc.name} 再生 3 回が録画と毎 tick 一致しない ${JSON.stringify({ same, n, hits: rec.hits })}`);
+        if (flip.rec !== rec.rec || flip.trace === rec.trace) errors.push(`PBI-09a2 ${sc.name} 層 ${sc.flip} を変えた再生で 入力同じ=${flip.rec === rec.rec} 結果が変わる=${flip.trace !== rec.trace}`);
+        out.push(`${sc.name} ${n} tick hits ${rec.hits} 再生一致 ${same}/3 ${sc.flip} 反転: 入力同じ ${flip.rec === rec.rec} 結果の差 tick ${firstDiff}〜`);
+      }
+      await p.close();
+    }
+    console.log(`smoke: PBI-09a2 再生 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   await runTasks();
 } finally {

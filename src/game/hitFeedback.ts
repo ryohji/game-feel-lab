@@ -5,6 +5,7 @@ import { CHARGE_FEEL, HIT_SPARK, HIT_STOP, type HitStopMode } from '../tuning';
 import { powerScale } from './chargeFeel';
 import { onHit, onSwing } from '../engine/events';
 import { hitFeedbackParts } from './hitFeedbackParts';
+import { seededRandom } from '../engine/rng';
 
 /** ヒットストップ: シミュレーション step を止める残り数を管理する */
 export class HitStop {
@@ -82,6 +83,8 @@ export class HitSparks {
 
   /** 放った破片の累計（smoke 用） */
   emitted = 0;
+  /** ばらつき用の乱数（既定 Math.random。seed() で決まった列に。PBI-09a2 の録画・再生） */
+  private rand: () => number = Math.random;
 
   /** subscribeHits: 層1 のヒットに反応する（false = emit を呼ぶ側が決める。受けの火花 PBI-51 用） */
   constructor(scene: THREE.Scene, subscribeHits = true) {
@@ -98,9 +101,12 @@ export class HitSparks {
     hitFeedbackParts.onOff('sparks', () => this.clear());
   }
 
+  /** 乱数を seed から始まる決まった列にする */
+  seed(seed: number): void { this.rand = seededRandom(seed); }
+
   /** p から count 個の破片を放射状に出す（色 color） */
   emit(p: { x: number; y: number; z: number }, count: number = HIT_SPARK.count, color: number = HIT_SPARK.color): void {
-    const base = Math.random() * Math.PI * 2;
+    const base = this.rand() * Math.PI * 2;
     const n = Math.min(Math.max(0, Math.round(count)), this.pool.length);
     this.emitted += n;
     for (let i = 0; i < n; i++) {
@@ -109,9 +115,9 @@ export class HitSparks {
       if (s.life <= 0) this.active++;
       const ang = base + (i / n) * Math.PI * 2;
       (s.mesh.material as THREE.MeshBasicMaterial).color.setHex(color);
-      const speed = HIT_SPARK.speedMin + Math.random() * (HIT_SPARK.speedMax - HIT_SPARK.speedMin);
-      s.vel.set(Math.cos(ang) * speed, (Math.random() * 2 - 1) * HIT_SPARK.upSpread, -Math.sin(ang) * speed);
-      s.maxLife = s.life = HIT_SPARK.lifeMin + Math.random() * (HIT_SPARK.lifeMax - HIT_SPARK.lifeMin);
+      const speed = HIT_SPARK.speedMin + this.rand() * (HIT_SPARK.speedMax - HIT_SPARK.speedMin);
+      s.vel.set(Math.cos(ang) * speed, (this.rand() * 2 - 1) * HIT_SPARK.upSpread, -Math.sin(ang) * speed);
+      s.maxLife = s.life = HIT_SPARK.lifeMin + this.rand() * (HIT_SPARK.lifeMax - HIT_SPARK.lifeMin);
       tmpDir.copy(s.vel).normalize();
       s.mesh.position.set(p.x, p.y + HIT_SPARK.offsetY, p.z).addScaledVector(tmpDir, HIT_SPARK.spawnRadius);
       s.mesh.quaternion.setFromUnitVectors(Z_AXIS, tmpDir);

@@ -3113,6 +3113,20 @@ export const INPUT_TAPE = {
     exported: (n: number) => `${n} tick を書き出しました（URL にも付けました）`,
     bad: '読み込めません（形式が違います）',
   },
+  /** PBI-09a2: 録画開始・再生の時に付ける URL のキー（読み込み直して同じ初期状態から始める。読み込み後に URL から消す） */
+  modeUrlKey: 'tape',
+  /** modeUrlKey の値: 録画を始める / 再生する */
+  modes: { record: 'rec', play: 'play' },
+  /** 読み込み直しても残す URL のキー（層・武器・調整値は再生時の現在値で付け直す。smoke の固定クロックなどはそのまま） */
+  keepUrlKeys: [LOOP.fixedClockUrlKey, LOOP.smokeHoldUrlKey],
+  /** 再生ボタンの表示（n = 録画の tick 数、i = 流した tick 数） */
+  playLabels: { idle: '▶ 再生', none: '▶ 再生（録画なし）', playing: (i: number, n: number) => `■ 再生中 ${i}/${n}` },
+  /** 再生中のボタン表示を書き直す間隔（tick） */
+  playPaintEvery: 15,
+  /** 録画開始・再生のための読み込み直しで、ダメージ数字・火花のばらつきを始める乱数の種（回ごとに同じ列にする） */
+  seed: 9001,
+  /** pointerdown の pointerType の頭文字 → 型（再生で PointerEvent を作り直す） */
+  pointerTypes: { m: 'mouse', t: 'touch', p: 'pen' } as Record<string, string>,
 };
 
 /** スマホ幅のパネル配置（PBI-03b3）。この幅以下で調整値をボトムシートにし、層ボタン列を折りたためるようにする */
