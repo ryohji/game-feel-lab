@@ -3092,6 +3092,9 @@ export const TUNING_PANEL = {
  * 比較モード: 入力の録画（PBI-09a1）。層パネルの「録画/停止」で開始・終了し、調整値シートの欄に書き出し/読み込みする。
  * 録画はメモリ（最後の 1 本）と、書き出した文字列（URL の urlKey= / テキスト欄）に残る
  */
+/** PBI-09b1 比較モード: B の層構成を載せる URL のキー（INPUT_TAPE の読み込み直しでも残す） */
+const COMPARE_URL_KEY = 'cmp';
+
 export const INPUT_TAPE = {
   /** 書き出し形式の版（違う版の文字列は読まない） */
   formatVersion: 1,
@@ -3118,7 +3121,7 @@ export const INPUT_TAPE = {
   /** modeUrlKey の値: 録画を始める / 再生する */
   modes: { record: 'rec', play: 'play' },
   /** 読み込み直しても残す URL のキー（層・武器・調整値は再生時の現在値で付け直す。smoke の固定クロックなどはそのまま） */
-  keepUrlKeys: [LOOP.fixedClockUrlKey, LOOP.smokeHoldUrlKey],
+  keepUrlKeys: [LOOP.fixedClockUrlKey, LOOP.smokeHoldUrlKey, COMPARE_URL_KEY],
   /** 再生ボタンの表示（n = 録画の tick 数、i = 流した tick 数） */
   playLabels: { idle: '▶ 再生', none: '▶ 再生（録画なし）', playing: (i: number, n: number) => `■ 再生中 ${i}/${n}` },
   /** 再生中のボタン表示を書き直す間隔（tick） */
@@ -3127,6 +3130,31 @@ export const INPUT_TAPE = {
   seed: 9001,
   /** pointerdown の pointerType の頭文字 → 型（再生で PointerEvent を作り直す） */
   pointerTypes: { m: 'mouse', t: 'touch', p: 'pen' } as Record<string, string>,
+  /** keydown/keyup の修飾キーのビット（録画の flags。録画 inputTape と再生 inputReplay が共用する唯一の定義。PBI-09b1） */
+  keyFlags: { shift: 1, repeat: 2, ctrl: 4, meta: 8, alt: 16 },
+};
+
+/**
+ * PBI-09b1 比較モード（2 構成の同時シミュレーション）: 同じ入力・同じ初期状態から層構成 A（このページ）と B（隠した iframe）を毎 tick 並走させる。
+ * 表示は A。キー/ボタンで B の表示に切り替える。B の構成は URL の urlKey（ON の層 id を listSep 区切り。空 = 全層 OFF）
+ */
+export const COMPARE = {
+  urlKey: COMPARE_URL_KEY,
+  /** B 側（iframe）の印に付ける URL のキーと値 */
+  roleUrlKey: 'cmpRole',
+  roleB: 'b',
+  /** urlKey の層 id の区切り */
+  listSep: ',',
+  /** 比較を始める時の B の構成（空 = 全層 OFF。09b3 で選べるようにする） */
+  defaultB: '',
+  /** A/B の表示を切り替えるキー */
+  viewKeys: ['KeyB'],
+  /** 層パネルのボタン（比較 ON/OFF・表示の切替） */
+  labels: { off: '比較 OFF', on: '比較 ON', view: (v: string) => `表示: ${v}（B キー）` },
+  viewNames: { a: 'A', b: 'B' },
+  /** B の iframe と、比較中の A のパネルの重なり順（パネルが上） */
+  frameZ: '1',
+  panelZ: '2',
 };
 
 /** スマホ幅のパネル配置（PBI-03b3）。この幅以下で調整値をボトムシートにし、層ボタン列を折りたためるようにする */

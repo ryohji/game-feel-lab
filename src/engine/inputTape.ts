@@ -8,7 +8,7 @@ import type { Input } from './input';
 
 /**
  * 1 件の入力イベント（短い配列。JSON にそのまま載る）
- * - ['kd' | 'ku', code, flags]           keydown / keyup。flags = KEY_FLAGS のビット和
+ * - ['kd' | 'ku', code, flags]           keydown / keyup。flags = INPUT_TAPE.keyFlags のビット和
  * - ['pd', id, kind, button, x, y, target, pick?] pointerdown。kind = pointerType の頭文字（m/t/p）、target = targetOf() の記述、
  *   pick = キャンバスを押した時に敵タップの判定が選んだ敵 id（null = なし。PBI-09a2: 再生でカメラの揺れに左右されず同じ敵を狙う）
  * - ['pm' | 'pu' | 'pc', id, x, y]        押している間の pointermove / pointerup / pointercancel
@@ -26,11 +26,16 @@ export interface InputFrame { e: TapeEvent[]; p: [number, number] }
 /** 録画 1 本。frames[i] = 録画開始から i 番目の tick。q = 開始時の URL クエリ（層・武器・調整値。再生の初期状態用）、startTick = 開始時の tick */
 export interface Recording { v: number; startTick: number; q: string; frames: InputFrame[] }
 
-/** keydown/keyup の修飾キーのビット */
-const KEY_FLAGS = { shift: 1, repeat: 2, ctrl: 4, meta: 8, alt: 16 } as const;
+/** keydown/keyup の修飾キー → flags（ビットの定義は INPUT_TAPE.keyFlags の 1 か所） */
 const keyFlags = (e: KeyboardEvent): number =>
-  (e.shiftKey ? KEY_FLAGS.shift : 0) | (e.repeat ? KEY_FLAGS.repeat : 0) | (e.ctrlKey ? KEY_FLAGS.ctrl : 0)
-  | (e.metaKey ? KEY_FLAGS.meta : 0) | (e.altKey ? KEY_FLAGS.alt : 0);
+  (e.shiftKey ? R.keyFlags.shift : 0) | (e.repeat ? R.keyFlags.repeat : 0) | (e.ctrlKey ? R.keyFlags.ctrl : 0)
+  | (e.metaKey ? R.keyFlags.meta : 0) | (e.altKey ? R.keyFlags.alt : 0);
+
+/** flags → KeyboardEvent の修飾キー（再生で作り直す。keyFlags の逆） */
+export const keyFlagsInit = (fl: number): Pick<KeyboardEventInit, 'shiftKey' | 'repeat' | 'ctrlKey' | 'metaKey' | 'altKey'> => ({
+  shiftKey: (fl & R.keyFlags.shift) !== 0, repeat: (fl & R.keyFlags.repeat) !== 0, ctrlKey: (fl & R.keyFlags.ctrl) !== 0,
+  metaKey: (fl & R.keyFlags.meta) !== 0, altKey: (fl & R.keyFlags.alt) !== 0,
+});
 
 /** 文字入力の欄（録画の書き出し欄など）へのキーはゲームの入力ではない */
 const editable = (t: EventTarget | null): boolean =>
@@ -44,6 +49,8 @@ export class InputTape {
   private startQuery = '';
   /** 録画中か */
   recording = false;
+  /** PBI-09b1: 録画していなくても入力を集める（比較モードで B に毎 tick 渡す。frames には積まない） */
+  feeding = false;
   /** 最後に止めた（または読み込んだ）録画。メモリ上の保存先 */
   last: Recording | null = null;
 
@@ -55,12 +62,14 @@ export class InputTape {
     const o = { capture: true, passive: true };
     window.addEventListener('keydown', (e) => this.key('kd', e), o);
     window.addEventListener('keyup', (e) => this.key('ku', e), o);
-    window.addEventListener('blur', (e) => { if (this.recording && e.target === window) this.pending.push(['b']); }, o);
+    window.addEventListener('blur', (e) => { if (this.collecting && e.target === window) this.pending.push(['b']); }, o);
     window.addEventListener('pointerdown', this.onDown, o);
     window.addEventListener('pointermove', (e) => this.ptr('pm', e), o);
     window.addEventListener('pointerup', (e) => this.ptr('pu', e), o);
     window.addEventListener('pointercancel', (e) => this.ptr('pc', e), o);
   }
+
+  private get collecting(): boolean { return this.recording || this.feeding; }
 
   /** 録画中の tick 数 */
   get length(): number { return this.frames.length; }
@@ -87,7 +96,7 @@ export class InputTape {
 
   /**
    * 1 tick 分の入力を切り出す（tick を進める update で 1 回だけ呼ぶ）。録画中なら frames に積む。
-   * 録画していない時の e は空（イベントは溜めない）
+   * 録画も feeding もしていない時の e は空（イベントは溜めない）
    */
   capture(): InputFrame {
     const f: InputFrame = { e: this.pending, p: this.input.padMove() };
@@ -97,12 +106,12 @@ export class InputTape {
   }
 
   private key(kind: 'kd' | 'ku', e: KeyboardEvent): void {
-    if (!this.recording || editable(e.target) || this.ignore(e.target)) return;
+    if (!this.collecting || editable(e.target) || this.ignore(e.target)) return;
     this.pending.push([kind, e.code, keyFlags(e)]);
   }
 
   private onDown = (e: PointerEvent): void => {
-    if (!this.recording || editable(e.target) || this.ignore(e.target)) return;
+    if (!this.collecting || editable(e.target) || this.ignore(e.target)) return;
     this.down.add(e.pointerId);
     const target = this.targetOf(e.target);
     this.pending.push(target === R.canvasTarget && this.pick
@@ -111,7 +120,7 @@ export class InputTape {
   };
 
   private ptr(kind: 'pm' | 'pu' | 'pc', e: PointerEvent): void {
-    if (!this.recording || !this.down.has(e.pointerId)) return; // 押していない間の移動（マウスのホバー）は録らない
+    if (!this.collecting || !this.down.has(e.pointerId)) return; // 押していない間の移動（マウスのホバー）は録らない
     if (kind !== 'pm') this.down.delete(e.pointerId);
     this.pending.push([kind, e.pointerId, e.clientX, e.clientY]);
   }

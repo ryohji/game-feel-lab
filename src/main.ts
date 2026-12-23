@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMY_AI, INPUT_TAPE, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
+import { CompareSim, isCompareB, type CompareB } from './engine/compareSim'; // PBI-09b1: 先に評価（main が DOM を足す前の HTML を控える）
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
 import { PadInput } from './engine/gamepad';
-import { InputTape } from './engine/inputTape';
+import { InputTape, type Recording } from './engine/inputTape';
 import { InputReplay } from './engine/inputReplay';
 import { createRecordPanel } from './game/recordPanel';
 import { PadRumble } from './game/padRumble';
@@ -11,10 +12,10 @@ import { PadPanelNav } from './game/padPanelNav';
 import { Player } from './game/player';
 import { spawnEnemies } from './game/enemies';
 import { Combat } from './game/combat';
-import { currentWeapon, cycleWeapon, onWeaponChange } from './weapons';
+import { currentWeapon, cycleWeapon, onWeaponChange, weaponLayerDefault } from './weapons';
 import { createWeaponSwitcher } from './game/weaponSwitcher';
 import { createHud } from './game/hud';
-import { layers } from './engine/layers';
+import { layers, type LayerId } from './engine/layers';
 import { createLayerPanel } from './game/layerPanel';
 import { HitSparks, HitStop } from './game/hitFeedback';
 import { hitFeedbackParts } from './game/hitFeedbackParts';
@@ -64,6 +65,8 @@ import { LaserFx } from './game/laserFx';
 import { onHit } from './engine/events';
 
 const app = document.getElementById('app')!;
+// PBI-09b1: 比較モードの B（iframe）は音を出さない（A と二重に鳴らさない。効果音は描画と同じく見た目側でシミュレーションに影響しない）
+if (isCompareB) Object.assign(window, { AudioContext: undefined, webkitAudioContext: undefined });
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, RENDER.maxPixelRatio));
@@ -438,39 +441,48 @@ Object.assign(window, { __padNav: pad.panel }); // smoke: 偽パッドで不感�
 // 層 padRumble（PBI-68b1）: ヒット・ヒットストップの始まり・叩きつけの着地でパッドを震わせる（読むだけ。未接続・非対応なら呼ばない）
 // PBI-09a1 比較モード（入力の録画）: 入力を tick ごとのスナップショットにまとめる（パネル内の操作は録らない）。録画ボタンは層列、書き出し/読み込みは調整値シート
 const inPanel = (t: EventTarget | null) => t instanceof Node && layerPanelBox.contains(t);
+// PBI-09b1 比較モード: URL に B の構成（COMPARE.urlKey）があれば B の iframe を作り、毎 tick 同じ入力で並走させる（InputTape・InputReplay より先に作る = 表示切替キーを先に受ける）
+const urlQuery = () => (window as unknown as { __urlState: { query: () => string } }).__urlState.query();
+const cmp = new CompareSim(urlQuery(), (id) => weaponLayerDefault(currentWeapon(), id as LayerId));
 const tape = new InputTape(input, renderer.domElement, inPanel, (x, y) => tapAttack.pick(x, y)?.id ?? null);
+tape.feeding = cmp.active;
 // PBI-09a2 比較モード（決定的な再生）: 録画開始と再生は読み込み直して同じ初期状態から。再生中はライブ入力を止め、tick ごとに録画の入力を流す
 const replay = new InputReplay(input, renderer.domElement, inPanel, (id) => { pickOverride = id; });
 const recordPanel = createRecordPanel(tape, replay, layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!, layerPanelBox.querySelector<HTMLElement>('[data-tuning="body"]')!,
-  () => tick, () => (window as unknown as { __urlState: { query: () => string } }).__urlState.query());
-// 録画・再生の読み込み直しでは見た目のばらつき（ダメージ数字・火花）も同じ種から
-if (recordPanel.mode) { damageNumbers.seed(INPUT_TAPE.seed); sparks.seed(INPUT_TAPE.seed); }
+  () => tick, urlQuery);
+cmp.mountButtons(layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!, layerPanelBox, urlQuery);
+// 録画・再生・比較の読み込み直しでは見た目のばらつき（ダメージ数字・火花）も同じ種から
+if (recordPanel.mode || cmp.active || isCompareB) { damageNumbers.seed(INPUT_TAPE.seed); sparks.seed(INPUT_TAPE.seed); }
 /** 録画中・再生中の tick ごとの状態（その tick の入力を流す直前 = 前の tick の結果）。smoke が録画と再生の一致を見る */
 const replayTrace: number[][] = [];
 const traceState = (): number[] => [tick, player.position.x, player.position.y, player.position.z, combat.hits, hurt.hp,
   ...enemies.flatMap((e) => [e.root.position.x, e.root.position.z])];
-Object.assign(window, { __tape: tape, __replay: replay, __replayTrace: replayTrace });
+Object.assign(window, { __tape: tape, __replay: replay, __replayTrace: replayTrace, __cmp: cmp });
+/** PBI-09b1: B 側で毎 tick の状態を記録するか（A が録画中・再生中の tick だけ。A が tick ごとに渡す） */
+let cmpTraceOn = false;
 const rumble = new PadRumble(() => pad.current(), () => hitStop.remainingSteps);
 const slamLand = jump.onSlamLand;
 jump.onSlamLand = () => { slamLand(); rumble.request('land'); };
 Object.assign(window, { __padRumble: rumble });
 
-const loop = startLoop({
-  update: (dt) => {
+const update = (dt: number): void => {
     if (!replay.playing) pad.update(); // 再生中はライブのパッドを読まない（移動は録画の p を入れる）
-    rumble.update();
+    if (!isCompareB) rumble.update(); // B（比較モード）はパッドを震わせない
     // ヒットストップ中: 'all' はシミュレーション全体を止める（入力も溜めたまま次の step へ）。
     // 'keepMove' はプレイヤー移動だけ進め、攻撃（斬撃）と敵は止める。攻撃入力は停止明けまで保留する。
     // smoke 撮影用: pauseSwingTicks > 0 なら振り始めからその tick 数でシミュレーションを止める（描画は続く）。既定 0 = 止めない
     // smoke 用（PBI-50）: stepBudget >= 0 なら残りの数だけ step を進める（1 step ずつ入力を確かめる）。pauseAtTick に達したら止めて描画の時間も止める（同 tick の ON/OFF スクショ）
     if (debug.simPaused) return;
+    if (!cmp.ready) return; // PBI-09b1: 比較中は B の読み込みが終わるまで tick を進めない（A・B とも tick 1 から）
     if (debug.stepBudget >= 0) { if (debug.stepBudget === 0) return; debug.stepBudget--; }
     if (debug.pauseAtTick >= 0 && tick >= debug.pauseAtTick) { debug.simPaused = true; debug.freezeFx = true; return; }
     tick++;
     debug.tick = tick;
-    if (tape.recording || (replay.playing && replay.index < replay.length)) replayTrace.push(traceState());
-    tape.capture(); // PBI-09a1: この tick までに届いた入力を 1 tick 分として切り出す（録画中だけ積む）
-    replay.step(); // PBI-09a2: 再生中ならこの tick の入力を流す（録画の capture と同じ位置）
+    const traceOn = tape.recording || (replay.playing && replay.index < replay.length);
+    if (isCompareB ? cmpTraceOn : traceOn) replayTrace.push(traceState());
+    const captured = tape.capture(); // PBI-09a1: この tick までに届いた入力を 1 tick 分として切り出す（録画中だけ積む）
+    const played = replay.step(); // PBI-09a2: 再生中ならこの tick の入力を流す（録画の capture と同じ位置）
+    if (cmp.active) cmp.step(played ?? captured, traceOn); // PBI-09b1: A がこの tick に受けた入力で B も 1 tick 進める
     if (replay.playing && replay.index % INPUT_TAPE.playPaintEvery === 0) recordPanel.paint();
     if (hitStop.consume()) {
       // ヒットストップ中はコンボ猶予（ゲーム時間）を進めない
@@ -591,8 +603,8 @@ const loop = startLoop({
     debug.pushed = reaction.maxTraveled;
     debug.weaponLength = (player.sword.geometry as THREE.BoxGeometry).parameters.width;
     hud.update(combat.hits);
-  },
-  render: (_alpha, draw) => {
+};
+const render = (_alpha: number, draw: boolean): void => {
     const now = performance.now();
     const realDt = fixedClock ? LOOP.fixedDt : Math.min((now - lastRender) / 1000, LOOP.fixedDt * LOOP.maxStepsPerFrame);
     lastRender = now;
@@ -651,15 +663,34 @@ const loop = startLoop({
     combo.update(realDt, debug.freezeFx);
     debug.combo = combo.visible;
     debug.comboBreaks = combo.breaks;
-    if (draw) renderer.render(scene, camera);
+    if (draw && !cmp.showingB) renderer.render(scene, camera); // 比較中に B を表示している間は A を描かない
     else { scene.updateMatrixWorld(); camera.updateMatrixWorld(); } // 描画を省くフレームでも行列は render と同じく更新する
+    cmp.render(draw); // PBI-09b1: B の見た目（火花・カメラなど）も A の描画フレームごとに進める
     smokeEach.forEach((f) => f());
-  },
+};
+const loop = startLoop({
+  update,
+  render,
   timeScale: () => Math.min(justEvade.timeScale(hitStop.active), parry.timeScale(hitStop.active)),
   fixedClock,
-  hold: smokeHold,
-  draw: () => renderer.render(scene, camera),
+  // PBI-09b1: B（比較モード）は自分のループで時間を進めない（A の tick と描画フレームで進む）
+  hold: smokeHold || isCompareB,
+  draw: isCompareB ? () => {} : () => { if (cmp.showingB) cmp.b?.draw(); else renderer.render(scene, camera); },
 });
+// PBI-09b1: B 側の口。A から渡された入力を録画の再生と同じ道（InputReplay）で流す。層パネルは A のものを上に出すので隠す
+if (isCompareB) {
+  const feed: Recording = { v: INPUT_TAPE.formatVersion, startTick: 0, q: '', frames: [] };
+  replay.start(feed);
+  layerPanelBox.style.display = 'none';
+  const b: CompareB = {
+    step: (frame, trace) => { feed.frames.push(frame); cmpTraceOn = trace; update(LOOP.fixedDt); },
+    render: (draw) => render(0, draw),
+    draw: () => renderer.render(scene, camera),
+    trace: replayTrace,
+    visible: false,
+  };
+  Object.assign(window, { __cmpB: b });
+}
 // PBI-55b: smoke の tick 送り。固定クロック時だけ window.__smokeRaf(fn) を出す。requestAnimationFrame の代わりに呼ぶと、
 // 1 フレーム（描画なし）を同期で進めてから fn を呼ぶ。rAF 1 回 = 1 フレームの順序（ゲーム → fn）は同じで、壁時計を待たない
 if (fixedClock) {

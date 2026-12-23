@@ -5,10 +5,12 @@
 // 再生中のライブ入力（キー・ポインタ・クリック・blur）は window の捕捉フェーズで止める（パネル内の操作 = ignore は通す）。
 import { INPUT_TAPE as R } from '../tuning';
 import type { Input } from './input';
-import type { Recording, TapeEvent } from './inputTape';
+import { keyFlagsInit, type InputFrame, type Recording, type TapeEvent } from './inputTape';
 
 const GATED = ['keydown', 'keyup', 'keypress', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'contextmenu', 'blur'] as const;
-const KEY_FLAGS = { shift: 1, repeat: 2, ctrl: 4, meta: 8, alt: 16 } as const;
+
+/** 再生を止めた tick の入力（stop() と同じ: 押しっぱなしを blur で離し、パッドの移動を 0 に） */
+const STOP_FRAME: InputFrame = { e: [['b']], p: [0, 0] };
 
 export class InputReplay {
   private rec: Recording | null = null;
@@ -59,10 +61,13 @@ export class InputReplay {
     this.onEnd?.();
   }
 
-  /** tick を進める update で 1 回だけ呼ぶ。再生中ならこの tick の入力を流す。最後の tick を流した次の呼び出しで止める */
-  step(): void {
-    if (!this.playing || !this.rec) return;
-    if (this.i >= this.rec.frames.length) { this.stop(); return; }
+  /**
+   * tick を進める update で 1 回だけ呼ぶ。再生中ならこの tick の入力を流す。最後の tick を流した次の呼び出しで止める。
+   * 戻り値（PBI-09b1: 比較モードの B に同じ入力を渡す）: 流した frame / 止めた tick は STOP_FRAME（blur とパッド 0）/ 再生していなければ null
+   */
+  step(): InputFrame | null {
+    if (!this.playing || !this.rec) return null;
+    if (this.i >= this.rec.frames.length) { this.stop(); return STOP_FRAME; }
     const f = this.rec.frames[this.i++];
     this.dispatching = true;
     try {
@@ -72,18 +77,14 @@ export class InputReplay {
       this.setPick(undefined);
     }
     this.input.setPadMove(f.p[0], f.p[1]);
+    return f;
   }
 
   private dispatch(ev: TapeEvent): void {
     switch (ev[0]) {
       case 'kd':
       case 'ku': {
-        const fl = ev[2];
-        window.dispatchEvent(new KeyboardEvent(ev[0] === 'kd' ? 'keydown' : 'keyup', {
-          code: ev[1], bubbles: true, cancelable: true,
-          shiftKey: (fl & KEY_FLAGS.shift) !== 0, repeat: (fl & KEY_FLAGS.repeat) !== 0, ctrlKey: (fl & KEY_FLAGS.ctrl) !== 0,
-          metaKey: (fl & KEY_FLAGS.meta) !== 0, altKey: (fl & KEY_FLAGS.alt) !== 0,
-        }));
+        window.dispatchEvent(new KeyboardEvent(ev[0] === 'kd' ? 'keydown' : 'keyup', { code: ev[1], bubbles: true, cancelable: true, ...keyFlagsInit(ev[2]) }));
         return;
       }
       case 'pd': {
