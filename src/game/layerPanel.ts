@@ -135,7 +135,10 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     for (const g of groups) {
       g.col.style.display = hide || mobile ? 'none' : 'flex';
       g.toggle.style.display = hide ? 'none' : '';
-      g.toggle.textContent = g.open ? g.def.labels.open : g.def.labels.closed;
+      const label = g.open ? g.def.labels.open : g.def.labels.closed;
+      // PBI-20a2: PC 幅の列は改行の印で 2 行（幅を変えない）、スマホ幅の 1 列は 1 行
+      g.toggle.textContent = mobile ? label.split(P.groupToggleLineBreak).join('') : label;
+      g.toggle.style.whiteSpace = mobile ? '' : P.groupToggleWhiteSpace;
       g.toggle.setAttribute('aria-expanded', String(g.open));
       if (!g.open) for (const b of g.btns) b.style.display = 'none';
     }

@@ -152,12 +152,19 @@ export class Player {
     return u >= 1 - A.epsilon ? 0 : Math.pow(1 - u, A.decelCurve);
   }
 
-  /** 入力に従って移動する。moveY(+) は画面上方向 = ワールド -Z */
-  update(dt: number, input: InputState): void {
+  /**
+   * 入力に従って移動する。moveY(+) は画面上方向 = ワールド -Z。
+   * forced = のけぞり・突撃・回避など自分の入力以外で動かされている間（PBI-20a2）。層 moveAccel ON ならその間は倍率を掛けず（滑らない）倍率 0 に戻し、明けたら 0 から立ち上げる。OFF には効かない（入力は呼び出し側で 0 にしてある）
+   */
+  update(dt: number, input: InputState, forced = false): void {
     const p = this.root.position;
     const moving = input.moveX !== 0 || input.moveY !== 0;
     if (moving) { this.lastMoveX = input.moveX; this.lastMoveY = input.moveY; }
-    if (layers.isOn('moveAccel')) {
+    if (layers.isOn('moveAccel') && forced) {
+      this.moveScale = 0;
+      this.vx = 0;
+      this.vz = 0;
+    } else if (layers.isOn('moveAccel')) {
       this.moveScale = Player.nextScale(this.moveScale, moving, dt);
       this.vx = this.lastMoveX * PLAYER.speed * this.moveScale;
       this.vz = -this.lastMoveY * PLAYER.speed * this.moveScale;

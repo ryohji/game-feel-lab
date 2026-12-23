@@ -1776,6 +1776,9 @@ export const LAYER_PANEL = {
    * 閉じた列の幅を左右 6px ずつ詰める（層ボタンは padding のまま。高さは minHeight のまま）
    */
   groupTogglePadding: '6px 4px',
+  /** PBI-20a2: 開閉ボタンのラベルの改行位置の印（PC 幅は white-space groupToggleWhiteSpace で改行、スマホ幅は取り除いて 1 行） */
+  groupToggleLineBreak: '\n',
+  groupToggleWhiteSpace: 'pre-line',
   /** タップしやすい最小高さ（px） */
   minHeight: '32px',
   colorOn: '#1b1d23',
@@ -1831,7 +1834,11 @@ export const LAYER_PANEL = {
       /** PBI-10b1〜10b3 で 13 件になり 960x540 の 1 列に入らなくなったので、PBI-70 で跳び方（踏み切り・空中・着地の補助）の 8 件と、叩きつけの列（下）に分けた。並びは層の定義順 */
       /** PBI-20a1: 移動の加速・減速（moveAccel）は足回りなのでこの列の最後へ（9 件） */
       layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpHang', 'jumpFall', 'jumpCorner', 'moveAccel'] as readonly string[],
-      labels: { open: 'ジャンプ ▲', closed: 'ジャンプ ▼' }, defaultOpen: false,
+      /**
+       * PBI-20a2: PO 決定で「移動・ジャンプ」へ改名（moveAccel と 20b を同じ列に置く。option・panel・URL は不変）。
+       * PC 幅は groupToggleLineBreak で 2 行にして開閉ボタンの幅を「ジャンプ ▲」のまま保つ（1 行で広げると左の叩きつけの列が開いた時に武器ボタンへ掛かる）。スマホ幅は改行を外して 1 行
+       */
+      labels: { open: '移動・\nジャンプ ▲', closed: '移動・\nジャンプ ▼' }, defaultOpen: false,
     },
     /** PBI-70: ジャンプの列から分けた叩きつけ（急降下と着地の手応え）。パッドの振動は叩きつけの着地が一番重いのでここへ（ラベルは変えない）。ジャンプの列の隣（左。一番左の列） */
     {

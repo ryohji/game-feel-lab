@@ -4839,6 +4839,60 @@ try {
     await pc.close();
     console.log(`smoke: PBI-20a1 移動の加速・減速 最高速の tick（加速 ${acc.join(' ')}）停止の tick（離してから。減速 ${dec.join(' ')}）| OFF 入力×速さと違う tick ${offBad}/100 | URL ${url} 0.3s→${ut}t | ボタン ${btn.col} 最後 ${btn.last} 画面内 ${btn.inView} 390 押せる ${mob.hit} | 比較 B 最高速 ${bTick}t A ${cmp.a?.[0]}`);
   });
+  // PBI-20a2: 層 moveAccel の倍率は自分の入力の移動だけに掛ける。のけぞり・槍/大剣の突撃（入力 0）で強制移動の距離・動いた tick が OFF と一致。
+  // 突撃が明けたら倍率 0 から立ち上げる（D を押したまま: 明けてから最高速まで加速時間の tick）。列名「移動・ジャンプ」が 960x540 / 390x844 で見切れない
+  T(async () => {
+    const watch = (p, tag) => { p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(moveAccel2 ${tag}): ${m.text()}`); }); p.on('pageerror', (e) => errors.push(`pageerror(moveAccel2 ${tag}): ${e.message}`)); };
+    const open = async (q, vp = { width: 960, height: 540 }) => { const p = await lightDraw(await browser.newPage({ viewport: vp })); watch(p, q); await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0&${q}`); await p.evaluate(() => new Promise((r) => window.__smokeRaf(r))); return p; };
+    // kind: hurt = 20 tick 目に D を離して後ろから被弾 / charge = D と K を押し、突撃が始まった tick に離す / ramp = 突撃中も D を押したまま（明けてからの立ち上げ）
+    const scene = async (q, kind) => {
+      const p = await open(q);
+      const r = await p.evaluate((kind) => new Promise((res) => {
+        const pl = window.__player; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+        const ch = () => window.__spearCharge.charging || window.__greatswordCharge.charging;
+        pl.position.set(0, 0, 0);
+        let n = 0; let t0 = -1; let x0 = 0; let tEnd = -1; const xs = []; const vs = [];
+        key(1, 'KeyD'); if (kind !== 'hurt') key(1, 'KeyK');
+        const f = () => {
+          n++;
+          if (t0 < 0 && ((kind === 'hurt' && n === 20) || (kind !== 'hurt' && ch()))) {
+            t0 = n; x0 = pl.position.x; key(0, 'KeyK');
+            if (kind !== 'ramp') key(0, 'KeyD');
+            if (kind === 'hurt') { const P = pl.position; window.__hurt.hit({ x: P.x - 1, y: 0, z: P.z }, window.__gfl.tick); }
+          } else if (t0 >= 0) { xs.push(pl.position.x); if (tEnd >= 0) vs.push(pl.vx); else if (!ch()) tEnd = n; }
+          if (t0 >= 0 && n - t0 >= 60) { key(0, 'KeyD'); let last = x0; let mv = 0; xs.forEach((x) => { if (Math.abs(x - last) > 1e-9) mv++; last = x; }); res({ dist: xs.at(-1) - x0, ticks: mv, vs }); return; }
+          if (n > 200) { key(0, 'KeyD'); key(0, 'KeyK'); res({ fail: true }); return; }
+          window.__smokeRaf(f);
+        };
+        window.__smokeRaf(f);
+      }), kind);
+      await p.close(); return r;
+    };
+    const rows = [];
+    for (const [name, q, kind] of [['のけぞり', 'playerHurt=1', 'hurt'], ['槍突撃', 'weapon=spear&spearCharge=1', 'charge'], ['大剣突撃', 'weapon=greatsword&greatswordCharge=1', 'charge']]) {
+      const off = await scene(q, kind); const on = await scene(`${q}&moveAccel=1`, kind);
+      if (off.fail || on.fail || Math.abs(off.dist - on.dist) > 1e-9 || off.ticks !== on.ticks || !(off.ticks > 0)) errors.push(`PBI-20a2 ${name} 強制移動の距離/tick が OFF と違う ${JSON.stringify({ off, on })}`);
+      rows.push(`${name} ${off.dist?.toFixed(3)}m/${off.ticks}t=${on.dist?.toFixed(3)}m/${on.ticks}t`);
+    }
+    // 突撃明けの立ち上げ: OFF は明けた tick から最高速、ON は倍率 0 から加速時間（既定 0.1s = 6 tick）
+    const ro = await scene('weapon=spear&spearCharge=1', 'ramp'); const rn = await scene('weapon=spear&spearCharge=1&moveAccel=1', 'ramp');
+    const sp = ro.vs?.[0] ?? 0;
+    const rampT = rn.vs ? rn.vs.findIndex((v) => Math.abs(v - sp) < 1e-9) + 1 : 0;
+    const rampMono = !!rn.vs && rn.vs[0] > 0 && rn.vs[0] < sp && rn.vs.slice(0, rampT).every((v, i) => i === 0 || v >= rn.vs[i - 1]);
+    if (!(sp > 0) || rampT !== 6 || !rampMono) errors.push(`PBI-20a2 突撃明けの立ち上げが違う ${JSON.stringify({ sp, rampT, rampMono, vs: rn.vs?.slice(0, 8) })}`);
+    // 列名: 開閉の両方で見切れない（ボタンの中に収まり画面内）
+    const label = async (p) => p.evaluate(async () => {
+      const g = document.querySelector('button[data-option="jumpGroup"]');
+      if (!g.getClientRects().length || getComputedStyle(g).visibility === 'hidden') document.querySelector('[data-option="layersToggle"]').click();
+      const one = () => { g.scrollIntoView({ block: 'nearest' }); const r = g.getBoundingClientRect(); return { t: g.textContent, w: Math.round(r.width), fit: g.scrollWidth <= g.clientWidth && g.scrollHeight <= g.clientHeight && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight }; };
+      const a = one(); g.click(); await new Promise((r) => requestAnimationFrame(() => r())); const b = one(); g.click();
+      return { t: [a.t, b.t], w: a.w, fit: a.fit && b.fit };
+    });
+    const lp = await open(''); const lpc = await label(lp); await lp.close();
+    const lm = await open('', { width: 390, height: 844 }); const lmo = await label(lm); await lm.close();
+    for (const [vp, l] of [['960x540', lpc], ['390x844', lmo]]) if (!l.fit || !l.t.every((t) => t.replace('\n', '').startsWith('移動・ジャンプ'))) errors.push(`PBI-20a2 ${vp} 列名が違う/見切れる ${JSON.stringify(l)}`);
+    console.log(`smoke: PBI-20a2 強制移動 OFF=ON（入力 0）${rows.join(' ')} | 突撃明け 立ち上げ ${rampT}t | 列名 ${lpc.t.join('/').replaceAll('\n', '')} 960 ${lpc.fit} ${lpc.w}px 390 ${lmo.fit} ${lmo.w}px`);
+  });
   // PBI-10a1: 層 jump / jumpVariable。最高点 (m)・着地 tick が設定値から計算した値と合う。攻撃中・被弾中・防御中は跳べず、空中は横移動だけ。層 OFF / ON で跳ばない時は同じ
   T(async () => {
     const url = (q) => `${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&${q}`;

@@ -431,6 +431,8 @@ if (sheet) hud.avoid(sheet);
 
 /** 被弾の操作不能中（層 playerHurt）: 移動と新しい攻撃入力を捨てる。押し続け（attackHeld）は通す（溜めの離しで暴発させない） */
 const stunFilter = (s: InputState): InputState => (hurt.stunned ? { ...s, moveX: 0, moveY: 0, attackPressed: false, attackTarget: null } : s);
+// PBI-20a2: 自分の入力以外で動かされている間（のけぞり・回避・突撃）。層 moveAccel の倍率をこの間は掛けない
+const forcedMove = (): boolean => hurt.stunned || defense.state === 'evade' || spearCharge.charging || greatswordCharge.charging;
 
 // PBI-68a: ゲームパッド（未接続なら何もしない）。step の頭で読み、ボタンはキーボードの同じキーとして出す
 const pad = new PadInput(input, app);
@@ -495,7 +497,7 @@ const update = (dt: number): void => {
       parry.onHitStopStep();
       if (hitStop.mode === 'all') return;
       const s = defense.capture(jump.filter(stunFilter(input.poll())));
-      player.update(dt, s);
+      player.update(dt, s, forcedMove());
       jump.update(dt, s, canJump() && !pendingAttack); // 移動と同じく停止中も進める
       jump.settle();
       slamTelegraph.sync();
@@ -513,7 +515,7 @@ const update = (dt: number): void => {
     if (defense.evades !== lastEvades) { lastEvades = defense.evades; debug.evadeTick = tick; if (justEvade.onEvadeStart(ai.threats())) guardFx.trigger('justEvade'); }
     // PBI-46: 突撃中は移動・新しい攻撃入力を捨てる（層 spearCharge OFF なら charging は常に false）
     const charging = spearCharge.charging || greatswordCharge.charging;
-    player.update(dt, charging ? { ...state, moveX: 0, moveY: 0 } : state);
+    player.update(dt, charging ? { ...state, moveX: 0, moveY: 0 } : state, forcedMove());
     jump.update(dt, state, canJump());
     spearCharge.updateSim(dt);
     greatswordCharge.updateSim(dt);
