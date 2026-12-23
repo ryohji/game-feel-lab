@@ -7,7 +7,7 @@ import { SPEAR_CHARGE, GREATSWORD_CHARGE, LOOP } from '../tuning';
 import { layers } from '../engine/layers';
 import type { LayerId } from '../engine/layers';
 import { currentWeapon } from '../weapons';
-import type { Enemy } from './enemies';
+import { bodyReach, type Enemy } from './enemies';
 
 type ChargeCfg = Pick<typeof SPEAR_CHARGE, 'weaponId' | 'holdSec' | 'maxDistance' | 'minDistance' | 'speed' | 'hitHalfWidth' | 'hitFront' | 'hitBack'
   | 'touchAttackZoneFrac' | 'mouseButton' | 'key' | 'marker'>;
@@ -250,7 +250,8 @@ export class SpearCharge {
       const rz = e.root.position.z - pos.z;
       const along = rx * this.dirX + rz * this.dirZ;
       const lat = rx * nx + rz * nz;
-      if (along < -C.hitBack || along > C.hitFront || Math.abs(lat) > C.hitHalfWidth) continue;
+      const body = bodyReach(e); // PBI-69a
+      if (along + body < -C.hitBack || along - body > C.hitFront || Math.abs(lat) - body > C.hitHalfWidth) continue;
       this.hitIds.add(e.id);
       if (this.m.mode === 'skewer') { this.skewer(e, lat); continue; }
       const S = SPEAR_CHARGE;

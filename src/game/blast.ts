@@ -9,7 +9,7 @@
 // - 待ちの間の武器切替では消えない（飛んでいる弾と同じ）。層 blastWave OFF → 残りは次の step に全員へ（28a1 の向き）。層 blast OFF → 残りは消える。一覧から消えた敵には当てない
 import { BLAST as B, KNOCKBACK } from '../tuning';
 import { layers } from '../engine/layers';
-import type { Enemy } from './enemies';
+import { bodyReach, type Enemy } from './enemies';
 
 const LAYER = 'blast';
 const WAVE_LAYER = 'blastWave';
@@ -90,10 +90,10 @@ export class Blast {
     return B.edgeRatio + (1 - B.edgeRatio) * near ** B.curve;
   }
 
-  /** 中心 (x, z) の爆風が届く敵を、敵ごとの距離つきで近い順に返す */
+  /** 中心 (x, z) の爆風が届く敵を、敵ごとの距離（体格の補正込み。PBI-69a）つきで近い順に返す */
   targets(x: number, z: number): BlastTarget[] {
     return this.enemies
-      .map((enemy) => ({ enemy, distance: Math.hypot(enemy.root.position.x - x, enemy.root.position.z - z) }))
+      .map((enemy) => ({ enemy, distance: Math.max(0, Math.hypot(enemy.root.position.x - x, enemy.root.position.z - z) - bodyReach(enemy)) }))
       .filter((t) => t.distance <= B.radius)
       .sort((a, b) => a.distance - b.distance);
   }

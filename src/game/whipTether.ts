@@ -48,9 +48,13 @@ export class WhipTether {
     }
   }
 
+  /** 絡め取っている敵の体格（PBI-69a） */
+  private body: { radius: number; length: number } = ENEMIES;
+
   /** 描画フレームごと（実時間 dt）。target = 絡め取っている敵の root（なければ null） */
   /** hold = 固定中なら残り(秒)・経過(秒)（PBI-17b2。層 whipHold OFF なら常に null） */
-  update(dt: number, target: THREE.Object3D | null, freeze = false, hold: { left: number; age: number } | null = null): void {
+  update(dt: number, target: THREE.Object3D | null, freeze = false, hold: { left: number; age: number } | null = null, body: { radius: number; length: number } = ENEMIES): void {
+    if (target) this.body = body; // ほどける間は最後の敵の体格
     const t = layers.isOn(LAYER) ? target : null;
     const held = !!t && !!hold;
     if (this.wasHeld && !t && this.target && layers.isOn(LAYER)) {
@@ -76,10 +80,10 @@ export class WhipTether {
       const hz = hold.left <= H.warnTime ? H.warnHz : H.pulseHz;
       this.pulse = 1 - H.pulseAmount * (0.5 - 0.5 * Math.cos(2 * Math.PI * hz * hold.age));
     }
-    const tall = ENEMIES.radius * 2 + ENEMIES.length;
+    const tall = this.body.length + this.body.radius * 2;
     const base = t.position.y + tall * T.ringHeightRatio;
     const grow = T.wrapIn > 0 ? Math.min(1, this.wrapAge / T.wrapIn) : 1;
-    const rr = ENEMIES.radius * T.ringRadiusMul * grow * this.pulse;
+    const rr = this.body.radius * T.ringRadiusMul * grow * this.pulse;
     this.rings.forEach((r, i) => {
       r.position.set(t.position.x, base + tall * T.ringSpacingRatio * i, t.position.z);
       r.scale.setScalar(Math.max(rr, Number.EPSILON));
@@ -104,9 +108,9 @@ export class WhipTether {
       return;
     }
     const k = this.releaseAge / Math.max(H.releaseTime, Number.EPSILON);
-    const tall = ENEMIES.radius * 2 + ENEMIES.length;
+    const tall = this.body.length + this.body.radius * 2;
     const base = this.releasePos.y + tall * T.ringHeightRatio;
-    const rr = ENEMIES.radius * T.ringRadiusMul * (1 + (H.releaseScale - 1) * k);
+    const rr = this.body.radius * T.ringRadiusMul * (1 + (H.releaseScale - 1) * k);
     this.setFade(1 - k);
     this.rings.forEach((r, i) => {
       r.visible = true;

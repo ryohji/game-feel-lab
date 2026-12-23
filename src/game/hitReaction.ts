@@ -6,7 +6,7 @@ import { CHARGE_FEEL, HIT_FLASH, KNOCKBACK, LOOP, MOMENTUM, SQUASH, STAGGER } fr
 import { powerScale } from './chargeFeel';
 import { onHit } from '../engine/events';
 import { layers } from '../engine/layers';
-import type { Enemy } from './enemies';
+import { bodyOf, type Enemy } from './enemies';
 
 const LAYER = 'hitReaction';
 
@@ -92,7 +92,8 @@ export class HitReaction {
         s.vz = 0;
       } else if (this.knockbackOn) {
         // 移動の勢いの上乗せ（PBI-36b。momentum は層 momentumLink ON の時だけ載る）
-        s.kbScale = powerScale(CHARGE_FEEL.knockback, power) * (1 + MOMENTUM.knockbackCoef * (momentum ?? 0)) * this.knockbackScale(attackerId);
+        s.kbScale = powerScale(CHARGE_FEEL.knockback, power) * (1 + MOMENTUM.knockbackCoef * (momentum ?? 0)) * this.knockbackScale(attackerId)
+          * bodyOf(s.enemy).knockback; // PBI-69a: 体格の重さ
         s.vx = dx * KNOCKBACK.speed * s.kbScale;
         s.vz = dz * KNOCKBACK.speed * s.kbScale;
         s.traveled = 0;
@@ -113,11 +114,12 @@ export class HitReaction {
     if (!s) return;
     const len = Math.hypot(dx, dz);
     if (len > 0) { dx /= len; dz /= len; } else { dx = 1; dz = 0; }
-    s.vx = dx * speed;
-    s.vz = dz * speed;
+    const k = bodyOf(s.enemy).knockback; // PBI-69a: 体格の重さ（初速と上限の両方）
+    s.vx = dx * speed * k;
+    s.vz = dz * speed * k;
     s.traveled = 0;
-    s.kbScale = 1;
-    s.capDist = maxDistance;
+    s.kbScale = k;
+    s.capDist = maxDistance === undefined ? undefined : maxDistance * k;
     if (!layers.isOn(LAYER)) return;
     if (this.squashOn) s.squashT = 0;
     if (this.staggerOn) { s.staggerT = 0; s.sdx = dx; s.sdz = dz; }
@@ -240,9 +242,10 @@ export class HitReaction {
       }
     }
     if (s.staggerT >= 0) {
-      if (s.staggerT >= STAGGER.duration) { s.staggerT = -1; r.rotation.copy(s.homeRot); } else {
+      const k = bodyOf(s.enemy).stagger; // PBI-69a: 体格でひるみを伸び縮み（揺れの形は同じ）
+      if (s.staggerT >= STAGGER.duration * k) { s.staggerT = -1; r.rotation.copy(s.homeRot); } else {
         // 攻撃者から離れる向きへ頭を傾け、減衰振動で揺れ戻す
-        const ang = STAGGER.angle * ring(s.staggerT, STAGGER.frequency, STAGGER.decay);
+        const ang = STAGGER.angle * ring(s.staggerT / k, STAGGER.frequency, STAGGER.decay);
         r.rotation.set(s.homeRot.x + s.sdz * ang, s.homeRot.y, s.homeRot.z - s.sdx * ang);
         s.staggerT += dt;
       }

@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { MAGIC_RAPID as M } from '../tuning';
 import { layers } from '../engine/layers';
 import type { Player } from './player';
-import type { Enemy } from './enemies';
+import { bodyReach, type Enemy } from './enemies';
 import type { Flight } from './blastFx';
 import { angleDiff } from './softAim';
 
@@ -214,7 +214,7 @@ export class MagicRapid {
         const ex = e.root.position.x - b.x;
         const ez = e.root.position.z - b.z;
         const t = Math.max(0, Math.min(step, ex * b.dx + ez * b.dz));
-        if (Math.hypot(ex - b.dx * t, ez - b.dz * t) > M.hitRadius) continue;
+        if (Math.hypot(ex - b.dx * t, ez - b.dz * t) - bodyReach(e) > M.hitRadius) continue;
         if (t < bestT) { bestT = t; best = e; }
       }
       if (best) {

@@ -10,7 +10,7 @@ import { createRecordPanel } from './game/recordPanel';
 import { PadRumble } from './game/padRumble';
 import { PadPanelNav } from './game/padPanelNav';
 import { Player } from './game/player';
-import { spawnEnemies } from './game/enemies';
+import { bodyOf, bodySizeOf, spawnEnemies } from './game/enemies';
 import { Combat } from './game/combat';
 import { currentWeapon, cycleWeapon, onWeaponChange, markLayerTouched, weaponLayerDefault } from './weapons';
 import { createWeaponSwitcher } from './game/weaponSwitcher';
@@ -285,6 +285,7 @@ const greatswordChargeFx = new GreatswordChargeFx(scene, greatswordCharge, camer
 Object.assign(window, { __spearCharge: spearCharge, __greatswordCharge: greatswordCharge, __spearChargeFx: spearChargeFx, __greatswordChargeFx: greatswordChargeFx });
 // テスト用: 槍の突きが遠い敵に届くかを smoke で確かめる（向きと敵位置）
 Object.assign(window, { __player: player, __enemies: enemies });
+Object.assign(window, { __enemyBody: (i: number) => ({ size: bodySizeOf(enemies[i]), ...bodyOf(enemies[i]) }) }); // PBI-69a smoke
 // 層 propSway（PBI-08a1）: 敵の初期配置の周りの草むら。振りの軌跡から届く距離以内の草が振りの向きに倒れて戻る（見た目だけ）
 const propSway = new PropSway(scene, player, enemies, () => combat.sweeping);
 Object.assign(window, { __propSway: propSway });
@@ -625,9 +626,9 @@ const render = (_alpha: number, draw: boolean): void => {
     magicFx.update(realDt, debug.freezeFx);
     laserFx.update(realDt, debug.freezeFx);
     whipFx.update(realDt, debug.freezeFx); // 汎用の軌跡より先（同じフレームで active を決める）
-    whipTether.update(realDt, (combat.bindTarget ?? combat.heldTarget)?.root ?? null, debug.freezeFx, combat.holdState);
+    whipTether.update(realDt, (combat.bindTarget ?? combat.heldTarget)?.root ?? null, debug.freezeFx, combat.holdState, bodyOf(combat.bindTarget ?? combat.heldTarget ?? enemies[0]));
     whipFx.hideBody(whipTether.active && WHIP_VISUAL.hideBodyWhileTethered); // PBI-17b4: 線を張っている間は本体を隠す
-    whipHoldMark.update(combat.heldTarget?.root ?? null, combat.holdState);
+    whipHoldMark.update(combat.heldTarget?.root ?? null, combat.holdState, bodyOf(combat.heldTarget ?? enemies[0]).radius);
     bowFx.update(realDt, debug.freezeFx); // whipFx（仮の武器メッシュの表示を毎フレーム決める）より後
     blastFx.update(realDt, debug.freezeFx);
     trail.update(realDt, debug.freezeFx);

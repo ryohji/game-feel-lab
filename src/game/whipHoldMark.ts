@@ -25,7 +25,7 @@ export class WhipHoldMark {
   }
 
   /** 描画フレームごと。target = 拘束中の敵の root（なければ null）、hold = 残り(秒)・経過(秒) */
-  update(target: THREE.Object3D | null, hold: { left: number; age: number } | null): void {
+  update(target: THREE.Object3D | null, hold: { left: number; age: number } | null, radius: number = ENEMIES.radius): void {
     this.active = layers.isOn(LAYER) && H.markAlpha > 0 && !!target && !!hold;
     this.mesh.visible = this.active;
     this.pulse = 1;
@@ -35,6 +35,6 @@ export class WhipHoldMark {
     this.mat.color.setHex(H.markColor);
     this.mat.opacity = H.markAlpha;
     this.mesh.position.set(target.position.x, target.position.y + H.markLift, target.position.z);
-    this.mesh.scale.setScalar(Math.max(ENEMIES.radius * H.markOuterMul * this.pulse, Number.EPSILON));
+    this.mesh.scale.setScalar(Math.max(radius * H.markOuterMul * this.pulse, Number.EPSILON));
   }
 }

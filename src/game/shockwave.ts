@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { SHOCKWAVE as S } from '../tuning';
 import { layers } from '../engine/layers';
 import { onImpact } from '../engine/events';
-import type { Enemy } from './enemies';
+import { bodyReach, type Enemy } from './enemies';
 
 const LAYER = 'hammerShockwave';
 
@@ -88,7 +88,7 @@ export class Shockwave {
         if (!w.pending.has(e.id)) continue;
         const dx = e.root.position.x - w.x;
         const dz = e.root.position.z - w.z;
-        const d = Math.hypot(dx, dz);
+        const d = Math.max(0, Math.hypot(dx, dz) - bodyReach(e)); // PBI-69a: 体格の補正
         if (d > maxR) { w.pending.delete(e.id); continue; }
         if (d > r) continue;
         w.pending.delete(e.id);

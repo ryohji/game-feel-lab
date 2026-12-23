@@ -9,7 +9,7 @@ import { BLAST, HIT_SPARK, LOOP } from '../tuning';
 import { layers } from '../engine/layers';
 import { HitSparks } from './hitFeedback';
 import type { Blast, BlastBurst } from './blast';
-import type { Enemy } from './enemies';
+import { bodyReach, type Enemy } from './enemies';
 
 const MARK_LAYER = 'blastTelegraph';
 const BURST_LAYER = 'blastVisual';
@@ -208,10 +208,11 @@ export class BlastFx {
       const ez = e.root.position.z - f.z;
       const along = ex * f.dx + ez * f.dz;
       const side = Math.abs(ex * f.dz - ez * f.dx);
-      if (side > f.hitRadius) continue;
-      const enter = along - Math.sqrt(f.hitRadius ** 2 - side ** 2);
+      const hitR = f.hitRadius + bodyReach(e); // PBI-69a
+      if (side > hitR) continue;
+      const enter = along - Math.sqrt(hitR ** 2 - side ** 2);
       const t = Math.max(0, Math.min(along, Math.ceil(enter / step) * step, room));
-      if (enter > room || along + f.hitRadius < 0) continue;
+      if (enter > room || along + hitR < 0) continue;
       left = Math.min(left, t);
     }
     if (left === Infinity) return null;

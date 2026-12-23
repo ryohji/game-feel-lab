@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { BOW_SHOT as B } from '../tuning';
 import { layers } from '../engine/layers';
 import type { Player } from './player';
-import type { Enemy } from './enemies';
+import { bodyReach, type Enemy } from './enemies';
 import type { Flight } from './blastFx';
 
 const LAYER = 'bowDraw';
@@ -163,7 +163,7 @@ export class BowShot {
         const ex = e.root.position.x - a.x;
         const ez = e.root.position.z - a.z;
         const t = Math.max(0, Math.min(step, ex * a.dx + ez * a.dz));
-        if (Math.hypot(ex - a.dx * t, ez - a.dz * t) > B.hitRadius) continue;
+        if (Math.hypot(ex - a.dx * t, ez - a.dz * t) - bodyReach(e) > B.hitRadius) continue;
         if (t < bestT) { bestT = t; best = e; }
       }
       if (best) {

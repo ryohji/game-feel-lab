@@ -2,12 +2,11 @@
 // 拾い上げ: カメラからタップ位置へ伸ばした視線と、敵の縦軸（足元〜頭）の最短距離が TAP_ATTACK.radius 以下の敵のうち最も近いもの
 // （嘘: 見た目のカプセルより広く拾う）。層 OFF なら何も拾わず、目印も出さない。
 import * as THREE from 'three';
-import { ENEMIES, TAP_ATTACK as T } from '../tuning';
+import { TAP_ATTACK as T } from '../tuning';
 import { layers } from '../engine/layers';
-import type { Enemy } from './enemies';
+import { bodyHeight, bodyReach, type Enemy } from './enemies';
 
 /** 敵の縦軸の高さ（カプセルの全高 = 胴の長さ + 半径 x 2） */
-const enemyHeight = (): number => ENEMIES.length + ENEMIES.radius * 2;
 
 export class TapAttack {
   private ray = new THREE.Raycaster();
@@ -44,9 +43,9 @@ export class TapAttack {
     for (const e of this.enemies) {
       const p = e.root.position;
       this.a.set(p.x, p.y, p.z);
-      this.b.set(p.x, p.y + enemyHeight(), p.z);
+      this.b.set(p.x, p.y + bodyHeight(e), p.z);
       // 視線が縦軸をほぼ通ると距離の 2 乗が浮動小数の誤差で僅かに負になり、sqrt が NaN になって拾えない（PBI-39c で発見）→ 0 で下限を切る
-      const d = Math.sqrt(Math.max(0, this.ray.ray.distanceSqToSegment(this.a, this.b)));
+      const d = Math.sqrt(Math.max(0, this.ray.ray.distanceSqToSegment(this.a, this.b))) - bodyReach(e); // PBI-69a: 体格の補正
       if (d <= bestD) { best = e; bestD = d; }
     }
     if (best) this.lastPickDistance = bestD;
@@ -57,7 +56,7 @@ export class TapAttack {
   screenPoint(enemy: Enemy): { x: number; y: number } {
     const r = this.canvas.getBoundingClientRect();
     this.a.copy(enemy.root.position);
-    this.a.y += enemyHeight() / 2;
+    this.a.y += bodyHeight(enemy) / 2;
     this.a.project(this.camera);
     return { x: r.left + ((this.a.x + 1) / 2) * r.width, y: r.top + ((1 - this.a.y) / 2) * r.height };
   }

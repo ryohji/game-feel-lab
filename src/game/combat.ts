@@ -37,7 +37,7 @@ import { JUMP_SLAM, LUNGE, MOMENTUM, PLAYER, SOFT_AIM, WHIP_HOLD, WHIP_SWING } f
 import { angleDiff, chooseAimTarget, type AimScore } from './softAim';
 import type { ChainStepFeel } from '../weapons/types';
 import type { Player } from './player';
-import type { Enemy } from './enemies';
+import { bodyAngle, bodyReach, type Enemy } from './enemies';
 import type { MagicRapid } from './magicRapid';
 import type { BowShot } from './bowShot';
 import type { Blast } from './blast';
@@ -643,10 +643,10 @@ export class Combat {
     } else pivot.rotation.y = this.startAngle - back;
   }
 
-  /** 狙った敵との水平距離 */
+  /** 狙った敵との水平距離（体格の補正込み。PBI-69a） */
   private distTo(e: Enemy): number {
     const p = this.player.position;
-    return Math.hypot(e.root.position.x - p.x, e.root.position.z - p.z);
+    return Math.hypot(e.root.position.x - p.x, e.root.position.z - p.z) - bodyReach(e);
   }
 
   /** 層 lunge ON で狙った敵が間合いの外（かつ上限以内）なら間合い詰めを始める。始めたら true */
@@ -707,7 +707,7 @@ export class Combat {
     const dx = e.root.position.x - p.x;
     const dz = e.root.position.z - p.z;
     const d = Math.hypot(dx, dz);
-    const m = Math.max(0, Math.min(max, d - stop));
+    const m = Math.max(0, Math.min(max, d - stop - bodyReach(e)));
     if (m <= 0 || d < Number.EPSILON) return 0;
     p.x += (dx / d) * m;
     p.z += (dz / d) * m;
@@ -973,31 +973,34 @@ export class Combat {
       // 数学平面（x 右, y = 画面上 = -z）での相対位置
       const ux = e.root.position.x - p.x;
       const uy = -(e.root.position.z - p.z);
+      // PBI-69a: 体格の補正（層 enemyBody。中・OFF は 0）。距離は体の半径の差、扇の角度は両端へ slack ずつ
+      const body = bodyReach(e);
+      const slack = bodyAngle(e, Math.hypot(ux, uy));
       if (this.forceHit(e.id)) {
         // パリィの反撃は必ず当たる（層 parry）
       } else if (shape.kind === 'circle') {
         // 叩きつけ: 向きに forward 先の着弾点からの距離が radius 以内
-        if (Math.hypot(ux - shape.forward * cos, uy - shape.forward * sin) > shape.radius * scale) continue;
+        if (Math.hypot(ux - shape.forward * cos, uy - shape.forward * sin) - body > shape.radius * scale) continue;
       } else if (shape.kind === 'whip') {
         // 鞭: 距離ごとに遅れた掃き角度（先端ほど遅い）の範囲に入れば当たる
         const d = Math.hypot(ux, uy);
         const r = shape.radius * scale;
-        if (d > r) continue;
+        if (d - body > r) continue;
         const f = Math.min(1, Math.max(0, (d - shape.inner) / Math.max(r - shape.inner, Number.EPSILON)));
         const sw = this.whipSwept(f);
-        const offset = (((Math.atan2(uy, ux) - base) % period) + period) % period;
-        if (offset > sw) continue;
+        const offset = (((Math.atan2(uy, ux) - base + slack) % period) + period) % period;
+        if (offset > sw + 2 * slack) continue;
       } else if (shape.kind === 'arc') {
-        if (Math.hypot(ux, uy) > shape.radius * scale) continue;
+        if (Math.hypot(ux, uy) - body > shape.radius * scale) continue;
         const a = Math.atan2(uy, ux);
         // 逆向きの振り（arc < 0。剣のコンボの返し PBI-40a）は掃き終えた側を起点に正の範囲として見る
         const from = swept < 0 ? base + swept : base;
-        const offset = (((a - from) % period) + period) % period;
-        if (offset > Math.abs(swept)) continue;
+        const offset = (((a - from + slack) % period) + period) % period;
+        if (offset > Math.abs(swept) + 2 * slack) continue;
       } else {
         const len = shape.length * scale * extend;
         const along = Math.min(len, Math.max(0, ux * cos + uy * sin));
-        if (Math.hypot(ux - along * cos, uy - along * sin) > shape.width / 2) continue;
+        if (Math.hypot(ux - along * cos, uy - along * sin) - body > shape.width / 2) continue;
       }
       if (bind) {
         const d = Math.hypot(ux, uy);
@@ -1034,7 +1037,7 @@ export class Combat {
     const dx = p.x - e.root.position.x;
     const dz = p.z - e.root.position.z;
     const d = Math.hypot(dx, dz);
-    const m = Math.max(0, Math.min(this.pullSpeed * dt, this.pullLeft, d - this.pullStop));
+    const m = Math.max(0, Math.min(this.pullSpeed * dt, this.pullLeft, d - this.pullStop - bodyReach(e)));
     if (m > 0 && d > Number.EPSILON) {
       e.root.position.x += (dx / d) * m;
       e.root.position.z += (dz / d) * m;
@@ -1105,7 +1108,7 @@ export class Combat {
     const p = this.player.position;
     let n = 0;
     for (const e of this.enemies) {
-      if (Math.hypot(e.root.position.x - p.x, e.root.position.z - p.z) <= JUMP_SLAM.radius) { this.registerExternalHit(e, JUMP_SLAM.damage, false); n++; }
+      if (Math.hypot(e.root.position.x - p.x, e.root.position.z - p.z) - bodyReach(e) <= JUMP_SLAM.radius) { this.registerExternalHit(e, JUMP_SLAM.damage, false); n++; }
     }
     return n;
   }

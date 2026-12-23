@@ -5359,7 +5359,7 @@ try {
     await p.click('button[data-option="jumpGroup"]');
     const lay = await measure('layersJump');
     lay.slamCol = laySlam.col; lay.over = [...new Set([...lay.over, ...laySlam.over])]; lay.out ||= laySlam.out;
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak,enemyBody' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
@@ -8179,6 +8179,60 @@ try {
       await p.close();
     }
     console.log(`smoke: PBI-71 調整値ボタンの重なり ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
+  // PBI-69a: 敵の体格 3 種（層 enemyBody）。同じ剣の一撃で ノックバック・ひるみ が 小>中>大、当たる境界（体の表面まで）が 3 種で同じ、見た目の半径 = 当たりの半径、OFF は全員が中、比較の B 側だけでも効く
+  T(async () => {
+    const t0 = Date.now();
+    const out = [];
+    const open = async (query, w = 960, h = 540) => {
+      const p = await lightDraw(await browser.newPage({ viewport: { width: w, height: h } }));
+      p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-69a): ${m.text()}`); });
+      p.on('pageerror', (e) => errors.push(`pageerror(PBI-69a): ${e.message}`));
+      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1${query}`);
+      return p;
+    };
+    // i 番の敵だけを正面 d m に置いて 1 振り
+    const strike = (p, i, d) => p.evaluate(async ([i, d]) => {
+      const f = () => new Promise((r) => window.__smokeRaf(r));
+      const key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'Space', key: ' ', bubbles: true }));
+      for (let n = 0; n < 60; n++) await f();
+      const P = window.__player;
+      window.__enemies.forEach((e, j) => e.root.position.set(30 + j * 3, 0, 30));
+      const e = window.__enemies[i];
+      e.root.position.set(P.position.x + Math.cos(P.facing) * d, 0, P.position.z - Math.sin(P.facing) * d);
+      const from = e.root.position.clone();
+      const h0 = window.__gfl.hits;
+      key('keydown'); await f(); key('keyup');
+      let stagger = 0;
+      for (let n = 0; n < 60; n++) { await f(); if (window.__reaction.isStaggered(e.id)) stagger++; }
+      const body = window.__enemyBody(i);
+      return { size: body.size, radius: body.radius, seen: e.root.children[0].geometry.parameters.radius, hit: window.__gfl.hits - h0, stagger, moved: e.root.position.distanceTo(from) };
+    }, [i, d]);
+    const p = await open('&hitReaction=1&enemyBody=1');
+    const rows = [];
+    for (const i of [0, 2, 1]) {
+      const r = await strike(p, i, 1.6);
+      const edge = 2 + r.radius; // 剣の間合い 2.4m - 中の半径 0.4m = 体の表面が 2.0m
+      rows.push({ ...r, inside: (await strike(p, i, edge - 0.02)).hit, outside: (await strike(p, i, edge + 0.02)).hit });
+    }
+    await p.evaluate(() => window.__layers.set('enemyBody', false));
+    const off = await strike(p, 1, 1.6);
+    await p.close();
+    const [s, m, l] = rows;
+    const okRows = rows.map((r) => r.size).join() === 'small,medium,large' && rows.every((r) => r.hit === 1 && r.inside === 1 && r.outside === 0 && r.seen === r.radius);
+    if (!okRows || !(s.moved > m.moved && m.moved > l.moved && s.stagger > m.stagger && m.stagger > l.stagger)) errors.push(`PBI-69a 体格の差 ${JSON.stringify(rows)}`);
+    if (off.size !== 'medium' || off.seen !== m.seen || off.stagger !== m.stagger || Math.abs(off.moved - m.moved) > 1e-9) errors.push(`PBI-69a OFF が中と違う ${JSON.stringify({ off, m })}`);
+    for (const r of rows) out.push(`${r.size} 半径 ${r.radius} 押し ${r.moved.toFixed(3)}m ひるみ ${r.stagger}tick`);
+    const c = await open('&cmp=enemyBody');
+    const cmp = await c.evaluate(() => { const g = (W) => W.__enemies.map((e) => e.root.children[0].geometry.parameters.radius).join(); return [g(window), g(document.querySelector('iframe').contentWindow)]; });
+    if (cmp[0] !== '0.4,0.4,0.4,0.4,0.4,0.4' || cmp[1] !== '0.3,0.6,0.4,0.3,0.6,0.4') errors.push(`PBI-69a 比較の B 側 ${JSON.stringify(cmp)}`);
+    await c.close();
+    for (const [w, h] of [[960, 540], [390, 844]]) {
+      const q = await open('&enemyBody=1', w, h);
+      await q.screenshot({ path: resolve(root, `screenshots/smoke-enemy-body-${w}.png`) });
+      await q.close();
+    }
+    console.log(`smoke: PBI-69a 敵の体格 ${out.join(' / ')} / B 側だけ ON OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   await runTasks();
 } finally {

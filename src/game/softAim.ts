@@ -3,7 +3,7 @@
 // スコア = タップ + 直前に当てた敵（猶予内） + 角度ずれの小ささ + 距離の近さ + 巻き込める他の敵の数（その敵へ向けた時に段の判定形状へ入る数）。
 import { SOFT_AIM as S } from '../tuning';
 import type { AttackStep } from '../weapons/types';
-import type { Enemy } from './enemies';
+import { bodyAngle, bodyReach, type Enemy } from './enemies';
 
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -45,23 +45,25 @@ export interface AimContext {
 }
 
 /** 向き facing の段 step の判定形状（伸び切り・掃き切り）に、数学平面の相対位置 (ux, uy) が入るか */
-function inShape(step: AttackStep, facing: number, ux: number, uy: number): boolean {
+function inShape(step: AttackStep, facing: number, ux: number, uy: number, o: Enemy): boolean {
+  const body = bodyReach(o); // PBI-69a: combat の判定と同じ体格の補正
+  const slack = bodyAngle(o, Math.hypot(ux, uy));
   const shape = step.hitShape;
   // 鞭（PBI-17a1）も振り終わりには扇全体を掃くので、当てやすさは扇で見る
   if (shape.kind === 'arc' || shape.kind === 'whip') {
-    if (Math.hypot(ux, uy) > shape.radius) return false;
+    if (Math.hypot(ux, uy) - body > shape.radius) return false;
     const arc = step.motion.arc;
     // 逆向きの段（arc < 0。PBI-40a の返し）は掃き終えた側を起点にする
     const base = facing + (step.motion.startOffset ?? 0) + Math.min(arc, 0);
-    const offset = (((Math.atan2(uy, ux) - base) % TAU) + TAU) % TAU;
-    return offset <= Math.abs(arc);
+    const offset = (((Math.atan2(uy, ux) - base + slack) % TAU) + TAU) % TAU;
+    return offset <= Math.abs(arc) + 2 * slack;
   }
   const cos = Math.cos(facing);
   const sin = Math.sin(facing);
   // 叩きつけ（PBI-38b）: 向きに forward 先の着弾点を中心にした円
-  if (shape.kind === 'circle') return Math.hypot(ux - shape.forward * cos, uy - shape.forward * sin) <= shape.radius;
+  if (shape.kind === 'circle') return Math.hypot(ux - shape.forward * cos, uy - shape.forward * sin) - body <= shape.radius;
   const along = Math.min(shape.length, Math.max(0, ux * cos + uy * sin));
-  return Math.hypot(ux - along * cos, uy - along * sin) <= shape.width / 2;
+  return Math.hypot(ux - along * cos, uy - along * sin) - body <= shape.width / 2;
 }
 
 /** 狙う敵を選ぶ。候補がなければ target null */
@@ -84,7 +86,7 @@ export function chooseAimTarget(c: AimContext): AimChoice {
     if (c.step) {
       for (const o of c.enemies) {
         if (o === e) continue;
-        if (inShape(c.step, a, o.root.position.x - c.x, -(o.root.position.z - c.z))) crowd++;
+        if (inShape(c.step, a, o.root.position.x - c.x, -(o.root.position.z - c.z), o)) crowd++;
       }
     }
     const angleScore = maxAngle > 0 ? Math.max(0, 1 - Math.abs(off) / maxAngle) : 0;

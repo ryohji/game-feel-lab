@@ -8,11 +8,11 @@
 // PBI-08b4: propBreak だけ ON（propRoll OFF）なら木箱だけを置き（樽は出さない）、押さず・押し合わずに当たりを数えて割る。
 // PBI-08b5: その固定の木箱は静的な障害物（足跡 = crateSize 角の箱）。足元が木箱の高さより下の敵・プレイヤーを箱の外へ押し戻す。割れたら通れる。
 import * as THREE from 'three';
-import { ENEMIES, FLOOR, JUMP_STEP, PLAYER, PROP_BREAK as K, PROP_ROLL as R } from '../tuning';
+import { FLOOR, JUMP_STEP, PLAYER, PROP_BREAK as K, PROP_ROLL as R } from '../tuning';
 import { layers } from '../engine/layers';
 import { bladeSegs, sweepDir, sweptDist, type Seg } from './propSway';
 import type { Player } from './player';
-import type { Enemy } from './enemies';
+import { bodyOf, type Enemy } from './enemies';
 
 const LAYER = 'propRoll';
 const BREAK = 'propBreak';
@@ -243,7 +243,7 @@ export class PropRoll {
   /** PBI-08b5: 固定の木箱（割れていない木箱）の当たりに加わる敵・プレイヤー [位置, 半径, 前 tick の位置を覚える鍵] */
   private blockBodies(): [THREE.Vector3, number, object][] {
     const out: [THREE.Vector3, number, object][] = [[this.player.position, PLAYER.radius, this.player]];
-    for (const e of this.enemies) if (e.root.visible) out.push([e.root.position, ENEMIES.radius, e]);
+    for (const e of this.enemies) if (e.root.visible) out.push([e.root.position, bodyOf(e).radius, e]);
     return out;
   }
 
@@ -343,7 +343,7 @@ export class PropRoll {
       out.push([p.x, p.z, r, ux, uz]);
     };
     add(this.player, this.player.position, PLAYER.radius);
-    for (const e of this.enemies) if (e.root.visible) add(e, e.root.position, ENEMIES.radius);
+    for (const e of this.enemies) if (e.root.visible) add(e, e.root.position, bodyOf(e).radius);
     return out;
   }
 
@@ -473,7 +473,7 @@ export class PropRoll {
     for (const b of bs) {
       const r = R.bodyRadius[b.kind];
       bp = Math.max(bp, pen(b, this.player.position, PLAYER.radius));
-      for (const e of this.enemies) if (e.root.visible) be = Math.max(be, pen(b, e.root.position, ENEMIES.radius));
+      for (const e of this.enemies) if (e.root.visible) be = Math.max(be, pen(b, e.root.position, bodyOf(e).radius));
       const lim = FLOOR.size / 2 - R.edgeInset - r;
       const e = Math.max(Math.abs(b.x), Math.abs(b.z)) - lim;
       edge = Math.max(edge, e);

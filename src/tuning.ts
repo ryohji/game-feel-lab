@@ -1182,6 +1182,27 @@ export const ENEMIES = {
   distances: [1.6, 3.2, 2.0, 3.8, 2.2, 3.0],
 };
 
+export type EnemySize = 'small' | 'medium' | 'large';
+export interface EnemyBodySpec {
+  /** 体の半径・胴の長さ (m)。見た目のカプセルと当たりの両方が読む。高さ = length + radius × 2 */
+  radius: number;
+  length: number;
+  /** ノックバックの倍率（重いほど小さい。初速と最大距離に掛ける。衝撃波・弾きの押しにも効く） */
+  knockback: number;
+  /** ひるみ時間の倍率（STAGGER.duration に掛ける。揺れの周期も同じだけ伸び縮みする） */
+  stagger: number;
+}
+/** 敵の体格 3 種（PBI-69a。層 enemyBody）。中は ENEMIES と倍率 1 = 層 OFF と同じ */
+export const ENEMY_BODY = {
+  sizes: {
+    small: { radius: 0.3, length: 0.6, knockback: 1.4, stagger: 1.35 },
+    medium: { radius: ENEMIES.radius, length: ENEMIES.length, knockback: 1, stagger: 1 },
+    large: { radius: 0.6, length: 1.1, knockback: 0.55, stagger: 0.6 },
+  } as Record<EnemySize, EnemyBodySpec>,
+  /** 敵 1 体ずつの体格（ENEMIES.distances と同じ並び）。各 2 体を、間合いの内（1.6/2.0/2.2m）と外（3.2/3.8/3.0m）に 1 体ずつ */
+  assign: ['small', 'large', 'medium', 'small', 'large', 'medium'] as readonly EnemySize[],
+};
+
 /** フィール層の定義。既定はすべて OFF（層0 = ベースライン） */
 export const LAYERS = [
   { id: 'hitFeedback', label: '層1 攻撃フィードバック', defaultOn: false },
@@ -1311,6 +1332,8 @@ export const LAYERS = [
   { id: 'propRoll', label: '樽が転がる', defaultOn: false },
   /** 木箱が壊れる（PBI-08b2。PROP_BREAK）: 層 propRoll の木箱に刃が breakHits 回当たる（1 振り 1 回）と割れて破片が飛び、debrisLife 秒で消える。層 propRoll OFF でも木箱だけを置き（樽は出さない）、動かさずに割る（PBI-08b4）。その時の木箱は敵・プレイヤーが通れない静的な障害物（足跡 crateSize 角。割れたら通れる。PBI-08b5）。当たり（攻撃）は変えない。OFF = 木箱は割れない（08b1 の滑るだけ。propRoll も OFF なら何も置かない） */
   { id: 'propBreak', label: '木箱が壊れる', defaultOn: false },
+  /** 敵の体格 3 種（PBI-69a。ENEMY_BODY）: 6 体を小・中・大 各 2 体にし、大きさ（見た目と当たり）・ノックバック・ひるみ時間を変える。OFF = 全員が中（以前と同じ） */
+  { id: 'enemyBody', label: '敵 体格 3 種', defaultOn: false },
 ] as const;
 
 /**
@@ -1825,8 +1848,9 @@ export const LAYER_PANEL = {
     {
       option: 'propGroup', panel: 'layersProp',
       /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件）。PBI-08b2: 木箱が壊れるをその次へ（4 件）。PBI-70: 仮置きのパッドの振動・角の補正は叩きつけ・ジャンプの列へ戻した */
-      layers: ['propSway', 'propHang', 'propRoll', 'propBreak'] as readonly string[],
-      labels: { open: 'プロップ ▲', closed: 'プロップ ▼' }, defaultOpen: false,
+      /** PBI-69a: 敵の層もここへ（仮。960x540 で右端の列に空きがなく、列を増やすと左端が武器ボタンに掛かる）。開閉ボタンは 2 行にして幅を保つ */
+      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'enemyBody'] as readonly string[],
+      labels: { open: '敵・\nプロップ ▲', closed: '敵・\nプロップ ▼' }, defaultOpen: false,
     },
     /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */
     {

@@ -1,13 +1,13 @@
 // レーザー（PBI-27a。層 laserSweep）: 押し続けの間だけ照射し（最大 duration 秒）、ビームの向きがプレイヤーの向きを turnSpeedDeg 度/秒で追って薙ぐ。
-// ビーム = プレイヤー中心から向きへ forward m 先を根元にした長さ range m・太さ width m の帯。敵の体（半径 ENEMIES.radius）に触れたら当たり、
+// ビーム = プレイヤー中心から向きへ forward m 先を根元にした長さ range m・太さ width m の帯。敵の体（半径 bodyOf(e).radius）に触れたら当たり、
 // 触れている間は敵ごとに hitInterval 秒おきに当たり続ける。離す・duration 経過・武器の切替・層 OFF で終わり、recovery 秒の硬直。
 // 層 OFF = 1 押しで単発の直線弾（最初に当たった敵 1 体で消える）。値はすべて tuning.ts の LASER_SWEEP（毎回読む）。
 import * as THREE from 'three';
-import { ENEMIES, LASER_SWEEP as L } from '../tuning';
+import { LASER_SWEEP as L } from '../tuning';
 import { layers } from '../engine/layers';
 import { currentWeapon } from '../weapons';
 import type { Player } from './player';
-import type { Enemy } from './enemies';
+import { bodyOf, type Enemy } from './enemies';
 import { angleDiff } from './softAim';
 
 const LAYER = 'laserSweep';
@@ -166,7 +166,7 @@ export class LaserSweep {
     const ex = e.root.position.x - x;
     const ez = e.root.position.z - z;
     const t = Math.max(0, Math.min(len, ex * dx + ez * dz));
-    return Math.hypot(ex - dx * t, ez - dz * t) <= L.width / 2 + ENEMIES.radius ? t : null;
+    return Math.hypot(ex - dx * t, ez - dz * t) <= L.width / 2 + bodyOf(e).radius ? t : null;
   }
 
   private hit(enemy: Enemy, x: number, z: number, dx: number, dz: number): void {
