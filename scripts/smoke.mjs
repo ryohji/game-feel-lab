@@ -7884,6 +7884,55 @@ try {
     await m.close();
     console.log(`smoke: PBI-09b1 比較 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-71: 層の列（全グループ展開・比較ボタン込み）が「調整値」ボタンを覆わない。展開 0/1/半分/全グループ × 列のスクロール上端/下端で elementFromPoint
+  T(async () => {
+    const t0 = Date.now();
+    const out = [];
+    for (const [w, h] of [[390, 844], [960, 540]]) for (const cmp of [false, true]) {
+      const p = await lightDraw(await browser.newPage({ viewport: { width: w, height: h } }));
+      const tag = `${w}x${h}${cmp ? ' 比較' : ''}`;
+      p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-71 ${tag}): ${m.text()}`); });
+      p.on('pageerror', (e) => errors.push(`pageerror(PBI-71 ${tag}): ${e.message}`));
+      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1${cmp ? '&cmp=' : ''}`);
+      const rows = await p.evaluate(async (cmp) => {
+        const frame = () => new Promise((res) => window.__smokeRaf(res));
+        await frame();
+        const q = (o) => document.querySelector(`[data-option="${o}"]`);
+        const lt = q('layersToggle');
+        if (lt?.offsetParent && lt.getAttribute('aria-expanded') === 'false') lt.click();
+        const gs = [...document.querySelectorAll('button[aria-expanded]')].map((e) => e.dataset.option).filter((o) => o !== 'tuningToggle' && o !== 'layersToggle');
+        const hitOk = (el) => { el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return t === el || el.contains(t); };
+        const toggleOk = () => { const t = q('tuningToggle'); const r = t.getBoundingClientRect(); return r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === t; };
+        const cols = [...document.querySelectorAll('[data-panel]')];
+        const res = [];
+        for (const k of [...new Set([0, 1, Math.ceil(gs.length / 2), gs.length])]) {
+          gs.forEach((o, i) => { const e = q(o); if ((e.getAttribute('aria-expanded') === 'true') !== (i < k)) e.click(); });
+          await frame();
+          cols.forEach((c) => { c.scrollTop = 0; });
+          const top = toggleOk();
+          cols.forEach((c) => { c.scrollTop = c.scrollHeight; });
+          const bottom = toggleOk();
+          const shown = [...document.querySelectorAll('button[data-layer]')].filter((e) => e.offsetParent);
+          const bad = shown.filter((e) => !hitOk(e)).map((e) => e.dataset.layer);
+          const cb = ['compare', ...(cmp ? ['compareView'] : [])].filter((o) => !q(o) || !hitOk(q(o)));
+          const afterScroll = toggleOk();
+          res.push({ k, n: gs.length, top, bottom, afterScroll, shown: shown.length, total: document.querySelectorAll('button[data-layer]').length, bad, cb });
+        }
+        return res;
+      }, cmp);
+      // 全グループ展開のまま実際にタップ（クリック）して開くこと
+      await p.click('button[data-option="tuningToggle"]', { timeout: 3000 }).catch((e) => errors.push(`PBI-71 ${tag} 全展開で tuningToggle をクリックできない: ${e.message.split('\n')[0]}`));
+      const opened = await p.evaluate(() => document.querySelector('[data-option="tuningToggle"]').getAttribute('aria-expanded') === 'true');
+      for (const r of rows) {
+        const ok = r.top && r.bottom && r.afterScroll && !r.bad.length && !r.cb.length && (r.k < r.n || r.shown === r.total);
+        if (!ok) errors.push(`PBI-71 ${tag} 展開 ${r.k}/${r.n} で調整値ボタンが覆われる/層・比較ボタンが押せない ${JSON.stringify(r)}`);
+      }
+      if (!opened) errors.push(`PBI-71 ${tag} 全展開で調整値シートが開かない`);
+      out.push(`${tag} ${rows.map((r) => `${r.k}/${r.n}:${r.top && r.bottom && r.afterScroll ? 'OK' : 'NG'}(${r.shown})`).join(' ')} 開く ${opened}`);
+      await p.close();
+    }
+    console.log(`smoke: PBI-71 調整値ボタンの重なり ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   await runTasks();
 } finally {
   await browser.close();
