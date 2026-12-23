@@ -31,7 +31,10 @@ export const bodyReach = (e: Enemy): number => bodyOf(e).radius - ENEMIES.radius
  * 小さい体も 0（扇の端は中心で見る）: 負にすると一周する振りの始まりと終わりの継ぎ目に、当たらない隙間ができる
  */
 export const bodyAngle = (e: Enemy, d: number): number => {
-  const r = bodyReach(e);
+  return reachAngle(bodyReach(e), d);
+};
+/** 体の半径の補正 r (m) を距離 d から見た角度 (rad)。r <= 0 は 0 */
+export const reachAngle = (r: number, d: number): number => {
   return r <= 0 ? 0 : Math.asin(Math.min(1, r / Math.max(d, Number.EPSILON)));
 };
 

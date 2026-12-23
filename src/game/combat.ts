@@ -28,7 +28,7 @@
 // 魔法連射（PBI-18a。WeaponDef.rapidFire）: 振らずに MagicRapid（attachMagic で渡す）へ押下・押し続けを渡す。溜め・連射・硬直の間は isSwinging。
 // 着弾は registerExternalHit と同じくヒット数・hit イベント（hitStreak・コンボ）に数える（ダメージ倍率 damageScale 込み）。
 // motion.multiHit（二刀。PBI-16a）: 振りを count 拍に等分し、拍ごとに半径内の各敵へ 1 回ずつ当てる（フレームが拍を飛ばしても取りこぼさない）。
-import { currentWeapon } from '../weapons';
+import { currentWeapon, stepsOf } from '../weapons';
 import type { WeaponDef } from '../weapons';
 import type { AttackStep, HoldMoves } from '../weapons/types';
 import { events } from '../engine/events';
@@ -38,6 +38,7 @@ import { angleDiff, chooseAimTarget, type AimScore } from './softAim';
 import type { ChainStepFeel } from '../weapons/types';
 import type { Player } from './player';
 import { bodyAngle, bodyReach, type Enemy } from './enemies';
+import { shapeTouches, type SweepArea } from './weaponHit';
 import type { MagicRapid } from './magicRapid';
 import type { BowShot } from './bowShot';
 import type { Blast } from './blast';
@@ -61,10 +62,6 @@ const TAU = Math.PI * 2;
 const WHIP_VISUAL_FRACTION = WHIP_SWING.visualFraction;
 /** 鞭の遅れの上限（1 だと根元が掃けない） */
 const WHIP_MAX_LAG = WHIP_SWING.maxLag;
-
-function stepsOf(w: WeaponDef): AttackStep[] {
-  return w.chain?.steps ?? [{ motion: w.motion, hitShape: w.hitShape, damage: w.damage }];
-}
 
 export class Combat {
   swings = 0;
@@ -960,9 +957,7 @@ export class Combat {
     if (!this.step) return;
     const p = this.player.position;
     const shape = this.step.hitShape;
-    const scale = this.rangeScale();
-    const cos = Math.cos(this.startAngle);
-    const sin = Math.sin(this.startAngle);
+    const area: SweepArea = { startAngle: this.startAngle, base, swept, period, extend, scale: this.rangeScale(), whipSwept: (f) => this.whipSwept(f) };
     const bind = this.step.bind;
     // 拘束（PBI-17b1）は 1 振りで 1 体だけ: 当てた後は判定しない。範囲に入った敵から一番近い 1 体を選ぶ
     if (bind && this.hitThisSwing.size > 0) return;
@@ -976,32 +971,8 @@ export class Combat {
       // PBI-69a: 体格の補正（層 enemyBody。中・OFF は 0）。距離は体の半径の差、扇の角度は両端へ slack ずつ
       const body = bodyReach(e);
       const slack = bodyAngle(e, Math.hypot(ux, uy));
-      if (this.forceHit(e.id)) {
-        // パリィの反撃は必ず当たる（層 parry）
-      } else if (shape.kind === 'circle') {
-        // 叩きつけ: 向きに forward 先の着弾点からの距離が radius 以内
-        if (Math.hypot(ux - shape.forward * cos, uy - shape.forward * sin) - body > shape.radius * scale) continue;
-      } else if (shape.kind === 'whip') {
-        // 鞭: 距離ごとに遅れた掃き角度（先端ほど遅い）の範囲に入れば当たる
-        const d = Math.hypot(ux, uy);
-        const r = shape.radius * scale;
-        if (d - body > r) continue;
-        const f = Math.min(1, Math.max(0, (d - shape.inner) / Math.max(r - shape.inner, Number.EPSILON)));
-        const sw = this.whipSwept(f);
-        const offset = (((Math.atan2(uy, ux) - base + slack) % period) + period) % period;
-        if (offset > sw + 2 * slack) continue;
-      } else if (shape.kind === 'arc') {
-        if (Math.hypot(ux, uy) - body > shape.radius * scale) continue;
-        const a = Math.atan2(uy, ux);
-        // 逆向きの振り（arc < 0。剣のコンボの返し PBI-40a）は掃き終えた側を起点に正の範囲として見る
-        const from = swept < 0 ? base + swept : base;
-        const offset = (((a - from + slack) % period) + period) % period;
-        if (offset > Math.abs(swept) + 2 * slack) continue;
-      } else {
-        const len = shape.length * scale * extend;
-        const along = Math.min(len, Math.max(0, ux * cos + uy * sin));
-        if (Math.hypot(ux - along * cos, uy - along * sin) - body > shape.width / 2) continue;
-      }
+      // パリィの反撃は必ず当たる（層 parry）
+      if (!this.forceHit(e.id) && !shapeTouches(shape, ux, uy, body, slack, area)) continue;
       if (bind) {
         const d = Math.hypot(ux, uy);
         if (d < nearestD) {

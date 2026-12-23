@@ -1203,6 +1203,19 @@ export const ENEMY_BODY = {
   assign: ['small', 'large', 'medium', 'small', 'large', 'medium'] as readonly EnemySize[],
 };
 
+/**
+ * 敵の武器振り（PBI-69b。層 enemyWeapon。敵 AI ON の時だけ）。モーション・判定・見た目は武器定義（src/weapons）の 1 段目をそのまま使い、
+ * 予兆は ENEMY_AI.telegraphTime、振り終わりの硬直は 武器の recovery + ENEMY_AI.recoverTime
+ */
+export const ENEMY_WEAPON = {
+  /** 体格 → 武器の id（層 enemyBody OFF は全員が中） */
+  bySize: { small: 'twin', medium: 'sword', large: 'hammer' } as Record<EnemySize, string>,
+  /** 予兆の間に武器を後ろへ引く角度（度。見た目だけ）。溜め（windup）のある武器は溜めの windupBack を使うので引かない */
+  telegraphBackDeg: 40,
+  /** 時間の比較の余裕 (s)。固定 tick の足し算の端数で 1 tick 延びないように */
+  timeEpsilon: 1e-6,
+};
+
 /** フィール層の定義。既定はすべて OFF（層0 = ベースライン） */
 export const LAYERS = [
   { id: 'hitFeedback', label: '層1 攻撃フィードバック', defaultOn: false },
@@ -1334,6 +1347,8 @@ export const LAYERS = [
   { id: 'propBreak', label: '木箱が壊れる', defaultOn: false },
   /** 敵の体格 3 種（PBI-69a。ENEMY_BODY）: 6 体を小・中・大 各 2 体にし、大きさ（見た目と当たり）・ノックバック・ひるみ時間を変える。OFF = 全員が中（以前と同じ） */
   { id: 'enemyBody', label: '敵 体格 3 種', defaultOn: false },
+  /** 敵の武器振り（PBI-69b。ENEMY_WEAPON）: 敵 AI の攻撃を、体格ごとの武器（小=二刀・中=剣・大=ハンマー）の 1 段目の振りと判定にする。OFF = 以前の円の攻撃 */
+  { id: 'enemyWeapon', label: '敵 武器を振る', defaultOn: false },
 ] as const;
 
 /**
@@ -1849,7 +1864,7 @@ export const LAYER_PANEL = {
       option: 'propGroup', panel: 'layersProp',
       /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件）。PBI-08b2: 木箱が壊れるをその次へ（4 件）。PBI-70: 仮置きのパッドの振動・角の補正は叩きつけ・ジャンプの列へ戻した */
       /** PBI-69a: 敵の層もここへ（仮。960x540 で右端の列に空きがなく、列を増やすと左端が武器ボタンに掛かる）。開閉ボタンは 2 行にして幅を保つ */
-      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'enemyBody'] as readonly string[],
+      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'enemyBody', 'enemyWeapon'] as readonly string[],
       labels: { open: '敵・\nプロップ ▲', closed: '敵・\nプロップ ▼' }, defaultOpen: false,
     },
     /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */

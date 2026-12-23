@@ -2,29 +2,38 @@
 // 状態機械: idle（次の判断待ち・攻撃後の硬直） / approach（接近） / telegraph（攻撃予兆） / attack（攻撃の持続）。
 // ノックバック・よろめき中（hooks.isBusy）は AI が動かさず、予兆/攻撃を中断して idle へ（斬って押し返すと攻撃が潰れる）。
 // 攻撃の持続中にプレイヤーが attackReach 以内なら 1 回だけ onAttackHit を呼ぶ（体力処理なし）。判定の予定は threats() で公開（PBI-41a）。
+// 層 enemyWeapon（PBI-69b）ON: 予兆の後に体格ごとの武器の 1 段目を振り（enemyWeapon.ts）、当たりはその判定形状で出す。attack は溜め + 振りの間。
+// 的は target(敵) で 1 体ずつ引く（今は全員プレイヤー。PBI-69d で差し替える）。
 import * as THREE from 'three';
 import { ENEMY_AI } from '../tuning';
+import { layers } from '../engine/layers';
 import type { Enemy } from './enemies';
+import { EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarget } from './enemyWeapon';
+
+const WEAPON_LAYER = 'enemyWeapon';
 
 export type AiStateName = 'idle' | 'approach' | 'telegraph' | 'attack';
 
 /**
  * 敵の攻撃判定の予定（PBI-41a）。回避/パリィ/ガード（PBI-41b〜45）が「いつ・どこに」当たるかを参照するための読み取り専用の情報。
- * 判定は「攻撃の持続中、敵中心からの水平距離 reach 以内にプレイヤー中心があれば 1 回当たる」円。
+ * 判定は「攻撃の持続中、中心 x/z からの水平距離 reach 以内にプレイヤー中心があれば 1 回当たる」円。
+ * 層 enemyWeapon ON では武器の判定を囲む円（扇は掃く前の範囲も含む。叩きつけは着弾点の円）。
  */
 export interface EnemyThreat {
   enemyId: string;
   /** telegraph = 予兆中（まだ当たらない）、attack = 判定が出ている */
   phase: 'telegraph' | 'attack';
-  /** 判定の中心（敵の位置。ワールド x/z） */
+  /** 判定の中心（敵の位置。叩きつけは着弾点。ワールド x/z） */
   x: number;
   z: number;
-  /** 判定の半径 (m)（ENEMY_AI.attackReach） */
+  /** 判定の半径 (m)（ENEMY_AI.attackReach。層 enemyWeapon は武器の値） */
   reach: number;
   /** 判定が出るまでの残り時間 (s)。attack 中は 0 */
   startsIn: number;
   /** 判定が消えるまでの残り時間 (s) */
   endsIn: number;
+  /** 判定が出てからの時間 (s)。telegraph 中は 0 */
+  activeFor: number;
   /** この攻撃がもう当たったか（1 攻撃 1 ヒット） */
   landed: boolean;
 }
@@ -43,6 +52,13 @@ interface AiState {
   landed: boolean;
   /** 攻撃を出した回数（デバッグ・スモーク用） */
   attacks: number;
+  /** 的への向き (rad)。武器の構えに使う。攻撃中は固定 */
+  facing: number;
+  /** 層 enemyWeapon: 予兆・攻撃中の振り。null = 以前の円の攻撃 */
+  swing: EnemySwing | null;
+  view: EnemyWeaponView;
+  /** 直近の振りの記録 (tick)。lead = 予兆開始 → 最初の判定、active = 判定が出た tick 数（デバッグ・スモーク用） */
+  log: { ticks: number; lead: number; active: number };
 }
 
 export interface EnemyAiHooks {
@@ -51,9 +67,9 @@ export interface EnemyAiHooks {
   /** 予兆が満了して攻撃を始めた瞬間に呼ばれる */
   onTelegraphEnd?: (enemy: Enemy) => void;
   /** 攻撃がプレイヤーに当たった瞬間に呼ばれる（1 攻撃につき 1 回） */
-  onAttackHit?: (enemy: Enemy) => void;
-  /** 当たる直前に呼ばれ、false なら今回の tick は当てない（無敵・回避用。持続中は毎 tick 再判定。省略 = 常に当たる） */
-  canHit?: (enemy: Enemy) => boolean;
+  onAttackHit?: (enemy: Enemy, target: AttackTarget) => void;
+  /** 当たる直前に呼ばれ、false なら今回の tick は当てない（無敵・回避用。持続中は毎 tick 再判定。層 enemyWeapon は 1 振り 1 回だけ聞く。省略 = 常に当たる） */
+  canHit?: (enemy: Enemy, target: AttackTarget) => boolean;
 }
 
 export class EnemyAI {
@@ -65,7 +81,7 @@ export class EnemyAI {
   playerHits = 0;
   private tmp = new THREE.Color();
 
-  constructor(enemies: Enemy[], private target: () => THREE.Vector3, private hooks: EnemyAiHooks = {}) {
+  constructor(enemies: Enemy[], private target: (enemy: Enemy) => AttackTarget, private hooks: EnemyAiHooks = {}) {
     for (const e of enemies) {
       const mats: THREE.MeshStandardMaterial[] = [];
       e.root.traverse((o) => {
@@ -73,8 +89,10 @@ export class EnemyAI {
         if (m instanceof THREE.MeshStandardMaterial) mats.push(m);
       });
       this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, baseColors: mats.map((m) => m.color.clone()),
-        state: 'idle', t: 0, wait: 0, landed: false, attacks: 0 });
+        state: 'idle', t: 0, wait: 0, landed: false, attacks: 0,
+        facing: 0, swing: null, view: new EnemyWeaponView(e), log: { ticks: 0, lead: 0, active: 0 } });
     }
+    layers.subscribe((id, on) => { if (id === WEAPON_LAYER && !on) this.dropWeapons(); });
   }
 
   toggle(): void {
@@ -98,6 +116,12 @@ export class EnemyAI {
     return this.states.get(id)?.attacks ?? 0;
   }
 
+  /** 直近の振りの記録と武器（層 enemyWeapon。デバッグ・スモーク用） */
+  swingLog(id: string): { lead: number; active: number; weapon: string; armed: boolean } | undefined {
+    const s = this.states.get(id);
+    return s && { lead: s.log.lead, active: s.log.active, weapon: enemyWeaponOf(s.enemy).id, armed: s.view.visible };
+  }
+
   /** 予兆中・攻撃中の敵の攻撃判定の予定（AI OFF なら空） */
   threats(): EnemyThreat[] {
     const out: EnemyThreat[] = [];
@@ -105,11 +129,24 @@ export class EnemyAI {
     this.states.forEach((s) => {
       if (s.state !== 'telegraph' && s.state !== 'attack') return;
       const p = s.enemy.root.position;
+      if (s.swing) { out.push(this.swingThreat(s, s.swing)); return; }
       const startsIn = s.state === 'telegraph' ? Math.max(0, ENEMY_AI.telegraphTime - s.t) : 0;
       const endsIn = s.state === 'telegraph' ? startsIn + ENEMY_AI.attackDuration : Math.max(0, ENEMY_AI.attackDuration - s.t);
-      out.push({ enemyId: s.enemy.id, phase: s.state, x: p.x, z: p.z, reach: ENEMY_AI.attackReach, startsIn, endsIn, landed: s.landed });
+      out.push({ enemyId: s.enemy.id, phase: s.state, x: p.x, z: p.z, reach: ENEMY_AI.attackReach, startsIn, endsIn,
+        activeFor: s.state === 'attack' ? ENEMY_AI.attackDuration - endsIn : 0, landed: s.landed });
     });
     return out;
+  }
+
+  /** 武器の振りの予定。溜め・振り下ろし中（まだ当たらない）は telegraph */
+  private swingThreat(s: AiState, w: EnemySwing): EnemyThreat {
+    const p = s.enemy.root.position;
+    // 予兆の終わりを 0 とした今の時刻
+    const now = s.state === 'telegraph' ? Math.min(0, s.t - ENEMY_AI.telegraphTime) : s.t;
+    const phase = s.state === 'attack' && s.log.active > 0 ? 'attack' : 'telegraph';
+    const startsIn = phase === 'attack' ? 0 : Math.max(0, w.lead - now);
+    const endsIn = phase === 'attack' ? Math.max(0, w.lead + w.activeTime - now) : startsIn + w.activeTime;
+    return { enemyId: s.enemy.id, phase, ...w.area(p.x, p.z), startsIn, endsIn, activeFor: phase === 'attack' ? now - w.lead : 0, landed: s.landed };
   }
 
   /** 行動（予兆・攻撃を含む）を中断して idle へ（被弾・よろめき用） */
@@ -121,48 +158,90 @@ export class EnemyAI {
   /** シミュレーション step（ヒットストップ中は呼ばれない） */
   update(dt: number): void {
     if (!this.enabled) return;
-    const target = this.target();
+    const armed = layers.isOn(WEAPON_LAYER);
     this.states.forEach((s) => {
-      if (this.hooks.isBusy?.(s.enemy.id)) {
-        if (s.state !== 'idle') this.enter(s, 'idle', 0);
-        return;
+      this.step(s, dt, armed);
+      if (armed) this.poseWeapon(s);
+    });
+  }
+
+  private step(s: AiState, dt: number, armed: boolean): void {
+    const target = this.target(s.enemy);
+    if (this.hooks.isBusy?.(s.enemy.id)) {
+      if (s.state !== 'idle') this.enter(s, 'idle', 0);
+      return;
+    }
+    s.t += dt;
+    const p = s.enemy.root.position;
+    const dx = target.position.x - p.x;
+    const dz = target.position.z - p.z;
+    const dist = Math.hypot(dx, dz);
+    if (armed && s.state !== 'attack') s.facing = Math.atan2(-dz, dx);
+    s.log.ticks++;
+    switch (s.state) {
+      case 'idle':
+        s.wait -= dt;
+        if (s.wait > 0) break;
+        this.enter(s, dist > ENEMY_AI.stopDistance ? 'approach' : 'telegraph');
+        break;
+      case 'approach': {
+        const gap = dist - ENEMY_AI.stopDistance;
+        if (gap <= 0) { this.enter(s, 'telegraph'); break; }
+        const k = Math.min(ENEMY_AI.approachSpeed * dt, gap) / dist;
+        p.x += dx * k;
+        p.z += dz * k;
+        break;
       }
-      s.t += dt;
-      const p = s.enemy.root.position;
-      const dx = target.x - p.x;
-      const dz = target.z - p.z;
-      const dist = Math.hypot(dx, dz);
-      switch (s.state) {
-        case 'idle':
-          s.wait -= dt;
-          if (s.wait > 0) break;
-          this.enter(s, dist > ENEMY_AI.stopDistance ? 'approach' : 'telegraph');
-          break;
-        case 'approach': {
-          const gap = dist - ENEMY_AI.stopDistance;
-          if (gap <= 0) { this.enter(s, 'telegraph'); break; }
-          const k = Math.min(ENEMY_AI.approachSpeed * dt, gap) / dist;
-          p.x += dx * k;
-          p.z += dz * k;
+      case 'telegraph':
+        if (dist > ENEMY_AI.stopDistance + ENEMY_AI.resumeMargin) { this.enter(s, 'approach'); break; }
+        if (s.t >= ENEMY_AI.telegraphTime) {
+          this.enter(s, 'attack');
+          s.attacks++;
+          this.hooks.onTelegraphEnd?.(s.enemy);
+          if (s.swing) { s.swing.facing = s.facing; this.paint(s, this.telegraphColor, 1); break; } // 判定は次の tick から
+          this.paint(s, this.attackColor, 1);
+          this.tryLand(s, dist, target);
           break;
         }
-        case 'telegraph':
-          if (dist > ENEMY_AI.stopDistance + ENEMY_AI.resumeMargin) { this.enter(s, 'approach'); break; }
-          if (s.t >= ENEMY_AI.telegraphTime) {
-            this.enter(s, 'attack');
-            s.attacks++;
-            this.hooks.onTelegraphEnd?.(s.enemy);
-            this.paint(s, this.attackColor, 1);
-            this.tryLand(s, dist);
-            break;
-          }
-          this.paintTelegraph(s);
-          break;
-        case 'attack':
-          this.tryLand(s, dist);
-          if (s.t >= ENEMY_AI.attackDuration) this.enter(s, 'idle', ENEMY_AI.recoverTime);
-          break;
+        this.paintTelegraph(s);
+        break;
+      case 'attack':
+        if (s.swing) { this.updateSwing(s, s.swing, target); break; }
+        this.tryLand(s, dist, target);
+        if (s.t >= ENEMY_AI.attackDuration) this.enter(s, 'idle', ENEMY_AI.recoverTime);
+        break;
+    }
+  }
+
+  /** 武器の振りを 1 tick 進める。判定に触れた最初の tick だけ canHit を聞き、結果によらずこの振りの判定を使い切る（1 振り 1 ヒット） */
+  private updateSwing(s: AiState, w: EnemySwing, target: AttackTarget): void {
+    if (w.advance(s.t)) {
+      if (s.log.active === 0) { s.log.lead = s.log.ticks; this.paint(s, this.attackColor, 1); }
+      s.log.active++;
+      const p = s.enemy.root.position;
+      if (!w.spent && w.touches(p.x, p.z, target)) {
+        w.spent = true;
+        this.land(s, target);
       }
+    }
+    // 防がれて弾かれた時は次の tick の isBusy で idle へ移る
+    if (w.done(s.t)) this.enter(s, 'idle', (w.step.motion.recovery ?? 0) + ENEMY_AI.recoverTime);
+  }
+
+  /** 手の武器を今の状態の角度に置く */
+  private poseWeapon(s: AiState): void {
+    const w = s.swing;
+    if (w && s.state === 'attack') { s.view.show(w.model, w.swingPose(s.t)); return; }
+    const rest = w ?? new EnemySwing(enemyWeaponOf(s.enemy));
+    rest.facing = s.facing;
+    s.view.show(rest.model, rest.restPose(s.state === 'telegraph' ? Math.min(1, s.t / ENEMY_AI.telegraphTime) : 0));
+  }
+
+  /** 層 enemyWeapon を切った: 武器を隠し、武器の振りの途中なら idle へ（円の攻撃はそのまま続ける） */
+  private dropWeapons(): void {
+    this.states.forEach((s) => {
+      s.view.hide();
+      if (s.swing) this.enter(s, 'idle', 0);
     });
   }
 
@@ -172,15 +251,25 @@ export class EnemyAI {
     s.t = 0;
     s.wait = wait;
     s.landed = false;
+    if (next === 'telegraph') {
+      s.swing = layers.isOn(WEAPON_LAYER) ? new EnemySwing(enemyWeaponOf(s.enemy)) : null;
+      if (s.swing) s.swing.facing = s.facing;
+      s.log.ticks = 0;
+      s.log.active = 0;
+    } else if (next !== 'attack') s.swing = null;
   }
 
   /** 攻撃の持続中、届く距離にいれば 1 回だけ当てる */
-  private tryLand(s: AiState, dist: number): void {
+  private tryLand(s: AiState, dist: number, target: AttackTarget): void {
     if (s.landed || dist > ENEMY_AI.attackReach) return;
-    if (this.hooks.canHit && !this.hooks.canHit(s.enemy)) return;
+    this.land(s, target);
+  }
+
+  private land(s: AiState, target: AttackTarget): void {
+    if (this.hooks.canHit && !this.hooks.canHit(s.enemy, target)) return;
     s.landed = true;
     this.playerHits++;
-    this.hooks.onAttackHit?.(s.enemy);
+    this.hooks.onAttackHit?.(s.enemy, target);
   }
 
   private paint(s: AiState, color: THREE.Color, k: number): void {
@@ -206,6 +295,8 @@ export class EnemyAI {
       s.t = 0;
       s.wait = 0;
       s.landed = false;
+      s.swing = null;
+      s.view.hide();
       s.enemy.root.position.copy(s.home);
     });
   }

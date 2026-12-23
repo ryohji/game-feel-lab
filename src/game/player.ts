@@ -7,6 +7,7 @@ import { currentWeapon } from '../weapons';
 import type { InputState } from '../engine/input';
 import type { WeaponModel } from '../weapons/types';
 import { makeCapsule } from './capsule';
+import { disposeWeaponMesh, makeWeaponMesh } from './weaponMesh';
 
 export class Player {
   readonly id = 'player';
@@ -41,7 +42,7 @@ export class Player {
   constructor() {
     this.root = makeCapsule(PLAYER);
     this.model = currentWeapon().model;
-    this.sword = Player.makeWeaponMesh(this.model);
+    this.sword = makeWeaponMesh(this.model);
     this.swordPivot.position.y = this.model.height;
     // 向き（y）の後に仰角（z。ハンマーの縦の叩きつけ PBI-38b）を掛ける。z = 0 なら従来どおり水平
     this.swordPivot.rotation.order = 'YZX';
@@ -66,34 +67,6 @@ export class Player {
   setBodyFacing(a: number): void {
     this.bodyFacing = a;
     this.syncBody();
-  }
-
-  /** 柄（または刀身）の箱。model.head があれば柄の先端に頭の箱を子として付ける（T 字。PBI-15c） */
-  private static makeWeaponMesh(m: WeaponModel): THREE.Mesh {
-    // emissive（PBI-16c）: 色そのものを光らせる（省略 = 0 で従来の見た目）
-    const mat = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: m.color, emissive: m.color, emissiveIntensity: m.emissive ?? 0 });
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(m.length, m.thickness, m.width), mat());
-    mesh.position.x = m.handleOffset + m.length / 2;
-    if (m.head) {
-      const head = new THREE.Mesh(
-        new THREE.BoxGeometry(m.head.length, m.head.thickness, m.head.width),
-        new THREE.MeshStandardMaterial({ color: m.head.color }),
-      );
-      head.name = 'head';
-      head.position.x = (m.length - m.head.length) / 2;
-      mesh.add(head);
-    }
-    if (m.twin) {
-      // 2 本目の刃: 回転軸を挟んで angleDeg 回した位置（親メッシュからの相対で置く）
-      const a = THREE.MathUtils.degToRad(m.twin.angleDeg);
-      const c = mesh.position.x;
-      const twin = new THREE.Mesh(mesh.geometry.clone(), mat());
-      twin.name = 'twin';
-      twin.position.set(c * Math.cos(a) - c, 0, -c * Math.sin(a));
-      twin.rotation.y = a;
-      mesh.add(twin);
-    }
-    return mesh;
   }
 
   /** 頭のメッシュ（なければ null） */
@@ -121,12 +94,8 @@ export class Player {
     if (m === this.model) return;
     this.model = m;
     this.swordPivot.remove(this.sword);
-    this.sword.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      o.geometry.dispose();
-      (o.material as THREE.Material).dispose();
-    });
-    this.sword = Player.makeWeaponMesh(m);
+    disposeWeaponMesh(this.sword);
+    this.sword = makeWeaponMesh(m);
     this.swordPivot.position.y = m.height;
     this.swordPivot.add(this.sword);
   }

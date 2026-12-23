@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMY_AI, INPUT_TAPE, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
+import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, INPUT_TAPE, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
 import { CompareSim, configName, isCompareB, type CompareB } from './engine/compareSim'; // PBI-09b1: 先に評価（main が DOM を足す前の HTML を控える）
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
@@ -26,6 +26,7 @@ import { CameraShake } from './game/cameraShake';
 import { CameraZoom } from './game/cameraZoom';
 import { CameraView, createViewSwitcher } from './game/cameraView';
 import { EnemyAI } from './game/enemyAI';
+import type { AttackTarget } from './game/enemyWeapon';
 import { PlayerHitFlash } from './game/playerHitFlash';
 import { PlayerHurt } from './game/playerHurt';
 import { DamageNumbers } from './game/damageNumbers';
@@ -185,7 +186,9 @@ let tick = 0;
 /** 振りの開始/終了 tick の記録用（smoke。PBI-49） */
 let wasSwinging = false;
 let lastSwingCount = 0;
-const ai = new EnemyAI(enemies, () => player.position, {
+/** 敵の攻撃の的（PBI-69b）。今は全員プレイヤー */
+const playerTarget: AttackTarget = { position: player.position, body: PLAYER.radius - ENEMIES.radius };
+const ai = new EnemyAI(enemies, () => playerTarget, {
   isBusy: (id): boolean => reaction.isKnockedBack(id) || reaction.isStaggered(id) || guardBounce.isStunned(id) || parry.isStunned(id) || combat.isPinned(id),
   onAttackHit: (enemy) => {
     playerHitFlash.trigger();

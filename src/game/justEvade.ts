@@ -5,7 +5,7 @@
 // - すり抜け: JUST_EVADE.passThrough（現状プレイヤーと敵の押し合いはないため、回避の移動を止めない約束として持つ）。
 // 層 OFF（または defense OFF）では何もしない = 41b の回避のみ。無敵は simulation step（updateSim）、スロー・残像は描画（updateFx）。
 import * as THREE from 'three';
-import { DEFENSE, ENEMY_AI, JUST_EVADE as J, LOOP } from '../tuning';
+import { DEFENSE, JUST_EVADE as J, LOOP } from '../tuning';
 import { layers } from '../engine/layers';
 import type { EnemyThreat } from './enemyAI';
 
@@ -77,7 +77,7 @@ export class JustEvade {
       if (t.landed) continue;
       if (Math.hypot(p.x - t.x, p.z - t.z) > t.reach + J.reachMargin) continue;
       const early = t.phase === 'telegraph' && t.startsIn <= J.window;
-      const late = t.phase === 'attack' && ENEMY_AI.attackDuration - t.endsIn <= J.lateGrace;
+      const late = t.phase === 'attack' && t.activeFor <= J.lateGrace;
       if (early || late) lead = Math.max(lead, t.startsIn);
     }
     if (lead < 0) return false;

@@ -10,7 +10,7 @@ import { whip } from './whip';
 import { magic } from './magic';
 import { bow } from './bow';
 import { laser } from './laser';
-import type { WeaponDef } from './types';
+import type { AttackStep, WeaponDef } from './types';
 
 export type { WeaponDef } from './types';
 
@@ -107,6 +107,21 @@ function applyLayerOn(prev: WeaponDef | undefined, next: WeaponDef): void {
   for (const id of ids) if (!touchedLayers.has(id)) layers.set(id, weaponLayerDefault(next, id));
 }
 applyLayerOn(undefined, current);
+
+/** 武器の段の並び（連携がなければ 1 段） */
+export function stepsOf(w: WeaponDef): AttackStep[] {
+  return w.chain?.steps ?? [{ motion: w.motion, hitShape: w.hitShape, damage: w.damage }];
+}
+
+/**
+ * プレイヤー以外（敵。PBI-69b）が武器 w を持った時の段の並び。w の layerOn（ハンマーの縦の叩きつけ・二刀の剣舞）を、
+ * プレイヤーが今持つ武器に関係なく効かせて読む。ユーザーが URL/トグルで触った層はその値のまま
+ */
+export function stepsHeldByOther(w: WeaponDef): AttackStep[] {
+  const over: Partial<Record<LayerId, boolean>> = {};
+  for (const id of Object.keys(w.layerOn ?? {}) as LayerId[]) if (!touchedLayers.has(id)) over[id] = w.layerOn![id];
+  return layers.withOverrides(over, () => stepsOf(w));
+}
 
 /** 武器を切り替える。未知の id は無視して false。同じ武器なら何もしない（true） */
 export function setWeapon(id: string): boolean {

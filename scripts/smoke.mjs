@@ -5359,7 +5359,7 @@ try {
     await p.click('button[data-option="jumpGroup"]');
     const lay = await measure('layersJump');
     lay.slamCol = laySlam.col; lay.over = [...new Set([...lay.over, ...laySlam.over])]; lay.out ||= laySlam.out;
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak,enemyBody' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak,enemyBody,enemyWeapon' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
@@ -8233,6 +8233,77 @@ try {
       await q.close();
     }
     console.log(`smoke: PBI-69a 敵の体格 ${out.join(' / ')} / B 側だけ ON OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
+  // PBI-69b: 敵の武器振り（層 enemyWeapon）。体格ごとの武器の 1 段目で、予兆開始→判定開始・持続の tick が「予兆 + 武器定義の値」、1 振り 1 ヒット、ガード・回避が効く、OFF は武器なしの円の攻撃、比較の B 側だけでも効く
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-69b): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-69b): ${e.message}`));
+    const open = (q) => p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=1${q}`);
+    // i 番の敵だけを正面 1.3m に置いて 1 回攻撃させる。mode = hit（棒立ち）/ guard / evade（すり抜け）
+    const attack = (i, mode) => p.evaluate(async ([i, mode]) => {
+      const f = () => new Promise((r) => window.__smokeRaf(r));
+      const key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'Space', key: ' ', shiftKey: true, bubbles: true }));
+      const P = window.__player; const ai = window.__ai; const g = window.__gfl; const e = window.__enemies[i];
+      window.__enemies.forEach((x, j) => { if (j !== i) x.root.position.set(60 + j * 5, 0, 60); });
+      e.root.position.set(P.position.x + Math.cos(P.facing) * 1.3, 0, P.position.z - Math.sin(P.facing) * 1.3);
+      ai.interrupt(e.id);
+      if (mode === 'evade') P.facing += Math.PI; // 敵に背を向ける → 入力なしの回避（後ろへ）は敵をすり抜ける（離れて予兆が中断しない）
+      let from = -1; let hitAt = -1; let sent = false; let left = 0; let h = ai.playerHits; const h0 = h; const b0 = g.bounces;
+      for (let n = 0; n < 400; n++) {
+        await f();
+        const st = ai.stateOf(e.id);
+        if (from < 0 && st === 'telegraph') from = g.tick;
+        if (from < 0) continue;
+        const t = ai.threats().find((x) => x.enemyId === e.id);
+        if (!sent && mode !== 'hit' && t && t.startsIn <= (mode === 'guard' ? 0.4 : 0.12)) { sent = true; key('keydown'); if (mode === 'evade') { await f(); key('keyup'); } }
+        if (ai.playerHits > h) { h = ai.playerHits; if (hitAt < 0) hitAt = g.tick; }
+        if (st === 'idle' && ++left > 5) break;
+      }
+      if (mode === 'guard') key('keyup');
+      return { ...ai.swingLog(e.id), hitLead: hitAt - from, hits: ai.playerHits - h0, bounces: g.bounces - b0, dist: +Math.hypot(e.root.position.x - P.position.x, e.root.position.z - P.position.z).toFixed(2) };
+    }, [i, mode]);
+    // 期待値 (s): 予兆 0.8 + 溜め（ハンマーは 0.45 + 振り下ろし 0.8）、持続 = 振りの時間（叩きつけは着弾の 1 tick）
+    const want = [[0, 'twin', 0.8, 3 * 0.07], [2, 'sword', 0.8, 0.35], [1, 'hammer', 0.8 + 0.45 + 0.8, 1 / 60]];
+    const out = [];
+    await open('&enemyBody=1&enemyWeapon=1');
+    for (const [i, id, lead, active] of want) {
+      const r = await attack(i, 'hit');
+      const w = [lead * 60, active * 60];
+      if (r.weapon !== id || !r.armed || r.hits !== 1 || r.hitLead !== r.lead || Math.abs(r.lead - w[0]) > 1.001 || Math.abs(r.active - w[1]) > 1.001) errors.push(`PBI-69b ${id} の振り ${JSON.stringify({ r, w })}`);
+      out.push(`${id} ${r.lead}/${r.active}tick（期待 ${w.map((x) => +x.toFixed(1)).join('/')}）`);
+    }
+    await p.evaluate(() => window.__layers.set('enemyWeapon', false));
+    const off = await attack(1, 'hit');
+    if (off.armed || off.hits !== 1 || Math.abs(off.hitLead - 48) > 1) errors.push(`PBI-69b OFF ${JSON.stringify(off)}`);
+    for (const [mode, q] of [['guard', '&defense=1&guardBounce=1'], ['evade', '&defense=1&justEvade=1']]) {
+      await open(`&enemyBody=1&enemyWeapon=1${q}`);
+      for (const [i, id] of want) {
+        const r = await attack(i, mode);
+        if (r.hits !== 0 || !(r.active > 0) || (mode === 'guard' && r.bounces !== 1)) errors.push(`PBI-69b ${id} に ${mode} が効かない ${JSON.stringify(r)}`);
+        out.push(`${mode} ${id} 判定${r.active}tick 被弾${r.hits}${mode === 'guard' ? ` 弾き${r.bounces}` : ''}`);
+        await p.evaluate(async () => { for (let n = 0; n < 90; n++) await new Promise((r) => window.__smokeRaf(r)); });
+      }
+    }
+    await open('&enemyBody=1&cmp=enemyWeapon');
+    const cmp = await p.evaluate(async () => {
+      const B = document.querySelector('iframe').contentWindow;
+      for (let n = 0; n < 300 && !window.__cmp.ready; n++) await new Promise((r) => setTimeout(r, 10));
+      for (let n = 0; n < 30; n++) await new Promise((r) => window.__smokeRaf(r));
+      return [window, B].map((W) => W.__enemies.filter((e) => W.__ai.swingLog(e.id).armed).length);
+    });
+    if (cmp.join() !== '0,6') errors.push(`PBI-69b 比較の B 側 ${JSON.stringify(cmp)}`);
+    await open('&enemyBody=1&enemyWeapon=1');
+    await p.evaluate(async () => {
+      // 3 体格を並べて振らせる: 小・中は振りの途中、大は溜め
+      const P = window.__player.position;
+      window.__enemies.forEach((e, j) => { const a = [2.6, 1.57, 0.5][j]; if (j > 2) e.root.position.set(60 + j * 5, 0, 60); else e.root.position.set(P.x + Math.cos(a) * 1.35, 0, P.z - Math.sin(a) * 1.35); window.__ai.interrupt(e.id); });
+      for (let n = 0; n < 400 && window.__ai.swingLog('enemy-0').active < 5; n++) await new Promise((r) => window.__smokeRaf(r));
+    });
+    await p.screenshot({ path: resolve(root, 'screenshots/smoke-enemy-weapon.png') });
+    await p.close();
+    console.log(`smoke: PBI-69b 敵の武器振り ${out.join(' / ')} / B 側だけ ON OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   await runTasks();
 } finally {
