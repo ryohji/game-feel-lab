@@ -1,7 +1,7 @@
 // プレイヤー: 移動と向き。武器のメッシュ（起動時の武器の model）はここで持ち、回転は combat が決める。
 // 武器を切り替えたら setWeaponModel でメッシュの寸法・色を作り直す（振りの途中は combat が振り終わりまで待つ）。
 import * as THREE from 'three';
-import { MOMENTUM, PLAYER } from '../tuning';
+import { MOMENTUM, MOVE_ACCEL as A, PLAYER } from '../tuning';
 import { layers } from '../engine/layers';
 import { currentWeapon } from '../weapons';
 import type { InputState } from '../engine/input';
@@ -31,6 +31,10 @@ export class Player {
   /** 直前の update の移動速度（ワールド m/s。z は画面下が +） */
   vx = 0;
   vz = 0;
+  /** PBI-20a1（層 moveAccel）: 速度の倍率（0..1）と、最後に入力があった時の入力（減速中はこの向きで滑る） */
+  moveScale = 0;
+  private lastMoveX = 0;
+  private lastMoveY = 0;
   /** 体の向きの目印（層 momentumLink ON の時だけ見える） */
   private readonly bodyPivot = new THREE.Group();
 
@@ -136,11 +140,33 @@ export class Player {
     return this.root.position;
   }
 
+  /** PBI-20a1: 1 tick 後の速度の倍率。今の倍率から進み u を逆算して dt / 時間 だけ進める（MOVE_ACCEL の式） */
+  static nextScale(m: number, moving: boolean, dt: number): number {
+    if (moving) {
+      if (A.accelTime <= 0) return 1;
+      const u = 1 - Math.pow(1 - m, 1 / A.accelCurve) + dt / A.accelTime;
+      return u >= 1 - A.epsilon ? 1 : 1 - Math.pow(1 - u, A.accelCurve);
+    }
+    if (A.decelTime <= 0) return 0;
+    const u = 1 - Math.pow(m, 1 / A.decelCurve) + dt / A.decelTime;
+    return u >= 1 - A.epsilon ? 0 : Math.pow(1 - u, A.decelCurve);
+  }
+
   /** 入力に従って移動する。moveY(+) は画面上方向 = ワールド -Z */
   update(dt: number, input: InputState): void {
     const p = this.root.position;
-    this.vx = input.moveX * PLAYER.speed;
-    this.vz = -input.moveY * PLAYER.speed;
+    const moving = input.moveX !== 0 || input.moveY !== 0;
+    if (moving) { this.lastMoveX = input.moveX; this.lastMoveY = input.moveY; }
+    if (layers.isOn('moveAccel')) {
+      this.moveScale = Player.nextScale(this.moveScale, moving, dt);
+      this.vx = this.lastMoveX * PLAYER.speed * this.moveScale;
+      this.vz = -this.lastMoveY * PLAYER.speed * this.moveScale;
+    } else {
+      // OFF = 入力そのまま（以前と同じ）。倍率は ON にした瞬間に途切れないよう今の状態へ合わせる
+      this.moveScale = moving ? 1 : 0;
+      this.vx = input.moveX * PLAYER.speed;
+      this.vz = -input.moveY * PLAYER.speed;
+    }
     p.x += this.vx * dt;
     p.z += this.vz * dt;
     if (Math.hypot(input.moveX, input.moveY) >= PLAYER.facingThreshold) {

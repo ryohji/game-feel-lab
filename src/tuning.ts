@@ -1289,6 +1289,8 @@ export const LAYERS = [
   { id: 'jumpFall', label: 'ジャンプ 落下の重力増', defaultOn: false },
   /** 角の補正（PBI-10b3。JUMP_CORNER）: 段差の角に足がわずかに掛かったまま下がり始めたら（天面より JUMP_CORNER.reach 以内の下で側面に触れた）、天面の縁の内側へ寄せて天面に乗せる。層 jump・jumpStep も ON の時だけ効く。跳ばずに縁から落ちる間と上昇中は効かない。OFF = 側面で押し戻されて床へ落ちる */
   { id: 'jumpCorner', label: 'ジャンプ 角の補正', defaultOn: false },
+  /** 移動の加速・減速カーブ（PBI-20a1）: 走り出しは MOVE_ACCEL.accelTime 秒かけて最高速へ立ち上げ、離すと decelTime 秒かけて止まる（カーブの形は accelCurve / decelCurve）。OFF = 入力そのままの速度（S053） */
+  { id: 'moveAccel', label: '移動 加速・減速', defaultOn: false },
   /** ジャンプ叩きつけ（PBI-19a1。JUMP_SLAM）: 空中で攻撃を押すと急降下する（全武器共通）、着地で足元の半径 JUMP_SLAM.radius 内の敵に当たる（PBI-19a2）。ジャンプと攻撃の同時押し（猶予 JUMP_SLAM.grace 以内のずれを含む）は頂点で降りる。層 jump も ON の時だけ効く。OFF = 空中の攻撃は捨てる */
   { id: 'jumpSlam', label: 'ジャンプ 叩きつけ', defaultOn: false },
   /** 叩きつけの止め（PBI-19b1。JUMP_SLAM_STOP）: 急降下の着地で敵に当たった時、叩き始めた高さ（着地面からの落差）に応じてヒットストップを足す。当たらない着地では足さない。層 jumpSlam も ON の時だけ意味がある。OFF = 19a2 の止め（ヒットの層の分）だけ */
@@ -1346,6 +1348,25 @@ export const SOFT_AIM = {
  * 段の開始時の移動速度のうち攻撃の向きの成分 v(m/s, 0 以上) から、振り始めに 前へ v x stepCoef(m) を stepTime 秒（イーズアウト）で踏み込む。
  * ノックバック: 押し距離に 1 + knockbackCoef x (v / PLAYER.speed) を掛ける。
  */
+/**
+ * 移動の加速・減速カーブ（PBI-20a1。層 moveAccel）。速度 = 入力 × PLAYER.speed × 倍率 m（0..1）。
+ * 入力あり: 進み u を dt / accelTime ずつ進め m = 1 − (1 − u)^accelCurve（1 = 直線、大きいほど出だしが速い）。
+ * 入力なし: 最後の入力の向きのまま、進み u を dt / decelTime ずつ進め m = (1 − u)^decelCurve（大きいほど止まり始めが速く尾が長い）。
+ * 段階の切替では今の m から u を逆算するので速度は途切れない。時間 0 = その tick で最高速/停止
+ */
+export const MOVE_ACCEL = {
+  /** 止まった状態から最高速までの秒数（スライダー moveAccelTime） */
+  accelTime: 0.1,
+  /** 最高速から止まるまでの秒数（スライダー moveDecelTime） */
+  decelTime: 0.1,
+  /** 立ち上げのカーブの指数（スライダー moveAccelCurve） */
+  accelCurve: 2,
+  /** 減衰のカーブの指数（スライダー moveDecelCurve） */
+  decelCurve: 2,
+  /** 進み u がこれ以内で 1 に届いたら 1 とみなす（dt / 時間 の積み上げの誤差よけ） */
+  epsilon: 1e-9,
+};
+
 export const MOMENTUM = {
   /** 回頭時間（秒）。0 = 即座。スライダー momentumTurnTime */
   turnTime: 0.05,
@@ -1808,7 +1829,8 @@ export const LAYER_PANEL = {
     {
       option: 'jumpGroup', panel: 'layersJump',
       /** PBI-10b1〜10b3 で 13 件になり 960x540 の 1 列に入らなくなったので、PBI-70 で跳び方（踏み切り・空中・着地の補助）の 8 件と、叩きつけの列（下）に分けた。並びは層の定義順 */
-      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpHang', 'jumpFall', 'jumpCorner'] as readonly string[],
+      /** PBI-20a1: 移動の加速・減速（moveAccel）は足回りなのでこの列の最後へ（9 件） */
+      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpHang', 'jumpFall', 'jumpCorner', 'moveAccel'] as readonly string[],
       labels: { open: 'ジャンプ ▲', closed: 'ジャンプ ▼' }, defaultOpen: false,
     },
     /** PBI-70: ジャンプの列から分けた叩きつけ（急降下と着地の手応え）。パッドの振動は叩きつけの着地が一番重いのでここへ（ラベルは変えない）。ジャンプの列の隣（左。一番左の列） */
@@ -3056,6 +3078,10 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'jumpHangScale', label: '頂点の滞空 重力の倍率', target: JUMP_HANG, key: 'gravityScale', min: 0.05, max: 1, step: 0.05 },
   { id: 'jumpFallScale', label: '落下 重力の倍率', target: JUMP_FALL, key: 'gravityScale', min: 1, max: 4, step: 0.25 },
   { id: 'jumpCornerReach', label: '角の補正 幅(m)', target: JUMP_CORNER, key: 'reach', min: 0, max: 0.3, step: 0.01 },
+  { id: 'moveAccelTime', label: '移動 加速時間(s)', target: MOVE_ACCEL, key: 'accelTime', min: 0, max: 0.6, step: 0.01 },
+  { id: 'moveDecelTime', label: '移動 減速時間(s)', target: MOVE_ACCEL, key: 'decelTime', min: 0, max: 0.6, step: 0.01 },
+  { id: 'moveAccelCurve', label: '移動 加速カーブ(指数)', target: MOVE_ACCEL, key: 'accelCurve', min: 0.5, max: 4, step: 0.1 },
+  { id: 'moveDecelCurve', label: '移動 減速カーブ(指数)', target: MOVE_ACCEL, key: 'decelCurve', min: 0.5, max: 4, step: 0.1 },
   { id: 'jumpHangBand', label: '頂点の滞空 帯(初速比)', target: JUMP_HANG, key: 'speedRatio', min: 0, max: 1, step: 0.05 },
   { id: 'slamSpeed', label: '叩きつけ 降りる速さ(m/s)', target: JUMP_SLAM, key: 'speed', min: 10, max: 40, step: 1 },
   { id: 'slamGrace', label: '叩きつけ 同時猶予(s)', target: JUMP_SLAM, key: 'grace', min: 0, max: 0.15, step: 0.01 },
