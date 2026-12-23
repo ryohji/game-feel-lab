@@ -4501,6 +4501,7 @@ try {
       else if (opt === 'weaponExtraGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-weapon-extra-pc-540.png') });
       else if (opt === 'laserGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-laser-pc-540.png') });
       else if (opt === 'jumpGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-pc-540.png') });
+      else if (opt === 'jumpSlamGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-pc-540.png') });
       else if (opt === 'propGroup') await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-prop-pc-540.png') });
       else await hp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-weapon-pc-540.png') });
       await hp.click(`button[data-option="${opt}"]`); // 閉じて元の配置に戻す（以降の計測は従来どおり）
@@ -4748,9 +4749,9 @@ try {
     }
     const off = await run({ at: [0, 0.9, -4.9], n: 60, tune: { jumpCornerReach: 0.2 }, keys: [[1, 1, 'KeyS']] });
     if (off.bad || off.air || off.land[1] !== 0 || off.end[0] !== 0) errors.push(`PBI-10b3 補正幅 0.2 で縁から歩いて降りられない ${JSON.stringify(off)}`);
-    // 仮置き: ジャンプの列が一杯なので、プロップの列（並びは層の定義順。960x540 で列を開くと画面内）
-    const btn = await p.evaluate(() => { document.querySelector('button[data-option="propGroup"]').click(); const b = document.querySelector('button[data-layer="jumpCorner"]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return { col: b.parentElement.dataset.panel, order: [...b.parentElement.querySelectorAll('button[data-layer]')].map((x) => x.dataset.layer).join(), inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === b, t: b.textContent }; });
-    if (btn.col !== 'layersProp' || !btn.order.split(',').includes('propSway') || !btn.inView || !btn.t.includes('角の補正')) errors.push(`PBI-10b3 960x540 角の補正のボタンの位置が違う/映らない ${JSON.stringify(btn)}`);
+    // PBI-70: ジャンプの列の最後（並びは層の定義順。960x540 で列を開くと画面内）
+    const btn = await p.evaluate(() => { document.querySelector('button[data-option="jumpGroup"]').click(); const b = document.querySelector('button[data-layer="jumpCorner"]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return { col: b.parentElement.dataset.panel, order: [...b.parentElement.querySelectorAll('button[data-layer]')].map((x) => x.dataset.layer).join(), inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === b, t: b.textContent }; });
+    if (btn.col !== 'layersJump' || btn.order !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner' || !btn.inView || !btn.t.includes('角の補正')) errors.push(`PBI-10b3 960x540 角の補正のボタンの位置が違う/映らない ${JSON.stringify(btn)}`);
     console.log(`smoke: PBI-10b3 角の補正 乗れた/落ちた（補正幅 0/0.05/0.1/0.15/0.2m）${rows.join(' | ')} | 縁から歩いて降りる 補正幅 0.2: 床 ${off.land[0]}t | ボタン ${btn.col}（${btn.order}）画面内 ${btn.inView}`);
     await p.close();
   });
@@ -5027,7 +5028,7 @@ try {
       };
       await checkHp('通常');
       if (width > 600) {
-        const toggles = ['weaponGroup', 'weaponExtraGroup', 'defenseGroup', 'laserGroup', 'jumpGroup', 'propGroup']; // PBI-08a1: プロップ
+        const toggles = ['weaponGroup', 'weaponExtraGroup', 'defenseGroup', 'laserGroup', 'jumpGroup', 'jumpSlamGroup', 'propGroup']; // PBI-08a1: プロップ
         for (const id of toggles) await bp.click(`button[data-option="${id}"]`);
         await checkHp('グループ全開');
         for (const id of toggles) await bp.click(`button[data-option="${id}"]`);
@@ -5197,9 +5198,8 @@ try {
     const url = `${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpStep=1&defense=1&playerHurt=1`;
     await p.goto(url);
     await p.waitTicks(1);
-    // 960x540 で「ジャンプ」だけを開く: 列のボタンが段差・中央のプレイヤー・武器ボタン・ジャンプボタンに重ならない
-    await p.click('button[data-option="jumpGroup"]');
-    const lay = await p.evaluate(() => {
+    // 960x540 で「ジャンプ」「叩きつけ」（PBI-70 で分割）を 1 列ずつ開く: 列のボタンが段差・中央のプレイヤー・武器ボタン・ジャンプボタンに重ならない（両方を開いた時は PBI-64 の全開と同じく武器ボタンの上で止めて列内スクロール）
+    const measure = (panel) => p.evaluate((panel) => {
       const cam = window.__cameraView.camera; cam.updateMatrixWorld();
       const v = window.__player.position.clone(); const { x: px, z: pz } = v;
       const area = (x0, x1, y1, z0, z1) => {
@@ -5207,15 +5207,21 @@ try {
         return { l: Math.min(...q.map((a) => a[0])), r: Math.max(...q.map((a) => a[0])), t: Math.min(...q.map((a) => a[1])), b: Math.max(...q.map((a) => a[1])) };
       };
       const rect = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; };
-      const btns = [...document.querySelectorAll('[data-panel="layersJump"] button')].map(rect);
+      const btns = [...document.querySelectorAll(`[data-panel="${panel}"] button`)].map(rect);
       const avoid = { 段差: area(-1.6, 1.6, 0.9, -7.4, -4.6), プレイヤー: area(px - 0.4, px + 0.4, 1.8, pz - 0.4, pz + 0.4), 武器: rect(document.querySelector('[data-option="weaponSwitch"]')), ジャンプ: rect(document.querySelector('[data-option="jumpButton"]')) };
       const g = window.__layerGroups;
       return {
-        ids: g.find((d) => d.option === 'jumpGroup').layers.join(), defense: g.find((d) => d.option === 'defenseGroup').layers.length, col: [Math.min(...btns.map((r) => r.l)), Math.max(...btns.map((r) => r.r)), Math.max(...btns.map((r) => r.b))].map(Math.round), stepLeft: Math.round(avoid.段差.l),
+        ids: g.find((d) => d.option === 'jumpGroup').layers.join(), slam: g.find((d) => d.option === 'jumpSlamGroup').layers.join(), prop: g.find((d) => d.option === 'propGroup').layers.join(), defense: g.find((d) => d.option === 'defenseGroup').layers.length, col: [Math.min(...btns.map((r) => r.l)), Math.max(...btns.map((r) => r.r)), Math.max(...btns.map((r) => r.b))].map(Math.round), stepLeft: Math.round(avoid.段差.l),
         over: Object.entries(avoid).filter(([, a]) => btns.some((r) => r.l < a.r && a.l < r.r && r.t < a.b && a.t < r.b)).map(([k]) => k), out: btns.some((r) => r.l < 0 || r.b > innerHeight),
       };
-    });
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1 960x540「ジャンプ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    }, panel);
+    await p.click('button[data-option="jumpSlamGroup"]');
+    const laySlam = await measure('layersJumpSlam');
+    await p.click('button[data-option="jumpSlamGroup"]');
+    await p.click('button[data-option="jumpGroup"]');
+    const lay = await measure('layersJump');
+    lay.slamCol = laySlam.col; lay.over = [...new Set([...lay.over, ...laySlam.over])]; lay.out ||= laySlam.out;
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
@@ -5322,7 +5328,7 @@ try {
     if (press.missed.length) errors.push(`PBI-19a1 390x844 で押せない層がある ${press.missed.join()}`);
     await mp.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-390.png') });
     await mp.close();
-    console.log(`smoke: PBI-19a1「ジャンプ」の列 960x540 x${lay.col[0]}-${lay.col[1]} 下端 ${lay.col[2]}（段差の左端 ${lay.stepLeft}）重なり[${lay.over}] | 390x844 押せた層 ${press.n - press.missed.length}/${press.n}`);
+    console.log(`smoke: PBI-19a1「ジャンプ」の列 960x540 x${lay.col[0]}-${lay.col[1]} 下端 ${lay.col[2]}・「叩きつけ」x${lay.slamCol[0]}-${lay.slamCol[1]} 下端 ${lay.slamCol[2]}（段差の左端 ${lay.stepLeft}）重なり[${lay.over}] | 390x844 押せた層 ${press.n - press.missed.length}/${press.n}`);
     console.log(`smoke: PBI-19a1 急降下 押さない着地 ${none.land[0] - 1}t、踏み切り後 1〜35t の攻撃 → 着地 ${table.join(',')} | 速さ 10/18/25/33/40 → ${speeds.join(' ')} | 縁 ${edge0.land[0]}→${edge.land[0]}t | 同時 ${brief(both)} | 連打 ${brief(mash)} 先行 ON ${brief(buf)} | やめる（急降下中/待ち中）${stops.join(' ')}`);
   });
   // PBI-19a3: 同時押しの猶予（slamGrace）と、段差 0.9m（0.1 秒以下のタップでは乗れない）
@@ -5712,7 +5718,7 @@ try {
     lp.on('pageerror', (e) => errors.push(`pageerror(slamRing 844): ${e.message}`));
     await lp.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&jump=1&jumpVariable=1&defense=1&enemyAI=0&weapon=greatsword`);
     await lp.evaluate(() => new Promise((res) => window.__smokeRaf(res)));
-    for (const id of ['weaponGroup', 'weaponExtraGroup', 'defenseGroup', 'laserGroup', 'jumpGroup', 'propGroup']) await lp.click(`button[data-option="${id}"]`);
+    for (const id of ['weaponGroup', 'weaponExtraGroup', 'defenseGroup', 'laserGroup', 'jumpGroup', 'jumpSlamGroup', 'propGroup']) await lp.click(`button[data-option="${id}"]`);
     const ov = await lp.evaluate(() => {
       const j = document.querySelector('[data-option="jumpButton"]').getBoundingClientRect(); let mx = 0;
       for (const col of document.querySelectorAll('[data-panel^="layers"]')) {
@@ -5723,7 +5729,7 @@ try {
       return { mx, ring: ring?.parentElement.dataset.panel, next: ring?.nextElementSibling?.dataset.layer, prev: ring?.previousElementSibling?.dataset.layer };
     });
     await ctx.close();
-    if (ov.mx > 1.41 || ov.ring !== 'layersJump' || ov.prev !== 'jumpSlamSink' || ov.next !== 'jumpSlamTelegraph') errors.push(`PBI-19b2 844x390 の列とジャンプボタンの重なり・輪のボタンの位置が違う ${JSON.stringify(ov)}`);
+    if (ov.mx > 1.41 || ov.ring !== 'layersJumpSlam' || ov.prev !== 'jumpSlamSink' || ov.next !== 'jumpSlamTelegraph') errors.push(`PBI-19b2 844x390 の列とジャンプボタンの重なり・輪のボタンの位置が違う ${JSON.stringify(ov)}`);
     console.log(`smoke: PBI-19b2 叩きつけの輪（半径→外径の最大）${table.join(' | ')} | 段差の上 高さ ${st.ring.split(',')[1]}m 外径 ${st.wide.toFixed(3)}m | ハンマー ON/OFF 毎 tick ${ham[0].tr === ham[1].tr ? '一致' : '差'}（当たり ${ham[0].hits} 衝撃波 ${ham[0].wide.toFixed(2)}m） | 844x390 全開の重なり 横 ${ov.mx.toFixed(2)}px | 同 tick スクショ ${slamShots} -> screenshots/smoke-jump-slam-ring-{on,off}-{960,390}.png`);
   });
   // PBI-19b4: 叩きつけの予兆円（層 jumpSlamTelegraph）。同時押しで頂点から降りる間、円の半径が当たりの半径（slamRadius）3 点で ±0.05m、
@@ -5802,7 +5808,7 @@ try {
     lp.on('pageerror', (e) => errors.push(`pageerror(slamTele 844): ${e.message}`));
     await lp.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&jump=1&jumpVariable=1&defense=1&enemyAI=0&weapon=greatsword`);
     await lp.evaluate(() => new Promise((res) => window.__smokeRaf(res)));
-    for (const id of ['weaponGroup', 'weaponExtraGroup', 'defenseGroup', 'laserGroup', 'jumpGroup', 'propGroup']) await lp.click(`button[data-option="${id}"]`);
+    for (const id of ['weaponGroup', 'weaponExtraGroup', 'defenseGroup', 'laserGroup', 'jumpGroup', 'jumpSlamGroup', 'propGroup']) await lp.click(`button[data-option="${id}"]`);
     const ov = await lp.evaluate(() => {
       const j = document.querySelector('[data-option="jumpButton"]').getBoundingClientRect(); let mx = 0; let laser = 0;
       for (const col of document.querySelectorAll('[data-panel^="layers"]')) {
@@ -5813,7 +5819,7 @@ try {
       return { mx, laser, col: t?.parentElement.dataset.panel, next: t?.nextElementSibling?.dataset.layer, prev: t?.previousElementSibling?.dataset.layer };
     });
     await ctx.close();
-    if (ov.mx > 1.41 || ov.col !== 'layersJump' || ov.prev !== 'jumpSlamRing' || ov.next !== undefined) errors.push(`PBI-19b4 844x390 の列とジャンプボタンの重なり・予兆のボタンの位置が違う ${JSON.stringify(ov)}`);
+    if (ov.mx > 1.41 || ov.col !== 'layersJumpSlam' || ov.prev !== 'jumpSlamRing' || ov.next !== 'padRumble') errors.push(`PBI-19b4 844x390 の列とジャンプボタンの重なり・予兆のボタンの位置が違う ${JSON.stringify(ov)}`);
     console.log(`smoke: PBI-19b4 叩きつけの予兆円（半径→円の半径 最小〜最大）${table.join(' | ')} | 段差の上 高さ ${st.center.split(',')[1]}m 中心=着地点 ${st.center === st.at ? '一致' : '差'} | ${cuts.join(' ')} | 844x390 全開の重なり 横 ${ov.mx.toFixed(2)}px（レーザー列 ${ov.laser.toFixed(2)}px） -> screenshots/smoke-jump-slam-telegraph-{on,off}-{960,390}.png`);
   });
   // PBI-08a1: 草の揺れ（層 propSway。既定 OFF。グループ「プロップ」）。tick 送り。剣の 1 振りで、刃の先端の円（外端半径）から 0/0.5/1/1.5/2/2.5m 外の輪（120 点）の最大角を表に出す
@@ -7412,7 +7418,7 @@ try {
         }
         eqLine = `毎 tick 一致（未接続OFF=接続OFF=接続ON）${eq.join(' ')}`;
       }
-      // 各サイズ: 3 種を既定の倍率で 1 回ずつ + 層の列のスクショ（ジャンプの列にパッド振動）
+      // 各サイズ: 3 種を既定の倍率で 1 回ずつ + 層の列のスクショ（叩きつけの列にパッド振動）
       const one = [];
       for (const [name, q, keys, n, tune, base] of kinds) {
         await open(q);
@@ -7422,9 +7428,9 @@ try {
         one.push(`${name}${r.calls.length}`);
       }
       await open('&padRumble=1&jump=1');
-      // 390x844 は層の列がボトムシートの中なので、パッド振動のボタンがあるかだけ見る。960x540 は列を開いて画面内か見る（PBI-10b2: ジャンプの列が一杯になりプロップの列の最後へ）
-      const btn = await p.evaluate((pc) => { if (pc) document.querySelector('button[data-option="propGroup"]').click(); const b = [...document.querySelectorAll(pc ? '[data-panel="layersProp"] button' : 'button')].find((x) => x.textContent.includes('パッド 振動')); const r = b.getBoundingClientRect(); return { t: b.textContent, out: pc && (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.width === 0) }; }, w === 960);
-      if (!btn.t.includes('振動') || btn.out) errors.push(`PBI-68b1 ${w}x${h} プロップの列のパッド振動ボタン ${JSON.stringify(btn)}`);
+      // 390x844 は層の列がボトムシートの中なので、パッド振動のボタンがあるかだけ見る。960x540 は列を開いて画面内か見る（PBI-70: 叩きつけの列の最後）
+      const btn = await p.evaluate((pc) => { if (pc) document.querySelector('button[data-option="jumpSlamGroup"]').click(); const b = [...document.querySelectorAll(pc ? '[data-panel="layersJumpSlam"] button' : 'button')].find((x) => x.textContent.includes('パッド 振動')); const r = b.getBoundingClientRect(); return { t: b.textContent, out: pc && (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.width === 0) }; }, w === 960);
+      if (!btn.t.includes('振動') || btn.out) errors.push(`PBI-68b1 ${w}x${h} 叩きつけの列のパッド振動ボタン ${JSON.stringify(btn)}`);
       await p.screenshot({ path: resolve(root, `screenshots/smoke-pad-rumble-${w}x${h}.png`) });
       shots.push(`${w}x${h} ${one.join(' ')}「${btn.t}」`);
       await p.close();

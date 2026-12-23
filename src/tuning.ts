@@ -1750,6 +1750,11 @@ export const LAYER_PANEL = {
   margin: '8px',
   gap: '4px',
   padding: '6px 10px',
+  /**
+   * 開閉グループのボタン（列の先頭）の余白（PBI-70）。グループが 7 つになり、960x540 で左端の列を開くと左の武器ボタンの上に掛かる（列内スクロールになる）ので、
+   * 閉じた列の幅を左右 6px ずつ詰める（層ボタンは padding のまま。高さは minHeight のまま）
+   */
+  groupTogglePadding: '6px 4px',
   /** タップしやすい最小高さ（px） */
   minHeight: '32px',
   colorOn: '#1b1d23',
@@ -1766,7 +1771,7 @@ export const LAYER_PANEL = {
   scrollEndSlackPx: 2,
   /**
    * 層の開閉グループ（PBI-52 防御系 / PBI-54 武器系）: PC 幅（MOBILE_PANEL.maxWidth より広い）では、グループごとに層列の左へもう 1 列（先頭が開閉ボタン）。
-   * 並びは右から 層列 → 武器系 → 武器固有（PBI-18a）→ 防御系 → レーザー・爆発（PBI-27c / PBI-66）→ ジャンプ（PBI-19a1）。スマホ幅（390px）は 1 列のまま、層列の最後の層の後に同じ順で開閉ボタン + 層を並べる。
+   * 並びは右から 層列 → 武器系 → 武器固有（PBI-18a）→ 防御系 → レーザー・爆発（PBI-27c / PBI-66）→ プロップ → ジャンプ（PBI-19a1）→ 叩きつけ（PBI-70）。スマホ幅（390px）は 1 列のまま、層列の最後の層の後に同じ順で開閉ボタン + 層を並べる。
    * 既定は閉じる（画面右上の敵・タップ攻撃の領域を空け、960x540 で右の層列を画面内に収める）。option / panel は smoke が参照する data 属性
    */
   layerGroups: [
@@ -1792,19 +1797,25 @@ export const LAYER_PANEL = {
       layers: ['blast', 'blastWave', 'blastTelegraph', 'blastVisual', 'laserSweep', 'laserImpact', 'laserPulse', 'laserScorch'] as readonly string[],
       labels: { open: 'レーザー・爆発 ▲', closed: 'レーザー・爆発 ▼' }, defaultOpen: false,
     },
+    /** PBI-08a1: プロップ（場に置く物）の応答の層を、既存の列の位置を変えないよう最後の列へ。PBI-70: 列が 1 つ増えて左端の列を開くと武器ボタンに掛かるので、ジャンプの列の右へ（開いたジャンプの列の右端を段差に掛けず、左端の叩きつけの列を武器ボタンの右に収める） */
+    {
+      option: 'propGroup', panel: 'layersProp',
+      /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件）。PBI-08b2: 木箱が壊れるをその次へ（4 件）。PBI-70: 仮置きのパッドの振動・角の補正は叩きつけ・ジャンプの列へ戻した */
+      layers: ['propSway', 'propHang', 'propRoll', 'propBreak'] as readonly string[],
+      labels: { open: 'プロップ ▲', closed: 'プロップ ▼' }, defaultOpen: false,
+    },
     /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */
     {
       option: 'jumpGroup', panel: 'layersJump',
-      /** PBI-10b1: 頂点の滞空をコヨーテの次へ（12 件）。PBI-68b1: 入力のグループがないので、パッドの振動もこの列へ（7 → 8 件。ラベルは変えない）。PBI-19b3: 叩きつけの沈みを止めの次へ（9 件）。PBI-19b2: 叩きつけの輪を沈みの次へ（10 件）。PBI-19b4: 予兆円を輪の次へ（11 件）。PBI-10b2: 落下の重力増を頂点の滞空の次へ。13 件で 960x540 の列に収まらないので、パッドの振動はプロップの列の最後へ（12 件） */
-      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpHang', 'jumpFall', 'jumpSlam', 'jumpSlamStop', 'jumpSlamSink', 'jumpSlamRing', 'jumpSlamTelegraph'] as readonly string[],
+      /** PBI-10b1〜10b3 で 13 件になり 960x540 の 1 列に入らなくなったので、PBI-70 で跳び方（踏み切り・空中・着地の補助）の 8 件と、叩きつけの列（下）に分けた。並びは層の定義順 */
+      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpHang', 'jumpFall', 'jumpCorner'] as readonly string[],
       labels: { open: 'ジャンプ ▲', closed: 'ジャンプ ▼' }, defaultOpen: false,
     },
-    /** PBI-08a1: プロップ（場に置く物）の応答の層を、既存の列の位置を変えないよう最後の列へ */
+    /** PBI-70: ジャンプの列から分けた叩きつけ（急降下と着地の手応え）。パッドの振動は叩きつけの着地が一番重いのでここへ（ラベルは変えない）。ジャンプの列の隣（左。一番左の列） */
     {
-      option: 'propGroup', panel: 'layersProp',
-      /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件）。PBI-08b2: 木箱が壊れるをその次へ（4 件）。PBI-10b2: ジャンプの列が一杯になったので、パッドの振動を最後へ（5 件。ラベルは変えない）。PBI-10b3（仮）: ジャンプの列は 13 件で 960x540 に収まらない（最後の層が映らない）ので、角の補正もここへ（6 件。列の中の並びは層の定義順なので先頭に出る）。ジャンプの層を 2 列に分けるまでの仮置き */
-      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'padRumble', 'jumpCorner'] as readonly string[],
-      labels: { open: 'プロップ ▲', closed: 'プロップ ▼' }, defaultOpen: false,
+      option: 'jumpSlamGroup', panel: 'layersJumpSlam',
+      layers: ['jumpSlam', 'jumpSlamStop', 'jumpSlamSink', 'jumpSlamRing', 'jumpSlamTelegraph', 'padRumble'] as readonly string[],
+      labels: { open: '叩きつけ ▲', closed: '叩きつけ ▼' }, defaultOpen: false,
     },
   ],
 };
