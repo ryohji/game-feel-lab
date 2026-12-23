@@ -443,7 +443,7 @@ Object.assign(window, { __padNav: pad.panel }); // smoke: 偽パッドで不感�
 const inPanel = (t: EventTarget | null) => t instanceof Node && layerPanelBox.contains(t);
 // PBI-09b1 比較モード: URL に B の構成（COMPARE.urlKey）があれば B の iframe を作り、毎 tick 同じ入力で並走させる（InputTape・InputReplay より先に作る = 表示切替キーを先に受ける）
 const urlQuery = () => (window as unknown as { __urlState: { query: () => string } }).__urlState.query();
-const cmp = new CompareSim(urlQuery(), (id) => weaponLayerDefault(currentWeapon(), id as LayerId));
+const cmp = new CompareSim(app, urlQuery(), (id) => weaponLayerDefault(currentWeapon(), id as LayerId));
 const tape = new InputTape(input, renderer.domElement, inPanel, (x, y) => tapAttack.pick(x, y)?.id ?? null);
 tape.feeding = cmp.active;
 // PBI-09a2 比較モード（決定的な再生）: 録画開始と再生は読み込み直して同じ初期状態から。再生中はライブ入力を止め、tick ごとに録画の入力を流す

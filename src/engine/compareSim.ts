@@ -45,6 +45,7 @@ export function reloadCompare(query: string, cmp: string | null): void {
 
 /**
  * A 側の比較。active = false（URL に cmp がない）なら何もしない（比較 OFF は以前と同じ）。
+ * parent: A のパネルと同じ重なりの文脈（#app。fixed は自分の重なりを作るので、iframe も中に入れてパネルを上に出す）。
  * query: A の今の設定（層・武器・調整値。urlState.query）。layerDefault: 層 id の既定（今の武器の既定を含む）
  */
 export class CompareSim {
@@ -57,7 +58,7 @@ export class CompareSim {
   onView: (() => void) | null = null;
   private frame: HTMLIFrameElement | null = null;
 
-  constructor(query: string, layerDefault: (id: string) => boolean) {
+  constructor(parent: HTMLElement, query: string, layerDefault: (id: string) => boolean) {
     if (!this.active) return;
     // B の URL: A の設定から層のキーを除き、B の構成で既定と違う層だけ載せる（単独の読み込みと同じ形）。smoke の固定クロックなどは残す
     const q = new URLSearchParams(query);
@@ -72,7 +73,7 @@ export class CompareSim {
     f.tabIndex = -1;
     f.setAttribute('aria-hidden', 'true');
     Object.assign(f.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', border: '0', visibility: 'hidden', pointerEvents: 'none', zIndex: C.frameZ });
-    document.body.appendChild(f);
+    parent.appendChild(f);
     const doc = f.contentDocument!;
     doc.open();
     // document.open で iframe の URL は A と同じになる。モジュールが走る前に B の URL へ置き換える
@@ -145,5 +146,7 @@ export class CompareSim {
     view.addEventListener('click', () => { view.blur(); this.toggleView(); });
     this.onView = paintView;
     paintView();
+    // 表示の切替にすぐ届くよう、層の列が閉じていれば開く（録画・再生の読み込み直しと同じ）
+    if (view.offsetParent === null) list.ownerDocument.querySelector<HTMLElement>('[data-option="layersToggle"]')?.click();
   }
 }

@@ -7798,6 +7798,92 @@ try {
     }
     console.log(`smoke: PBI-09a2 再生 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-09b1 比較モード（2 構成の同時シミュレーション）: 剣・ハンマー・叩きつけで、録画 → 単独再生（層 flip を反転 = B 構成）→ 比較再生（cmp= に B 構成）→ 比較再生（A=B 構成）。
+  // 比較再生の A が録画（= A の単独再生。09a2）と、B（iframe）が B の単独再生と毎 tick 一致するか。A=B 構成なら A と B が毎 tick 一致するか。
+  // 390x844 は既定（B = 全層 OFF）で始めて B も tick が進み、表示ボタンと B キーで B の iframe が前に出るか（スクショ）
+  T(async () => {
+    const t0 = Date.now();
+    const out = [];
+    const N = 150;
+    const scenes = [
+      { name: '剣', q: 'weapon=sword&enemyAI=1&playerHurt=1&hitFeedback=1&hitReaction=1', flip: 'hitReaction',
+        keys: [[5, 1, 'KeyW'], [20, 0, 'KeyW'], [30, 1, 'Space'], [33, 0, 'Space'], [50, 1, 'Space'], [53, 0, 'Space'], [70, 1, 'KeyD'], [72, 1, 'Space'], [75, 0, 'Space'], [95, 0, 'KeyD'], [100, 1, 'Space'], [103, 0, 'Space'], [125, 1, 'Space'], [128, 0, 'Space']] },
+      { name: 'ハンマー', q: 'weapon=hammer&enemyAI=0&hitFeedback=1&hitReaction=1&hammerShockwave=1', flip: 'hammerShockwave',
+        keys: [[5, 1, 'KeyD'], [5, 1, 'KeyW'], [8, 0, 'KeyD'], [8, 0, 'KeyW'], [20, 1, 'Space'], [24, 0, 'Space'], [110, 1, 'KeyA'], [130, 0, 'KeyA']] },
+      { name: '叩きつけ', q: 'weapon=sword&enemyAI=1&playerHurt=1&hitReaction=1&jump=1&jumpSlam=1&jumpSlamStop=1&jumpSlamSink=1', flip: 'jumpSlamStop',
+        keys: [[5, 1, 'KeyW'], [20, 0, 'KeyW'], [25, 1, 'KeyF'], [35, 0, 'KeyF'], [40, 1, 'Space'], [43, 0, 'Space'], [90, 1, 'KeyF'], [100, 0, 'KeyF'], [104, 1, 'Space'], [107, 0, 'Space']] },
+    ];
+    const reload = (p, fn, arg) => Promise.all([p.waitForEvent('load'), p.evaluate(fn, arg)]);
+    // 再生が終わるまで（比較中は B の準備待ちも）tick 送り。B の trace は先頭 N tick
+    const playOut = (p) => p.evaluate(async (N) => {
+      for (let i = 0; (window.__replay.playing || !window.__cmp.ready) && i < 1000; i++) await new Promise((res) => window.__smokeRaf(res));
+      const b = window.__cmp.b;
+      return { active: window.__cmp.active, a: JSON.stringify(window.__replayTrace), b: b ? JSON.stringify(b.trace.slice(0, N)) : null };
+    }, N);
+    // URL に cmp=（B の ON の層。flip = A の層 flip だけ反転、それ以外 = A と同じ）を付けて再生ボタン
+    const cmpPlay = (p, flip) => reload(p, (flip) => {
+      const on = window.__layers.ids().filter((id) => (id === flip ? !window.__layers.isOn(id) : window.__layers.isOn(id)));
+      const q = new URLSearchParams(location.search);
+      q.set('cmp', on.join(','));
+      history.replaceState(null, '', `${location.href.split('?')[0]}?${q}`);
+      document.querySelector('button[data-option="replay"]').click();
+    }, flip);
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(compare 960): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(compare 960): ${e.message}`));
+    for (const sc of scenes) {
+      await p.goto(`${pathToFileURL(html).href}?${sc.q}&fixedClock=1&smokeHold=1`);
+      await reload(p, () => document.querySelector('button[data-option="record"]').click());
+      const rec = await p.evaluate(async ({ keys, N }) => {
+        const g = window.__gfl;
+        for (let i = 0; g.tick < N && i < N * 4; i++) {
+          const t = g.tick;
+          keys.filter((k) => k[0] === t).forEach(([, on, code]) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code })));
+          await new Promise((res) => window.__smokeRaf(res));
+        }
+        document.querySelector('button[data-option="record"]').click();
+        return { trace: JSON.stringify(window.__replayTrace), hits: g.hits };
+      }, { keys: sc.keys, N });
+      await reload(p, (id) => { window.__layers.toggle(id); document.querySelector('button[data-option="replay"]').click(); }, sc.flip);
+      const soloB = await playOut(p);
+      await p.evaluate((id) => window.__layers.toggle(id), sc.flip); // A 構成へ戻す（読み込み直しは次の比較再生で）
+      await cmpPlay(p, sc.flip);
+      const c = await playOut(p);
+      await cmpPlay(p, null);
+      const same = await playOut(p);
+      const n = JSON.parse(rec.trace).length;
+      const ok = n === N && rec.hits > 0 && c.active && soloB.a !== rec.trace && c.a === rec.trace && c.b === soloB.a && same.a === rec.trace && same.b === same.a;
+      if (!ok) errors.push(`PBI-09b1 ${sc.name} 比較の並走が単独再生と毎 tick 一致しない ${JSON.stringify({ n, hits: rec.hits, active: c.active, A: c.a === rec.trace, B: c.b === soloB.a, flipDiffers: soloB.a !== rec.trace, sameA: same.a === rec.trace, sameAB: same.b === same.a })}`);
+      out.push(`${sc.name} ${n} tick hits ${rec.hits} A=単独 ${c.a === rec.trace} B(${sc.flip} 反転)=単独 ${c.b === soloB.a} A=B 構成で一致 ${same.b === same.a}`);
+    }
+    await p.close();
+    // 390x844: 比較ボタンで始める（既定 B = 全層 OFF）→ B も tick が進む → 表示ボタン・B キーで切替
+    const m = await lightDraw(await browser.newPage({ viewport: { width: 390, height: 844 } }));
+    m.on('console', (e) => { if (e.type() === 'error') errors.push(`console(compare 390): ${e.text()}`); });
+    m.on('pageerror', (e) => errors.push(`pageerror(compare 390): ${e.message}`));
+    await m.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1`);
+    await m.evaluate(() => { if (document.querySelector('button[data-option="compare"]').offsetParent === null) document.querySelector('[data-option="layersToggle"]')?.click(); });
+    await Promise.all([m.waitForEvent('load'), m.click('button[data-option="compare"]')]);
+    const r = await m.evaluate(async () => {
+      for (let i = 0; i < 60; i++) await new Promise((res) => window.__smokeRaf(res));
+      const c = window.__cmp;
+      const bTick = c.b?.trace ? document.querySelector('iframe').contentWindow.__gfl.tick : -1;
+      const bOff = document.querySelector('iframe').contentWindow.__layers.ids().every((id) => !document.querySelector('iframe').contentWindow.__layers.isOn(id));
+      return { active: c.active, aTick: window.__gfl.tick, bTick, bOff };
+    });
+    const btn = await m.$('button[data-option="compareView"]');
+    if (btn) await btn.scrollIntoViewIfNeeded();
+    if (btn) await m.click('button[data-option="compareView"]');
+    const viewB = await m.evaluate(() => ({ b: window.__cmp.showingB, vis: document.querySelector('iframe').style.visibility }));
+    await m.screenshot({ path: resolve(root, 'screenshots/smoke-compare-b-390.png') });
+    await m.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' })));
+    const viewA = await m.evaluate(() => window.__cmp.showingB);
+    const ok = r.active && r.aTick > 0 && r.bTick === r.aTick && r.bOff && btn && viewB.b && viewB.vis === 'visible' && !viewA;
+    if (!ok) errors.push(`PBI-09b1 390x844 比較の開始/表示切替 ${JSON.stringify({ ...r, btn: !!btn, viewB, viewA })}`);
+    out.push(`390x844 開始 tick A ${r.aTick} B ${r.bTick} B 全層 OFF ${r.bOff} 表示切替 ボタン ${viewB.b} B キー ${!viewA}`);
+    await m.close();
+    console.log(`smoke: PBI-09b1 比較 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   await runTasks();
 } finally {
   await browser.close();
@@ -7818,6 +7904,6 @@ if (errors.length) {
   console.log(elapsedLine());
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-just-evade.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-hammer-slam-390.png, screenshots/smoke-hammer-slamfx-on-390.png, screenshots/smoke-hammer-slamfx-off-390.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png, screenshots/smoke-hit-streak.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-just-evade.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-hammer-slam-390.png, screenshots/smoke-hammer-slamfx-on-390.png, screenshots/smoke-hammer-slamfx-off-390.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png, screenshots/smoke-hit-streak.png, screenshots/smoke-compare-b-390.png');
 console.log(totalsLine());
 console.log(elapsedLine());
