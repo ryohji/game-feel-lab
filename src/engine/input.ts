@@ -186,7 +186,9 @@ export class Input {
     }
     if (this.groundClaim?.(e)) return;
     if (e.pointerType === 'mouse') return; // マウスはキーボード操作を想定
-    const isLeft = e.clientX < window.innerWidth / 2;
+    // 描画領域の左半分か（比較の分割 PBI-09b2 では A の領域が画面の一部。全面なら window の左半分と同じ）
+    const r = this.target.getBoundingClientRect();
+    const isLeft = e.clientX - r.left < r.width / 2;
     if (isLeft && this.stickId === null) {
       this.stickId = e.pointerId;
       this.stickOrigin = { x: e.clientX, y: e.clientY };

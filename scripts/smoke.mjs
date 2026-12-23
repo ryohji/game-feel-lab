@@ -8014,11 +8014,33 @@ try {
     if (btn) await m.click('button[data-option="compareView"]');
     const viewB = await m.evaluate(() => ({ b: window.__cmp.showingB, vis: document.querySelector('iframe').style.visibility }));
     await m.screenshot({ path: resolve(root, 'screenshots/smoke-compare-b-390.png') });
+    // PBI-09b2: B キーで分割（390x844 は上下・960x540 は左右）→ 両側の tick が進み、各側の大きさ・縦横比・ラベル → もう一度で A に戻る
+    const split = async () => m.evaluate(async () => {
+      const f = document.querySelector('iframe');
+      const t0 = [window.__gfl.tick, f.contentWindow.__gfl.tick];
+      for (let i = 0; i < 10; i++) await new Promise((res) => window.__smokeRaf(res));
+      const a = document.getElementById('app').getBoundingClientRect();
+      const b = f.getBoundingClientRect();
+      return { split: window.__cmp.split, dA: window.__gfl.tick - t0[0], dB: f.contentWindow.__gfl.tick - t0[1], a: [a.x, a.y, a.width, a.height], b: [b.x, b.y, b.width, b.height],
+        asp: Math.abs(window.__camera.aspect - a.width / a.height) < 1e-6 && Math.abs(f.contentWindow.__camera.aspect - b.width / b.height) < 1e-6,
+        lab: [...document.querySelectorAll('[data-ui="compareLabel"]')].map((d) => (d.style.display !== 'none' ? d.textContent : '')), btn: document.querySelector('button[data-option="compareView"]').textContent };
+    });
     await m.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' })));
-    const viewA = await m.evaluate(() => window.__cmp.showingB);
-    const ok = r.active && r.aTick > 0 && r.bTick === r.aTick && r.bOff && btn && viewB.b && viewB.vis === 'visible' && !viewA;
+    const s390 = await split();
+    await m.screenshot({ path: resolve(root, 'screenshots/smoke-compare-split-390.png') });
+    await m.setViewportSize({ width: 960, height: 540 });
+    // resize イベント（描画の機会に届く）で分割の向きが変わるまで待つ
+    await m.evaluate(async () => { for (let i = 0; i < 100 && document.getElementById('app').getBoundingClientRect().width !== 480; i++) await new Promise((res) => setTimeout(res, 20)); });
+    const s960 = await split();
+    await m.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' })));
+    const viewA = await m.evaluate(() => ({ b: window.__cmp.showingB, split: window.__cmp.split, w: document.getElementById('app').getBoundingClientRect().width, lab: [...document.querySelectorAll('[data-ui="compareLabel"]')].every((d) => d.style.display === 'none') }));
+    const half = (s, a, b) => JSON.stringify([s.a, s.b]) === JSON.stringify([a, b]);
+    const sOk = (s) => s.split && s.dA === 10 && s.dB === 10 && s.asp && s.lab.every((t) => t !== '') && s.btn.includes('A|B');
+    const ok = r.active && r.aTick > 0 && r.bTick === r.aTick && r.bOff && btn && viewB.b && viewB.vis === 'visible' && !viewA.b && !viewA.split && viewA.w === 960 && viewA.lab;
     if (!ok) errors.push(`PBI-09b1 390x844 比較の開始/表示切替 ${JSON.stringify({ ...r, btn: !!btn, viewB, viewA })}`);
-    out.push(`390x844 開始 tick A ${r.aTick} B ${r.bTick} B 全層 OFF ${r.bOff} 表示切替 ボタン ${viewB.b} B キー ${!viewA}`);
+    if (!sOk(s390) || !sOk(s960) || !half(s390, [0, 0, 390, 422], [0, 422, 390, 422]) || !half(s960, [0, 0, 480, 540], [480, 0, 480, 540])) errors.push(`PBI-09b2 分割表示 ${JSON.stringify({ s390, s960 })}`);
+    out.push(`390x844 開始 tick A ${r.aTick} B ${r.bTick} B 全層 OFF ${r.bOff} 表示切替 ボタン ${viewB.b} B キー 分割 ${s390.split} → A ${!viewA.split}`);
+    out.push(`分割 390 上下 ${s390.a[3]}/${s390.b[3]}px 960 左右 ${s960.a[2]}/${s960.b[2]}px 10 tick で A+${s390.dA}/${s960.dA} B+${s390.dB}/${s960.dB} ラベル ${s960.lab.join('・')}`);
     await m.close();
     console.log(`smoke: PBI-09b1 比較 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
@@ -8091,6 +8113,6 @@ if (errors.length) {
   console.log(elapsedLine());
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-just-evade.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-hammer-slam-390.png, screenshots/smoke-hammer-slamfx-on-390.png, screenshots/smoke-hammer-slamfx-off-390.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png, screenshots/smoke-hit-streak.png, screenshots/smoke-compare-b-390.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-just-evade.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-hammer-slam-390.png, screenshots/smoke-hammer-slamfx-on-390.png, screenshots/smoke-hammer-slamfx-off-390.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png, screenshots/smoke-hit-streak.png, screenshots/smoke-compare-b-390.png, screenshots/smoke-compare-split-390.png');
 console.log(totalsLine());
 console.log(elapsedLine());

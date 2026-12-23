@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMY_AI, INPUT_TAPE, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
-import { CompareSim, isCompareB, type CompareB } from './engine/compareSim'; // PBI-09b1: 先に評価（main が DOM を足す前の HTML を控える）
+import { CompareSim, configName, isCompareB, type CompareB } from './engine/compareSim'; // PBI-09b1: 先に評価（main が DOM を足す前の HTML を控える）
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
 import { PadInput } from './engine/gamepad';
@@ -450,6 +450,11 @@ const tape = new InputTape(input, renderer.domElement, inPanel, (x, y) => tapAtt
 tape.feeding = cmp.active;
 /** PBI-72: 比較 OFF（URL に cmp= がない）では tick・描画ごとの比較の処理を呼ばない（比較 ON は読み込み直しで URL に載る = その時だけ B を用意する） */
 const cmpOn = cmp.active;
+if (cmpOn) {
+  // PBI-09b2: 分割の出入りで A の描画領域が変わる → A のキャンバス・カメラの縦横比を合わせ直す。ラベルの A の構成名は今の層から
+  cmp.onLayout = resize;
+  cmp.nameA = () => configName(new Set(layers.ids().filter((id) => layers.isOn(id))));
+}
 // PBI-09a2 比較モード（決定的な再生）: 録画開始と再生は読み込み直して同じ初期状態から。再生中はライブ入力を止め、tick ごとに録画の入力を流す
 const replay = new InputReplay(input, renderer.domElement, inPanel, (id) => { pickOverride = id; });
 const recordPanel = createRecordPanel(tape, replay, layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!, layerPanelBox.querySelector<HTMLElement>('[data-tuning="body"]')!,
@@ -667,7 +672,7 @@ const render = (_alpha: number, draw: boolean): void => {
     combo.update(realDt, debug.freezeFx);
     debug.combo = combo.visible;
     debug.comboBreaks = combo.breaks;
-    if (draw && !(cmpOn && cmp.showingB)) renderer.render(scene, camera); // 比較中に B を表示している間は A を描かない
+    if (draw && !(cmpOn && cmp.showingB)) renderer.render(scene, camera); // 比較中に B を全面に表示している間は A を描かない（分割は両方描く）
     else { scene.updateMatrixWorld(); camera.updateMatrixWorld(); } // 描画を省くフレームでも行列は render と同じく更新する
     if (cmpOn) cmp.render(draw); // PBI-09b1: B の見た目（火花・カメラなど）も A の描画フレームごとに進める
     smokeEach.forEach((f) => f());
@@ -679,7 +684,7 @@ const loop = startLoop({
   fixedClock,
   // PBI-09b1: B（比較モード）は自分のループで時間を進めない（A の tick と描画フレームで進む）
   hold: smokeHold || isCompareB,
-  draw: isCompareB ? () => {} : !cmpOn ? () => renderer.render(scene, camera) : () => { if (cmp.showingB) cmp.b?.draw(); else renderer.render(scene, camera); },
+  draw: isCompareB ? () => {} : !cmpOn ? () => renderer.render(scene, camera) : () => { if (!cmp.showingB) renderer.render(scene, camera); if (cmp.drawB) cmp.b?.draw(); },
 });
 // PBI-09b1: B 側の口。A から渡された入力を録画の再生と同じ道（InputReplay）で流す。層パネルは A のものを上に出すので隠す
 if (isCompareB) {

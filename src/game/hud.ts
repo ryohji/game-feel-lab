@@ -27,7 +27,7 @@ export function createHud(parent: HTMLElement): Hud {
         const r = sheet.getBoundingClientRect();
         const shown = r.height > 0 && getComputedStyle(sheet).position === 'fixed';
         // 左下に掛かる時だけ逃がす（PC 幅の右上パネルでは従来の位置）
-        el.style.bottom = shown ? `${Math.max(0, window.innerHeight - r.top) + HUD.sheetGapPx}px` : HUD.margin;
+        el.style.bottom = shown ? `${Math.max(0, (el.offsetParent?.getBoundingClientRect().bottom ?? window.innerHeight) - r.top) + HUD.sheetGapPx}px` : HUD.margin; // 親の下端から（比較の分割 PBI-09b2 では A の領域の下端）
       };
       new ResizeObserver(place).observe(sheet);
       window.addEventListener('resize', place);

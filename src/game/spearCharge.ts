@@ -114,13 +114,19 @@ export class SpearCharge {
   /** 直近の突撃の向き（数学平面の角度。PBI-46b の見せ方が使う） */
   get angle(): number { return Math.atan2(-this.dirZ, this.dirX); }
 
+  /** タッチの溜めの領域（描画領域の右半分の上側。比較の分割 PBI-09b2 では A の領域が画面の一部。全面なら window と同じ） */
+  private inGroundZone(e: PointerEvent): boolean {
+    const r = this.d.canvas.getBoundingClientRect();
+    return e.clientX - r.left >= r.width / 2 && e.clientY - r.top < r.height * (1 - this.C.touchAttackZoneFrac);
+  }
+
   /** Input の押下を引き取るか（Input.setGroundClaim に渡す） */
   claim = (e: PointerEvent): boolean => {
     if (!this.active || this.press) return false;
     const C = this.C;
     const isMouse = e.pointerType === 'mouse';
     const ground = isMouse ? e.button === C.mouseButton
-      : e.clientX >= window.innerWidth / 2 && e.clientY < window.innerHeight * (1 - C.touchAttackZoneFrac);
+      : this.inGroundZone(e);
     if (!ground) return false;
     this.press = { kind: isMouse ? 'mouse' : 'touch', pointerId: e.pointerId, x: e.clientX, y: e.clientY, held: 0, fired: false };
     if (isMouse) e.preventDefault();

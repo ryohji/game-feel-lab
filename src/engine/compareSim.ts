@@ -28,6 +28,15 @@ export interface CompareB {
   visible: boolean;
 }
 
+/** 比較の表示（PBI-09b2） */
+export type CompareView = (typeof C.viewOrder)[number];
+
+/** 構成名（ON の層 id の集合 → 表示名。PBI-09b2 の分割ラベル） */
+export function configName(on: Set<string>): string {
+  const n = LAYERS.filter((l) => on.has(l.id)).length;
+  return n === 0 ? C.configNames.allOff : n === LAYERS.length ? C.configNames.allOn : C.configNames.some(n, LAYERS.length);
+}
+
 /** B の層構成の文字列（ON の層 id を区切って並べる）→ ON の層 id の集合 */
 const parseB = (v: string): Set<string> => new Set(v.split(C.listSep).map((s) => s.trim()).filter((s) => s !== ''));
 
@@ -52,14 +61,22 @@ export class CompareSim {
   readonly active = activeA;
   /** B の構成（ON の層 id。比較 OFF なら空） */
   readonly bLayers = activeA ? parseB(startQuery.get(C.urlKey) ?? C.defaultB) : new Set<string>();
-  /** B を表示中か */
-  showingB = false;
+  /** 表示（A だけ / B だけ / PBI-09b2 分割 = A と B を同時に） */
+  view: CompareView = 'a';
   /** 表示を切り替えた時に呼ぶ（ボタンの書き直し） */
   onView: (() => void) | null = null;
+  /** PBI-09b2: 分割の出入り・向きの変化で A の描画領域（parent）の大きさが変わった時に呼ぶ（main の resize） */
+  onLayout: (() => void) | null = null;
+  /** PBI-09b2: A の構成名（分割のラベル。main が層の状態から作る） */
+  nameA: () => string = () => '';
   private frame: HTMLIFrameElement | null = null;
+  private labels: [HTMLDivElement, HTMLDivElement] | null = null;
+  private labelA = '';
+  private parent: HTMLElement | null = null;
 
   constructor(parent: HTMLElement, query: string, layerDefault: (id: string) => boolean) {
     if (!this.active) return;
+    this.parent = parent;
     // B の URL: A の設定から層のキーを除き、B の構成で既定と違う層だけ載せる（単独の読み込みと同じ形）。smoke の固定クロックなどは残す
     const q = new URLSearchParams(query);
     for (const l of LAYERS) {
@@ -92,7 +109,25 @@ export class CompareSim {
     };
     window.addEventListener('keydown', onKey, { capture: true });
     window.addEventListener('keyup', onKey, { capture: true });
+    // PBI-09b2: 分割の各側のラベル（画面に固定で各側の下端中央。B は iframe の上に重ねる）
+    const mkLabel = (): HTMLDivElement => {
+      const d = document.createElement('div');
+      d.dataset.ui = 'compareLabel';
+      Object.assign(d.style, { ...C.sideLabelStyle, position: 'fixed', transform: 'translateX(-50%)', pointerEvents: 'none', whiteSpace: 'nowrap', display: 'none' });
+      parent.appendChild(d);
+      return d;
+    };
+    this.labels = [mkLabel(), mkLabel()];
+    this.labels[1].textContent = C.sideLabel(C.viewNames.b, configName(this.bLayers));
+    window.addEventListener('resize', () => { if (this.view === 'split') this.layout(); });
   }
+
+  /** B を全面に表示中か（09b1 の切替表示） */
+  get showingB(): boolean { return this.view === 'b'; }
+  /** PBI-09b2: A と B を並べて表示中か */
+  get split(): boolean { return this.view === 'split'; }
+  /** B を描くか（全面か分割） */
+  get drawB(): boolean { return this.view !== 'a'; }
 
   /** B の口（B の読み込みが終わるまで null） */
   get b(): CompareB | null {
@@ -106,15 +141,53 @@ export class CompareSim {
   step(frame: InputFrame, trace: boolean): void { this.b?.step(frame, trace); }
 
   /** A の描画フレームごと（draw = A が描くフレームか） */
-  render(draw: boolean): void { this.b?.render(draw && this.showingB); }
+  render(draw: boolean): void {
+    this.b?.render(draw && this.drawB);
+    if (this.split && this.labels) {
+      const name = this.nameA();
+      if (name !== this.labelA) { this.labelA = name; this.labels[0].textContent = C.sideLabel(C.viewNames.a, name); }
+    }
+  }
 
+  /** 表示を次へ（A → B → 分割 → A） */
   toggleView(): void {
     if (!this.active || !this.frame) return;
-    this.showingB = !this.showingB;
-    this.frame.style.visibility = this.showingB ? 'visible' : 'hidden';
+    const order = C.viewOrder;
+    this.view = order[(order.indexOf(this.view) + 1) % order.length];
+    this.frame.style.visibility = this.drawB ? 'visible' : 'hidden';
     const b = this.b;
-    if (b) b.visible = this.showingB;
+    if (b) b.visible = this.drawB;
+    this.layout();
     this.onView?.();
+  }
+
+  /** PBI-09b2: 分割なら A の描画領域（parent）と B の iframe を画面の半分ずつに、そうでなければ全面に戻す */
+  private layout(): void {
+    const f = this.frame;
+    const p = this.parent;
+    if (!f || !p || !this.labels) return;
+    const [la, lb] = this.labels;
+    const pct = `${C.splitFrac * 100}%`;
+    const rest = `${(1 - C.splitFrac) * 100}%`;
+    Object.assign(p.style, { right: '', bottom: '' });
+    Object.assign(f.style, { inset: '0', width: '100%', height: '100%' });
+    la.style.display = lb.style.display = this.split ? '' : 'none';
+    if (this.split) {
+      const sideBySide = window.innerWidth / window.innerHeight >= C.splitSideBySideMinAspect;
+      if (sideBySide) {
+        p.style.right = rest;
+        Object.assign(f.style, { left: pct, width: rest });
+      } else {
+        p.style.bottom = rest;
+        Object.assign(f.style, { top: pct, height: rest });
+      }
+      // ラベルは各側の下端中央（上端は HP・層の列と重なる）
+      const gap = C.sideLabelStyle.bottom;
+      Object.assign(la.style, sideBySide ? { left: `${(C.splitFrac / 2) * 100}%`, bottom: gap } : { left: '50%', bottom: `calc(${rest} + ${gap})` });
+      Object.assign(lb.style, { left: sideBySide ? `${(C.splitFrac + (1 - C.splitFrac) / 2) * 100}%` : '50%', bottom: gap });
+      this.labelA = '';
+    }
+    this.onLayout?.();
   }
 
   /** 層パネルの列に「比較 ON/OFF」と（比較中なら）「表示: A/B」のボタンを足す。panel: A のパネル（比較中は B の iframe より上に出す） */
@@ -142,7 +215,7 @@ export class CompareSim {
     if (!this.active) return;
     panel.style.zIndex = C.panelZ;
     const view = mk('compareView');
-    const paintView = () => paint(view, this.showingB, C.labels.view(this.showingB ? C.viewNames.b : C.viewNames.a));
+    const paintView = () => paint(view, this.drawB, C.labels.view(this.split ? C.splitName : this.showingB ? C.viewNames.b : C.viewNames.a));
     view.addEventListener('click', () => { view.blur(); this.toggleView(); });
     this.onView = paintView;
     paintView();

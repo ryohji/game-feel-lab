@@ -3188,6 +3188,21 @@ export const COMPARE = {
   /** B の iframe と、比較中の A のパネルの重なり順（パネルが上） */
   frameZ: '1',
   panelZ: '2',
+  /** PBI-09b2: 表示の切替の順（A → B → 分割 → A）。分割の表示名 */
+  viewOrder: ['a', 'b', 'split'] as const,
+  splitName: 'A|B',
+  /** 分割の向き: 幅 ÷ 高さがこれ以上なら左右（A 左・B 右）、未満なら上下（A 上・B 下）。各側は画面の半分（splitFrac） */
+  splitSideBySideMinAspect: 1,
+  splitFrac: 0.5,
+  /** 分割の各側のラベル（構成名）。side = A/B、name = 構成名 */
+  sideLabel: (side: string, name: string) => `${side}: ${name}`,
+  /** 構成名（ON の層の数で表す。09b3 で B の構成を選べるようになるまでの仮の名前） */
+  configNames: { allOff: '全層 OFF', allOn: '全層 ON', some: (n: number, total: number) => `${n}/${total} 層 ON` },
+  /** ラベルの見た目（各側の下端中央。操作は受けない） */
+  sideLabelStyle: {
+    bottom: '6px', font: '12px/1.3 system-ui, sans-serif', color: '#fff', background: 'rgba(0,0,0,0.55)',
+    padding: '2px 8px', borderRadius: '4px', zIndex: '2',
+  },
 };
 
 /** スマホ幅のパネル配置（PBI-03b3）。この幅以下で調整値をボトムシートにし、層ボタン列を折りたためるようにする */
