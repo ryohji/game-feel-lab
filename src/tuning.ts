@@ -3178,13 +3178,20 @@ export const COMPARE = {
   roleB: 'b',
   /** urlKey の層 id の区切り */
   listSep: ',',
-  /** 比較を始める時の B の構成（空 = 全層 OFF。09b3 で選べるようにする） */
+  /** 比較を始める時の B の構成（空 = 全層 OFF。始めた後は層パネルの編集対象を B にして選ぶ。PBI-09b3） */
   defaultB: '',
   /** A/B の表示を切り替えるキー */
   viewKeys: ['KeyB'],
   /** 層パネルのボタン（比較 ON/OFF・表示の切替） */
   labels: { off: '比較 OFF', on: '比較 ON', view: (v: string) => `表示: ${v}（B キー）` },
   viewNames: { a: 'A', b: 'B' },
+  /** PBI-09b3: 層パネルの一番上の「どちらの構成を変えるか」のボタン（v = viewNames）。B を編集中はボタンを塗り、層ボタンの枠の色も変える（幅は変えない。パッドの選択枠の水色とは別の色） */
+  editLabel: (v: string) => `比較: ${v} を編集`,
+  editColorB: '#0b1220',
+  editBgB: '#c084fc',
+  editLayerBorderB: '1px solid #c084fc',
+  /** B を編集中は、A にしか効かない部品・敵 AI などのボタンを押せなくして薄くする */
+  editDisabledOpacity: '0.4',
   /** B の iframe と、比較中の A のパネルの重なり順（パネルが上） */
   frameZ: '1',
   panelZ: '2',
@@ -3196,7 +3203,7 @@ export const COMPARE = {
   splitFrac: 0.5,
   /** 分割の各側のラベル（構成名）。side = A/B、name = 構成名 */
   sideLabel: (side: string, name: string) => `${side}: ${name}`,
-  /** 構成名（ON の層の数で表す。09b3 で B の構成を選べるようになるまでの仮の名前） */
+  /** 構成名（ON の層の数で表す） */
   configNames: { allOff: '全層 OFF', allOn: '全層 ON', some: (n: number, total: number) => `${n}/${total} 層 ON` },
   /** ラベルの見た目（各側の下端中央。操作は受けない） */
   sideLabelStyle: {

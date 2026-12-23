@@ -1,7 +1,8 @@
 // 画面右上のフィール層トグル（DOM ボタン。クリック/タップ両対応）。
 // HUD は左下、仮想スティックは左半分のタッチ、攻撃は右半分のキャンバスタップ。
 // ボタンはキャンバス外の要素なので攻撃入力にはならない。
-import { LAYERS, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U } from '../tuning';
+import { COMPARE as C, LAYERS, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U } from '../tuning';
+import type { LayerEditor, LayerEditTarget } from '../engine/compareSim';
 import { layers } from '../engine/layers';
 import { applyState, captureDefaults, encodeState, shareUrl, type ShareableOption } from './urlState';
 import { markLayerTouched, markSliderSet, onWeaponChange, resetToWeaponDefaults } from '../weapons';
@@ -15,6 +16,15 @@ export interface PanelOption {
   value: () => string;
 }
 
+/** PBI-09b3: 層ボタンの編集対象（null = このページの層 = 比較の A 側。比較 OFF はいつも null）。口は createLayerPanel が中身を入れる */
+let editTarget: LayerEditTarget | null = null;
+/** 共有 URL のクエリへの追加（比較中だけ main が入れる。cmp= の B の構成） */
+let queryExtra: ((q: string) => string) | null = null;
+export const layerEditor: LayerEditor & { setQueryExtra: (fn: (q: string) => string) => void } = {
+  setTarget: () => {}, repaint: () => {}, mountHead: () => {},
+  setQueryExtra: (fn) => { queryExtra = fn; },
+};
+
 /** スマホ幅か（MOBILE_PANEL.maxWidth 以下）。回転・リサイズで切り替わる */
 const mobileQuery = (): MediaQueryList => window.matchMedia(`(max-width: ${M.maxWidth}px)`);
 
@@ -27,7 +37,10 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   // 既定値を控えてから URL のクエリを反映する（ボタン・スライダーは反映後の値で描く）
   const defaults = captureDefaults(shared);
   applyState(window.location.search, shared);
-  const currentQuery = () => encodeState(shared, defaults);
+  const currentQuery = () => {
+    const q = encodeState(shared, defaults);
+    return queryExtra ? queryExtra(q) : q;
+  };
   (window as unknown as { __urlState: { query: () => string; url: () => string } }).__urlState = {
     query: currentQuery, url: () => shareUrl(currentQuery()),
   };
@@ -41,6 +54,10 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     pointerEvents: 'none',
   });
   const buttons: HTMLButtonElement[] = [];
+  /** PBI-09b3: 層の列の上に置く見出し（比較中の編集対象ボタン）。列と一緒に出し入れする */
+  let head: HTMLElement | null = null;
+  const layerPaints = new Map<string, () => void>();
+  const optionButtons: HTMLButtonElement[] = [];
   // 層・部品ボタン列: 低い画面では列だけスクロールし（max-height + 縮む）、下の調整値ボタンは常に画面内に残す
   const list = document.createElement('div');
   list.dataset.panel = 'layers';
@@ -132,6 +149,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     const hide = tuningOpen || (mobile && !layersOpen);
     for (const b of buttons) b.style.display = hide ? 'none' : '';
     list.style.display = hide ? 'none' : 'flex';
+    if (head) head.style.display = hide ? 'none' : '';
     for (const g of groups) {
       g.col.style.display = hide || mobile ? 'none' : 'flex';
       g.toggle.style.display = hide ? 'none' : '';
@@ -161,13 +179,18 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
       flexShrink: '0', // 全グループを開いて名前が 2 行に折り返しても、行を潰さず列のスクロールで見せる（PBI-19a1）
     });
     const paint = () => {
-      const on = layers.isOn(def.id);
+      const on = editTarget ? editTarget.isOn(def.id) : layers.isOn(def.id);
       btn.textContent = `${def.label}: ${on ? 'ON' : 'OFF'}`;
       btn.style.color = on ? P.colorOn : P.colorOff;
       btn.style.background = on ? P.bgOn : P.bgOff;
       btn.setAttribute('aria-pressed', String(on));
     };
-    btn.addEventListener('click', () => { layers.toggle(def.id); markLayerTouched(def.id); btn.blur(); });
+    btn.addEventListener('click', () => {
+      if (editTarget) editTarget.toggle(def.id);
+      else { layers.toggle(def.id); markLayerTouched(def.id); }
+      btn.blur();
+    });
+    layerPaints.set(def.id, paint);
     layers.subscribe((id) => { if (id === def.id) { paint(); fitGroups(); } });
     paint();
     buttons.push(btn);
@@ -187,6 +210,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     btn.textContent = opt.label();
     btn.addEventListener('click', () => { opt.onClick(); btn.textContent = opt.label(); btn.blur(); });
     buttons.push(btn);
+    optionButtons.push(btn);
     list.appendChild(btn);
     firstOption ??= btn;
   }
@@ -203,6 +227,19 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   paintButtons();
   parent.appendChild(box);
   fitGroups(); // DOM に載ってから寸法が決まる
+  Object.assign(layerEditor, {
+    setTarget: (t) => {
+      editTarget = t;
+      for (const [id, paint] of layerPaints) {
+        paint();
+        box.querySelector<HTMLElement>(`[data-layer="${id}"]`)!.style.border = t ? C.editLayerBorderB : P.border;
+      }
+      for (const b of optionButtons) { b.disabled = t !== null; b.style.opacity = t ? C.editDisabledOpacity : ''; }
+      fitGroups();
+    },
+    repaint: (id) => { layerPaints.get(id)?.(); fitGroups(); },
+    mountHead: (el) => { head = el; box.insertBefore(el, cols); paintButtons(); },
+  } satisfies LayerEditor);
   return box; // PBI-68b2: パッドの十字キー操作が見る
 }
 

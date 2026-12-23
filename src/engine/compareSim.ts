@@ -26,6 +26,19 @@ export interface CompareB {
   /** 毎 tick の状態（A の __replayTrace と同じ形） */
   trace: number[][];
   visible: boolean;
+  /** PBI-09b3: B の今の層の ON/OFF・切替（層パネルで押したのと同じ）・変化の知らせ（武器切替での変化も） */
+  isOn: (id: string) => boolean;
+  toggle: (id: string) => void;
+  onLayer: ((id: string) => void) | null;
+}
+
+/** PBI-09b3: 層ボタンが読み書きする相手 */
+export interface LayerEditTarget { isOn: (id: string) => boolean; toggle: (id: string) => void }
+/** PBI-09b3: 層パネルの口（編集対象の差し替え・層ボタンの書き直し・列の上の見出し） */
+export interface LayerEditor {
+  setTarget: (t: LayerEditTarget | null) => void;
+  repaint: (id: string) => void;
+  mountHead: (el: HTMLElement) => void;
 }
 
 /** 比較の表示（PBI-09b2） */
@@ -40,8 +53,8 @@ export function configName(on: Set<string>): string {
 /** B の層構成の文字列（ON の層 id を区切って並べる）→ ON の層 id の集合 */
 const parseB = (v: string): Set<string> => new Set(v.split(C.listSep).map((s) => s.trim()).filter((s) => s !== ''));
 
-/** 比較の ON/OFF を変えて読み込み直す（cmp = B の構成、null = 比較 OFF）。録画（rec=）と smoke のキーは残す */
-export function reloadCompare(query: string, cmp: string | null): void {
+/** 今の設定（query）と B の構成（cmp。null = 比較 OFF）の URL。録画（rec=）と smoke のキーは残す */
+function compareUrl(query: string, cmp: string | null): string {
   const cur = new URLSearchParams(window.location.search);
   const q = new URLSearchParams(query);
   for (const k of R.keepUrlKeys) { const v = cur.get(k); if (v !== null) q.set(k, v); }
@@ -49,8 +62,11 @@ export function reloadCompare(query: string, cmp: string | null): void {
   if (rec) q.set(R.urlKey, rec);
   if (cmp === null) q.delete(C.urlKey); else q.set(C.urlKey, cmp);
   const { href } = window.location;
-  window.location.replace(`${href.split(/[?#]/)[0]}?${q.toString()}`);
+  return `${href.split(/[?#]/)[0]}?${q.toString()}`;
 }
+
+/** 比較の ON/OFF を変えて読み込み直す */
+export function reloadCompare(query: string, cmp: string | null): void { window.location.replace(compareUrl(query, cmp)); }
 
 /**
  * A 側の比較。active = false（URL に cmp がない）なら何もしない（比較 OFF は以前と同じ）。
@@ -59,7 +75,7 @@ export function reloadCompare(query: string, cmp: string | null): void {
  */
 export class CompareSim {
   readonly active = activeA;
-  /** B の構成（ON の層 id。比較 OFF なら空） */
+  /** B の今の構成（ON の層 id。比較 OFF なら空。B の層が変わるたびに合わせる） */
   readonly bLayers = activeA ? parseB(startQuery.get(C.urlKey) ?? C.defaultB) : new Set<string>();
   /** 表示（A だけ / B だけ / PBI-09b2 分割 = A と B を同時に） */
   view: CompareView = 'a';
@@ -69,6 +85,11 @@ export class CompareSim {
   onLayout: (() => void) | null = null;
   /** PBI-09b2: A の構成名（分割のラベル。main が層の状態から作る） */
   nameA: () => string = () => '';
+  /** PBI-09b3: 層パネルの編集対象が B か */
+  editB = false;
+  /** B の構成が変わった時に呼ぶ（層ボタンの書き直し） */
+  private onLayerB: ((id: string) => void) | null = null;
+  private query: (() => string) | null = null;
   private frame: HTMLIFrameElement | null = null;
   private labels: [HTMLDivElement, HTMLDivElement] | null = null;
   private labelA = '';
@@ -118,7 +139,7 @@ export class CompareSim {
       return d;
     };
     this.labels = [mkLabel(), mkLabel()];
-    this.labels[1].textContent = C.sideLabel(C.viewNames.b, configName(this.bLayers));
+    this.paintLabelB();
     window.addEventListener('resize', () => { if (this.view === 'split') this.layout(); });
   }
 
@@ -138,7 +159,42 @@ export class CompareSim {
   get ready(): boolean { return !this.active || this.b !== null; }
 
   /** A のこの tick の入力を B に渡して 1 tick 進める */
-  step(frame: InputFrame, trace: boolean): void { this.b?.step(frame, trace); }
+  step(frame: InputFrame, trace: boolean): void {
+    const b = this.b;
+    if (!b) return;
+    if (!b.onLayer) this.watch(b);
+    b.step(frame, trace);
+  }
+
+  /** PBI-09b3: B の層の変化を受けて、構成・ラベル・層ボタン・URL を合わせる */
+  private watch(b: CompareB): void {
+    b.onLayer = (id) => {
+      if (b.isOn(id)) this.bLayers.add(id); else this.bLayers.delete(id);
+      this.paintLabelB();
+      this.onLayerB?.(id);
+      this.syncUrl();
+    };
+  }
+
+  private paintLabelB(): void {
+    if (this.labels) this.labels[1].textContent = C.sideLabel(C.viewNames.b, configName(this.bLayers));
+  }
+
+  /** PBI-09b3: 共有 URL・録画のクエリに B の構成を足す */
+  withB(query: string): string {
+    const q = new URLSearchParams(query);
+    q.set(C.urlKey, this.cmpValue());
+    return q.toString();
+  }
+
+  /** B の構成の文字列（LAYERS の順。URL の cmp=） */
+  private cmpValue(): string { return LAYERS.filter((l) => this.bLayers.has(l.id)).map((l) => l.id).join(C.listSep); }
+
+  /** PBI-09b3: 比較中に A・B の層を変えたらアドレスバーも合わせる（読み込み直し・録画/再生の読み込み直しで両方の構成が戻る） */
+  syncUrl(): void {
+    if (!this.query) return;
+    try { history.replaceState(null, '', compareUrl(this.query(), this.cmpValue())); } catch { /* file:// などで失敗しても続行 */ }
+  }
 
   /** A の描画フレームごと（draw = A が描くフレームか） */
   render(draw: boolean): void {
@@ -190,8 +246,8 @@ export class CompareSim {
     this.onLayout?.();
   }
 
-  /** 層パネルの列に「比較 ON/OFF」と（比較中なら）「表示: A/B」のボタンを足す。panel: A のパネル（比較中は B の iframe より上に出す） */
-  mountButtons(list: HTMLElement, panel: HTMLElement, query: () => string): void {
+  /** 層パネルの列に「比較 ON/OFF」と（比較中なら）「表示: A/B」のボタンを足す。panel: A のパネル（比較中は B の iframe より上に出す）。editor: 層ボタンの編集対象の口（PBI-09b3） */
+  mountButtons(list: HTMLElement, panel: HTMLElement, query: () => string, editor: LayerEditor): void {
     const mk = (id: string): HTMLButtonElement => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -200,7 +256,6 @@ export class CompareSim {
         font: P.font, padding: P.padding, minHeight: P.minHeight, border: P.border, borderRadius: P.radius,
         cursor: 'pointer', touchAction: 'manipulation', userSelect: 'none', pointerEvents: 'auto', flexShrink: '0',
       });
-      list.appendChild(b);
       return b;
     };
     const paint = (b: HTMLButtonElement, on: boolean, text: string) => {
@@ -209,16 +264,43 @@ export class CompareSim {
       b.style.background = on ? P.bgOn : P.bgOff;
       b.setAttribute('aria-pressed', String(on));
     };
-    const toggle = mk('compare');
+    const toggle = list.appendChild(mk('compare'));
     paint(toggle, this.active, this.active ? C.labels.on : C.labels.off);
     toggle.addEventListener('click', () => { toggle.blur(); reloadCompare(query(), this.active ? null : C.defaultB); });
     if (!this.active) return;
     panel.style.zIndex = C.panelZ;
-    const view = mk('compareView');
+    const view = list.appendChild(mk('compareView'));
     const paintView = () => paint(view, this.drawB, C.labels.view(this.split ? C.splitName : this.showingB ? C.viewNames.b : C.viewNames.a));
     view.addEventListener('click', () => { view.blur(); this.toggleView(); });
     this.onView = paintView;
     paintView();
+    // PBI-09b3: 編集対象（A / B）。B の間は層ボタンが B の層を読み書きする
+    const targetB: LayerEditTarget = {
+      isOn: (id) => this.bLayers.has(id),
+      toggle: (id) => {
+        const b = this.b;
+        if (!b) return; // B の読み込み中（最初の一瞬）は受けない
+        if (!b.onLayer) this.watch(b);
+        b.toggle(id);
+      },
+    };
+    const edit = mk('compareEdit');
+    const paintEdit = () => {
+      edit.textContent = C.editLabel(this.editB ? C.viewNames.b : C.viewNames.a);
+      edit.style.color = this.editB ? C.editColorB : P.colorOff;
+      edit.style.background = this.editB ? C.editBgB : P.bgOff;
+      edit.setAttribute('aria-pressed', String(this.editB));
+    };
+    edit.addEventListener('click', () => {
+      edit.blur();
+      this.editB = !this.editB;
+      paintEdit();
+      editor.setTarget(this.editB ? targetB : null);
+    });
+    this.onLayerB = (id) => { if (this.editB) editor.repaint(id); };
+    this.query = query;
+    paintEdit();
+    editor.mountHead(edit);
     // 表示の切替にすぐ届くよう、層の列が閉じていれば開く（録画・再生の読み込み直しと同じ）
     if (view.offsetParent === null) list.ownerDocument.querySelector<HTMLElement>('[data-option="layersToggle"]')?.click();
   }

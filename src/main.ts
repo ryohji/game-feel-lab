@@ -12,11 +12,11 @@ import { PadPanelNav } from './game/padPanelNav';
 import { Player } from './game/player';
 import { spawnEnemies } from './game/enemies';
 import { Combat } from './game/combat';
-import { currentWeapon, cycleWeapon, onWeaponChange, weaponLayerDefault } from './weapons';
+import { currentWeapon, cycleWeapon, onWeaponChange, markLayerTouched, weaponLayerDefault } from './weapons';
 import { createWeaponSwitcher } from './game/weaponSwitcher';
 import { createHud } from './game/hud';
 import { layers, type LayerId } from './engine/layers';
-import { createLayerPanel } from './game/layerPanel';
+import { createLayerPanel, layerEditor } from './game/layerPanel';
 import { HitSparks, HitStop } from './game/hitFeedback';
 import { hitFeedbackParts } from './game/hitFeedbackParts';
 import { SwordTrail } from './game/swordTrail';
@@ -454,12 +454,15 @@ if (cmpOn) {
   // PBI-09b2: 分割の出入りで A の描画領域が変わる → A のキャンバス・カメラの縦横比を合わせ直す。ラベルの A の構成名は今の層から
   cmp.onLayout = resize;
   cmp.nameA = () => configName(new Set(layers.ids().filter((id) => layers.isOn(id))));
+  // PBI-09b3: 共有 URL・録画のクエリに B の構成を載せ、A の層の変化でもアドレスバーを合わせる（B の変化は CompareSim）
+  layerEditor.setQueryExtra((q) => cmp.withB(q));
+  layers.subscribe(() => cmp.syncUrl());
 }
 // PBI-09a2 比較モード（決定的な再生）: 録画開始と再生は読み込み直して同じ初期状態から。再生中はライブ入力を止め、tick ごとに録画の入力を流す
 const replay = new InputReplay(input, renderer.domElement, inPanel, (id) => { pickOverride = id; });
 const recordPanel = createRecordPanel(tape, replay, layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!, layerPanelBox.querySelector<HTMLElement>('[data-tuning="body"]')!,
   () => tick, urlQuery);
-cmp.mountButtons(layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!, layerPanelBox, urlQuery);
+cmp.mountButtons(layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!, layerPanelBox, urlQuery, layerEditor);
 // 録画・再生・比較の読み込み直しでは見た目のばらつき（ダメージ数字・火花）も同じ種から
 if (recordPanel.mode || cmp.active || isCompareB) { damageNumbers.seed(INPUT_TAPE.seed); sparks.seed(INPUT_TAPE.seed); }
 /** 録画中・再生中の tick ごとの状態（その tick の入力を流す直前 = 前の tick の結果）。smoke が録画と再生の一致を見る */
@@ -697,7 +700,11 @@ if (isCompareB) {
     draw: () => renderer.render(scene, camera),
     trace: replayTrace,
     visible: false,
+    isOn: (id) => layers.isOn(id as LayerId),
+    toggle: (id) => { layers.toggle(id as LayerId); markLayerTouched(id as LayerId); },
+    onLayer: null,
   };
+  layers.subscribe((id) => b.onLayer?.(id));
   Object.assign(window, { __cmpB: b });
 }
 // PBI-55b: smoke の tick 送り。固定クロック時だけ window.__smokeRaf(fn) を出す。requestAnimationFrame の代わりに呼ぶと、

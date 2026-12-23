@@ -8044,6 +8044,65 @@ try {
     await m.close();
     console.log(`smoke: PBI-09b1 比較 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-09b3 比較の B 側の構成を選ぶ: 編集対象ボタン（960 = クリック、390 = パッド）で B にして層を変えると B だけ、A に戻して変えると A だけ変わる。
+  // アドレスバーのまま読み込み直しと、共有 URL の読み込みで A・B の構成が戻る。比較 OFF では編集対象ボタンが出ない
+  T(async () => {
+    const t0 = Date.now();
+    const out = [];
+    for (const [w, h, pad] of [[960, 540, false], [390, 844, true]]) {
+      const p = await lightDraw(await browser.newPage({ viewport: { width: w, height: h } }));
+      p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(compareEdit ${w}): ${m.text()}`); });
+      p.on('pageerror', (e) => errors.push(`pageerror(compareEdit ${w}): ${e.message}`));
+      if (pad) await p.addInitScript(() => { window.__fakePads = []; navigator.getGamepads = () => window.__fakePads; });
+      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&hitReaction=1`);
+      const offNone = await p.evaluate(() => !document.querySelector('[data-option="compareEdit"]') && !__urlState.query().includes('cmp'));
+      await Promise.all([p.waitForEvent('load'), p.evaluate(() => document.querySelector('[data-option="compare"]').click())]);
+      const state = () => p.evaluate(async () => {
+        for (let i = 0; !window.__cmp.ready && i < 200; i++) await new Promise((res) => setTimeout(res, 20));
+        for (let i = 0; i < 3; i++) await new Promise((res) => window.__smokeRaf(res));
+        const L = document.querySelector('iframe').contentWindow.__layers;
+        const on = (l) => l.ids().filter((id) => l.isOn(id)).sort().join();
+        return { a: on(window.__layers), b: on(L), edit: window.__cmp.editB, shown: [...document.querySelectorAll('button[data-layer][aria-pressed="true"]')].map((e) => e.dataset.layer).sort().join(), url: window.__urlState.url() };
+      });
+      // 編集対象・層のボタンを押す（パッドは開いて LB/RB・十字キーで選んで A）
+      const press = pad
+        ? (sel) => p.evaluate(async (sel) => {
+          const tick = (n) => new Promise((res) => { let k = 0; const f = () => (k++ < n ? window.__smokeRaf(f) : res()); f(); });
+          if (!window.__fakePads.length) window.__fakePads = [{ id: 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: [...Array(17)].map(() => ({ pressed: false, value: 0 })) }];
+          await tick(2);
+          const btn = async (b) => { for (const v of [1, 0]) { window.__fakePads[0].buttons[b] = { pressed: !!v, value: v }; await tick(1); } };
+          const nav = window.__padNav;
+          if (!nav.open) await btn(8);
+          for (let i = 0; i < 120 && !nav.selected?.matches(sel); i++) await btn(13);
+          if (!nav.selected?.matches(sel)) return false;
+          await btn(0);
+          return true;
+        }, sel)
+        : async (sel) => { await p.click(sel, { timeout: 3000 }); return true; };
+      const EDIT = '[data-option="compareEdit"]';
+      const LAYER = (id) => `button[data-layer="${id}"]`;
+      const s0 = await state();
+      const okPress = [await press(EDIT), await press(LAYER('hitFeedback')), await press(LAYER('cameraShake'))];
+      const s1 = await state(); // B だけ 2 層 ON。ボタンは B の層を示す
+      const optOff = await p.evaluate(() => document.querySelector('[data-option="enemyAI"]').disabled);
+      await p.screenshot({ path: resolve(root, `screenshots/smoke-compare-edit-${w}.png`) });
+      okPress.push(await press(LAYER('cameraShake')), await press(EDIT), await press(LAYER('hitFeedback')), await press(LAYER('hitReaction')));
+      const s2 = await state(); // B は hitFeedback だけ、A は hitReaction → hitFeedback
+      await p.reload();
+      const s3 = await state();
+      await p.goto(`${s2.url}&fixedClock=1&smokeHold=1`);
+      const s4 = await state();
+      const aNext = s0.a.split(',').map((id) => (id === 'hitReaction' ? 'hitFeedback' : id)).sort().join(); // 既定 ON の層はそのまま
+      const same = (s) => s.a === s2.a && s.b === s2.b && !s.edit && s.shown === s2.shown;
+      const ok = offNone && okPress.every(Boolean) && s0.a.split(',').includes('hitReaction') && s0.b === '' && s0.shown === s0.a
+        && s1.edit && s1.a === s0.a && s1.b === 'cameraShake,hitFeedback' && s1.shown === 'cameraShake,hitFeedback' && optOff
+        && !s2.edit && s2.a === aNext && s2.b === 'hitFeedback' && s2.shown === aNext && same(s3) && same(s4);
+      if (!ok) errors.push(`PBI-09b3 ${w}x${h} B 側の構成の編集・復元 ${JSON.stringify({ offNone, okPress, optOff, s0, s1, s2, s3, s4 })}`);
+      out.push(`${w}x${h}${pad ? ' パッド' : ''} B 編集 A[${s1.a}] B[${s1.b}] → A 編集 A[${s2.a}] B[${s2.b}] 読み込み直し ${same(s3)} 共有 URL ${same(s4)}`);
+      await p.close();
+    }
+    console.log(`smoke: PBI-09b3 B 側の構成 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   // PBI-71: 層の列（全グループ展開・比較ボタン込み）が「調整値」ボタンを覆わない。展開 0/1/半分/全グループ × 列のスクロール上端/下端で elementFromPoint
   T(async () => {
     const t0 = Date.now();
