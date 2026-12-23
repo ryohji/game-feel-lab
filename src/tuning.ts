@@ -3088,6 +3088,33 @@ export const TUNING_PANEL = {
   valueDigits: 2,
 };
 
+/**
+ * 比較モード: 入力の録画（PBI-09a1）。層パネルの「録画/停止」で開始・終了し、調整値シートの欄に書き出し/読み込みする。
+ * 録画はメモリ（最後の 1 本）と、書き出した文字列（URL の urlKey= / テキスト欄）に残る
+ */
+export const INPUT_TAPE = {
+  /** 書き出し形式の版（違う版の文字列は読まない） */
+  formatVersion: 1,
+  /** URL のキー（書き出しでアドレスバーに付け、読み込み時に拾う） */
+  urlKey: 'rec',
+  /** pointerdown の押した要素がキャンバス（攻撃・スティックの領域）の時の記述 */
+  canvasTarget: 'c',
+  /** 層パネルの録画ボタンの表示（idle の n = 最後の録画の tick 数） */
+  labels: { idle: '● 録画', recording: '■ 停止', last: (n: number) => `● 録画（前回 ${n} tick）` },
+  /** 調整値シートの書き出し/読み込み */
+  ioTitle: '入力の録画',
+  exportLabel: '書き出し',
+  importLabel: '読み込み',
+  /** 書き出し欄の行数 */
+  textRows: 3,
+  status: {
+    none: '録画なし',
+    loaded: (n: number) => `${n} tick を読み込みました`,
+    exported: (n: number) => `${n} tick を書き出しました（URL にも付けました）`,
+    bad: '読み込めません（形式が違います）',
+  },
+};
+
 /** スマホ幅のパネル配置（PBI-03b3）。この幅以下で調整値をボトムシートにし、層ボタン列を折りたためるようにする */
 export const MOBILE_PANEL = {
   /** スマホ扱いにする最大ビューポート幅（px） */

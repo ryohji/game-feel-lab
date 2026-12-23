@@ -3,6 +3,8 @@ import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMY_AI, WEAPON, 
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
 import { PadInput } from './engine/gamepad';
+import { InputTape } from './engine/inputTape';
+import { createRecordPanel } from './game/recordPanel';
 import { PadRumble } from './game/padRumble';
 import { PadPanelNav } from './game/padPanelNav';
 import { Player } from './game/player';
@@ -431,6 +433,11 @@ Object.assign(window, { __pad: pad, __padTuning: GAMEPAD, __input: input });
 pad.panel = new PadPanelNav(layerPanelBox);
 Object.assign(window, { __padNav: pad.panel }); // smoke: 偽パッドで不感帯を変えて確かめる
 // 層 padRumble（PBI-68b1）: ヒット・ヒットストップの始まり・叩きつけの着地でパッドを震わせる（読むだけ。未接続・非対応なら呼ばない）
+// PBI-09a1 比較モード（入力の録画）: 入力を tick ごとのスナップショットにまとめる（パネル内の操作は録らない）。録画ボタンは層列、書き出し/読み込みは調整値シート
+const tape = new InputTape(input, renderer.domElement, (t) => t instanceof Node && layerPanelBox.contains(t));
+createRecordPanel(tape, layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!, layerPanelBox.querySelector<HTMLElement>('[data-tuning="body"]')!,
+  () => tick, () => (window as unknown as { __urlState: { query: () => string } }).__urlState.query());
+Object.assign(window, { __tape: tape });
 const rumble = new PadRumble(() => pad.current(), () => hitStop.remainingSteps);
 const slamLand = jump.onSlamLand;
 jump.onSlamLand = () => { slamLand(); rumble.request('land'); };
@@ -449,6 +456,7 @@ const loop = startLoop({
     if (debug.pauseAtTick >= 0 && tick >= debug.pauseAtTick) { debug.simPaused = true; debug.freezeFx = true; return; }
     tick++;
     debug.tick = tick;
+    tape.capture(); // PBI-09a1: この tick までに届いた入力を 1 tick 分として切り出す（録画中だけ積む）
     if (hitStop.consume()) {
       // ヒットストップ中はコンボ猶予（ゲーム時間）を進めない
       debug.stoppedSteps++;

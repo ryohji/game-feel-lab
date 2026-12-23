@@ -7672,6 +7672,59 @@ try {
     lines.forEach((l) => console.log(`smoke: PBI-68b3 ${l}`));
     console.log(`smoke: PBI-68b3 ${shots.join(' / ')} -> screenshots/smoke-pad-page-{960x540,390x844}.png (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-09a1 比較モード（入力の録画）: 層パネルの「録画/停止」で 10 秒（600 tick）録る。キー・タッチ（キャンバスのスティック/攻撃）・偽パッド（スティック + A）を混ぜ（イベントはキー 8 + ポインタ 5 + パッド A が出すキー）、
+  // 記録 tick 数 = 経過 tick 数、書き出し（欄 + URL）→ URL ごと欄に貼って読み込み → 入力列（tick ごとのイベントとパッド移動）が完全一致するかを見る。390x844 は録画ボタンが押せるかだけ
+  T(async () => {
+    const t0 = Date.now();
+    const out = [];
+    for (const [w, h] of [[960, 540], [390, 844]]) {
+      const p = await lightDraw(await browser.newPage({ viewport: { width: w, height: h } }));
+      p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(record ${w}): ${m.text()}`); });
+      p.on('pageerror', (e) => errors.push(`pageerror(record ${w}): ${e.message}`));
+      await p.addInitScript(() => { window.__fakePads = []; navigator.getGamepads = () => window.__fakePads; });
+      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&defense=1&jump=1&fixedClock=1&smokeHold=1`);
+      await p.evaluate(() => new Promise((res) => window.__smokeRaf(res)));
+      if (!(await p.locator('button[data-option="record"]').isVisible())) await p.click('button[data-option="layersToggle"]');
+      const view = await p.evaluate(() => { const b = document.querySelector('button[data-option="record"]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === b; });
+      await p.click('button[data-option="record"]');
+      const started = await p.evaluate(() => window.__tape.recording);
+      if (!view || !started) errors.push(`PBI-09a1 ${w}x${h} 録画ボタンが押せない ${JSON.stringify({ view, started })}`);
+      if (w !== 960) { out.push(`${w}x${h} ボタン ${view && started ? 'ok' : 'NG'}`); await p.close(); continue; }
+      const r = await p.evaluate(async () => {
+        const g = window.__gfl; const cv = document.querySelector('canvas');
+        const key = (t, code, shift) => window.dispatchEvent(new KeyboardEvent(t, { code, shiftKey: !!shift }));
+        const ptr = (t, id, x, y, el) => (el || window).dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }));
+        const pad = () => window.__fakePads[0];
+        const mk = () => ({ id: 'fake', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: [...Array(17)].map(() => ({ pressed: false, value: 0 })) });
+        const ev = { 5: () => key('keydown', 'KeyW'), 40: () => key('keydown', 'Space'), 42: () => key('keyup', 'Space'), 80: () => key('keyup', 'KeyW'),
+          120: () => key('keydown', 'Space', true), 135: () => key('keyup', 'Space'),
+          200: () => ptr('pointerdown', 7, 100, 400, cv), 205: () => ptr('pointermove', 7, 140.5, 380.25), 260: () => ptr('pointerup', 7, 140.5, 380.25),
+          280: () => ptr('pointerdown', 8, 800, 300, cv), 284: () => ptr('pointerup', 8, 800, 300),
+          300: () => { window.__fakePads = [mk()]; }, 302: () => { pad().axes[0] = 0.8; pad().axes[1] = -0.5; },
+          340: () => { pad().buttons[0] = { pressed: true, value: 1 }; }, 345: () => { pad().buttons[0] = { pressed: false, value: 0 }; },
+          380: () => { pad().axes[0] = 0; pad().axes[1] = 0; }, 450: () => key('keydown', 'KeyA'), 520: () => key('keyup', 'KeyA') };
+        const tick0 = g.tick;
+        for (let i = 0; i < 600; i++) { ev[i]?.(); await new Promise((res) => window.__smokeRaf(res)); }
+        document.querySelector('button[data-option="record"]').click();
+        const L = window.__tape.last;
+        return { ticks: g.tick - tick0, frames: L.frames.length, events: L.frames.reduce((a, f) => a + f.e.length, 0), padTicks: L.frames.filter((f) => f.p[0] !== 0).length, mem: JSON.stringify(L.frames) };
+      });
+      await p.click('button[data-option="tuningToggle"]');
+      await p.click('button[data-option="recordExport"]');
+      const code = await p.inputValue('[data-record="text"]');
+      const url = p.url();
+      await p.fill('[data-record="text"]', url);
+      await p.evaluate(() => { window.__tape.last = null; });
+      await p.click('button[data-option="recordImport"]');
+      const same = await p.evaluate((mem) => JSON.stringify(window.__tape.last?.frames ?? null) === mem, r.mem);
+      if (r.frames !== r.ticks || r.ticks !== 600) errors.push(`PBI-09a1 記録 tick 数 ${r.frames} ≠ 経過 tick 数 ${r.ticks}`);
+      if (!same || !url.includes('rec=')) errors.push(`PBI-09a1 書き出し→読み込みで入力列が一致しない ${JSON.stringify({ same, url: url.includes('rec=') })}`);
+      if (r.events < 13 || r.padTicks === 0) errors.push(`PBI-09a1 録った入力が想定と違う ${JSON.stringify({ events: r.events, padTicks: r.padTicks })}`);
+      out.push(`${w}x${h} 経過 ${r.ticks} tick 記録 ${r.frames} tick イベント ${r.events} パッド移動 ${r.padTicks} tick 書き出し ${code.length} 字 読み込み一致 ${same}`);
+      await p.close();
+    }
+    console.log(`smoke: PBI-09a1 録画 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   await runTasks();
 } finally {
   await browser.close();

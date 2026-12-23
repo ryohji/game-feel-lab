@@ -71,6 +71,8 @@ export class Input {
 
   /** ゲームパッドの左スティック/十字キーの移動（PBI-68a） */
   setPadMove(x: number, y: number): void { this.pad.x = x; this.pad.y = y; }
+  /** 今のパッドの移動 [x, y]（PBI-09a1 録画が tick ごとに写す） */
+  padMove(): [number, number] { return [this.pad.x, this.pad.y]; }
 
   /** 敵の拾い上げを設定する（PBI-39b） */
   setPicker(fn: TargetPicker | null): void { this.picker = fn; }
