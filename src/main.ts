@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, INPUT_TAPE, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
+import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, INPUT_TAPE, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
 import { CompareSim, configName, isCompareB, type CompareB } from './engine/compareSim'; // PBI-09b1: 先に評価（main が DOM を足す前の HTML を控える）
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
@@ -26,6 +26,7 @@ import { CameraShake } from './game/cameraShake';
 import { CameraZoom } from './game/cameraZoom';
 import { CameraView, createViewSwitcher } from './game/cameraView';
 import { EnemyAI } from './game/enemyAI';
+import { EnemyBattle } from './game/enemyBattle';
 import type { AttackTarget } from './game/enemyWeapon';
 import { PlayerHitFlash } from './game/playerHitFlash';
 import { PlayerHurt } from './game/playerHurt';
@@ -188,16 +189,28 @@ let wasSwinging = false;
 let lastSwingCount = 0;
 /** 敵の攻撃の的（PBI-69b）。今は全員プレイヤー */
 const playerTarget: AttackTarget = { position: player.position, body: PLAYER.radius - ENEMIES.radius };
-const ai = new EnemyAI(enemies, () => playerTarget, {
+/** 層 enemyBattle（PBI-69d）: 敵が 2 陣営に分かれて戦う。戦闘中はプレイヤーを狙わない。OFF = 全員がプレイヤーを狙う */
+const battle: EnemyBattle = new EnemyBattle(enemies, {
+  aiOn: () => ai.enabled,
+  stateOf: (id) => ai.stateOf(id),
+  restart: () => { reaction.clear(); ai.restart(); },
+  interruptAll: () => ai.interruptAll(),
+  strike: (id, dx, dz) => reaction.push(id, dx, dz, ENEMY_BATTLE.push.speed, ENEMY_BATTLE.push.maxDistance, true),
+});
+Object.assign(window, { __battle: battle });
+const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.targetOf(e, state) : playerTarget), {
+  hesitate: () => battle.hesitate(),
   isBusy: (id): boolean => reaction.isKnockedBack(id) || reaction.isStaggered(id) || guardBounce.isStunned(id) || parry.isStunned(id) || combat.isPinned(id),
-  onAttackHit: (enemy) => {
+  onAttackHit: (enemy, target, step) => {
+    if (target.enemy) { battle.record(enemy, target.enemy, step); return; }
     playerHitFlash.trigger();
     // PBI-51: 実被弾のヒットストップ（層 guardFx。スローとの重なりは JUST_EVADE の規則 = ヒットストップ中はスロー時計停止）
     hitStop.add(guardFx.hurtHitStopSteps);
     // PBI-49: のけぞりに入ったら振り途中の攻撃をその step で止める（層 playerHurt OFF なら hit は false で S017 と同じ）
     if (hurt.hit(enemy.root.position, tick) && PLAYER_HURT.interruptSwing && combat.isSwinging) { combat.cancel(); debug.hurtCancels++; }
   },
-  canHit: (enemy): boolean => {
+  canHit: (enemy, target): boolean => {
+    if (target.enemy) return true; // 敵同士に防御・回避はない
     if (hurt.invulnerable) return false;
     // PBI-44: ガード中に正面（見た目より広い角度）から受けたら当たらず、敵を弾く（層 guardBounce。OFF = 41b のガードは被弾する）
     // PBI-43: 当たる瞬間の窓内に防御入力していればパリィ（層 parry。弾きより優先 = B-44）
@@ -549,7 +562,9 @@ const update = (dt: number): void => {
     hurt.updateSim(dt);
     jump.settle(); // PBI-10a3: プレイヤーの移動を全部済ませた後に 1 回だけ（段差の押し戻し・縁からの落下）
     slamTelegraph.sync();
+    battle.beforeAi();
     ai.update(dt);
+    battle.afterAi();
     justEvade.updateSim();
     guardBounce.updateSim(dt);
     parry.updateSim(dt);

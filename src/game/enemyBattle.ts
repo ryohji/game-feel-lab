@@ -1,0 +1,166 @@
+// 敵同士の戦闘（PBI-69d。層 enemyBattle。敵 AI が ON の時だけ）: 敵を 2 陣営に分け、EnemyAI の的を「一番近い相手陣営の敵」に差し替える。
+// 接近・予兆・振り・硬直・連撃は EnemyAI のまま。当たりは記録（hits）して、その tick の全員の行動が済んでから押し・ひるみを渡す（並び順で先の敵だけが相打ちに勝たないように）。
+// 陣営分けと迷い（行動の前の待ち）は seed から始まる乱数だけで決まる。始める時に全員を初期位置・初期状態へ戻すので、同じ seed・構成なら毎 tick 同じ。
+import * as THREE from 'three';
+import { ENEMY_BATTLE as B, type EnemySize } from '../tuning';
+import { layers } from '../engine/layers';
+import { seededRandom } from '../engine/rng';
+import { bodyOf, bodyReach, bodySizeOf, type Enemy } from './enemies';
+import type { AiStateName } from './enemyAI';
+import type { AttackTarget } from './enemyWeapon';
+
+const LAYER = 'enemyBattle';
+
+/** 1 体分の構成。size は層 enemyBody ON の時に効く */
+export interface BattleMember { size: EnemySize; team: number }
+/** 戦闘の条件。lineup は敵の並び順（足りない敵は参加せず立ったまま）。省略 = 今の体格のまま、seed で半分ずつに分ける */
+export interface BattleSetup { seed: number; lineup?: readonly BattleMember[] }
+/** 当たり 1 回。tick = 戦闘開始からの sim step（1 から）、step = 連撃の段（0 から）、armored = 振りの途中の踏ん張りで押し・ひるみなし */
+export interface BattleHit { tick: number; attacker: string; target: string; step: number; armored: boolean }
+
+export interface BattleDeps {
+  aiOn: () => boolean;
+  stateOf: (id: string) => AiStateName | undefined;
+  /** 全員の行動・押し・ひるみを捨てて初期位置へ戻す */
+  restart: () => void;
+  /** 全員の行動を中断する（位置はそのまま。層を切った時） */
+  interruptAll: () => void;
+  /** 当たった敵を押してひるませる（(dx, dz) = 攻撃側から離れる向き） */
+  strike: (targetId: string, dx: number, dz: number) => void;
+}
+
+interface Fighter { enemy: Enemy; team: number | null; foe: Fighter | null; asTarget: AttackTarget; ownSize: EnemySize; ring: THREE.Mesh | null }
+
+export class EnemyBattle {
+  /** 戦闘開始からの当たりの列 */
+  readonly hits: BattleHit[] = [];
+  tick = 0;
+  private running = false;
+  private setup: BattleSetup = { seed: B.seed };
+  private rand = seededRandom(B.seed);
+  private fighters: Map<string, Fighter>;
+  private pending: { hit: BattleHit; from: Fighter; to: Fighter }[] = [];
+
+  constructor(enemies: Enemy[], private deps: BattleDeps) {
+    this.fighters = new Map(enemies.map((enemy) => [enemy.id, { enemy, team: null, foe: null, ownSize: enemy.size, ring: null,
+      asTarget: { position: enemy.root.position, get body() { return bodyReach(enemy); }, enemy } }]));
+  }
+
+  get active(): boolean { return this.running; }
+
+  teamOf(id: string): number | null { return this.fighters.get(id)?.team ?? null; }
+
+  /** 条件を変えて、次の tick に最初から始める */
+  configure(setup: BattleSetup): void {
+    this.end();
+    this.setup = setup;
+  }
+
+  /** 毎 step、EnemyAI.update の前に呼ぶ: 層と敵 AI の ON/OFF を見て始める・終える */
+  beforeAi(): void {
+    const on = layers.isOn(LAYER) && this.deps.aiOn();
+    if (!on) { this.end(); return; }
+    if (!this.running) this.begin();
+    this.tick++;
+    this.fighters.forEach((f) => f.ring?.scale.setScalar(bodyOf(f.enemy).radius)); // 途中で体格の層が変わっても足元に合わせる
+  }
+
+  /** EnemyAI.update の後に呼ぶ: この tick の当たりの押し・ひるみをまとめて渡す */
+  afterAi(): void {
+    for (const { hit, from, to } of this.pending) {
+      hit.armored = B.armor[bodySizeOf(to.enemy)] && this.deps.stateOf(to.enemy.id) === 'attack';
+      if (hit.armored) continue;
+      const a = from.enemy.root.position;
+      const b = to.enemy.root.position;
+      this.deps.strike(to.enemy.id, b.x - a.x, b.z - a.z);
+    }
+    this.pending.length = 0;
+  }
+
+  /** その敵の的。予兆・攻撃の間は変えず、それ以外は一番近い相手陣営の敵。相手がいなければ null */
+  targetOf(enemy: Enemy, state: AiStateName): AttackTarget | null {
+    const f = this.fighters.get(enemy.id)!;
+    if (!f.foe || (state !== 'telegraph' && state !== 'attack')) f.foe = this.nearestFoe(f);
+    return f.foe?.asTarget ?? null;
+  }
+
+  /** 行動に入る前の迷い (s)。戦闘中でなければ 0 */
+  hesitate(): number {
+    return this.running ? B.hesitate.min + (B.hesitate.max - B.hesitate.min) * this.rand() : 0;
+  }
+
+  record(attacker: Enemy, target: Enemy, step: number): void {
+    const hit = { tick: this.tick, attacker: attacker.id, target: target.id, step, armored: false };
+    this.hits.push(hit);
+    this.pending.push({ hit, from: this.fighters.get(attacker.id)!, to: this.fighters.get(target.id)! });
+  }
+
+  private nearestFoe(f: Fighter): Fighter | null {
+    if (f.team === null) return null;
+    const p = f.enemy.root.position;
+    let best: Fighter | null = null;
+    let bestD = Infinity;
+    this.fighters.forEach((o) => {
+      if (o.team === null || o.team === f.team) return;
+      const d = Math.hypot(o.enemy.root.position.x - p.x, o.enemy.root.position.z - p.z);
+      if (d < bestD) { best = o; bestD = d; }
+    });
+    return best;
+  }
+
+  private begin(): void {
+    const { seed, lineup } = this.setup;
+    this.rand = seededRandom(seed);
+    this.tick = 0;
+    this.hits.length = 0;
+    const teams = lineup ? null : this.drawTeams(this.fighters.size);
+    let i = 0;
+    this.fighters.forEach((f) => {
+      const m = lineup?.[i];
+      f.team = teams ? teams[i] : m?.team ?? null;
+      f.foe = null;
+      f.ownSize = f.enemy.size;
+      if (m) f.enemy.setSize(m.size);
+      this.mark(f);
+      i++;
+    });
+    this.running = true; // restart より先（初期の待ちにも迷いを入れる）
+    this.deps.restart();
+  }
+
+  private end(): void {
+    if (!this.running) return;
+    this.running = false;
+    this.pending.length = 0;
+    this.fighters.forEach((f) => {
+      f.team = null;
+      f.foe = null;
+      f.enemy.setSize(f.ownSize);
+      if (f.ring) f.ring.visible = false;
+    });
+    this.deps.interruptAll();
+  }
+
+  /** 半分ずつの陣営を乱数で並べ替える（Fisher-Yates） */
+  private drawTeams(n: number): number[] {
+    const t = Array.from({ length: n }, (_, i) => i % B.teamColors.length);
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(this.rand() * (i + 1));
+      [t[i], t[j]] = [t[j], t[i]];
+    }
+    return t;
+  }
+
+  /** 足元の輪を陣営の色で出す（最初に要る時に作る） */
+  private mark(f: Fighter): void {
+    if (f.team === null) { if (f.ring) f.ring.visible = false; return; }
+    if (!f.ring) {
+      const { inner, outer, segments, y } = B.ring;
+      f.ring = new THREE.Mesh(new THREE.RingGeometry(inner, outer, segments).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial());
+      f.ring.position.y = y;
+      f.enemy.root.add(f.ring);
+    }
+    (f.ring.material as THREE.MeshBasicMaterial).color.setHex(B.teamColors[f.team % B.teamColors.length]);
+    f.ring.visible = true;
+  }
+}

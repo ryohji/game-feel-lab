@@ -108,8 +108,9 @@ export class HitReaction {
    * 外からの押し（衝撃波など。PBI-15b）。(dx, dz) の向きに speed で押す。層2 の ON/OFF に関係なく効く
    * （呼ぶ側の層が判定する）。層2 ON ならスクワッシュ・よろめき・フラッシュも出す。
    * maxDistance を渡すと総移動の上限を KNOCKBACK.maxDistance の代わりにそれにする（PBI-15e: 衝撃波だけ 1m 超え）。
+   * flinch = 層2 OFF でもよろめき（ひるみ）だけは出す（PBI-69d: 敵同士の当たり）。
    */
-  push(targetId: string, dx: number, dz: number, speed: number, maxDistance?: number): void {
+  push(targetId: string, dx: number, dz: number, speed: number, maxDistance?: number, flinch = false): void {
     const s = this.states.get(targetId);
     if (!s) return;
     const len = Math.hypot(dx, dz);
@@ -120,15 +121,21 @@ export class HitReaction {
     s.traveled = 0;
     s.kbScale = k;
     s.capDist = maxDistance === undefined ? undefined : maxDistance * k;
-    if (!layers.isOn(LAYER)) return;
+    const on = layers.isOn(LAYER);
+    if (this.staggerOn && (on || flinch)) { s.staggerT = 0; s.sdx = dx; s.sdz = dz; }
+    if (!on) return;
     if (this.squashOn) s.squashT = 0;
-    if (this.staggerOn) { s.staggerT = 0; s.sdx = dx; s.sdz = dz; }
     if (this.flashOn) s.flash = HIT_FLASH.duration;
   }
 
   /** push(speed, maxDistance) で動く距離の見込み（m）: 1 step ごとに減衰する移動の合計を上限で頭打ちにしたもの（PBI-66。押しの大小を比べる用） */
   static pushReach(speed: number, maxDistance: number): number {
     return Math.min(maxDistance, (speed * LOOP.fixedDt) / (1 - Math.exp(-KNOCKBACK.damping * LOOP.fixedDt)));
+  }
+
+  /** 全員の押し・つぶれ・よろめき・光を捨てる（位置は keepPosition に従う） */
+  clear(): void {
+    this.reset();
   }
 
   toggleKnockback(): void {

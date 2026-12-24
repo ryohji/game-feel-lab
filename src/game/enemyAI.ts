@@ -4,7 +4,7 @@
 // 攻撃の持続中にプレイヤーが attackReach 以内なら 1 回だけ onAttackHit を呼ぶ（体力処理なし）。判定の予定は threats() で公開（PBI-41a）。
 // 層 enemyWeapon（PBI-69b）ON: 予兆の後に体格ごとの武器の 1 段目を振り（enemyWeapon.ts）、当たりはその判定形状で出す。attack は溜め + 振りの間。
 // 層 enemyChain（PBI-69c）ON: 振り終わりの idle（硬直）の間、的が間合いにいれば連携の次の段の attack へ直接移る（EnemyLink。予兆なし）。
-// 的は target(敵) で 1 体ずつ引く（今は全員プレイヤー。PBI-69d で差し替える）。
+// 的は target(敵, 状態) で 1 体ずつ引く（ふだんはプレイヤー、層 enemyBattle（PBI-69d）では相手陣営の敵。null = 的なしで何もしない）。
 import * as THREE from 'three';
 import { ENEMY_AI } from '../tuning';
 import { layers } from '../engine/layers';
@@ -60,6 +60,8 @@ interface AiState {
   swing: EnemySwing | null;
   /** 層 enemyChain: 振り終わりの硬直中の、次の段の受付。null = 続きなし */
   link: EnemyLink | null;
+  /** 今の的が敵か（層 enemyBattle） */
+  versusEnemy: boolean;
   view: EnemyWeaponView;
   /**
    * 直近の振りの記録 (tick)。ticks = 予兆開始からの数、lead = 予兆開始（連撃の 2 段目からは段の開始）→ 最初の判定、active = 判定が出た tick 数、
@@ -73,8 +75,10 @@ export interface EnemyAiHooks {
   isBusy?: (id: string) => boolean;
   /** 予兆が満了して攻撃を始めた瞬間に呼ばれる */
   onTelegraphEnd?: (enemy: Enemy) => void;
-  /** 攻撃がプレイヤーに当たった瞬間に呼ばれる（1 攻撃につき 1 回） */
-  onAttackHit?: (enemy: Enemy, target: AttackTarget) => void;
+  /** 攻撃が的に当たった瞬間に呼ばれる（1 攻撃につき 1 回）。step = 連撃の段（0 から） */
+  onAttackHit?: (enemy: Enemy, target: AttackTarget, step: number) => void;
+  /** idle に入る時の待ちに足す時間 (s)（層 enemyBattle の迷い。省略 = 0） */
+  hesitate?: () => number;
   /** 当たる直前に呼ばれ、false なら今回の tick は当てない（無敵・回避用。持続中は毎 tick 再判定。層 enemyWeapon は 1 振り 1 回だけ聞く。省略 = 常に当たる） */
   canHit?: (enemy: Enemy, target: AttackTarget) => boolean;
 }
@@ -88,7 +92,7 @@ export class EnemyAI {
   playerHits = 0;
   private tmp = new THREE.Color();
 
-  constructor(enemies: Enemy[], private target: (enemy: Enemy) => AttackTarget, private hooks: EnemyAiHooks = {}) {
+  constructor(enemies: Enemy[], private target: (enemy: Enemy, state: AiStateName) => AttackTarget | null, private hooks: EnemyAiHooks = {}) {
     for (const e of enemies) {
       const mats: THREE.MeshStandardMaterial[] = [];
       e.root.traverse((o) => {
@@ -97,7 +101,7 @@ export class EnemyAI {
       });
       this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, baseColors: mats.map((m) => m.color.clone()),
         state: 'idle', t: 0, wait: 0, landed: false, attacks: 0,
-        facing: 0, swing: null, link: null, view: new EnemyWeaponView(e), log: { ticks: 0, lead: 0, active: 0, steps: [] } });
+        facing: 0, swing: null, link: null, versusEnemy: false, view: new EnemyWeaponView(e), log: { ticks: 0, lead: 0, active: 0, steps: [] } });
     }
     layers.subscribe((id, on) => { if (id === WEAPON_LAYER && !on) this.dropWeapons(); });
   }
@@ -105,6 +109,16 @@ export class EnemyAI {
   toggle(): void {
     this.enabled = !this.enabled;
     if (!this.enabled) this.reset();
+  }
+
+  /** 全員を初期の位置・色・状態へ戻してやり直す（層 enemyBattle の開始） */
+  restart(): void {
+    this.reset();
+    this.interruptAll();
+  }
+
+  interruptAll(): void {
+    this.states.forEach((s) => this.enter(s, 'idle'));
   }
 
   /** 状態ごとの敵の数（デバッグ用） */
@@ -130,12 +144,12 @@ export class EnemyAI {
       steps: [...s.log.steps], gaps: s.log.steps.slice(1).map((t, i) => t - s.log.steps[i]) };
   }
 
-  /** 予兆中・攻撃中の敵の攻撃判定の予定（AI OFF なら空） */
+  /** 予兆中・攻撃中の敵の、プレイヤーへの攻撃判定の予定（AI OFF なら空。敵同士の攻撃は含めない） */
   threats(): EnemyThreat[] {
     const out: EnemyThreat[] = [];
     if (!this.enabled) return out;
     this.states.forEach((s) => {
-      if (s.state !== 'telegraph' && s.state !== 'attack') return;
+      if (s.versusEnemy || (s.state !== 'telegraph' && s.state !== 'attack')) return;
       const p = s.enemy.root.position;
       if (s.swing) { out.push(this.swingThreat(s, s.swing)); return; }
       const startsIn = s.state === 'telegraph' ? Math.max(0, ENEMY_AI.telegraphTime - s.t) : 0;
@@ -174,10 +188,15 @@ export class EnemyAI {
   }
 
   private step(s: AiState, dt: number, armed: boolean): void {
-    const target = this.target(s.enemy);
+    const target = this.target(s.enemy, s.state);
+    s.versusEnemy = !!target?.enemy;
     if (this.hooks.isBusy?.(s.enemy.id)) {
       s.link = null;
       if (s.state !== 'idle') this.enter(s, 'idle', 0);
+      return;
+    }
+    if (!target) {
+      if (s.state !== 'idle') this.enter(s, 'idle');
       return;
     }
     s.t += dt;
@@ -288,7 +307,7 @@ export class EnemyAI {
     if (s.state === 'telegraph' || s.state === 'attack') this.restoreColor(s);
     s.state = next;
     s.t = 0;
-    s.wait = wait;
+    s.wait = next === 'idle' ? wait + (this.hooks.hesitate?.() ?? 0) : wait;
     s.landed = false;
     s.link = null;
     if (next === 'telegraph') {
@@ -309,8 +328,8 @@ export class EnemyAI {
   private land(s: AiState, target: AttackTarget): void {
     if (this.hooks.canHit && !this.hooks.canHit(s.enemy, target)) return;
     s.landed = true;
-    this.playerHits++;
-    this.hooks.onAttackHit?.(s.enemy, target);
+    if (!target.enemy) this.playerHits++;
+    this.hooks.onAttackHit?.(s.enemy, target, s.swing?.stepIndex ?? 0);
   }
 
   private paint(s: AiState, color: THREE.Color, k: number): void {

@@ -13,6 +13,8 @@ export interface Enemy {
   root: THREE.Group;
   /** 割り当てられた体格（層 enemyBody ON の時に効く。今効いている体格は bodySizeOf） */
   size: EnemySize;
+  /** 割り当てを変えて見た目も合わせる（層 enemyBattle の構成。PBI-69d） */
+  setSize: (size: EnemySize) => void;
 }
 
 /** 今効いている体格。層 OFF は全員 medium（69b の武器の割り当てもこれで引く） */
@@ -52,18 +54,21 @@ export function spawnEnemies(scene: THREE.Scene, center: THREE.Vector3): Enemy[]
       center.z - Math.sin(a) * d,
     );
     scene.add(root);
-    list.push({ id: `enemy-${i}`, root, size: ENEMY_BODY.assign[i % ENEMY_BODY.assign.length] });
+    const e: Enemy = { id: `enemy-${i}`, root, size: ENEMY_BODY.assign[i % ENEMY_BODY.assign.length],
+      setSize: (size) => { if (size !== e.size) { e.size = size; applyBody(e); } } };
+    list.push(e);
   }
   // 見た目: 層の切替で胴のジオメトリだけを差し替える（root の拡縮・傾きは層2 が使うので触らない）
   const geometries = new Map<EnemySize, THREE.BufferGeometry>();
-  const applyBodies = (): void => list.forEach((e) => {
+  const applyBody = (e: Enemy): void => {
     const mesh = e.root.children[0] as THREE.Mesh;
     const size = bodySizeOf(e);
     let g = geometries.get(size);
     if (!g) geometries.set(size, (g = capsuleGeometry(bodyOf(e))));
     mesh.geometry = g;
     mesh.position.y = capsuleCenterY(bodyOf(e));
-  });
+  };
+  const applyBodies = (): void => list.forEach(applyBody);
   layers.subscribe((id) => { if (id === LAYER) applyBodies(); });
   if (layers.isOn(LAYER)) applyBodies();
   return list;

@@ -13,11 +13,13 @@ import { disposeWeaponMesh, makeWeaponMesh } from './weaponMesh';
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 
-/** 攻撃の的。今はプレイヤーだけ（敵同士の戦闘 PBI-69d では敵も的になる） */
+/** 攻撃の的。プレイヤーか、敵同士の戦闘（層 enemyBattle。PBI-69d）の相手の敵 */
 export interface AttackTarget {
   position: { x: number; z: number };
   /** 体の半径の補正 (m)（中の体との差。bodyReach と同じ意味） */
   body: number;
+  /** 的が敵ならその敵。プレイヤーなら省略 */
+  enemy?: Enemy;
 }
 
 /** 敵が今持つ武器 */
