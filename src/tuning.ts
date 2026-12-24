@@ -1322,8 +1322,8 @@ export interface EnemyTunedSpec {
  */
 export const ENEMY_TUNED: Record<EnemySize, EnemyTunedSpec> = {
   small: { telegraphTime: 0.6, inputDelay: 0.05, armor: false },
-  medium: { telegraphTime: 0.8, inputDelay: 0.12, armor: false },
-  large: { telegraphTime: 0.7, windup: 0.35, inputDelay: 0.2, armor: true },
+  medium: { telegraphTime: 0.8, inputDelay: 0.05, armor: false },
+  large: { telegraphTime: 0.6, windup: 0.3, inputDelay: 0.2, armor: true },
 };
 
 /** フィール層の定義。既定はすべて OFF（層0 = ベースライン） */
