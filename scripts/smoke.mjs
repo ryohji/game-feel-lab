@@ -5359,7 +5359,7 @@ try {
     await p.click('button[data-option="jumpGroup"]');
     const lay = await measure('layersJump');
     lay.slamCol = laySlam.col; lay.over = [...new Set([...lay.over, ...laySlam.over])]; lay.out ||= laySlam.out;
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak,enemyBody,enemyWeapon,enemyChain,enemyBattle,enemyTarget' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak,enemyBody,enemyWeapon,enemyChain,enemyBattle,enemyTarget,enemyTiming' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
@@ -8488,6 +8488,42 @@ try {
     await p.close();
     const pc = (v) => v.map((x) => (x * 100).toFixed(1)).join('/');
     console.log(`smoke: PBI-69f 狙い選び 命中率 OFF ${pc(r.a)} → ON ${pc(r.b)}%（上がった組 ${r.up}/6）/ 狙いの保持 最短 ${r.held.gap} tick / 予兆の旋回 最大 ${r.held.turn.toFixed(4)} rad/tick（OFF ${r.free.turn.toFixed(4)}）/ OFF に戻すと一致 OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
+  // PBI-69g: タイミングずれ補正（層 enemyTiming）。1 振りの間に動いた距離（位置から測る）が上限以下で、上限まで踏み込む振りがある。受付が開いている長さの最大は猶予の tick だけ延びる。ON にして戻すと OFF の戦闘が元と同じ
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-69g): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-69g): ${e.message}`));
+    await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=1&enemyBody=1&enemyWeapon=1&enemyChain=1&enemyBattle=1&enemyTarget=1`);
+    const r = await p.evaluate(async () => {
+      const B = window.__battle; const A = window.__ai; const E = window.__enemies;
+      const set = (on) => window.__layers.set('enemyTiming', on);
+      // 1 tick ずつ: 振りの間に動いた距離の最大 (m) と、受付が続いた tick の最大
+      const watch = async (timing) => {
+        B.configure({ seed: 1, sizes: ['small', 'small'], timing });
+        const last = {}; let moved = 0; let open = 0;
+        for (let n = 0; n < 900; n++) {
+          await new Promise((f) => window.__smokeRaf(f));
+          for (const e of E) {
+            const { x, z } = e.root.position; const log = A.swingLog(e.id); const was = last[e.id];
+            const same = was?.swinging && A.stateOf(e.id) === 'attack' && was.steps === log.steps.length;
+            const now = { x, z, swinging: A.stateOf(e.id) === 'attack', steps: log.steps.length, moved: same ? was.moved + Math.hypot(x - was.x, z - was.z) : 0, open: log.linkOpen ? (was?.open ?? 0) + 1 : 0 };
+            moved = Math.max(moved, now.moved); open = Math.max(open, now.open); last[e.id] = now;
+          }
+        }
+        return { moved, open, hits: JSON.stringify(B.hits) };
+      };
+      const off = await watch(); set(true);
+      const zero = await watch({ lungeMax: 0, linkGrace: 0 });
+      const lunge = await watch({ lungeMax: 0.3, linkGrace: 0 });
+      const grace = await watch({ lungeMax: 0, linkGrace: 8 }); set(false);
+      const again = await watch();
+      return { same: off.hits === zero.hits, back: off.hits === again.hits, off: [off.moved, off.open], lunge: lunge.moved, grace: grace.open };
+    });
+    if (!r.same || !r.back || r.off[0] !== 0 || Math.abs(r.lunge - 0.3) > 1e-6 || r.grace !== r.off[1] + 8) errors.push(`PBI-69g ずれ補正 ${JSON.stringify(r)}`);
+    await p.close();
+    console.log(`smoke: PBI-69g ずれ補正 踏み込み 最大 ${r.lunge.toFixed(3)}m（上限 0.3、OFF ${r.off[0]}）/ 受付の最長 ${r.off[1]} → 猶予 8 で ${r.grace} tick / 値 0 と OFF に戻すと一致 OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   await runTasks();
 } finally {

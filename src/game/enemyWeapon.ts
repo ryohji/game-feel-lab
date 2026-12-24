@@ -149,16 +149,16 @@ export class EnemyLink {
     return new EnemyLink(new EnemySwing(prev.weapon, true, index), chain, prev.step.motion.recovery ?? 0, inputDelay);
   }
 
-  /** 1 tick 進める。start = 次の段を今出す、closed = 受付が終わった */
-  update(dt: number, x: number, z: number, facing: number, target: AttackTarget): 'wait' | 'start' | 'closed' {
+  /** 1 tick 進める。start = 次の段を今出す、closed = 受付が終わった。grace = 受付を延ばす時間 (s)、lunge = 間合いの外でも踏み込みで届く距離 (m)（どちらも層 enemyTiming。OFF = 0） */
+  update(dt: number, x: number, z: number, facing: number, target: AttackTarget, grace: number, lunge: number): 'wait' | 'start' | 'closed' {
     this.t += dt;
     const left = this.recovery - this.t;
-    if (-left > this.chain.linkWindow + W.timeEpsilon) return 'closed';
+    if (-left > this.chain.linkWindow + grace + W.timeEpsilon) return 'closed';
     this.next.facing = facing;
     if (this.t < this.inputDelay - W.timeEpsilon) return 'wait';
     if (left > W.timeEpsilon && !cutsRecovery(this.chain.step, left)) return 'wait';
     const a = this.next.area(x, z);
-    return Math.hypot(target.position.x - a.x, target.position.z - a.z) <= a.reach + target.body ? 'start' : 'wait';
+    return Math.hypot(target.position.x - a.x, target.position.z - a.z) <= a.reach + target.body + lunge ? 'start' : 'wait';
   }
 }
 

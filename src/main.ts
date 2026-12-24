@@ -204,6 +204,7 @@ Object.assign(window, { __battle: battle });
 const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.targetOf(e, state) : playerTarget), {
   hesitate: () => battle.hesitate(),
   turnSpeed: () => battle.turnSpeed(),
+  timing: () => battle.timing(),
   isBusy: (id): boolean => reaction.isKnockedBack(id) || reaction.isStaggered(id) || guardBounce.isStunned(id) || parry.isStunned(id) || combat.isPinned(id),
   onAttackHit: (enemy, target, step) => {
     if (target.enemy) { battle.record(enemy, target.enemy, step); return; }

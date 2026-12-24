@@ -2,22 +2,24 @@
 // 接近・予兆・振り・硬直・連撃は EnemyAI のまま。当たりは記録（hits）して、その tick の全員の行動が済んでから押し・ひるみを渡す（並び順で先の敵だけが相打ちに勝たないように）。
 // 陣営分けと迷い（行動の前の待ち）は seed から始まる乱数だけで決まる。始める時に全員を初期位置・初期状態へ戻すので、同じ seed・構成なら毎 tick 同じ。
 import * as THREE from 'three';
-import { ENEMY_BATTLE as B, ENEMY_TARGET, LOOP, type EnemySize } from '../tuning';
+import { ENEMY_BATTLE as B, ENEMY_TARGET, ENEMY_TIMING, LOOP, type EnemySize } from '../tuning';
 import { layers } from '../engine/layers';
 import { seededRandom } from '../engine/rng';
 import { bodyOf, bodyReach, bodySizeOf, type Enemy } from './enemies';
 import { angleDiff, type AiStateName } from './enemyAI';
 import { pickTarget, type TargetTuning } from './enemyTarget';
+import type { TimingTuning } from './enemyTiming';
 import type { AttackTarget } from './enemyWeapon';
 import { BattleLog, battleTable, type BattleRun, type Matchup, type SwingLogView } from './battleLog';
 
 const LAYER = 'enemyBattle';
 const TARGET_LAYER = 'enemyTarget';
+const TIMING_LAYER = 'enemyTiming';
 
 /** 1 体分の構成。size は層 enemyBody ON の時に効く */
 export interface BattleMember { size: EnemySize; team: number }
-/** 戦闘の条件。lineup は敵の並び順（足りない敵は参加せず立ったまま）。省略 = seed で半分ずつに分け、体格は今のまま（sizes があれば陣営 0・1 の体格をそれで揃える）。target = 狙い選びの値の差し替え（計測用。省略 = ENEMY_TARGET） */
-export interface BattleSetup { seed: number; lineup?: readonly BattleMember[]; sizes?: Matchup; target?: Partial<TargetTuning> }
+/** 戦闘の条件。lineup は敵の並び順（足りない敵は参加せず立ったまま）。省略 = seed で半分ずつに分け、体格は今のまま（sizes があれば陣営 0・1 の体格をそれで揃える）。target = 狙い選びの値の差し替え（計測用。省略 = ENEMY_TARGET）、timing = 同じくずれ補正の値（省略 = ENEMY_TIMING） */
+export interface BattleSetup { seed: number; lineup?: readonly BattleMember[]; sizes?: Matchup; target?: Partial<TargetTuning>; timing?: Partial<TimingTuning> }
 /** 当たり 1 回。tick = 戦闘開始からの sim step（1 から）、step = 連撃の段（0 から）、armored = 振りの途中の踏ん張りで押し・ひるみなし */
 export interface BattleHit { tick: number; attacker: string; target: string; step: number; armored: boolean }
 
@@ -74,11 +76,11 @@ export class EnemyBattle {
    * 1 回の戦闘（matchup の 3 対 3）を描画なしでその場で ticks 回し、集計を返す（PBI-69e）。終わったら元の条件に戻し、次の tick に最初から始める。
    * 層は変えない: 測りたい構成（敵 AI・enemyBody・enemyWeapon・enemyBattle は必須、enemyChain など）を先に ON にしておく
    */
-  run(seed: number, ticks: number, matchup: Matchup, target?: Partial<TargetTuning>): BattleRun {
+  run(seed: number, ticks: number, matchup: Matchup, target?: Partial<TargetTuning>, timing?: Partial<TimingTuning>): BattleRun {
     const missing = (['enemyBody', 'enemyWeapon', LAYER] as const).filter((id) => !layers.isOn(id));
     if (missing.length || !this.deps.aiOn()) throw new Error(`battle.run: ON にする: ${[...missing, ...(this.deps.aiOn() ? [] : ['enemyAI'])].join(', ')}`);
     const before = this.setup;
-    this.configure({ seed, sizes: matchup, target });
+    this.configure({ seed, sizes: matchup, target, timing });
     try {
       const log = new BattleLog([...this.fighters.keys()], this.deps);
       for (let done = 0, stalled = 0; done < ticks;) {
@@ -87,7 +89,7 @@ export class EnemyBattle {
         else if (++stalled > B.report.stallSteps) throw new Error('battle.run: シミュレーションが止まっている');
       }
       const fighters = [...this.fighters.values()].map((f) => ({ id: f.enemy.id, team: f.team!, size: bodySizeOf(f.enemy) }));
-      return { seed, ticks, matchup, fighters, rows: log.rows(fighters, this.hits), hits: this.hits.map((h) => ({ ...h })), switches: this.switches };
+      return { seed, ticks, matchup, fighters, rows: log.rows(fighters, this.hits), hits: this.hits.map((h) => ({ ...h })), switches: this.switches, lunges: log.lunges() };
     } finally {
       this.configure(before);
     }
@@ -97,8 +99,8 @@ export class EnemyBattle {
   readonly reportDefaults = B.report;
 
   /** 体格の組 × seed を全部回す。table = Markdown の表 */
-  report(seeds: readonly number[] = B.report.seeds, ticks: number = B.report.ticks, target?: Partial<TargetTuning>): { runs: BattleRun[]; table: string } {
-    const runs = B.report.matchups.flatMap((m) => seeds.map((seed) => this.run(seed, ticks, m, target)));
+  report(seeds: readonly number[] = B.report.seeds, ticks: number = B.report.ticks, target?: Partial<TargetTuning>, timing?: Partial<TimingTuning>): { runs: BattleRun[]; table: string } {
+    const runs = B.report.matchups.flatMap((m) => seeds.map((seed) => this.run(seed, ticks, m, target, timing)));
     return { runs, table: battleTable(runs) };
   }
 
@@ -133,6 +135,12 @@ export class EnemyBattle {
   /** 予兆の間の旋回速度の上限 (rad/s)（層 enemyTarget。OFF = 上限なし） */
   turnSpeed(): number {
     return layers.isOn(TARGET_LAYER) ? this.targeting.turnSpeed : Infinity;
+  }
+
+  /** タイミングずれ補正の値（層 enemyTiming。OFF = null）。戦闘中でなくても（プレイヤーを狙う時も）効く */
+  timing(): TimingTuning | null {
+    if (!layers.isOn(TIMING_LAYER)) return null;
+    return this.running && this.setup.timing ? { ...ENEMY_TIMING, ...this.setup.timing } : ENEMY_TIMING;
   }
 
   /** 行動に入る前の迷い (s)。戦闘中でなければ 0 */

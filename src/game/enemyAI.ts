@@ -4,11 +4,13 @@
 // 攻撃の持続中にプレイヤーが attackReach 以内なら 1 回だけ onAttackHit を呼ぶ（体力処理なし）。判定の予定は threats() で公開（PBI-41a）。
 // 層 enemyWeapon（PBI-69b）ON: 予兆の後に体格ごとの武器の 1 段目を振り（enemyWeapon.ts）、当たりはその判定形状で出す。attack は溜め + 振りの間。
 // 層 enemyChain（PBI-69c）ON: 振り終わりの idle（硬直）の間、的が間合いにいれば連携の次の段の attack へ直接移る（EnemyLink。予兆なし）。
+// 層 enemyTiming（PBI-69g）ON: 判定が出る時に的が間合いの少し外なら踏み込みで詰め（enemyTiming.ts）、連撃の受付を数 tick 延ばす。
 // 的は target(敵, 状態) で 1 体ずつ引く（ふだんはプレイヤー、層 enemyBattle（PBI-69d）では相手陣営の敵。null = 的なしで何もしない）。
 import * as THREE from 'three';
-import { ENEMY_AI } from '../tuning';
+import { ENEMY_AI, LOOP } from '../tuning';
 import { layers } from '../engine/layers';
 import type { Enemy } from './enemies';
+import { lungeStep, type TimingTuning } from './enemyTiming';
 import { EnemyLink, EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarget } from './enemyWeapon';
 
 const WEAPON_LAYER = 'enemyWeapon';
@@ -68,9 +70,9 @@ interface AiState {
   view: EnemyWeaponView;
   /**
    * 直近の振りの記録 (tick)。ticks = 予兆開始からの数、lead = 予兆開始（連撃の 2 段目からは段の開始）→ 最初の判定、active = 判定が出た tick 数、
-   * steps = 段ごとの振りの開始（予兆開始から。連撃で増える）（デバッグ・スモーク用）
+   * steps = 段ごとの振りの開始（予兆開始から。連撃で増える）、lunged = 今の段で踏み込んだ距離 (m)（デバッグ・スモーク用）
    */
-  log: { ticks: number; lead: number; active: number; steps: number[] };
+  log: { ticks: number; lead: number; active: number; steps: number[]; lunged: number };
 }
 
 export interface EnemyAiHooks {
@@ -84,6 +86,8 @@ export interface EnemyAiHooks {
   hesitate?: () => number;
   /** 予兆の間に向き直れる速さの上限 (rad/s)（層 enemyTarget。省略・Infinity = 即座に向く） */
   turnSpeed?: () => number;
+  /** タイミングずれ補正の値（層 enemyTiming。省略・null = 補正なし） */
+  timing?: () => TimingTuning | null;
   /** 当たる直前に呼ばれ、false なら今回の tick は当てない（無敵・回避用。持続中は毎 tick 再判定。層 enemyWeapon は 1 振り 1 回だけ聞く。省略 = 常に当たる） */
   canHit?: (enemy: Enemy, target: AttackTarget) => boolean;
 }
@@ -106,7 +110,7 @@ export class EnemyAI {
       });
       this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, baseColors: mats.map((m) => m.color.clone()),
         state: 'idle', t: 0, wait: 0, landed: false, attacks: 0,
-        facing: 0, swing: null, link: null, versusEnemy: false, view: new EnemyWeaponView(e), log: { ticks: 0, lead: 0, active: 0, steps: [] } });
+        facing: 0, swing: null, link: null, versusEnemy: false, view: new EnemyWeaponView(e), log: { ticks: 0, lead: 0, active: 0, steps: [], lunged: 0 } });
     }
     layers.subscribe((id, on) => { if (id === WEAPON_LAYER && !on) this.dropWeapons(); });
   }
@@ -148,10 +152,10 @@ export class EnemyAI {
   }
 
   /** 直近の振りの記録と武器。steps = 段ごとの開始 tick（予兆開始から）、gaps = その間隔、linkOpen = 今、次の段の受付中か（層 enemyWeapon / enemyChain。デバッグ・スモーク用） */
-  swingLog(id: string): { lead: number; active: number; weapon: string; armed: boolean; steps: number[]; gaps: number[]; linkOpen: boolean } | undefined {
+  swingLog(id: string): { lead: number; active: number; weapon: string; armed: boolean; steps: number[]; gaps: number[]; linkOpen: boolean; lunged: number } | undefined {
     const s = this.states.get(id);
     return s && { lead: s.log.lead, active: s.log.active, weapon: enemyWeaponOf(s.enemy).id, armed: s.view.visible,
-      steps: [...s.log.steps], gaps: s.log.steps.slice(1).map((t, i) => t - s.log.steps[i]), linkOpen: !!s.link };
+      steps: [...s.log.steps], gaps: s.log.steps.slice(1).map((t, i) => t - s.log.steps[i]), linkOpen: !!s.link, lunged: s.log.lunged };
   }
 
   /** 予兆中・攻撃中の敵の、プレイヤーへの攻撃判定の予定（AI OFF なら空。敵同士の攻撃は含めない） */
@@ -245,7 +249,7 @@ export class EnemyAI {
         this.paintTelegraph(s);
         break;
       case 'attack':
-        if (s.swing) { this.updateSwing(s, s.swing, target); break; }
+        if (s.swing) { this.updateSwing(s, s.swing, target, dt); break; }
         this.tryLand(s, dist, target);
         if (s.t >= ENEMY_AI.attackDuration) this.enter(s, 'idle', ENEMY_AI.recoverTime);
         break;
@@ -263,13 +267,15 @@ export class EnemyAI {
   private beginSwing(s: AiState, w: EnemySwing): void {
     w.facing = s.facing;
     s.log.steps.push(s.log.ticks);
+    s.log.lunged = 0;
     this.paint(s, this.telegraphColor, 1);
   }
 
   /** 連撃の受付を 1 tick 進め、次の段を出したら true（層を切ったら受付を捨てる） */
   private updateLink(s: AiState, link: EnemyLink, dt: number, target: AttackTarget): boolean {
     const p = s.enemy.root.position;
-    const next = layers.isOn(CHAIN_LAYER) ? link.update(dt, p.x, p.z, s.facing, target) : 'closed';
+    const timing = this.hooks.timing?.();
+    const next = layers.isOn(CHAIN_LAYER) ? link.update(dt, p.x, p.z, s.facing, target, (timing?.linkGrace ?? 0) * LOOP.fixedDt, timing?.lungeMax ?? 0) : 'closed';
     if (next === 'wait') return false;
     s.link = null;
     if (next === 'closed') return false;
@@ -282,7 +288,8 @@ export class EnemyAI {
   }
 
   /** 武器の振りを 1 tick 進める。判定に触れた最初の tick だけ canHit を聞き、結果によらずこの振りの判定を使い切る（1 振り 1 ヒット） */
-  private updateSwing(s: AiState, w: EnemySwing, target: AttackTarget): void {
+  private updateSwing(s: AiState, w: EnemySwing, target: AttackTarget, dt: number): void {
+    this.lunge(s, w, target, dt);
     if (w.advance(s.t)) {
       if (s.log.active === 0) { s.log.lead = s.log.ticks - (w.stepIndex > 0 ? s.log.steps[s.log.steps.length - 1] : 0); this.paint(s, this.attackColor, 1); }
       s.log.active++;
@@ -296,6 +303,18 @@ export class EnemyAI {
     if (!w.done(s.t)) return;
     this.enter(s, 'idle', (w.step.motion.recovery ?? 0) + ENEMY_AI.recoverTime);
     s.link = EnemyLink.after(w, s.enemy);
+  }
+
+  /** 的が間合いの少し外なら踏み込む（層 enemyTiming。判定を見る前） */
+  private lunge(s: AiState, w: EnemySwing, target: AttackTarget, dt: number): void {
+    const timing = w.spent ? null : this.hooks.timing?.();
+    if (!timing) return;
+    const p = s.enemy.root.position;
+    const move = lungeStep({ area: w.area(p.x, p.z), target: target.position, body: target.body, t: s.t, lead: w.lead, moved: s.log.lunged }, dt, timing);
+    if (!move) return;
+    p.x += move.x;
+    p.z += move.z;
+    s.log.lunged += move.length;
   }
 
   /** 手の武器を今の状態の角度に置く */

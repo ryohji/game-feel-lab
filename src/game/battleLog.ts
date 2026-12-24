@@ -20,9 +20,9 @@ import type { BattleHit } from './enemyBattle';
 export type Matchup = readonly [EnemySize, EnemySize];
 
 /** EnemyAI.swingLog のうち集計が読むもの */
-export interface SwingLogView { lead: number; active: number; steps: number[]; linkOpen: boolean }
+export interface SwingLogView { lead: number; active: number; steps: number[]; linkOpen: boolean; lunged: number }
 
-interface Swing { attacker: string; step: number; lead: number | null; cut: boolean; hits: number; linkOpened: boolean; linked: boolean }
+interface Swing { attacker: string; step: number; lead: number | null; cut: boolean; hits: number; linkOpened: boolean; linked: boolean; lunged: number }
 
 export interface BattleRow {
   size: EnemySize;
@@ -52,6 +52,8 @@ export interface BattleRun {
   hits: BattleHit[];
   /** 狙う相手が別の敵に変わった回数（全員の合計。PBI-69f） */
   switches: number;
+  /** 踏み込んだ振りの数と、1 振りの踏み込みの最大 (m)（PBI-69g） */
+  lunges: { count: number; max: number };
 }
 
 const median = (v: number[]): number | null => {
@@ -85,7 +87,7 @@ export class BattleLog {
       if (log.steps.length > f.steps) {
         const step = log.steps.length - 1;
         if (step > 0 && f.last) f.last.linked = true;
-        f.last = { attacker, step, lead: null, cut: false, hits: 0, linkOpened: false, linked: false };
+        f.last = { attacker, step, lead: null, cut: false, hits: 0, linkOpened: false, linked: false, lunged: 0 };
         this.swings.push(f.last);
       }
       f.steps = log.steps.length;
@@ -97,6 +99,7 @@ export class BattleLog {
         else if (!swinging) s.cut = true;
       }
       if (log.linkOpen) s.linkOpened = true;
+      s.lunged = Math.max(s.lunged, log.lunged);
     });
     for (; this.hitsRead < hits.length; this.hitsRead++) {
       const h = hits[this.hitsRead];
@@ -104,6 +107,12 @@ export class BattleLog {
       if (!s || s.step !== h.step || h.tick !== tick) throw new Error(`BattleLog: 振りのない当たり ${JSON.stringify(h)}`);
       s.hits++;
     }
+  }
+
+  /** 踏み込んだ振りの数と、1 振りの踏み込みの最大 (m)（層 enemyTiming。PBI-69g） */
+  lunges(): { count: number; max: number } {
+    const all = this.swings.map((s) => s.lunged).filter((m) => m > 0);
+    return { count: all.length, max: Math.max(0, ...all) };
   }
 
   rows(fighters: BattleRun['fighters'], hits: readonly BattleHit[]): BattleRow[] {
