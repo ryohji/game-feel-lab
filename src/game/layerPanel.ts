@@ -1,9 +1,10 @@
 // 画面右上のフィール層トグル（DOM ボタン。クリック/タップ両対応）。
 // HUD は左下、仮想スティックは左半分のタッチ、攻撃は右半分のキャンバスタップ。
 // ボタンはキャンバス外の要素なので攻撃入力にはならない。
-import { COMPARE as C, LAYERS, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U } from '../tuning';
+import { COMPARE as C, LAYERS, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U, type LayerId } from '../tuning';
 import type { LayerEditor, LayerEditTarget } from '../engine/compareSim';
-import { applyBaseDefaults, layers } from '../engine/layers';
+import { switches, switchPlan, switchState } from '../engine/bigSwitch';
+import { applyBaseDefaults, baseOff, layers } from '../engine/layers';
 import { mobileQuery } from '../engine/uiKind';
 import { applyState, captureDefaults, encodeState, shareUrl, type ShareableOption } from './urlState';
 import { markLayerTouched, markSliderSet, onWeaponChange, resetToWeaponDefaults } from '../weapons';
@@ -139,6 +140,13 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   let split = false;
   let splitOpen = C.splitLayersDefaultOpen;
   let tuningOpen = T.defaultOpen;
+  /** PBI-73b1: 「詳細」（層ごとの細かいチェックと部品切替）を開いているか */
+  let detailOpen = baseOff;
+  const detailToggle = document.createElement('button');
+  detailToggle.type = 'button';
+  detailToggle.dataset.option = 'detailToggle';
+  Object.assign(detailToggle.style, btnStyle());
+  detailToggle.addEventListener('click', () => { detailOpen = !detailOpen; paintButtons(); detailToggle.blur(); });
   const layersToggle = document.createElement('button');
   layersToggle.type = 'button';
   layersToggle.dataset.option = 'layersToggle';
@@ -151,12 +159,16 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     layersToggle.textContent = open ? M.layersToggleLabels.open : M.layersToggleLabels.closed;
     layersToggle.setAttribute('aria-expanded', String(open));
     const hide = tuningOpen || (foldable && !open);
-    for (const b of buttons) b.style.display = hide ? 'none' : '';
+    for (const b of buttons) b.style.display = hide || (!detailOpen && !P.keepOptions.includes(b.dataset.option ?? '')) ? 'none' : '';
+    for (const b of switchButtons) b.style.display = hide || detailOpen ? 'none' : '';
+    detailToggle.style.display = hide ? 'none' : '';
+    detailToggle.textContent = detailOpen ? P.detailLabels.open : P.detailLabels.closed;
+    detailToggle.setAttribute('aria-pressed', String(detailOpen));
     list.style.display = hide ? 'none' : 'flex';
     if (head) head.style.display = hide ? 'none' : '';
     for (const g of groups) {
-      g.col.style.display = hide || mobile ? 'none' : 'flex';
-      g.toggle.style.display = hide ? 'none' : '';
+      g.col.style.display = hide || mobile || !detailOpen ? 'none' : 'flex';
+      g.toggle.style.display = hide || !detailOpen ? 'none' : '';
       const label = g.open ? g.def.labels.open : g.def.labels.closed;
       // PBI-20a2: PC 幅の列は改行の印で 2 行（幅を変えない）、スマホ幅の 1 列は 1 行
       g.toggle.textContent = mobile ? label.split(P.groupToggleLineBreak).join('') : label;
@@ -172,6 +184,34 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   layersToggle.addEventListener('click', () => { if (split) splitOpen = !splitOpen; else layersOpen = !layersOpen; paintButtons(); layersToggle.blur(); });
   mq.addEventListener('change', () => { placeColumns(); paintButtons(); });
   box.appendChild(layersToggle);
+  // PBI-73b1: 大スイッチ。「詳細」を閉じている間の列（層ボタン・部品・グループの代わり）。編集対象が B なら B の層を読み書きする
+  const switchPaints: (() => void)[] = [];
+  const switchButtons = switches.map((s) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.switch = s.id;
+    Object.assign(btn.style, btnStyle(), { flexShrink: '0' });
+    const isOn = (id: LayerId) => (editTarget ? editTarget.isOn(id) : layers.isOn(id));
+    const paint = () => {
+      const st = switchState(s, isOn);
+      btn.textContent = `${s.label}: ${P.switchStates[st]}`;
+      btn.style.color = st === 'on' ? P.colorOn : P.colorOff;
+      btn.style.background = st === 'on' ? P.bgOn : P.bgOff;
+      btn.setAttribute('aria-pressed', st === 'part' ? 'mixed' : String(st === 'on'));
+    };
+    btn.addEventListener('click', () => {
+      for (const [id, on] of switchPlan(s, switchState(s, isOn) !== 'on')) {
+        if (editTarget) { if (editTarget.isOn(id) !== on) editTarget.toggle(id); }
+        else { layers.set(id, on); markLayerTouched(id); }
+      }
+      btn.blur();
+    });
+    layers.subscribe((id) => { if (s.layers.includes(id)) paint(); });
+    switchPaints.push(paint);
+    paint();
+    list.appendChild(btn);
+    return btn;
+  });
   for (const def of LAYERS) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -226,7 +266,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   window.addEventListener('resize', fitGroups);
   onWeaponChange(fitGroups); // 武器名の長さでボタンの幅が変わる（ボタンの表示は先に更新済み）
   // スライダー表示中は層・部品ボタンを隠し、パネルを右上に収める（右下の攻撃タップ領域を空ける）
-  tuningWrap = createTuningSliders(currentQuery, (open) => { tuningOpen = open; paintButtons(); });
+  tuningWrap = createTuningSliders(currentQuery, detailToggle, (open) => { tuningOpen = open; paintButtons(); });
   box.appendChild(tuningWrap);
   paintButtons();
   parent.appendChild(box);
@@ -238,10 +278,12 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
         paint();
         box.querySelector<HTMLElement>(`[data-layer="${id}"]`)!.style.border = t ? C.editLayerBorderB : P.border;
       }
+      switchPaints.forEach((paint) => paint());
+      for (const b of switchButtons) b.style.border = t ? C.editLayerBorderB : P.border;
       for (const b of optionButtons) { b.disabled = t !== null; b.style.opacity = t ? C.editDisabledOpacity : ''; }
       fitGroups();
     },
-    repaint: (id) => { layerPaints.get(id)?.(); fitGroups(); },
+    repaint: (id) => { layerPaints.get(id)?.(); switchPaints.forEach((paint) => paint()); fitGroups(); },
     mountHead: (el) => { head = el; box.insertBefore(el, cols); paintButtons(); },
     // PBI-09b4: 分割中は A の領域（半分）ではなく画面全体を基準に置き、開いた列は全幅の上に重ねる。領域の大きさが変わるので列の高さも詰め直す
     setSplit: (on) => {
@@ -263,7 +305,7 @@ const btnStyle = (): Partial<CSSStyleDeclaration> => ({
 
 /** 調整値スライダー群（折りたたみ。既定は閉じる）。値は tuning のオブジェクトを直接書き換えて即反映 */
 function createTuningSliders(
-  currentQuery: () => string, onOpenChange: (open: boolean) => void,
+  currentQuery: () => string, beside: HTMLElement, onOpenChange: (open: boolean) => void,
 ): HTMLElement {
   const wrap = document.createElement('div');
   Object.assign(wrap.style, { pointerEvents: 'none', display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end', flexShrink: '0' });
@@ -346,8 +388,12 @@ function createTuningSliders(
     get: (id) => { const d = TUNING_SLIDERS.find((x) => x.id === id); return d ? (d.target[d.key] as number) : undefined; },
   };
 
+  // 「詳細」は調整値ボタンと同じ行に置く（列の高さを変えない。PBI-73b1）
+  const row = document.createElement('div');
+  Object.assign(row.style, { display: 'flex', gap: P.gap, pointerEvents: 'none' });
+  row.append(beside, toggle);
   paintOpen();
-  wrap.append(toggle, body);
+  wrap.append(row, body);
   return wrap;
 }
 

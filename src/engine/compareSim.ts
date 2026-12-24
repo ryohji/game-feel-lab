@@ -4,6 +4,7 @@
 // A の update が tick を進めるたびに、A がその tick に受けた入力（ライブ = InputTape.capture / 再生 = InputReplay.step の戻り値）を渡して 1 tick 進める。
 // 始める時は読み込み直す（INPUT_TAPE と同じく tick 1 から、同じ乱数の種）。表示は A、COMPARE.viewKeys / ボタンで B の iframe を前に出す。
 import { COMPARE as C, INPUT_TAPE as R, LAYERS, LAYER_PANEL as P, URL_SHARE as U } from '../tuning';
+import { parseConfig, switches } from './bigSwitch';
 import type { InputFrame } from './inputTape';
 
 /** 読み込み時の URL */
@@ -52,9 +53,6 @@ export function configName(on: Set<string>): string {
   return n === 0 ? C.configNames.allOff : n === LAYERS.length ? C.configNames.allOn : C.configNames.some(n, LAYERS.length);
 }
 
-/** B の層構成の文字列（ON の層 id を区切って並べる）→ ON の層 id の集合 */
-const parseB = (v: string): Set<string> => new Set(v.split(C.listSep).map((s) => s.trim()).filter((s) => s !== ''));
-
 /** 今の設定（query）と B の構成（cmp。null = 比較 OFF）の URL。録画（rec=）と smoke のキーは残す */
 function compareUrl(query: string, cmp: string | null): string {
   const cur = new URLSearchParams(window.location.search);
@@ -78,7 +76,7 @@ export function reloadCompare(query: string, cmp: string | null): void { window.
 export class CompareSim {
   readonly active = activeA;
   /** B の今の構成（ON の層 id。比較 OFF なら空。B の層が変わるたびに合わせる） */
-  readonly bLayers = activeA ? parseB(startQuery.get(C.urlKey) ?? C.defaultB) : new Set<string>();
+  readonly bLayers = new Set<string>();
   /** 表示（A だけ / B だけ / PBI-09b2 分割 = A と B を同時に） */
   view: CompareView = 'a';
   /** 表示を切り替えた時に呼ぶ（ボタンの書き直し） */
@@ -96,13 +94,17 @@ export class CompareSim {
   private frame: HTMLIFrameElement | null = null;
   private labels: [HTMLDivElement, HTMLDivElement] | null = null;
   private labelA = '';
+  /** アドレスバーの書き換えを予約済みか */
+  private syncing = false;
   private parent: HTMLElement | null = null;
 
   constructor(parent: HTMLElement, query: string, layerDefault: (id: string) => boolean) {
     if (!this.active) return;
     this.parent = parent;
+    for (const id of parseConfig(startQuery.get(C.urlKey) ?? C.defaultB, C.listSep, C.minus, layerDefault)) this.bLayers.add(id);
     // B の URL: A の設定から層のキーを除き、B の構成で既定と違う層だけ載せる（単独の読み込みと同じ形）。smoke の固定クロックなどは残す
     const q = new URLSearchParams(query);
+    for (const s of switches) q.delete(s.id);
     for (const l of LAYERS) {
       q.delete(l.id);
       const on = this.bLayers.has(l.id);
@@ -195,6 +197,13 @@ export class CompareSim {
 
   /** PBI-09b3: 比較中に A・B の層を変えたらアドレスバーも合わせる（読み込み直し・録画/再生の読み込み直しで両方の構成が戻る） */
   syncUrl(): void {
+    if (!this.query || this.syncing) return;
+    // 大スイッチは 1 回で多くの層を変える。履歴 API の回数制限に掛からないよう、同じ処理の中の変化は 1 回にまとめる（PBI-73b1）
+    this.syncing = true;
+    queueMicrotask(() => { this.syncing = false; this.writeUrl(); });
+  }
+
+  private writeUrl(): void {
     if (!this.query) return;
     try { history.replaceState(null, '', compareUrl(this.query(), this.cmpValue())); } catch { /* file:// などで失敗しても続行 */ }
   }

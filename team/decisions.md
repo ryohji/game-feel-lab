@@ -127,3 +127,6 @@
 - 2026-12-25 S060 レビュー（PO）: 無敵点滅で体が消える件と数字の重なりは、新しい PBI-73f で直す（74 のモデル化を待たない）
 - 2026-12-25 S060 レビュー（PO）: hammerShockwave は消さず、73f で手前の敵を引き戻さないように直して ON にする。それまでは例外（OFF）で、大スイッチ ON でも OFF のまま
 - 2026-12-25 S060 レビュー（PO）: enemyChain は ON のまま（連撃の動きが見える。被弾 ON で 2 段目以降が当たらない件は 69i1 で直す）
+- 2026-12-25 S061 PBI-73b1（Dev-Engine）: 大スイッチは 9 個（定義は tuning.ts の BIG_SWITCHES と LAYER_SWITCH だけ。漏れ・重複は tsc と smoke で検出）。swHit 打撃の手応え 6 層（効果音・UI・パッド振動を含む）/ swCamera カメラ 2 / swAssist 操作の補助 6（moveAccel を含む）/ swWeapon 武器の技と演出 29（爆発・レーザー・hitStreak を含む）/ swDefense 防御 7 / swJump ジャンプ 13（叩きつけを含む）/ swProp プロップ 4 / swEnemy 敵の賢さ 6 / swBattle 敵同士の戦闘 1。固定 ON は 0 件
+- 2026-12-25 S061 PBI-73b1: 敵 AI は「敵の賢さ」に混ぜず別のボタンのまま（動かない的で試すため。73b2 で合計 10 個）。ON は例外の層（hammerShockwave）に触らない。敵同士の戦闘だけは例外の層 enemyBattle を ON にする。一部だけ ON は「一部」と出し、押すと ON にそろえる
+- 2026-12-25 S061 PBI-73b1: URL は swCamera=0 の形（層ごとの指定が上に重なる）。cmp= は大スイッチ id も混ぜられ、cmp=-swCamera は「既定からカメラだけ OFF」。「詳細」は大スイッチと入れ替わりで細かい列を出す。base=off は詳細を開いて始め、共有 URL も層ごとの id のまま

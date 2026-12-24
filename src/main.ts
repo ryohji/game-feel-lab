@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, INPUT_TAPE, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_PANEL, LIGHT, LOOP, PLAYER, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
+import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, INPUT_TAPE, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_DEFAULT, LAYER_PANEL, LAYER_SWITCH, LIGHT, LOOP, PLAYER, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
 import { CompareSim, configName, isCompareB, type CompareB } from './engine/compareSim'; // PBI-09b1: 先に評価（main が DOM を足す前の HTML を控える）
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
@@ -15,6 +15,7 @@ import { Combat } from './game/combat';
 import { currentWeapon, cycleWeapon, onWeaponChange, markLayerTouched, weaponLayerDefault } from './weapons';
 import { createWeaponSwitcher } from './game/weaponSwitcher';
 import { createHud } from './game/hud';
+import { switches } from './engine/bigSwitch';
 import { layers, type LayerId } from './engine/layers';
 import { createLayerPanel, layerEditor } from './game/layerPanel';
 import { HitSparks, HitStop } from './game/hitFeedback';
@@ -450,6 +451,7 @@ const sheet = app.querySelector<HTMLElement>('[data-tuning="body"]');
 if (sheet) hud.avoid(sheet);
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 (window as unknown as { __layers: typeof layers }).__layers = layers;
+Object.assign(window, { __switches: { list: switches, of: LAYER_SWITCH, except: Object.keys(LAYER_DEFAULT.except) } }); // PBI-73b1: smoke が区分の漏れ・重複を見る
 (window as unknown as { __hitFeedbackParts: typeof hitFeedbackParts }).__hitFeedbackParts = hitFeedbackParts;
 
 /** 被弾の操作不能中（層 playerHurt）: 移動と新しい攻撃入力を捨てる。押し続け（attackHeld）は通す（溜めの離しで暴発させない） */

@@ -14,6 +14,9 @@ const pressed = (b: GamepadButton | undefined): boolean => !!b && (b.pressed || 
 const shown = (el: HTMLElement): boolean => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !(el as HTMLButtonElement).disabled;
 const isRange = (el: HTMLElement | null): el is HTMLInputElement => el instanceof HTMLInputElement && el.type === 'range';
 
+/** 層ボタンか大スイッチ（PBI-73b1） */
+const isToggle = (el: HTMLElement): boolean => el.dataset.layer !== undefined || el.dataset.switch !== undefined;
+
 export class PadPanelNav {
   open = false;
   selected: HTMLElement | null = null;
@@ -84,7 +87,7 @@ export class PadPanelNav {
 
   /** ページの先頭（items() の index）。説明は tuning の GAMEPAD.panelNav.sliderPageSize */
   pageStarts(all = this.items()): number[] {
-    const kind = (el: HTMLElement) => (isRange(el) ? 'range' : el.dataset.layer !== undefined ? 'layer' : 'other');
+    const kind = (el: HTMLElement) => (isRange(el) ? 'range' : isToggle(el) ? 'layer' : 'other');
     const starts: number[] = [];
     let ranges = 0;
     all.forEach((el, i) => {
@@ -110,7 +113,7 @@ export class PadPanelNav {
 
   private initial(): HTMLElement | null {
     const all = this.items();
-    return all.find((el) => el.dataset.layer !== undefined && el.closest('[data-panel="layers"]')) ?? all[0] ?? null;
+    return all.find((el) => isToggle(el) && el.closest('[data-panel="layers"]')) ?? all[0] ?? null;
   }
 
   private move(d: Dir, mul: number): void {

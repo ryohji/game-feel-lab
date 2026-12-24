@@ -2,6 +2,7 @@
 // 既定値と違う項目だけを書き出す（例: ?hitFeedback=1&enemyAI=1&knockbackSpeed=12）。
 // 未知のキーや不正な値は黙って無視する。
 import { LAYERS, LAYER_DEFAULT as D, TUNING_SLIDERS, URL_SHARE as U, type LayerId } from '../tuning';
+import { switches, switchPlan } from '../engine/bigSwitch';
 import { baseOff, layers } from '../engine/layers';
 import { currentWeapon, markLayerTouched, markTouched, weaponDefault, weaponLayerDefault } from '../weapons';
 
@@ -31,12 +32,19 @@ const fmt = (v: number): string => String(Number(v.toFixed(U.valueDigits)));
 /** 現在の設定のうち既定値と違うものをクエリ文字列（先頭 ? なし）にする */
 export function encodeState(options: ShareableOption[], defaults: Defaults): string {
   const q = new URLSearchParams();
-  for (const l of LAYERS) {
-    const on = layers.isOn(l.id);
-    // 武器が層の既定を持つ時（二刀の twinCombo。PBI-16c）はその既定と比べる（URL の武器で既定が復元されるので）
-    const def = currentWeapon().layerOn?.[l.id] !== undefined ? weaponLayerDefault(currentWeapon(), l.id) : defaults.layers.get(l.id);
-    if (on !== def) q.set(l.id, on ? U.on : U.off);
+  // 武器が層の既定を持つ時（二刀の twinCombo。PBI-16c）はその既定と比べる（URL の武器で既定が復元されるので）
+  const changed = (id: LayerId): boolean => layers.isOn(id)
+    !== (currentWeapon().layerOn?.[id] !== undefined ? weaponLayerDefault(currentWeapon(), id) : defaults.layers.get(id));
+  // PBI-73b1: 大スイッチ 1 つで表せる変化はその id で書く（以前の既定 base=off では層ごとのまま）
+  const written = new Set<LayerId>();
+  if (!baseOff) for (const s of switches) {
+    if (!s.layers.some(changed)) continue;
+    const on = s.layers.some(layers.isOn);
+    if (on && !s.layers.every((id) => layers.isOn(id) === s.on.includes(id))) continue;
+    q.set(s.id, on ? U.on : U.off);
+    s.layers.forEach((id) => written.add(id));
   }
+  for (const l of LAYERS) if (changed(l.id) && !written.has(l.id)) q.set(l.id, layers.isOn(l.id) ? U.on : U.off);
   for (const o of options) {
     const v = o.value();
     if (v !== defaults.options.get(o.id)) q.set(o.id, v);
@@ -56,6 +64,13 @@ export function applyState(search: string, options: ShareableOption[]): number {
   let q: URLSearchParams;
   try { q = new URLSearchParams(search); } catch { return 0; }
   let applied = 0;
+  // 大スイッチを先に反映し、層ごとの指定はその上に重ねる（PBI-73b1）
+  for (const s of switches) {
+    const raw = q.get(s.id);
+    if (raw !== U.on && raw !== U.off) continue;
+    for (const [id, on] of switchPlan(s, raw === U.on)) { layers.set(id, on); markLayerTouched(id); }
+    applied++;
+  }
   for (const l of LAYERS) {
     const raw = q.get(l.id);
     if (raw === U.on || raw === U.off) { layers.set(l.id, raw === U.on); markLayerTouched(l.id); applied++; }

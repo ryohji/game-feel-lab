@@ -1853,6 +1853,59 @@ export const CHARGE_FEEL = {
 
 export type LayerId = (typeof LAYERS)[number]['id'];
 
+/**
+ * 大スイッチ（PBI-73b1）: パネル・URL（id=1/0）・比較の cmp= で層をまとめて切り替える。並び = パネルの並び。
+ * withExcept: ON にした時に LAYER_DEFAULT.except の層も ON にするか（モード切替そのもののスイッチだけ true）
+ */
+export const BIG_SWITCHES = [
+  { id: 'swHit', label: '打撃の手応え', withExcept: false },
+  { id: 'swCamera', label: 'カメラ', withExcept: false },
+  { id: 'swAssist', label: '操作の補助', withExcept: false },
+  { id: 'swWeapon', label: '武器の技と演出', withExcept: false },
+  { id: 'swDefense', label: '防御', withExcept: false },
+  { id: 'swJump', label: 'ジャンプ', withExcept: false },
+  { id: 'swProp', label: 'プロップ', withExcept: false },
+  { id: 'swEnemy', label: '敵の賢さ', withExcept: false },
+  { id: 'swBattle', label: '敵同士の戦闘', withExcept: true },
+] as const;
+export type BigSwitchId = (typeof BIG_SWITCHES)[number]['id'];
+
+/**
+ * 層 → 大スイッチの区分。定義はここだけ。どのスイッチでも切り替えない層は 'fixedOn'（今は 0 件）。
+ * キーが LayerId なので、層の書き漏れ・重複・消した層の残りは npm run build（tsc）でエラーになる
+ */
+export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
+  // 打撃の手応え
+  hitFeedback: 'swHit', sfx: 'swHit', hitReaction: 'swHit', uiFeedback: 'swHit', uiCombo: 'swHit',
+  padRumble: 'swHit',
+  // カメラ
+  cameraShake: 'swCamera', cameraAngle: 'swCamera',
+  // 操作の補助
+  attackFacingLock: 'swAssist', tapAttack: 'swAssist', lunge: 'swAssist', momentumLink: 'swAssist', softAim: 'swAssist',
+  moveAccel: 'swAssist',
+  // 武器の技と演出
+  spearStep: 'swWeapon', hammerShockwave: 'swWeapon', hammerCharge: 'swWeapon', hammerSlam: 'swWeapon', greatswordWeight: 'swWeapon',
+  twinCombo: 'swWeapon', comboChain: 'swWeapon', holdMoves: 'swWeapon', hitStreak: 'swWeapon', spearCharge: 'swWeapon',
+  greatswordCharge: 'swWeapon', whipVisual: 'swWeapon', whipHold: 'swWeapon', magicCharge: 'swWeapon', magicMotes: 'swWeapon',
+  magicRecoil: 'swWeapon', magicImpact: 'swWeapon', bowDraw: 'swWeapon', bowStage: 'swWeapon', bowRecoil: 'swWeapon',
+  bowImpact: 'swWeapon', blast: 'swWeapon', blastWave: 'swWeapon', blastTelegraph: 'swWeapon', blastVisual: 'swWeapon',
+  laserSweep: 'swWeapon', laserImpact: 'swWeapon', laserPulse: 'swWeapon', laserScorch: 'swWeapon',
+  // 防御
+  playerHurt: 'swDefense', defense: 'swDefense', justEvade: 'swDefense', guardBounce: 'swDefense', parry: 'swDefense',
+  chargeCounter: 'swDefense', guardFx: 'swDefense',
+  // ジャンプ
+  jump: 'swJump', jumpVariable: 'swJump', jumpBuffer: 'swJump', jumpStep: 'swJump', coyote: 'swJump',
+  jumpHang: 'swJump', jumpFall: 'swJump', jumpCorner: 'swJump', jumpSlam: 'swJump', jumpSlamStop: 'swJump',
+  jumpSlamSink: 'swJump', jumpSlamRing: 'swJump', jumpSlamTelegraph: 'swJump',
+  // プロップ
+  propSway: 'swProp', propHang: 'swProp', propRoll: 'swProp', propBreak: 'swProp',
+  // 敵の賢さ
+  enemyBody: 'swEnemy', enemyWeapon: 'swEnemy', enemyChain: 'swEnemy', enemyTarget: 'swEnemy', enemyTiming: 'swEnemy',
+  enemyTuned: 'swEnemy',
+  // 敵同士の戦闘
+  enemyBattle: 'swBattle',
+};
+
 /** 層1 の個別切替（層1 ON 中のサブ切替。層1 自体の ON/OFF がマスター）。既定はすべて ON。効果音は LAYERS の独立切替 */
 export const HIT_FEEDBACK_PARTS = {
   hitStop: { defaultOn: true, labels: { on: '  ヒットストップ: ON', off: '  ヒットストップ: OFF' } },
@@ -1942,6 +1995,12 @@ export const SWORD_TRAIL = {
 };
 
 export const LAYER_PANEL = {
+  /** PBI-73b1: 大スイッチの表示（part = 所属の層の一部だけ ON。押すと ON にそろえる） */
+  switchStates: { on: 'ON', off: 'OFF', part: '一部' },
+  /** 層ごとの細かいチェックと部品切替を出す「詳細」ボタン（調整値ボタンの左）。開いている間は大スイッチの代わりに細かい列を出す。既定は閉じる（base=off = smoke の以前の既定では開いて始める） */
+  detailLabels: { open: '詳細 ▲', closed: '詳細 ▼' },
+  /** 「詳細」を閉じていても大スイッチの下に残す切替ボタンの id */
+  keepOptions: ['enemyAI'] as readonly string[],
   font: '12px monospace',
   margin: '8px',
   gap: '4px',
@@ -3345,7 +3404,7 @@ export const INPUT_TAPE = {
 
 /**
  * PBI-09b1 比較モード（2 構成の同時シミュレーション）: 同じ入力・同じ初期状態から層構成 A（このページ）と B（隠した iframe）を毎 tick 並走させる。
- * 表示は A。キー/ボタンで B の表示に切り替える。B の構成は URL の urlKey（ON の層 id を listSep 区切り。空 = 全層 OFF）
+ * 表示は A。キー/ボタンで B の表示に切り替える。B の構成は URL の urlKey（ON の層 id・大スイッチ id を listSep 区切り。空 = 全層 OFF。minus も参照）
  */
 export const COMPARE = {
   urlKey: COMPARE_URL_KEY,
@@ -3354,6 +3413,8 @@ export const COMPARE = {
   roleB: 'b',
   /** urlKey の層 id の区切り */
   listSep: ',',
+  /** cmp= の項目の頭に付けると「既定の構成からその層・大スイッチを OFF」（例: cmp=-swCamera。PBI-73b1） */
+  minus: '-',
   /** 比較を始める時の B の構成（空 = 全層 OFF。始めた後は層パネルの編集対象を B にして選ぶ。PBI-09b3） */
   defaultB: '',
   /** A/B の表示を切り替えるキー */

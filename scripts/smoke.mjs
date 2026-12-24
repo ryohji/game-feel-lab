@@ -8597,6 +8597,105 @@ try {
     await p.close();
     console.log(`smoke: PBI-73a 全 ON ${now.n} 層（例外 ${now.off}） ${out.join(' / ')} / base=off ${old.n} 層 (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-73b1: 大スイッチ（層の区分は tuning の LAYER_SWITCH）。漏れ・重複なし、960x540・390x844 で全部押せる、OFF で所属が全部 OFF・ON で例外以外が戻る、URL・cmp= でも切り替わる
+  T(async () => {
+    const t0 = Date.now();
+    const bad = (what, v) => errors.push(`PBI-73b1 ${what} ${JSON.stringify(v)}`);
+    const listen = (p) => {
+      p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-73b1): ${m.text()}`); });
+      p.on('pageerror', (e) => errors.push(`pageerror(PBI-73b1): ${e.message}`));
+      return p;
+    };
+    const url = (q) => `${pathToFileURL(html).href}?fixedClock=1&smokeHold=1${q}`;
+    const on = (p) => p.evaluate(() => window.__layers.ids().filter((i) => window.__layers.isOn(i)));
+    const same = (a, b) => [...a].sort().join() === [...b].sort().join();
+    let info;
+    const fits = [];
+    for (const [w, h] of [[960, 540], [390, 844]]) {
+      const mobile = w < 600;
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: mobile });
+      const p = listen(await lightDraw(await ctx.newPage()));
+      await p.gotoNow(url(''));
+      if (mobile) await p.tap('button[data-option="layersToggle"]');
+      const press = (sel) => (mobile ? p.tap(sel, { timeout: 3000 }) : p.click(sel, { timeout: 3000 }));
+      info = await p.evaluate(() => ({ list: window.__switches.list, of: window.__switches.of, except: window.__switches.except, ids: window.__layers.ids() }));
+      const base = await on(p);
+      const all = [...info.list.flatMap((s) => s.layers), ...Object.keys(info.of).filter((i) => info.of[i] === 'fixedOn')];
+      if (info.list.length > 10 || !same(all, info.ids) || new Set(all).size !== all.length || info.list.some((s) => !s.layers.length || info.ids.includes(s.id))) bad('区分の漏れ・重複・10 個超', { n: info.list.length, all: all.length, ids: info.ids.length });
+      // 閉じた「詳細」: 細かい層・部品は見えず、大スイッチは全部画面内で一番手前
+      const seen = await p.evaluate(() => {
+        const shown = (e) => e.offsetParent !== null;
+        const box = (e) => { const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { id: e.dataset.switch, ok: top === e && r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, bottom: r.bottom }; };
+        return { fine: [...document.querySelectorAll('button[data-layer]')].filter(shown).length, sw: [...document.querySelectorAll('button[data-switch]')].filter(shown).map(box) };
+      });
+      if (seen.fine || seen.sw.length !== info.list.length || seen.sw.some((s) => !s.ok)) bad(`${w}x${h} で大スイッチが押せない`, seen);
+      fits.push(`${w}x${h} 下端 ${Math.max(...seen.sw.map((s) => s.bottom))}px`);
+      await p.screenshot({ path: resolve(root, `screenshots/smoke-big-switch-${w}.png`) });
+      for (const s of info.list) {
+        const others = (l) => l.filter((i) => !s.layers.includes(i));
+        const sel = `button[data-switch="${s.id}"]`;
+        const text = () => p.evaluate((sel) => [document.querySelector(sel).textContent, window.__urlState.query()], sel);
+        if (!s.on.some((i) => base.includes(i))) { // 既定が OFF のモード切替（敵同士の戦闘）: 先に ON
+          await press(sel);
+          const [t, q] = await text();
+          if (!same(await on(p), [...base, ...s.on]) || !t.endsWith('ON') || q !== `${s.id}=1`) bad(`${s.id} を ON にできない`, { t, q });
+        }
+        await press(sel);
+        const off = await on(p);
+        const [t, q] = await text();
+        if (off.some((i) => s.layers.includes(i)) || !same(others(off), others(base)) || !t.endsWith('OFF') || q !== (s.on.some((i) => base.includes(i)) ? `${s.id}=0` : '')) bad(`${s.id} OFF`, { t, q, off: off.filter((i) => s.layers.includes(i)) });
+        if (!s.on.some((i) => base.includes(i))) continue;
+        await press(sel);
+        const [t2, q2] = await text();
+        if (!same(await on(p), base) || !t2.endsWith('ON') || q2 !== '') bad(`${s.id} を ON に戻しても既定に戻らない`, { t2, q2 });
+      }
+      if (base.some((i) => info.except.includes(i))) bad('例外の層が既定で ON', base);
+      // 「詳細」を開くと細かいチェックに入れ替わり、1 つ OFF にすると大スイッチは「一部」。押すと ON にそろう
+      await press('button[data-option="detailToggle"]');
+      await press('button[data-layer="cameraShake"]');
+      await press('button[data-option="detailToggle"]');
+      const part = await p.evaluate(() => [document.querySelector('[data-switch="swCamera"]').textContent, window.__urlState.query()]);
+      await press('button[data-switch="swCamera"]');
+      if (!part[0].endsWith('一部') || part[1] !== 'cameraShake=0' || !same(await on(p), base)) bad('一部だけ OFF の表示', part);
+      await ctx.close();
+    }
+    // URL: 大スイッチの上に層ごとの指定が重なる。OFF は武器を一周しても保つ。操作の台本でエラーなし
+    const p = listen(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
+    await p.gotoNow(url('&swCamera=0&cameraShake=1&swWeapon=0'));
+    const weapon = info.list.find((s) => s.id === 'swWeapon').layers;
+    const u = await on(p);
+    const u2 = await p.evaluate(() => { const b = document.querySelector('button[data-option="weaponSwitch"]'); for (let i = 0; i < 9; i++) b.click(); return [window.__layers.ids().filter((i) => window.__layers.isOn(i)), window.__urlState.query()]; });
+    if (u.includes('cameraAngle') || !u.includes('cameraShake') || u.some((i) => weapon.includes(i)) || !same(u, u2[0]) || new URLSearchParams(u2[1]).get('swWeapon') !== '0') bad('URL の大スイッチ', u2[1]);
+    await p.gotoNow(url(info.list.map((s) => `&${s.id}=0`).join('')));
+    const none = await on(p);
+    const { g } = await p.evaluate(play, { seed: 5, ticks: 300 });
+    if (none.length || !(g.swings > 0)) bad('全スイッチ OFF', { none, swings: g.swings });
+    // cmp=: 「-」= 既定から引く、なし = その大スイッチだけ ON。B を編集して押すと B だけ変わり、アドレスバーにも載る
+    const all = info.ids.filter((i) => !info.except.includes(i));
+    const members = (id) => info.list.find((s) => s.id === id).layers;
+    const onB = () => p.evaluate(() => { const L = document.querySelector('iframe').contentWindow.__layers; return L.ids().filter((i) => L.isOn(i)); });
+    const ready = () => p.waitForFunction(() => window.__cmp.ready, null, { timeout: 10000 });
+    await p.gotoNow(url('&cmp=swHit,jump')); await ready();
+    const only = await onB();
+    if (!same(only, [...members('swHit'), 'jump'])) bad('cmp=swHit,jump', only);
+    await p.gotoNow(url('&cmp=-swCamera')); await ready();
+    const minus = await onB();
+    if (!same(minus, all.filter((i) => !members('swCamera').includes(i))) || !same(await on(p), all)) bad('cmp=-swCamera', minus);
+    const ab = await p.evaluate(play, { seed: 5, ticks: 120 });
+    await p.click('button[data-option="compareEdit"]');
+    await p.click('button[data-switch="swJump"]');
+    const label = await p.evaluate(() => ['swCamera', 'swJump', 'swHit'].map((i) => document.querySelector(`[data-switch="${i}"]`).textContent.split(': ')[1]).join());
+    const edited = await onB();
+    const cmpUrl = await p.evaluate(() => new URLSearchParams(location.search).get('cmp').split(','));
+    if (label !== 'OFF,OFF,ON' || !same(edited, minus.filter((i) => !members('swJump').includes(i))) || !same(await on(p), all) || !same(cmpUrl, edited)) bad('B の編集', { label, n: edited.length, url: cmpUrl.length });
+    await p.click('button[data-option="compareView"]'); await p.click('button[data-option="compareView"]');
+    await p.evaluate(() => new Promise((r) => window.__smokeRaf(r)));
+    const labels = await p.evaluate(() => [...document.querySelectorAll('[data-ui="compareLabel"]')].map((e) => e.textContent));
+    await p.screenshot({ path: resolve(root, 'screenshots/smoke-big-switch-compare.png') });
+    if (labels.length !== 2 || !labels[0].includes(`${all.length}/`) || !labels[1].includes(`${edited.length}/`) || !(ab.g.swings > 0)) bad('A/B が並ばない', labels);
+    await p.close();
+    console.log(`smoke: PBI-73b1 大スイッチ ${info.list.map((s) => `${s.id} ${s.layers.length}`).join(' / ')} = ${info.ids.length} 層、固定 ON ${Object.values(info.of).filter((v) => v === 'fixedOn').length} / ${fits.join('、')} / 比較 ${labels.join(' | ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   await runTasks();
 } finally {
   await browser.close();
