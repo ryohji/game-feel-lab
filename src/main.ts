@@ -196,6 +196,8 @@ const battle: EnemyBattle = new EnemyBattle(enemies, {
   restart: () => { reaction.clear(); ai.restart(); },
   interruptAll: () => ai.interruptAll(),
   strike: (id, dx, dz) => reaction.push(id, dx, dz, ENEMY_BATTLE.push.speed, ENEMY_BATTLE.push.maxDistance, true),
+  swingLog: (id) => ai.swingLog(id),
+  step: () => update(LOOP.fixedDt),
 });
 Object.assign(window, { __battle: battle });
 const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.targetOf(e, state) : playerTarget), {

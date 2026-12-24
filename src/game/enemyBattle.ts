@@ -8,13 +8,14 @@ import { seededRandom } from '../engine/rng';
 import { bodyOf, bodyReach, bodySizeOf, type Enemy } from './enemies';
 import type { AiStateName } from './enemyAI';
 import type { AttackTarget } from './enemyWeapon';
+import { BattleLog, battleTable, type BattleRun, type Matchup, type SwingLogView } from './battleLog';
 
 const LAYER = 'enemyBattle';
 
 /** 1 体分の構成。size は層 enemyBody ON の時に効く */
 export interface BattleMember { size: EnemySize; team: number }
-/** 戦闘の条件。lineup は敵の並び順（足りない敵は参加せず立ったまま）。省略 = 今の体格のまま、seed で半分ずつに分ける */
-export interface BattleSetup { seed: number; lineup?: readonly BattleMember[] }
+/** 戦闘の条件。lineup は敵の並び順（足りない敵は参加せず立ったまま）。省略 = seed で半分ずつに分け、体格は今のまま（sizes があれば陣営 0・1 の体格をそれで揃える） */
+export interface BattleSetup { seed: number; lineup?: readonly BattleMember[]; sizes?: Matchup }
 /** 当たり 1 回。tick = 戦闘開始からの sim step（1 から）、step = 連撃の段（0 から）、armored = 振りの途中の踏ん張りで押し・ひるみなし */
 export interface BattleHit { tick: number; attacker: string; target: string; step: number; armored: boolean }
 
@@ -27,6 +28,10 @@ export interface BattleDeps {
   interruptAll: () => void;
   /** 当たった敵を押してひるませる（(dx, dz) = 攻撃側から離れる向き） */
   strike: (targetId: string, dx: number, dz: number) => void;
+  /** 振りの記録（読むだけ。PBI-69e） */
+  swingLog: (id: string) => SwingLogView | undefined;
+  /** シミュレーションを 1 step 進める（描画なし。一括実行用） */
+  step: () => void;
 }
 
 interface Fighter { enemy: Enemy; team: number | null; foe: Fighter | null; asTarget: AttackTarget; ownSize: EnemySize; ring: THREE.Mesh | null }
@@ -54,6 +59,35 @@ export class EnemyBattle {
   configure(setup: BattleSetup): void {
     this.end();
     this.setup = setup;
+  }
+
+  /**
+   * 1 回の戦闘（matchup の 3 対 3）を描画なしでその場で ticks 回し、集計を返す（PBI-69e）。終わったら元の条件に戻し、次の tick に最初から始める。
+   * 層は変えない: 測りたい構成（敵 AI・enemyBody・enemyWeapon・enemyBattle は必須、enemyChain など）を先に ON にしておく
+   */
+  run(seed: number, ticks: number, matchup: Matchup): BattleRun {
+    const missing = (['enemyBody', 'enemyWeapon', LAYER] as const).filter((id) => !layers.isOn(id));
+    if (missing.length || !this.deps.aiOn()) throw new Error(`battle.run: ON にする: ${[...missing, ...(this.deps.aiOn() ? [] : ['enemyAI'])].join(', ')}`);
+    const before = this.setup;
+    this.configure({ seed, sizes: matchup });
+    try {
+      const log = new BattleLog([...this.fighters.keys()], this.deps);
+      for (let done = 0, stalled = 0; done < ticks;) {
+        this.deps.step();
+        if (this.running && this.tick === done + 1) { done++; stalled = 0; log.poll(this.tick, this.hits); }
+        else if (++stalled > B.report.stallSteps) throw new Error('battle.run: シミュレーションが止まっている');
+      }
+      const fighters = [...this.fighters.values()].map((f) => ({ id: f.enemy.id, team: f.team!, size: bodySizeOf(f.enemy) }));
+      return { seed, ticks, matchup, fighters, rows: log.rows(fighters, this.hits), hits: this.hits.map((h) => ({ ...h })) };
+    } finally {
+      this.configure(before);
+    }
+  }
+
+  /** 体格の組 × seed を全部回す。table = Markdown の表 */
+  report(seeds: readonly number[] = B.report.seeds, ticks: number = B.report.ticks): { runs: BattleRun[]; table: string } {
+    const runs = B.report.matchups.flatMap((m) => seeds.map((seed) => this.run(seed, ticks, m)));
+    return { runs, table: battleTable(runs) };
   }
 
   /** 毎 step、EnemyAI.update の前に呼ぶ: 層と敵 AI の ON/OFF を見て始める・終える */
@@ -109,7 +143,7 @@ export class EnemyBattle {
   }
 
   private begin(): void {
-    const { seed, lineup } = this.setup;
+    const { seed, lineup, sizes } = this.setup;
     this.rand = seededRandom(seed);
     this.tick = 0;
     this.hits.length = 0;
@@ -120,7 +154,8 @@ export class EnemyBattle {
       f.team = teams ? teams[i] : m?.team ?? null;
       f.foe = null;
       f.ownSize = f.enemy.size;
-      if (m) f.enemy.setSize(m.size);
+      const size = m?.size ?? (teams ? sizes?.[teams[i]] : undefined);
+      if (size) f.enemy.setSize(size);
       this.mark(f);
       i++;
     });

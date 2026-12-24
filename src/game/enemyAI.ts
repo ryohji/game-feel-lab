@@ -137,11 +137,11 @@ export class EnemyAI {
     return this.states.get(id)?.attacks ?? 0;
   }
 
-  /** 直近の振りの記録と武器。steps = 段ごとの開始 tick（予兆開始から）、gaps = その間隔（層 enemyWeapon / enemyChain。デバッグ・スモーク用） */
-  swingLog(id: string): { lead: number; active: number; weapon: string; armed: boolean; steps: number[]; gaps: number[] } | undefined {
+  /** 直近の振りの記録と武器。steps = 段ごとの開始 tick（予兆開始から）、gaps = その間隔、linkOpen = 今、次の段の受付中か（層 enemyWeapon / enemyChain。デバッグ・スモーク用） */
+  swingLog(id: string): { lead: number; active: number; weapon: string; armed: boolean; steps: number[]; gaps: number[]; linkOpen: boolean } | undefined {
     const s = this.states.get(id);
     return s && { lead: s.log.lead, active: s.log.active, weapon: enemyWeaponOf(s.enemy).id, armed: s.view.visible,
-      steps: [...s.log.steps], gaps: s.log.steps.slice(1).map((t, i) => t - s.log.steps[i]) };
+      steps: [...s.log.steps], gaps: s.log.steps.slice(1).map((t, i) => t - s.log.steps[i]), linkOpen: !!s.link };
   }
 
   /** 予兆中・攻撃中の敵の、プレイヤーへの攻撃判定の予定（AI OFF なら空。敵同士の攻撃は含めない） */

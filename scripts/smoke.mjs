@@ -8420,6 +8420,36 @@ try {
     const row = (r) => `${r.n} 回（当てた/当てられた 小 ${r.by.small.join('/')} 中 ${r.by.medium.join('/')} 大 ${r.by.large.join('/')}）`;
     console.log(`smoke: PBI-69d 敵同士の戦闘 seed1 ${row(a)} / 2 回目一致 / seed2 ${row(c)} / 1 対 1 ${duel.n} 回 / OFF でプレイヤーへ ${off.player} 回 / B 側だけ ON OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-69e: 戦闘の一括実行（__battle.report）。6 組 × seed 3 個の表が 1 回で出て、2 回目も同じ値。命中数・段ごとの命中・受けた数がヒット列の数え直しと合う。データのない欄は「なし」。1 tick ずつ送った戦闘とヒット列が同じ。必要な層が OFF なら例外
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-69e): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-69e): ${e.message}`));
+    await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=1&enemyBody=1&enemyWeapon=1&enemyChain=1&enemyBattle=1`);
+    const r = await p.evaluate(async () => {
+      const B = window.__battle;
+      const a = B.report(); const b = B.report(); const bad = [];
+      a.runs.forEach((run) => run.rows.forEach((row) => {
+        const ids = run.fighters.filter((f) => f.size === row.size).map((f) => f.id);
+        const by = run.hits.filter((h) => ids.includes(h.attacker));
+        const ok = by.length === row.landed && row.steps.every((s, i) => s.hits === by.filter((h) => h.step === i).length && s.hits <= s.swings)
+          && row.steps.reduce((n, s) => n + s.swings, 0) === row.swings && row.taken === run.hits.filter((h) => ids.includes(h.target)).length;
+        if (!ok || !row.landed) bad.push({ matchup: run.matchup, seed: run.seed, ...row });
+      }));
+      const one = a.runs[0];
+      B.configure({ seed: one.seed, sizes: one.matchup });
+      for (let n = 0; n < one.ticks; n++) await new Promise((f) => window.__smokeRaf(f));
+      const stepped = JSON.stringify(B.hits) === JSON.stringify(one.hits);
+      window.__layers.set('enemyWeapon', false);
+      let refused = ''; try { B.run(1, 1, ['small', 'small']); } catch (e) { refused = e.message; }
+      return { same: JSON.stringify(a) === JSON.stringify(b), runs: a.runs.length, combos: new Set(a.runs.map((x) => x.matchup.join())).size, bad, stepped, refused, lines: a.table.split('\n'), hits: a.runs.reduce((n, x) => n + x.hits.length, 0) };
+    });
+    const large = r.lines.filter((l) => l.split(' | ')[2] === '大');
+    if (!r.same || r.runs !== 18 || r.combos !== 6 || r.lines.length !== 29 || r.bad.length || !r.stepped || !r.refused.includes('enemyWeapon') || large.length !== 9 || large.some((l) => l.split(' | ')[7] !== 'なし')) errors.push(`PBI-69e 集計 ${JSON.stringify({ ...r, lines: r.lines.length, large })}`);
+    await p.close();
+    console.log(`smoke: PBI-69e 戦闘の一括実行 ${r.combos} 組 ${r.runs} 戦 ${r.hits} 回 / 2 回目一致 / ヒット列の数え直し一致 OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   await runTasks();
 } finally {
   await browser.close();

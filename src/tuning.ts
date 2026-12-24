@@ -1255,6 +1255,16 @@ export const ENEMY_BATTLE = {
   teamColors: [0x38bdf8, 0xfacc15] as readonly number[],
   /** 足元の輪（内径・外径は体の半径に対する倍率、y は床からの高さ m） */
   ring: { inner: 1.15, outer: 1.45, segments: 32, y: 0.02 },
+  /**
+   * 一括実行（PBI-69e。`__battle.report()` / scripts/battle-table.mjs）: 対戦する体格の組（陣営 0 と 1。3 対 3）・乱数の種・1 回の長さ (tick)。
+   * stallSteps = step を送っても戦闘が進まない時（一時停止・比較モードの読み込み中など）に諦めるまでの数
+   */
+  report: {
+    matchups: [['small', 'small'], ['medium', 'medium'], ['large', 'large'], ['small', 'medium'], ['small', 'large'], ['medium', 'large']] as readonly (readonly [EnemySize, EnemySize])[],
+    seeds: [1, 2, 3] as readonly number[],
+    ticks: 3600,
+    stallSteps: 120,
+  },
 };
 
 /** フィール層の定義。既定はすべて OFF（層0 = ベースライン） */
