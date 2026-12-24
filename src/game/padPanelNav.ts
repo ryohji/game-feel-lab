@@ -14,8 +14,8 @@ const pressed = (b: GamepadButton | undefined): boolean => !!b && (b.pressed || 
 const shown = (el: HTMLElement): boolean => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !(el as HTMLButtonElement).disabled;
 const isRange = (el: HTMLElement | null): el is HTMLInputElement => el instanceof HTMLInputElement && el.type === 'range';
 
-/** 層ボタンか大スイッチ（PBI-73b1） */
-const isToggle = (el: HTMLElement): boolean => el.dataset.layer !== undefined || el.dataset.switch !== undefined;
+/** 大スイッチ（PBI-73b1） */
+const isToggle = (el: HTMLElement): boolean => el.dataset.switch !== undefined;
 
 export class PadPanelNav {
   open = false;

@@ -26,6 +26,4 @@ export const hitFeedbackParts = {
     listeners.push((part, on) => { if (part === p && !on) fn(); });
     layers.subscribe((id, on) => { if (id === LAYER && !on) fn(); });
   },
-  label: (p: HitFeedbackPart): string =>
-    (parts.get(p) ? HIT_FEEDBACK_PARTS[p].labels.on : HIT_FEEDBACK_PARTS[p].labels.off),
 };

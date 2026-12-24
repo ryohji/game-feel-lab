@@ -85,9 +85,6 @@ export class SpearChargeFx {
     this.parts.set(p, !this.partOn(p));
     if (!this.partOn(p) && p !== 'streakFade') this.clear(p);
   }
-  label(p: SpearChargeFxPart): string {
-    return this.partOn(p) ? SPEAR_CHARGE_FX_PARTS[p].labels.on : SPEAR_CHARGE_FX_PARTS[p].labels.off;
-  }
 
   /** 実時間 dt（秒）で更新する。freeze 中は加齢しない */
   update(dt: number, freeze = false): void {

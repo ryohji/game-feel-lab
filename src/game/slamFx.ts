@@ -146,9 +146,6 @@ export class SlamFx {
     this.parts.set(p, !this.partOn(p));
     if (!this.partOn(p)) this.clear(p);
   }
-  label(p: HammerSlamFxPart): string {
-    return this.partOn(p) ? HAMMER_SLAM_FX_PARTS[p].labels.on : HAMMER_SLAM_FX_PARTS[p].labels.off;
-  }
 
   /** 生きている軌跡のサンプル数（smoke 用） */
   get trailSamples(): number { return this.samples.length; }

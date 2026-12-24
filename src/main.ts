@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, COMBO, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, INPUT_TAPE, WEAPON, FLOOR, HIT_FLASH, HIT_STOP, KNOCKBACK, LAYER_DEFAULT, LAYER_PANEL, LAYER_SWITCH, LIGHT, LOOP, PLAYER, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SQUASH, STAGGER, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
+import { CAMERA, CAMERA_VIEW, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, INPUT_TAPE, WEAPON, FLOOR, LAYER_DEFAULT, LAYER_SWITCH, LIGHT, LOOP, PLAYER, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
 import { CompareSim, configName, isCompareB, type CompareB } from './engine/compareSim'; // PBI-09b1: 先に評価（main が DOM を足す前の HTML を控える）
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
@@ -384,9 +384,8 @@ let pendingTarget: string | null = null;
 (window as unknown as { __gfl: typeof debug }).__gfl = debug;
 (window as unknown as { __smokeTicks: typeof SMOKE_TICKS }).__smokeTicks = SMOKE_TICKS; // PBI-55a: smoke の tick 送り
 (window as unknown as { __smokeRun: typeof SMOKE_RUN }).__smokeRun = SMOKE_RUN; // PBI-55b: smoke の並行本数・所要時間の目安
-(window as unknown as { __layerGroups: typeof LAYER_PANEL.layerGroups }).__layerGroups = LAYER_PANEL.layerGroups; // PBI-56: smoke のグループ検査が層リストを読む
 
-// フィール層トグル（テスト用に window.__layers も公開）。value は URL 共有用
+// 切替パネル（テスト用に window.__layers も公開）。label のない部品はボタンを出さず URL だけ。value は URL 共有用
 const onOff = (on: boolean): string => (on ? URL_SHARE.on : URL_SHARE.off);
 const layerPanelBox = createLayerPanel(app, [{
   id: 'enemyAI',
@@ -395,52 +394,42 @@ const layerPanelBox = createLayerPanel(app, [{
   value: () => onOff(ai.enabled),
 }, ...hitFeedbackParts.ids().map((p) => ({
   id: p,
-  label: () => hitFeedbackParts.label(p),
   onClick: () => hitFeedbackParts.toggle(p),
   value: () => onOff(hitFeedbackParts.partOn(p)),
 })), ...slamFx.ids().map((p) => ({
   id: p,
-  label: () => slamFx.label(p),
   onClick: () => slamFx.toggle(p),
   value: () => onOff(slamFx.partOn(p)),
 })), ...spearChargeFx.ids().map((p) => ({
   id: p,
-  label: () => spearChargeFx.label(p),
   onClick: () => spearChargeFx.toggle(p),
   value: () => onOff(spearChargeFx.partOn(p)),
 })), ...greatswordChargeFx.ids().map((p) => ({
   id: p,
-  label: () => greatswordChargeFx.label(p),
   onClick: () => greatswordChargeFx.toggle(p),
   value: () => onOff(greatswordChargeFx.partOn(p)),
 })), {
   id: 'hitStopMode',
-  label: () => HIT_STOP.modeLabels[hitStop.mode],
   onClick: () => hitStop.toggleMode(),
   value: () => hitStop.mode,
 }, {
   id: 'comboClock',
-  label: () => COMBO.clockLabels[combo.clock],
   onClick: () => combo.toggleClock(),
   value: () => combo.clock,
 }, {
   id: 'knockback',
-  label: () => (reaction.knockbackOn ? KNOCKBACK.labels.on : KNOCKBACK.labels.off),
   onClick: () => reaction.toggleKnockback(),
   value: () => onOff(reaction.knockbackOn),
 }, {
   id: 'hitFlash',
-  label: () => (reaction.flashOn ? HIT_FLASH.labels.on : HIT_FLASH.labels.off),
   onClick: () => reaction.toggleFlash(),
   value: () => onOff(reaction.flashOn),
 }, {
   id: 'squash',
-  label: () => (reaction.squashOn ? SQUASH.labels.on : SQUASH.labels.off),
   onClick: () => reaction.toggleSquash(),
   value: () => onOff(reaction.squashOn),
 }, {
   id: 'stagger',
-  label: () => (reaction.staggerOn ? STAGGER.labels.on : STAGGER.labels.off),
   onClick: () => reaction.toggleStagger(),
   value: () => onOff(reaction.staggerOn),
 }], [{ id: WEAPON.urlKey, value: () => currentWeapon().id, onClick: () => { cycleWeapon(); } },

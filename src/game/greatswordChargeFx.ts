@@ -72,9 +72,6 @@ export class GreatswordChargeFx {
     this.parts.set(p, !this.partOn(p));
     if (!this.partOn(p)) this.clear(p);
   }
-  label(p: GreatswordChargeFxPart): string {
-    return this.partOn(p) ? GREATSWORD_CHARGE_FX_PARTS[p].labels.on : GREATSWORD_CHARGE_FX_PARTS[p].labels.off;
-  }
 
   /** 実時間 dt（秒）で更新する。freeze 中は加齢しない */
   update(dt: number, freeze = false): void {

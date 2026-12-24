@@ -392,10 +392,10 @@ export const GREATSWORD_SLAM_FX: { weaponId: string; layer: LayerId; trailWidth:
 
 /** PBI-53 の部品の切替（層 hammerSlam ON 中のサブ切替。既定 ON） */
 export const HAMMER_SLAM_FX_PARTS = {
-  slamTrail: { defaultOn: true, labels: { on: '  叩きつけの軌跡: ON', off: '  叩きつけの軌跡: OFF' } },
-  slamShadow: { defaultOn: true, labels: { on: '  叩きつけの影/予兆円: ON', off: '  叩きつけの影/予兆円: OFF' } },
+  slamTrail: { defaultOn: true },
+  slamShadow: { defaultOn: true },
   /** PBI-53b: 振り中だけ横へ寄るカメラ（既定 OFF） */
-  slamSideCam: { defaultOn: false, labels: { on: '  叩きつけの横寄りカメラ: ON', off: '  叩きつけの横寄りカメラ: OFF' } },
+  slamSideCam: { defaultOn: false },
 } as const;
 
 export type HammerSlamFxPart = keyof typeof HAMMER_SLAM_FX_PARTS;
@@ -1703,10 +1703,10 @@ export const SPEAR_CHARGE_FX = {
 
 /** PBI-46b の部品の切替（層 spearCharge ON 中のサブ切替。既定 ON） */
 export const SPEAR_CHARGE_FX_PARTS = {
-  chargeStance: { defaultOn: true, labels: { on: '  突撃の構え: ON', off: '  突撃の構え: OFF' } },
-  chargeDust: { defaultOn: true, labels: { on: '  突撃の土煙/軌跡: ON', off: '  突撃の土煙/軌跡: OFF' } },
+  chargeStance: { defaultOn: true },
+  chargeDust: { defaultOn: true },
   /** PBI-47b: 軌跡を後ろほど薄く（OFF = S027 の一様な帯。chargeDust OFF なら帯自体が出ない） */
-  streakFade: { defaultOn: true, labels: { on: '  突撃の軌跡 後ろほど薄く: ON', off: '  突撃の軌跡 後ろほど薄く: OFF' } },
+  streakFade: { defaultOn: true },
 } as const;
 
 export type SpearChargeFxPart = keyof typeof SPEAR_CHARGE_FX_PARTS;
@@ -1804,9 +1804,9 @@ export const GREATSWORD_CHARGE_FX = {
 
 /** PBI-47b の部品の切替（層 greatswordCharge ON 中のサブ切替。既定 ON） */
 export const GREATSWORD_CHARGE_FX_PARTS = {
-  gcUpperArc: { defaultOn: true, labels: { on: '  切り上げの縦の軌跡: ON', off: '  切り上げの縦の軌跡: OFF' } },
-  gcAirMark: { defaultOn: true, labels: { on: '  打ち上げの影/高さ線: ON', off: '  打ち上げの影/高さ線: OFF' } },
-  gcLaunchLift: { defaultOn: true, labels: { on: '  打ち上げ高さ(調整値): ON', off: '  打ち上げ高さ(調整値): OFF' } },
+  gcUpperArc: { defaultOn: true },
+  gcAirMark: { defaultOn: true },
+  gcLaunchLift: { defaultOn: true },
 } as const;
 
 export type GreatswordChargeFxPart = keyof typeof GREATSWORD_CHARGE_FX_PARTS;
@@ -1908,9 +1908,9 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
 
 /** 層1 の個別切替（層1 ON 中のサブ切替。層1 自体の ON/OFF がマスター）。既定はすべて ON。効果音は LAYERS の独立切替 */
 export const HIT_FEEDBACK_PARTS = {
-  hitStop: { defaultOn: true, labels: { on: '  ヒットストップ: ON', off: '  ヒットストップ: OFF' } },
-  sparks: { defaultOn: true, labels: { on: '  火花: ON', off: '  火花: OFF' } },
-  trail: { defaultOn: true, labels: { on: '  斬撃の軌跡: ON', off: '  斬撃の軌跡: OFF' } },
+  hitStop: { defaultOn: true },
+  sparks: { defaultOn: true },
+  trail: { defaultOn: true },
 } as const;
 
 export type HitFeedbackPart = keyof typeof HIT_FEEDBACK_PARTS;
@@ -1928,8 +1928,6 @@ export const HIT_STOP = {
   maxStepsPerSwing: 5,
   /** 既定の停止モード（パネルのボタンで切り替え可能） */
   defaultMode: 'all' as HitStopMode,
-  /** パネルのボタン表示名 */
-  modeLabels: { all: '停止: 全停止', keepMove: '停止: 移動継続' } as Record<HitStopMode, string>,
 };
 
 /** 層1 攻撃フィードバック: ヒットスパーク（プールした小片を放射状に飛ばす） */
@@ -1997,22 +1995,10 @@ export const SWORD_TRAIL = {
 export const LAYER_PANEL = {
   /** PBI-73b1: 大スイッチの表示（part = 所属の層の一部だけ ON。押すと ON にそろえる） */
   switchStates: { on: 'ON', off: 'OFF', part: '一部' },
-  /** 層ごとの細かいチェックと部品切替を出す「詳細」ボタン（調整値ボタンの左）。開いている間は大スイッチの代わりに細かい列を出す。既定は閉じる（base=off = smoke の以前の既定では開いて始める） */
-  detailLabels: { open: '詳細 ▲', closed: '詳細 ▼' },
-  /** 「詳細」を閉じていても大スイッチの下に残す切替ボタンの id */
-  keepOptions: ['enemyAI'] as readonly string[],
   font: '12px monospace',
   margin: '8px',
   gap: '4px',
   padding: '6px 10px',
-  /**
-   * 開閉グループのボタン（列の先頭）の余白（PBI-70）。グループが 7 つになり、960x540 で左端の列を開くと左の武器ボタンの上に掛かる（列内スクロールになる）ので、
-   * 閉じた列の幅を左右 6px ずつ詰める（層ボタンは padding のまま。高さは minHeight のまま）
-   */
-  groupTogglePadding: '6px 4px',
-  /** PBI-20a2: 開閉ボタンのラベルの改行位置の印（PC 幅は white-space groupToggleWhiteSpace で改行、スマホ幅は取り除いて 1 行） */
-  groupToggleLineBreak: '\n',
-  groupToggleWhiteSpace: 'pre-line',
   /** タップしやすい最小高さ（px） */
   minHeight: '32px',
   colorOn: '#1b1d23',
@@ -2021,67 +2007,10 @@ export const LAYER_PANEL = {
   bgOff: 'rgba(40,44,54,0.85)',
   border: '1px solid #555b6a',
   radius: '4px',
-  /** 層・部品ボタン列の最大高さ。（上下マージン 16px + 調整値ボタン 32px + 間隔分を引く）。超えたら列だけスクロールし、下の調整値ボタンは常に画面内に残す。スマホ幅は層 ▼ ボタンの分だけ列が縮む */
-  listMaxHeight: 'calc(100vh - 56px)',
   /** 層列がスクロールできる時の目印（PBI-33）: 続きがある側の端をこの長さでフェードさせる（CSS mask） */
   scrollFade: '40px',
   /** 端まで何 px 以内なら「続きなし」としてフェードを消すか（小数スクロール位置の誤差よけ） */
   scrollEndSlackPx: 2,
-  /**
-   * 層の開閉グループ（PBI-52 防御系 / PBI-54 武器系）: PC 幅（MOBILE_PANEL.maxWidth より広い）では、グループごとに層列の左へもう 1 列（先頭が開閉ボタン）。
-   * 並びは右から 層列 → 武器系 → 武器固有（PBI-18a）→ 防御系 → レーザー・爆発（PBI-27c / PBI-66）→ プロップ → ジャンプ（PBI-19a1）→ 叩きつけ（PBI-70）。スマホ幅（390px）は 1 列のまま、層列の最後の層の後に同じ順で開閉ボタン + 層を並べる。
-   * 既定は閉じる（画面右上の敵・タップ攻撃の領域を空け、960x540 で右の層列を画面内に収める）。option / panel は smoke が参照する data 属性
-   */
-  layerGroups: [
-    {
-      option: 'weaponGroup', panel: 'layersWeapon',
-      layers: ['comboChain', 'attackFacingLock', 'holdMoves', 'tapAttack', 'lunge', 'momentumLink', 'softAim', 'hitStreak', 'spearCharge', 'greatswordCharge'] as readonly string[],
-      labels: { open: '武器系 ▲', closed: '武器系 ▼' }, defaultOpen: false,
-    },
-    /** PBI-18a: 武器系が 13 件で 960x540 の列に収まらないので、鞭・魔法の固有の層を別の列へ（並びは 層列 → 武器系 → 武器固有 → 防御系） */
-    {
-      option: 'weaponExtraGroup', panel: 'layersWeaponExtra',
-      layers: ['whipVisual', 'whipHold', 'magicCharge', 'magicMotes', 'magicRecoil', 'magicImpact', 'bowDraw', 'bowStage', 'bowRecoil', 'bowImpact'] as readonly string[],
-      labels: { open: '武器固有 ▲', closed: '武器固有 ▼' }, defaultOpen: false,
-    },
-    {
-      option: 'defenseGroup', panel: 'layersDefense',
-      layers: ['playerHurt', 'defense', 'justEvade', 'guardBounce', 'parry', 'chargeCounter', 'guardFx'] as readonly string[],
-      labels: { open: '防御 ▲', closed: '防御 ▼' }, defaultOpen: false,
-    },
-    /** PBI-27c: 武器固有が 14 件で 960x540 の列に収まらないので、レーザーの層を別の列へ（既存の列の位置を変えないよう最後）。PBI-66: 爆発の 4 層もここに集める */
-    {
-      option: 'laserGroup', panel: 'layersLaser',
-      layers: ['blast', 'blastWave', 'blastTelegraph', 'blastVisual', 'laserSweep', 'laserImpact', 'laserPulse', 'laserScorch'] as readonly string[],
-      labels: { open: 'レーザー・爆発 ▲', closed: 'レーザー・爆発 ▼' }, defaultOpen: false,
-    },
-    /** PBI-08a1: プロップ（場に置く物）の応答の層を、既存の列の位置を変えないよう最後の列へ。PBI-70: 列が 1 つ増えて左端の列を開くと武器ボタンに掛かるので、ジャンプの列の右へ（開いたジャンプの列の右端を段差に掛けず、左端の叩きつけの列を武器ボタンの右に収める） */
-    {
-      option: 'propGroup', panel: 'layersProp',
-      /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件）。PBI-08b2: 木箱が壊れるをその次へ（4 件）。PBI-70: 仮置きのパッドの振動・角の補正は叩きつけ・ジャンプの列へ戻した */
-      /** PBI-69a: 敵の層もここへ（仮。960x540 で右端の列に空きがなく、列を増やすと左端が武器ボタンに掛かる）。開閉ボタンは 2 行にして幅を保つ */
-      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'enemyBody', 'enemyWeapon', 'enemyChain', 'enemyBattle', 'enemyTarget', 'enemyTiming', 'enemyTuned'] as readonly string[],
-      labels: { open: '敵・\nプロップ ▲', closed: '敵・\nプロップ ▼' }, defaultOpen: false,
-    },
-    /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */
-    {
-      option: 'jumpGroup', panel: 'layersJump',
-      /** PBI-10b1〜10b3 で 13 件になり 960x540 の 1 列に入らなくなったので、PBI-70 で跳び方（踏み切り・空中・着地の補助）の 8 件と、叩きつけの列（下）に分けた。並びは層の定義順 */
-      /** PBI-20a1: 移動の加速・減速（moveAccel）は足回りなのでこの列の最後へ（9 件） */
-      layers: ['jump', 'jumpVariable', 'jumpBuffer', 'jumpStep', 'coyote', 'jumpHang', 'jumpFall', 'jumpCorner', 'moveAccel'] as readonly string[],
-      /**
-       * PBI-20a2: PO 決定で「移動・ジャンプ」へ改名（moveAccel と 20b を同じ列に置く。option・panel・URL は不変）。
-       * PC 幅は groupToggleLineBreak で 2 行にして開閉ボタンの幅を「ジャンプ ▲」のまま保つ（1 行で広げると左の叩きつけの列が開いた時に武器ボタンへ掛かる）。スマホ幅は改行を外して 1 行
-       */
-      labels: { open: '移動・\nジャンプ ▲', closed: '移動・\nジャンプ ▼' }, defaultOpen: false,
-    },
-    /** PBI-70: ジャンプの列から分けた叩きつけ（急降下と着地の手応え）。パッドの振動は叩きつけの着地が一番重いのでここへ（ラベルは変えない）。ジャンプの列の隣（左。一番左の列） */
-    {
-      option: 'jumpSlamGroup', panel: 'layersJumpSlam',
-      layers: ['jumpSlam', 'jumpSlamStop', 'jumpSlamSink', 'jumpSlamRing', 'jumpSlamTelegraph', 'padRumble'] as readonly string[],
-      labels: { open: '叩きつけ ▲', closed: '叩きつけ ▼' }, defaultOpen: false,
-    },
-  ],
 };
 
 /**
@@ -2174,8 +2103,6 @@ export const KNOCKBACK = {
   maxDistance: 1.0,
   /** 押す向きの前方寄せ（PBI-14c）: 0 = 攻撃者から放射状（従来）、1 = 攻撃の向き（振り始めの向き）そのもの */
   forwardBias: 0,
-  /** パネルの個別切替ボタン表示 */
-  labels: { on: '  ノックバック: ON', off: '  ノックバック: OFF' },
 };
 
 /** 層2 被弾リアクション: 白フラッシュ（emissive を一瞬白く） */
@@ -2185,7 +2112,6 @@ export const HIT_FLASH = {
   color: 0xffffff,
   /** 発光の最大強度 */
   intensity: 1.6,
-  labels: { on: '  白フラッシュ: ON', off: '  白フラッシュ: OFF' },
 };
 
 /** 層2 被弾リアクション: スクワッシュ&ストレッチ（縦につぶれ→伸び戻る減衰振動。横は 1/sqrt で体積をおおむね保つ） */
@@ -2198,7 +2124,6 @@ export const SQUASH = {
   decay: 12,
   /** これを過ぎたら初期スケールに戻して終了 (s) */
   duration: 0.3,
-  labels: { on: '  スクワッシュ: ON', off: '  スクワッシュ: OFF' },
 };
 
 /** 層2 被弾リアクション: よろめき（攻撃者から離れる向きへ傾き、減衰振動で揺れ戻る） */
@@ -2211,7 +2136,6 @@ export const STAGGER = {
   decay: 9,
   /** これを過ぎたら初期回転に戻して終了 (s) */
   duration: 0.45,
-  labels: { on: '  よろめき: ON', off: '  よろめき: OFF' },
 };
 
 /** 層3a カメラシェイク（トラウマ方式: ヒットで加算→時間で線形減衰。揺れ量 = トラウマ^2 × 最大量） */
@@ -2349,8 +2273,6 @@ export const COMBO = {
   graceSec: 1.5,
   /** 既定の猶予の時計（パネルのボタンで切り替え可能。既定はヒットストップ中に止める） */
   defaultClock: 'game' as ComboClock,
-  /** パネルのボタン表示名 */
-  clockLabels: { game: '  コンボ猶予: 停止中は止める', real: '  コンボ猶予: 実時間' } as Record<ComboClock, string>,
   /** この連続ヒット数以上で表示する（1 = 単発でも出す） */
   minShow: 2,
   /** 途切れた後に消えるまでの時間（秒） */
@@ -3464,7 +3386,7 @@ export const MOBILE_PANEL = {
   sheetRadius: '8px 8px 0 0',
   /** 層ボタン列の折りたたみボタン */
   layersToggleLabels: { open: '層 ▲', closed: '層 ▼' },
-  /** スマホ幅では層ボタン列を既定で折りたたむ（右側の敵とダメージ数字を隠さない） */
+  /** 切替の列は既定で折りたたむ（右側の敵とダメージ数字を隠さない。PBI-73b2 で PC 幅も） */
   layersDefaultOpen: false,
   /** 層ボタン列を開いている間は隠す右下の操作（列の行を覆うため。閉じたら戻す。PBI-67） */
   hideWhileLayersOpen: ['[data-option="jumpButton"]', '[data-option="defense"]', '[data-ui="defense-hint"]'] as readonly string[],

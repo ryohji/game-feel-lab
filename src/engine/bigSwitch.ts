@@ -8,7 +8,7 @@ export const switches: SwitchDef[] = BIG_SWITCHES.map((s) => {
   return { ...s, layers: ids, on: ids.filter((id) => s.withExcept || !(id in LAYER_DEFAULT.except)) };
 });
 
-/** ON にする層が全部 ON なら on、所属の層が全部 OFF なら off、それ以外は part（詳細や URL で一部だけ変えた時） */
+/** ON にする層が全部 ON なら on、所属の層が全部 OFF なら off、それ以外は part（URL で一部だけ変えた時） */
 export function switchState(s: SwitchDef, isOn: (id: LayerId) => boolean): 'on' | 'off' | 'part' {
   if (s.on.every(isOn)) return 'on';
   return s.layers.some(isOn) ? 'part' : 'off';
