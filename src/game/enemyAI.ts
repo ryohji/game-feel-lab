@@ -3,14 +3,16 @@
 // ノックバック・よろめき中（hooks.isBusy）は AI が動かさず、予兆/攻撃を中断して idle へ（斬って押し返すと攻撃が潰れる）。
 // 攻撃の持続中にプレイヤーが attackReach 以内なら 1 回だけ onAttackHit を呼ぶ（体力処理なし）。判定の予定は threats() で公開（PBI-41a）。
 // 層 enemyWeapon（PBI-69b）ON: 予兆の後に体格ごとの武器の 1 段目を振り（enemyWeapon.ts）、当たりはその判定形状で出す。attack は溜め + 振りの間。
+// 層 enemyChain（PBI-69c）ON: 振り終わりの idle（硬直）の間、的が間合いにいれば連携の次の段の attack へ直接移る（EnemyLink。予兆なし）。
 // 的は target(敵) で 1 体ずつ引く（今は全員プレイヤー。PBI-69d で差し替える）。
 import * as THREE from 'three';
 import { ENEMY_AI } from '../tuning';
 import { layers } from '../engine/layers';
 import type { Enemy } from './enemies';
-import { EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarget } from './enemyWeapon';
+import { EnemyLink, EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarget } from './enemyWeapon';
 
 const WEAPON_LAYER = 'enemyWeapon';
+const CHAIN_LAYER = 'enemyChain';
 
 export type AiStateName = 'idle' | 'approach' | 'telegraph' | 'attack';
 
@@ -56,9 +58,14 @@ interface AiState {
   facing: number;
   /** 層 enemyWeapon: 予兆・攻撃中の振り。null = 以前の円の攻撃 */
   swing: EnemySwing | null;
+  /** 層 enemyChain: 振り終わりの硬直中の、次の段の受付。null = 続きなし */
+  link: EnemyLink | null;
   view: EnemyWeaponView;
-  /** 直近の振りの記録 (tick)。lead = 予兆開始 → 最初の判定、active = 判定が出た tick 数（デバッグ・スモーク用） */
-  log: { ticks: number; lead: number; active: number };
+  /**
+   * 直近の振りの記録 (tick)。ticks = 予兆開始からの数、lead = 予兆開始（連撃の 2 段目からは段の開始）→ 最初の判定、active = 判定が出た tick 数、
+   * steps = 段ごとの振りの開始（予兆開始から。連撃で増える）（デバッグ・スモーク用）
+   */
+  log: { ticks: number; lead: number; active: number; steps: number[] };
 }
 
 export interface EnemyAiHooks {
@@ -90,7 +97,7 @@ export class EnemyAI {
       });
       this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, baseColors: mats.map((m) => m.color.clone()),
         state: 'idle', t: 0, wait: 0, landed: false, attacks: 0,
-        facing: 0, swing: null, view: new EnemyWeaponView(e), log: { ticks: 0, lead: 0, active: 0 } });
+        facing: 0, swing: null, link: null, view: new EnemyWeaponView(e), log: { ticks: 0, lead: 0, active: 0, steps: [] } });
     }
     layers.subscribe((id, on) => { if (id === WEAPON_LAYER && !on) this.dropWeapons(); });
   }
@@ -116,10 +123,11 @@ export class EnemyAI {
     return this.states.get(id)?.attacks ?? 0;
   }
 
-  /** 直近の振りの記録と武器（層 enemyWeapon。デバッグ・スモーク用） */
-  swingLog(id: string): { lead: number; active: number; weapon: string; armed: boolean } | undefined {
+  /** 直近の振りの記録と武器。steps = 段ごとの開始 tick（予兆開始から）、gaps = その間隔（層 enemyWeapon / enemyChain。デバッグ・スモーク用） */
+  swingLog(id: string): { lead: number; active: number; weapon: string; armed: boolean; steps: number[]; gaps: number[] } | undefined {
     const s = this.states.get(id);
-    return s && { lead: s.log.lead, active: s.log.active, weapon: enemyWeaponOf(s.enemy).id, armed: s.view.visible };
+    return s && { lead: s.log.lead, active: s.log.active, weapon: enemyWeaponOf(s.enemy).id, armed: s.view.visible,
+      steps: [...s.log.steps], gaps: s.log.steps.slice(1).map((t, i) => t - s.log.steps[i]) };
   }
 
   /** 予兆中・攻撃中の敵の攻撃判定の予定（AI OFF なら空） */
@@ -168,6 +176,7 @@ export class EnemyAI {
   private step(s: AiState, dt: number, armed: boolean): void {
     const target = this.target(s.enemy);
     if (this.hooks.isBusy?.(s.enemy.id)) {
+      s.link = null;
       if (s.state !== 'idle') this.enter(s, 'idle', 0);
       return;
     }
@@ -180,6 +189,7 @@ export class EnemyAI {
     s.log.ticks++;
     switch (s.state) {
       case 'idle':
+        if (s.link && this.updateLink(s, s.link, dt, target)) break;
         s.wait -= dt;
         if (s.wait > 0) break;
         this.enter(s, dist > ENEMY_AI.stopDistance ? 'approach' : 'telegraph');
@@ -198,7 +208,7 @@ export class EnemyAI {
           this.enter(s, 'attack');
           s.attacks++;
           this.hooks.onTelegraphEnd?.(s.enemy);
-          if (s.swing) { s.swing.facing = s.facing; this.paint(s, this.telegraphColor, 1); break; } // 判定は次の tick から
+          if (s.swing) { this.beginSwing(s, s.swing); break; } // 判定は次の tick から
           this.paint(s, this.attackColor, 1);
           this.tryLand(s, dist, target);
           break;
@@ -213,10 +223,32 @@ export class EnemyAI {
     }
   }
 
+  /** 振り（溜め + 振り）の開始: 向きを固定して段の開始 tick を記録する */
+  private beginSwing(s: AiState, w: EnemySwing): void {
+    w.facing = s.facing;
+    s.log.steps.push(s.log.ticks);
+    this.paint(s, this.telegraphColor, 1);
+  }
+
+  /** 連撃の受付を 1 tick 進め、次の段を出したら true（層を切ったら受付を捨てる） */
+  private updateLink(s: AiState, link: EnemyLink, dt: number, target: AttackTarget): boolean {
+    const p = s.enemy.root.position;
+    const next = layers.isOn(CHAIN_LAYER) ? link.update(dt, p.x, p.z, s.facing, target) : 'closed';
+    if (next === 'wait') return false;
+    s.link = null;
+    if (next === 'closed') return false;
+    this.enter(s, 'attack');
+    s.swing = link.next;
+    s.attacks++;
+    s.log.active = 0;
+    this.beginSwing(s, link.next);
+    return true;
+  }
+
   /** 武器の振りを 1 tick 進める。判定に触れた最初の tick だけ canHit を聞き、結果によらずこの振りの判定を使い切る（1 振り 1 ヒット） */
   private updateSwing(s: AiState, w: EnemySwing, target: AttackTarget): void {
     if (w.advance(s.t)) {
-      if (s.log.active === 0) { s.log.lead = s.log.ticks; this.paint(s, this.attackColor, 1); }
+      if (s.log.active === 0) { s.log.lead = s.log.ticks - (w.stepIndex > 0 ? s.log.steps[s.log.steps.length - 1] : 0); this.paint(s, this.attackColor, 1); }
       s.log.active++;
       const p = s.enemy.root.position;
       if (!w.spent && w.touches(p.x, p.z, target)) {
@@ -225,22 +257,29 @@ export class EnemyAI {
       }
     }
     // 防がれて弾かれた時は次の tick の isBusy で idle へ移る
-    if (w.done(s.t)) this.enter(s, 'idle', (w.step.motion.recovery ?? 0) + ENEMY_AI.recoverTime);
+    if (!w.done(s.t)) return;
+    this.enter(s, 'idle', (w.step.motion.recovery ?? 0) + ENEMY_AI.recoverTime);
+    s.link = EnemyLink.after(w, s.enemy);
   }
 
   /** 手の武器を今の状態の角度に置く */
   private poseWeapon(s: AiState): void {
     const w = s.swing;
     if (w && s.state === 'attack') { s.view.show(w.model, w.swingPose(s.t)); return; }
-    const rest = w ?? new EnemySwing(enemyWeaponOf(s.enemy));
+    const rest = w ?? s.link?.next ?? this.firstSwing(s);
     rest.facing = s.facing;
     s.view.show(rest.model, rest.restPose(s.state === 'telegraph' ? Math.min(1, s.t / ENEMY_AI.telegraphTime) : 0));
+  }
+
+  private firstSwing(s: AiState): EnemySwing {
+    return new EnemySwing(enemyWeaponOf(s.enemy), layers.isOn(CHAIN_LAYER));
   }
 
   /** 層 enemyWeapon を切った: 武器を隠し、武器の振りの途中なら idle へ（円の攻撃はそのまま続ける） */
   private dropWeapons(): void {
     this.states.forEach((s) => {
       s.view.hide();
+      s.link = null;
       if (s.swing) this.enter(s, 'idle', 0);
     });
   }
@@ -251,11 +290,13 @@ export class EnemyAI {
     s.t = 0;
     s.wait = wait;
     s.landed = false;
+    s.link = null;
     if (next === 'telegraph') {
-      s.swing = layers.isOn(WEAPON_LAYER) ? new EnemySwing(enemyWeaponOf(s.enemy)) : null;
+      s.swing = layers.isOn(WEAPON_LAYER) ? this.firstSwing(s) : null;
       if (s.swing) s.swing.facing = s.facing;
       s.log.ticks = 0;
       s.log.active = 0;
+      s.log.steps = [];
     } else if (next !== 'attack') s.swing = null;
   }
 
@@ -296,6 +337,7 @@ export class EnemyAI {
       s.wait = 0;
       s.landed = false;
       s.swing = null;
+      s.link = null;
       s.view.hide();
       s.enemy.root.position.copy(s.home);
     });

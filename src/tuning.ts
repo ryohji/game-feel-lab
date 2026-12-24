@@ -1216,6 +1216,25 @@ export const ENEMY_WEAPON = {
   timeEpsilon: 1e-6,
 };
 
+/**
+ * 敵の連撃（PBI-69c。層 enemyChain。層 enemyWeapon が ON の時だけ）。段・硬直・連携の猶予（linkWindow）・硬直の切り上げ（cancelWindow）は
+ * 武器定義の chain の値をそのまま使い、ここには敵だけの値（どこまで・どれだけ遅れて次を出すか）を置く。仮値（調整は PBI-69h）
+ */
+export const ENEMY_CHAIN = {
+  /** 段を引く時に、プレイヤー側の ON/OFF に関係なく ON として読む連携の層（剣は comboChain が ON の時だけ段を持つ） */
+  layerOn: { comboChain: true, twinCombo: true } as Partial<Record<LayerId, boolean>>,
+  /**
+   * 体格ごと: maxSteps = 出す段数の上限（武器の段数より多くは出ない。1 = 連撃しない）、
+   * inputDelay = 振り終わりから次の段を入力するまでの遅れ（秒。硬直中なら先行入力として硬直明けに出る。硬直 + linkWindow を超えると続かない）。
+   * 大のハンマーは chain を持たないので 1 段
+   */
+  bySize: {
+    small: { maxSteps: 3, inputDelay: 0.05 },
+    medium: { maxSteps: 2, inputDelay: 0.12 },
+    large: { maxSteps: 1, inputDelay: 0.2 },
+  } as Record<EnemySize, { maxSteps: number; inputDelay: number }>,
+};
+
 /** フィール層の定義。既定はすべて OFF（層0 = ベースライン） */
 export const LAYERS = [
   { id: 'hitFeedback', label: '層1 攻撃フィードバック', defaultOn: false },
@@ -1349,6 +1368,8 @@ export const LAYERS = [
   { id: 'enemyBody', label: '敵 体格 3 種', defaultOn: false },
   /** 敵の武器振り（PBI-69b。ENEMY_WEAPON）: 敵 AI の攻撃を、体格ごとの武器（小=二刀・中=剣・大=ハンマー）の 1 段目の振りと判定にする。OFF = 以前の円の攻撃 */
   { id: 'enemyWeapon', label: '敵 武器を振る', defaultOn: false },
+  /** 敵の連撃（PBI-69c。ENEMY_CHAIN）: 振りの後、硬直中〜linkWindow 内に相手が次の段の間合いにいれば、武器の連携（chain）の次の段を予兆なしで出す。層 enemyWeapon が ON の時だけ。OFF = 1 段だけ */
+  { id: 'enemyChain', label: '敵 連撃', defaultOn: false },
 ] as const;
 
 /**
@@ -1864,7 +1885,7 @@ export const LAYER_PANEL = {
       option: 'propGroup', panel: 'layersProp',
       /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件）。PBI-08b2: 木箱が壊れるをその次へ（4 件）。PBI-70: 仮置きのパッドの振動・角の補正は叩きつけ・ジャンプの列へ戻した */
       /** PBI-69a: 敵の層もここへ（仮。960x540 で右端の列に空きがなく、列を増やすと左端が武器ボタンに掛かる）。開閉ボタンは 2 行にして幅を保つ */
-      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'enemyBody', 'enemyWeapon'] as readonly string[],
+      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'enemyBody', 'enemyWeapon', 'enemyChain'] as readonly string[],
       labels: { open: '敵・\nプロップ ▲', closed: '敵・\nプロップ ▼' }, defaultOpen: false,
     },
     /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */

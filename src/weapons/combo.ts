@@ -16,6 +16,11 @@ export interface ComboTiming {
   backstepDuration: number;
 }
 
+/** 先行入力がある時、残り left 秒の硬直を切り上げて次の段へ進んでよいか（プレイヤー combat.ts と敵の連撃 enemyWeapon.ts が共用） */
+export function cutsRecovery(feel: { cancelWindow: number } | null | undefined, left: number): boolean {
+  return !!feel && left <= feel.cancelWindow;
+}
+
 /** 層 layer が ON なら steps() の段で連携を作る（毎回読むのでスライダー/URL の値が次の段から効く） */
 export function comboChain(layer: LayerId, timing: ComboTiming, steps: () => AttackStep[]): WeaponChain | undefined {
   if (!layers.isOn(layer)) return undefined;

@@ -29,6 +29,7 @@
 // 着弾は registerExternalHit と同じくヒット数・hit イベント（hitStreak・コンボ）に数える（ダメージ倍率 damageScale 込み）。
 // motion.multiHit（二刀。PBI-16a）: 振りを count 拍に等分し、拍ごとに半径内の各敵へ 1 回ずつ当てる（フレームが拍を飛ばしても取りこぼさない）。
 import { currentWeapon, stepsOf } from '../weapons';
+import { cutsRecovery } from '../weapons/combo';
 import type { WeaponDef } from '../weapons';
 import type { AttackStep, HoldMoves } from '../weapons/types';
 import { events } from '../engine/events';
@@ -770,8 +771,7 @@ export class Combat {
 
   /** キャンセル猶予内で先行入力があるか（層 OFF なら常に false） */
   private canCancel(): boolean {
-    const f = this.feel();
-    return !!f && this.bufferLeft > 0 && this.recoveryLeft <= f.cancelWindow;
+    return this.bufferLeft > 0 && cutsRecovery(this.feel(), this.recoveryLeft);
   }
 
   private startBackstep(f: ChainStepFeel): void {

@@ -2,9 +2,10 @@
 // EnemySwing = 1 回の振り（時間と判定。的の種類を知らない）、EnemyWeaponView = 手に持った武器の見た目。いつ振るか・当てた後の処理は EnemyAI が持つ。
 // 判定の式はプレイヤーと同じ weaponHit.ts。強さは常に 1（溜め武器は windup いっぱいまで自動で溜める）。
 import * as THREE from 'three';
-import { ENEMY_WEAPON as W, LOOP } from '../tuning';
-import { WEAPONS, stepsHeldByOther, type WeaponDef } from '../weapons';
-import type { AttackStep, WeaponModel } from '../weapons/types';
+import { ENEMY_CHAIN, ENEMY_WEAPON as W, LOOP } from '../tuning';
+import { WEAPONS, chainHeldByOther, stepsHeldByOther, type WeaponDef } from '../weapons';
+import { cutsRecovery } from '../weapons/combo';
+import type { AttackStep, WeaponChain, WeaponModel } from '../weapons/types';
 import { bodySizeOf, reachAngle, type Enemy } from './enemies';
 import { shapeTouches } from './weaponHit';
 import { disposeWeaponMesh, makeWeaponMesh } from './weaponMesh';
@@ -33,8 +34,9 @@ export class EnemySwing {
   private elapsed = 0;
   private beat = 0;
 
-  constructor(readonly weapon: WeaponDef, stepIndex = 0) {
-    this.step = stepsHeldByOther(weapon)[stepIndex];
+  /** chained = 層 enemyChain: 連携の段（剣は comboChain の段）で振る */
+  constructor(readonly weapon: WeaponDef, readonly chained = false, readonly stepIndex = 0) {
+    this.step = stepsHeldByOther(weapon, chained ? ENEMY_CHAIN.layerOn : undefined)[stepIndex];
     this.model = weapon.model;
   }
 
@@ -122,6 +124,39 @@ export class EnemySwing {
 
   private pulled(back: number): { yaw: number; pitch: number } {
     return this.slam ? { yaw: this.startAngle, pitch: (this.step.motion.raise ?? 0) + back } : { yaw: this.startAngle - back, pitch: 0 };
+  }
+}
+
+/**
+ * 振り終わりから次の段を出せる間の受付（PBI-69c。層 enemyChain）。猶予（linkWindow）と硬直の切り上げ（cancelWindow）はプレイヤーと同じ chain の値。
+ * 的が間合いにいるかを毎 tick 見て、いつ出すかだけを決める（状態は EnemyAI が持つ）
+ */
+export class EnemyLink {
+  /** 振り終わりからの時間 (s) */
+  private t = 0;
+
+  private constructor(readonly next: EnemySwing, private chain: WeaponChain, private recovery: number, private inputDelay: number) {}
+
+  /** prev の次の段の受付。連携がない・上限の段まで出したなら null */
+  static after(prev: EnemySwing, enemy: Enemy): EnemyLink | null {
+    if (!prev.chained) return null;
+    const chain = chainHeldByOther(prev.weapon, ENEMY_CHAIN.layerOn);
+    const { maxSteps, inputDelay } = ENEMY_CHAIN.bySize[bodySizeOf(enemy)];
+    const index = prev.stepIndex + 1;
+    if (!chain || index >= Math.min(maxSteps, chain.steps.length)) return null;
+    return new EnemyLink(new EnemySwing(prev.weapon, true, index), chain, prev.step.motion.recovery ?? 0, inputDelay);
+  }
+
+  /** 1 tick 進める。start = 次の段を今出す、closed = 受付が終わった */
+  update(dt: number, x: number, z: number, facing: number, target: AttackTarget): 'wait' | 'start' | 'closed' {
+    this.t += dt;
+    const left = this.recovery - this.t;
+    if (-left > this.chain.linkWindow + W.timeEpsilon) return 'closed';
+    this.next.facing = facing;
+    if (this.t < this.inputDelay - W.timeEpsilon) return 'wait';
+    if (left > W.timeEpsilon && !cutsRecovery(this.chain.step, left)) return 'wait';
+    const a = this.next.area(x, z);
+    return Math.hypot(target.position.x - a.x, target.position.z - a.z) <= a.reach + target.body ? 'start' : 'wait';
   }
 }
 

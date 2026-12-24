@@ -10,7 +10,7 @@ import { whip } from './whip';
 import { magic } from './magic';
 import { bow } from './bow';
 import { laser } from './laser';
-import type { AttackStep, WeaponDef } from './types';
+import type { AttackStep, WeaponChain, WeaponDef } from './types';
 
 export type { WeaponDef } from './types';
 
@@ -115,12 +115,22 @@ export function stepsOf(w: WeaponDef): AttackStep[] {
 
 /**
  * プレイヤー以外（敵。PBI-69b）が武器 w を持った時の段の並び。w の layerOn（ハンマーの縦の叩きつけ・二刀の剣舞）を、
- * プレイヤーが今持つ武器に関係なく効かせて読む。ユーザーが URL/トグルで触った層はその値のまま
+ * プレイヤーが今持つ武器に関係なく効かせて読む。ユーザーが URL/トグルで触った層はその値のまま。
+ * force = 触られていても必ずこの値で読む層（敵の連撃。PBI-69c）
  */
-export function stepsHeldByOther(w: WeaponDef): AttackStep[] {
+export function stepsHeldByOther(w: WeaponDef, force?: Partial<Record<LayerId, boolean>>): AttackStep[] {
+  return heldByOther(w, force, () => stepsOf(w));
+}
+
+/** プレイヤー以外が武器 w を持った時の連携（PBI-69c）。層の読み方は stepsHeldByOther と同じ */
+export function chainHeldByOther(w: WeaponDef, force?: Partial<Record<LayerId, boolean>>): WeaponChain | undefined {
+  return heldByOther(w, force, () => w.chain);
+}
+
+function heldByOther<R>(w: WeaponDef, force: Partial<Record<LayerId, boolean>> | undefined, read: () => R): R {
   const over: Partial<Record<LayerId, boolean>> = {};
   for (const id of Object.keys(w.layerOn ?? {}) as LayerId[]) if (!touchedLayers.has(id)) over[id] = w.layerOn![id];
-  return layers.withOverrides(over, () => stepsOf(w));
+  return layers.withOverrides({ ...over, ...force }, read);
 }
 
 /** 武器を切り替える。未知の id は無視して false。同じ武器なら何もしない（true） */

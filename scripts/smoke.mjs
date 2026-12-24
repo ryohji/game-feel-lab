@@ -5359,7 +5359,7 @@ try {
     await p.click('button[data-option="jumpGroup"]');
     const lay = await measure('layersJump');
     lay.slamCol = laySlam.col; lay.over = [...new Set([...lay.over, ...laySlam.over])]; lay.out ||= laySlam.out;
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak,enemyBody,enemyWeapon' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak,enemyBody,enemyWeapon,enemyChain' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
@@ -8304,6 +8304,71 @@ try {
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-enemy-weapon.png') });
     await p.close();
     console.log(`smoke: PBI-69b 敵の武器振り ${out.join(' / ')} / B 側だけ ON OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
+  // PBI-69c: 敵の連撃（層 enemyChain）。間合いの内なら体格ごとの上限の段まで続き（段の間隔 = 振り + 入力の遅れ）、振り終わりに外へ出ると続かず、linkWindow 内に戻れば続く。OFF・enemyWeapon OFF は 1 段だけ、比較の B 側だけでも効く
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-69c): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-69c): ${e.message}`));
+    const open = (q) => p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=1${q}`);
+    // 3 体格を同時に正面 1.3m に置いて 1 回ずつ攻撃させる。mode = in（棒立ち）/ out（1 段目の振りが終わったら 5m へ離す）/ back（離して backAfter tick 後に戻す）
+    const run = (mode, backAfter = 0) => p.evaluate(async ([mode, backAfter]) => {
+      const P = window.__player.position; const ai = window.__ai;
+      const put = (e, j, r) => { const a = [2.6, 1.57, 0.5][j]; e.root.position.set(P.x + Math.cos(a) * r, 0, P.z - Math.sin(a) * r); };
+      const es = window.__enemies.slice(0, 3);
+      window.__enemies.forEach((e, j) => { if (j > 2) e.root.position.set(60 + j * 5, 0, 60); });
+      es.forEach((e, j) => { put(e, j, 1.3); ai.interrupt(e.id); });
+      const n0 = es.map((e) => ai.attacksOf(e.id)); const seen = es.map(() => null); const left = es.map(() => -1); const was = es.map(() => ''); const log = [];
+      for (let n = 0; n < 260 && seen.some((x) => !x); n++) {
+        await new Promise((r) => window.__smokeRaf(r));
+        es.forEach((e, j) => {
+          const st = ai.stateOf(e.id);
+          if (left[j] >= 0) left[j]++;
+          if (left[j] < 0 && was[j] === 'attack' && st === 'idle' && mode !== 'in') { left[j] = 0; put(e, j, 5); }
+          if (mode === 'back' && left[j] === backAfter) put(e, j, 1.3);
+          // 次の判断（予兆・接近）へ移ったら 1 回の攻撃が終わり。記録は直前の tick のもの
+          if (!seen[j] && was[j] === 'idle' && (st === 'telegraph' || st === 'approach') && ai.attacksOf(e.id) > n0[j]) seen[j] = { ...log[j], n: ai.attacksOf(e.id) - n0[j] };
+          was[j] = st; log[j] = ai.swingLog(e.id);
+        });
+      }
+      return seen;
+    }, [mode, backAfter]);
+    const names = ['小', '大', '中'];
+    const row = (r) => r.map((x) => x?.steps.length).join();
+    const out = [];
+    await open('&enemyBody=1&enemyWeapon=1&enemyChain=1');
+    const on = await run('in');
+    // 期待値 (tick): 小 = 二刀 3 拍 0.21s + 入力の遅れ 0.05s、中 = 剣の段 0.2s + 0.12s（どちらも tick へ切り上げ）、大 = ハンマーは連携なし
+    const gaps = [[16, 16], [], [20]];
+    if (row(on) !== '3,1,2' || on.some((x, j) => x.gaps.join() !== gaps[j].join() || x.n !== x.steps.length)) errors.push(`PBI-69c 間合いの内の段・間隔 ${JSON.stringify(on)}`);
+    out.push(on.map((x, j) => `${names[j]} ${x?.steps.length}段 間隔 ${x?.gaps.join('/') || '-'}tick`).join('、'));
+    const away = await run('out');
+    if (row(away) !== '1,1,1') errors.push(`PBI-69c 間合いの外でも続く ${JSON.stringify(away)}`);
+    // 受付は 硬直 + linkWindow: 小 0.28s = 16tick、中 0.3s = 18tick。12 tick 後に戻れば続き、24 tick 後では続かない
+    const back = await run('back', 12); const late = await run('back', 24);
+    if (row(back) !== '3,1,2' || row(late) !== '1,1,1') errors.push(`PBI-69c 受付の間に戻る ${JSON.stringify({ back, late })}`);
+    out.push(`外 ${row(away)}段 / 12tick で戻る ${row(back)}段 / 24tick ${row(late)}段`);
+    await p.evaluate(() => window.__layers.set('enemyChain', false));
+    const off = await run('in');
+    if (row(off) !== '1,1,1') errors.push(`PBI-69c OFF ${JSON.stringify(off)}`);
+    await p.evaluate(() => { window.__layers.set('enemyChain', true); window.__layers.set('enemyWeapon', false); });
+    const bare = await run('in');
+    if (bare.some((x) => x?.n !== 1 || x.armed)) errors.push(`PBI-69c enemyWeapon OFF ${JSON.stringify(bare)}`);
+    await open('&enemyBody=1&enemyWeapon=1&cmp=enemyBody,enemyWeapon,enemyChain');
+    const cmp = await p.evaluate(async () => {
+      const B = document.querySelector('iframe').contentWindow;
+      for (let n = 0; n < 300 && !window.__cmp.ready; n++) await new Promise((r) => setTimeout(r, 10));
+      const max = [0, 0];
+      for (let n = 0; n < 200; n++) {
+        await new Promise((r) => window.__smokeRaf(r));
+        [window, B].forEach((W, k) => W.__enemies.forEach((e) => { max[k] = Math.max(max[k], W.__ai.swingLog(e.id).steps.length); }));
+      }
+      return max;
+    });
+    if (cmp[0] !== 1 || !(cmp[1] > 1)) errors.push(`PBI-69c 比較の B 側 ${JSON.stringify(cmp)}`);
+    await p.close();
+    console.log(`smoke: PBI-69c 敵の連撃 ${out.join(' / ')} / OFF ${row(off)}段 / B 側だけ ON OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   await runTasks();
 } finally {
