@@ -34,14 +34,14 @@ const trace = async (file, { layers, timing }) => {
     const step = B.deps.step;
     // 文字列を 2 本の 32 bit ハッシュに畳む（毎 tick の値を全部持つと大きすぎる）
     let h1 = 0; let h2 = 0; let ticks = 0;
-    const swung = new Set(); // この戦闘で予兆に入った敵。振りの記録は前の戦闘の値が次の予兆まで残るので、入ってから（lead は判定が出てから）比べる
+    const swung = new Set(); // この戦闘で予兆に入った敵。振りの記録は前の戦闘の値が次の予兆まで残るので、入ってから（lead は判定が出てから、lunged は振り始めてから）比べる
     const eat = (s) => { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = (Math.imul(h1, 31) + c) | 0; h2 = Math.imul(h2 ^ c, 16777619); } };
     B.deps.step = () => {
       step(); ticks++;
       eat(E.map((e) => {
         if (A.stateOf(e.id) === 'telegraph') swung.add(e.id);
         const l = A.swingLog(e.id);
-        return [e.root.position.x, e.root.position.z, A.stateOf(e.id), A.facingOf(e.id), ...(swung.has(e.id) ? [l.active > 0 ? l.lead : null, l.active, l.steps, l.linkOpen, l.lunged] : [])].join();
+        return [e.root.position.x, e.root.position.z, A.stateOf(e.id), A.facingOf(e.id), ...(swung.has(e.id) ? [l.active > 0 ? l.lead : null, l.active, l.steps, l.linkOpen, l.steps.length ? l.lunged : null] : [])].join();
       }).join('|'));
     };
     const marks = [];
