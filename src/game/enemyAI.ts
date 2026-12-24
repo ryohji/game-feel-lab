@@ -9,7 +9,7 @@
 // 的は target(敵, 状態) で 1 体ずつ引く（ふだんはプレイヤー、層 enemyBattle（PBI-69d）では相手陣営の敵。null = 的なしで何もしない）。
 import * as THREE from 'three';
 import { ENEMY_AI, LOOP, type EnemyTunedSpec } from '../tuning';
-import { layers } from '../engine/layers';
+import { baseOff, layers } from '../engine/layers';
 import type { Enemy } from './enemies';
 import { lungeStep, type TimingTuning } from './enemyTiming';
 import { EnemyLink, EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarget } from './enemyWeapon';
@@ -99,7 +99,7 @@ export interface EnemyAiHooks {
 const telegraphOf = (s: AiState): number => s.swing?.tuned?.telegraphTime ?? ENEMY_AI.telegraphTime;
 
 export class EnemyAI {
-  enabled = ENEMY_AI.defaultOn;
+  enabled = !baseOff || ENEMY_AI.defaultOn;
   private states = new Map<string, AiState>();
   private telegraphColor = new THREE.Color(ENEMY_AI.telegraphColor);
   private attackColor = new THREE.Color(ENEMY_AI.attackColor);

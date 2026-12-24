@@ -1,8 +1,16 @@
 // フィール層レジストリ: 層ID → ON/OFF。購読で変更を受け取れる。
-import { LAYERS, type LayerId } from '../tuning';
+import { LAYERS, LAYER_DEFAULT as D, type LayerId } from '../tuning';
 
 export type { LayerId };
 type Listener = (id: LayerId, on: boolean) => void;
+
+/** URL の base=off か（以前の既定で始める。PBI-73a） */
+export const baseOff = new URLSearchParams(window.location.search).get(D.urlKey) === D.baseOff;
+
+/** 層の既定（武器の layerOn は含めない） */
+export function layerDefault(id: LayerId): boolean {
+  return baseOff ? LAYERS.find((l) => l.id === id)!.defaultOn : !(id in D.except);
+}
 
 const state = new Map<LayerId, boolean>(LAYERS.map((l) => [l.id, l.defaultOn]));
 const listeners = new Set<Listener>();
@@ -31,3 +39,11 @@ export const layers = {
     return () => listeners.delete(fn);
   },
 };
+
+/**
+ * 全層を既定にする（PBI-73a）。購読で見た目を出し入れする層があるので、全部の購読が済んだ後（URL を反映する直前）に 1 回呼ぶ。
+ * それまでの状態は base=off の既定なので、base=off では何も変わらない
+ */
+export function applyBaseDefaults(): void {
+  for (const l of LAYERS) if (layerDefault(l.id) !== l.defaultOn) layers.set(l.id, layerDefault(l.id));
+}

@@ -1,4 +1,5 @@
 // スモークテスト: dist/index.html を file:// で開き、Space で斬撃 → swings/hits を確認、斬撃中にスクショ保存。
+import { play } from './play-input.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -74,7 +75,11 @@ const countPage = (p) => {
   let held = false;
   const flush = async () => { if (!held) return; held = false; const n = await p.evaluate(() => window.__gfl?.tick ?? 0).catch(() => 0); totals.ticks += n; }; // 2 本の並行で足し忘れないよう await の後に足す
   const load = (f) => async (...a) => { await flush(); totals.loads++; const r = await f(...a); held = /[?&]fixedClock=1/.test(p.url()) && /[?&]smokeHold=1/.test(p.url()); return r; };
-  p.goto = load(p.goto.bind(p));
+  // PBI-73a: 既存の節は以前の既定（base=off）の上で見る。今の既定（全部 ON）で開く時は gotoNow
+  const goto0 = p.goto.bind(p);
+  const withBase = (url) => (/[?&]base=/.test(url) ? url : `${url}${url.includes('?') ? '&' : '?'}base=off`);
+  p.gotoNow = load(goto0);
+  p.goto = load((url, ...a) => goto0(withBase(url), ...a));
   p.reload = load(p.reload.bind(p));
   const { screenshot, close } = p;
   p.screenshot = (...a) => { totals.shots++; return screenshot.apply(p, a); };
@@ -8564,6 +8569,33 @@ try {
     }
     await p.close();
     console.log(`smoke: PBI-69h 敵の調整 振り出し遅れ OFF ${r.off.lead.join('/')} → ON ${r.on.lead.join('/')} tick（プレイヤー狙いの予兆 ${r.player.join('/')}）/ 差し替え ${r.over.lead.join('/')} / OFF に戻すと一致 OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
+  // PBI-73a: 今の既定（パラメータなし = 例外以外の全層と敵 AI が ON）で起動し、台本どおり操作してエラー 0。個別の指定（jump=0）は既定の上で効く。base=off は以前の既定（3 層だけ ON）
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-73a): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-73a): ${e.message}`));
+    const read = () => p.evaluate(() => { const L = window.__layers; const on = L.ids().filter((i) => L.isOn(i)); return { on: on.join(), n: on.length, off: L.ids().filter((i) => !L.isOn(i)).join(), ai: window.__ai.enabled, q: window.__urlState.query(), base: window.__urlState.url().includes('base=off') }; });
+    await p.gotoNow(pathToFileURL(html).href);
+    const now = await read();
+    await p.gotoNow(`${pathToFileURL(html).href}?jump=0`);
+    const one = await read();
+    await p.gotoNow(`${pathToFileURL(html).href}?base=off`);
+    const old = await read();
+    const except = 'hammerShockwave,enemyBattle';
+    if (now.off !== except || !now.ai || now.q !== '' || now.base) errors.push(`PBI-73a 既定で例外以外が ON になっていない ${JSON.stringify(now)}`);
+    if (one.off.split(',').sort().join() !== `${except},jump`.split(',').sort().join() || one.q !== 'jump=0') errors.push(`PBI-73a 個別の指定が既定の上で効かない ${JSON.stringify(one)}`);
+    if (old.on !== 'attackFacingLock,tapAttack,lunge' || old.ai || old.q !== '' || !old.base) errors.push(`PBI-73a base=off が以前の既定でない ${JSON.stringify(old)}`);
+    const out = [];
+    for (const w of ['sword', 'hammer', 'magic']) {
+      await p.gotoNow(`${pathToFileURL(html).href}?weapon=${w}&fixedClock=1&smokeHold=1`);
+      const { g } = await p.evaluate(play, { seed: 5, ticks: 900 });
+      if (g.weapon !== w || !(g.swings > 0) || !(g.hits > 0)) errors.push(`PBI-73a 全 ON の ${w} で操作が通らない ${JSON.stringify({ weapon: g.weapon, swings: g.swings, hits: g.hits })}`);
+      out.push(`${w} 振り ${g.swings} 当たり ${g.hits} 被弾 ${g.playerHits}`);
+    }
+    await p.close();
+    console.log(`smoke: PBI-73a 全 ON ${now.n} 層（例外 ${now.off}） ${out.join(' / ')} / base=off ${old.n} 層 (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   await runTasks();
 } finally {

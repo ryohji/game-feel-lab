@@ -1,6 +1,6 @@
 // 武器の登録簿。切替 UI（12b）は setWeapon / cycleWeapon / onWeaponChange を使う。
-import { LAYERS, TUNING_SLIDERS, WEAPON, type LayerId } from '../tuning';
-import { layers } from '../engine/layers';
+import { TUNING_SLIDERS, WEAPON, type LayerId } from '../tuning';
+import { layerDefault, layers } from '../engine/layers';
 import { sword } from './sword';
 import { greatsword } from './greatsword';
 import { spear } from './spear';
@@ -96,9 +96,9 @@ export function markLayerTouched(id: LayerId): void {
   touchedLayers.add(id);
 }
 
-/** 武器 w を持っている時の層の既定（w.layerOn か LAYERS の defaultOn）。URL は これと違う時だけ書き出す */
+/** 武器 w を持っている時の層の既定（w.layerOn か層の既定）。URL は これと違う時だけ書き出す */
 export function weaponLayerDefault(w: WeaponDef, id: LayerId): boolean {
-  return w.layerOn?.[id] ?? LAYERS.find((l) => l.id === id)?.defaultOn ?? false;
+  return w.layerOn?.[id] ?? layerDefault(id);
 }
 
 /** 武器の layerOn を層に適用する（PBI-16c）: 前の武器か次の武器が持つ層だけ、触られていなければ次の武器の既定にする */

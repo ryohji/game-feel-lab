@@ -1,5 +1,8 @@
 // すべての調整値をここに集約する（マジックナンバー禁止）。
 
+/** 層の既定を以前のものに戻す URL のキー（PBI-73a。LAYER_DEFAULT） */
+const BASE_URL_KEY = 'base';
+
 export const LOOP = {
   /** 固定タイムステップ（秒） */
   fixedDt: 1 / 60,
@@ -1327,6 +1330,20 @@ export const ENEMY_TUNED: Record<EnemySize, EnemyTunedSpec> = {
 };
 
 /** フィール層の定義。既定はすべて OFF（層0 = ベースライン） */
+/**
+ * 層の既定（PBI-73a）: except の層以外は全部 ON（敵 AI も）。except は理由つきで、例外の一覧はここだけに置く（PBI-73b のパネルもこれを読む）。
+ * URL に base=off を付けると以前の既定（LAYERS の defaultOn / ENEMY_AI.defaultOn）に戻る（smoke 用。73e で消す）。読むのは engine/layers.ts の layerDefault
+ */
+export const LAYER_DEFAULT = {
+  urlKey: BASE_URL_KEY,
+  baseOff: 'off',
+  except: {
+    enemyBattle: '敵がプレイヤーを狙わなくなるモード切替',
+    hammerShockwave: '着弾点より手前（約 2.1m 以内）の敵を手前へ押し、hitReaction のノックバックを打ち消す（docs/FINDINGS.md の PBI-73a）',
+  } as Readonly<Record<string, string>>,
+};
+
+/** フィール層の一覧。defaultOn は URL の base=off の時の既定（ふだんの既定は LAYER_DEFAULT） */
 export const LAYERS = [
   { id: 'hitFeedback', label: '層1 攻撃フィードバック', defaultOn: false },
   /** 効果音は層1 から独立した切替（層1 の ON/OFF に左右されない） */
@@ -2309,7 +2326,7 @@ export const COMBO = {
 
 /** 敵の簡易 AI（層0 の基礎挙動。既定 OFF = S005 までの静止した敵） */
 export const ENEMY_AI = {
-  /** 既定の ON/OFF */
+  /** URL の base=off の時の既定の ON/OFF（ふだんは ON。LAYER_DEFAULT） */
   defaultOn: false,
   /** 接近速度 (m/s) */
   approachSpeed: 1.6,
@@ -3313,7 +3330,7 @@ export const INPUT_TAPE = {
   /** modeUrlKey の値: 録画を始める / 再生する */
   modes: { record: 'rec', play: 'play' },
   /** 読み込み直しても残す URL のキー（層・武器・調整値は再生時の現在値で付け直す。smoke の固定クロックなどはそのまま） */
-  keepUrlKeys: [LOOP.fixedClockUrlKey, LOOP.smokeHoldUrlKey, COMPARE_URL_KEY],
+  keepUrlKeys: [LOOP.fixedClockUrlKey, LOOP.smokeHoldUrlKey, COMPARE_URL_KEY, BASE_URL_KEY],
   /** 再生ボタンの表示（n = 録画の tick 数、i = 流した tick 数） */
   playLabels: { idle: '▶ 再生', none: '▶ 再生（録画なし）', playing: (i: number, n: number) => `■ 再生中 ${i}/${n}` },
   /** 再生中のボタン表示を書き直す間隔（tick） */

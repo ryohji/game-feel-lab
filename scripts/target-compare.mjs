@@ -18,7 +18,7 @@ try {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=1&enemyBody=1&enemyWeapon=1&enemyChain=1&enemyBattle=1`);
+  await page.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&base=off&enemyAI=1&enemyBody=1&enemyWeapon=1&enemyChain=1&enemyBattle=1`);
   const { seeds: base, holdTimes } = await page.evaluate(() => window.__battle.reportDefaults);
   // 1 戦 = { 組, 当たり, 振り, 切り替え }
   const runs = (on, seeds, target) => page.evaluate(([on, seeds, target]) => {

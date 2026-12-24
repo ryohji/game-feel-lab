@@ -3,7 +3,7 @@
 // ボタンはキャンバス外の要素なので攻撃入力にはならない。
 import { COMPARE as C, LAYERS, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U } from '../tuning';
 import type { LayerEditor, LayerEditTarget } from '../engine/compareSim';
-import { layers } from '../engine/layers';
+import { applyBaseDefaults, layers } from '../engine/layers';
 import { mobileQuery } from '../engine/uiKind';
 import { applyState, captureDefaults, encodeState, shareUrl, type ShareableOption } from './urlState';
 import { markLayerTouched, markSliderSet, onWeaponChange, resetToWeaponDefaults } from '../weapons';
@@ -33,6 +33,7 @@ export const layerEditor: LayerEditor & { setQueryExtra: (fn: (q: string) => str
 export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [], shareOnly: ShareableOption[] = []): HTMLElement {
   const shared: ShareableOption[] = [...shareOnly, ...options];
   // 既定値を控えてから URL のクエリを反映する（ボタン・スライダーは反映後の値で描く）
+  applyBaseDefaults();
   const defaults = captureDefaults(shared);
   applyState(window.location.search, shared);
   const currentQuery = () => {

@@ -1,8 +1,8 @@
 // 設定（層・部品・敵 AI の切替、スライダー値）をクエリ文字列に書き出す／URL から復元する。
 // 既定値と違う項目だけを書き出す（例: ?hitFeedback=1&enemyAI=1&knockbackSpeed=12）。
 // 未知のキーや不正な値は黙って無視する。
-import { LAYERS, TUNING_SLIDERS, URL_SHARE as U, type LayerId } from '../tuning';
-import { layers } from '../engine/layers';
+import { LAYERS, LAYER_DEFAULT as D, TUNING_SLIDERS, URL_SHARE as U, type LayerId } from '../tuning';
+import { baseOff, layers } from '../engine/layers';
 import { currentWeapon, markLayerTouched, markTouched, weaponDefault, weaponLayerDefault } from '../weapons';
 
 /** 切替ボタンの状態（URL 用の値と、1 段進める操作） */
@@ -88,5 +88,9 @@ export function shareUrl(query: string): string {
   const { origin, pathname, hash } = window.location;
   // file:// の origin は 'null' になるので href から組み立てる
   const base = origin === 'null' ? window.location.href.split(/[?#]/)[0] : origin + pathname;
-  return base + (query ? `?${query}` : '') + hash;
+  // base=off で開いたページの URL は、同じ既定で開き直せるように base=off も載せる（PBI-73a）
+  const q = new URLSearchParams(query);
+  if (baseOff) q.set(D.urlKey, D.baseOff);
+  const full = baseOff ? q.toString() : query;
+  return base + (full ? `?${full}` : '') + hash;
 }

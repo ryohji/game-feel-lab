@@ -4,9 +4,11 @@
 // 比べるもの: 毎 step の 6 体の位置（丸めなし）・状態・向き・振りの記録と、当たりの列。戦闘は 6 組 × seed 1〜3 × 3600 tick、プレイヤー狙いは 3600 tick。
 // ずれ補正の猶予の既定は 69h で 4 → 0 に変えたので、linkGrace は両方に同じ値（0 と 4）を渡す。プレイヤー狙いは値を渡せないので enemyTiming OFF だけ。
 // 新しい層 enemyTuned は、1 戦だけ ON で回してから OFF に戻した後の値で比べる（層のない古いビルドでは何もしない）。
+// PBI-73a: 続けて、プレイヤー操作の台本（play-input.mjs）を base=off の全武器 × 3 構成（既定 / 敵 AI・防御・ジャンプ ON / 全層 ON）× 3600 tick で比べる
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { play, WEAPONS } from './play-input.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 if (!process.argv[2]) { console.error('使い方: node scripts/tick-compare.mjs <前の版の dist/index.html>'); process.exit(1); }
@@ -28,7 +30,7 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 const trace = async (file, { layers, timing }) => {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&${layers.map((l) => `${l}=1`).join('&')}`);
+  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&base=off&${layers.map((l) => `${l}=1`).join('&')}`);
   const out = await page.evaluate(([battle, timing]) => {
     const B = window.__battle; const A = window.__ai; const E = window.__enemies;
     const step = B.deps.step;
@@ -62,6 +64,24 @@ try {
     const name = `${c.layers.join('+')}${c.timing ? ` linkGrace=${c.timing.linkGrace}` : ''}`;
     if (!a.length || a.length !== b.length || bad.length) errors.push(`${name}: ${bad.length}/${a.length} 件が不一致`);
     console.log(`${bad.length ? '不一致' : '一致'} ${a.length - bad.length}/${a.length}: ${name}`);
+  }
+  // プレイヤー操作。乱数は種を固定する（火花・数字のばらつき）
+  const playTrace = async (file, q) => {
+    const page = await browser.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.addInitScript(() => { let r = 7; Math.random = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; }; });
+    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&base=off&${q}`);
+    const out = await page.evaluate(play, { seed: 5, ticks: 3600, scene: 10 });
+    const ids = await page.evaluate(() => window.__layers.ids());
+    await page.close();
+    return { ...out, ids };
+  };
+  const { ids } = await playTrace(builds[0], '');
+  for (const [name, q] of [['既定', ''], ['敵 AI・防御・ジャンプ ON', '&enemyAI=1&playerHurt=1&defense=1&jump=1&hitFeedback=1'], ['全層 ON（enemyBattle 以外）', `&enemyAI=1&${ids.filter((i) => i !== 'enemyBattle').map((i) => `${i}=1`).join('&')}`]]) for (const w of WEAPONS) {
+    const [a, b] = [await playTrace(builds[0], `weapon=${w}${q}`), await playTrace(builds[1], `weapon=${w}${q}`)];
+    const same = a.marks.join() === b.marks.join();
+    if (!same) errors.push(`操作 ${name} ${w}: 不一致`);
+    console.log(`${same ? '一致' : '不一致'}: 操作 ${name} ${w} ${a.g.tick} tick 振り ${a.g.swings} 当たり ${a.g.hits} 被弾 ${a.g.playerHits}`);
   }
 } finally {
   await browser.close();

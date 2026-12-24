@@ -1,0 +1,56 @@
+// プレイヤー操作の台本（PBI-73a）。tick-compare（毎 tick の一致）と smoke（全部 ON の起動）が page.evaluate に渡して使う。
+// 乱数の種から 連打・長押し・回避・ガード・ジャンプ・叩きつけ・突撃（K）・歩き を順に選び、近い敵へ寄りながら ticks だけ進める。同じ状態なら同じ入力になる。
+// 毎 tick の値（位置・向き・__gfl の数・カメラ・HP）を 2 本の 32 bit ハッシュに畳む。戻り値 marks = 600 tick ごとのハッシュ、g = 最後の __gfl
+export const WEAPONS = ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser'];
+export const play = async ({ seed, ticks, scene = 0 }) => {
+  let r = seed;
+  const rnd = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; };
+  const G = window.__gfl; const P = window.__player; const E = window.__enemies; const C = window.__camera;
+  let h1 = 0; let h2 = 0; const marks = []; let left = ticks;
+  const eat = (s) => { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = (Math.imul(h1, 31) + c) | 0; h2 = Math.imul(h2 ^ c, 16777619); } };
+  let root = P.root ?? E[0].root; while (root.parent) root = root.parent;
+  const look = () => root.traverse((o) => { if (o.visible) eat([...o.matrix.elements, o.material?.opacity, o.material?.color?.getHex?.()].join()); }); // 見た目も畳む（層を 1 つずつ外す比較用）
+  const held = new Set();
+  const key = (code, on, shift = false) => {
+    if (on === held.has(code)) return;
+    if (on) held.add(code); else held.delete(code);
+    window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: code, shiftKey: shift, bubbles: true }));
+  };
+  // 近い敵の方へ（away = 離れる方へ）WASD を合わせる。画面の奥 = -z
+  const steer = (mode) => {
+    const e = E.reduce((a, b) => (P.position.distanceTo(b.root.position) < P.position.distanceTo(a.root.position) ? b : a));
+    const s = mode === 'away' ? -1 : 1;
+    const x = (e.root.position.x - P.position.x) * s; const z = (e.root.position.z - P.position.z) * s;
+    const go = mode === 'away' || (mode === 'to' && Math.hypot(x, z) > 1.8);
+    key('KeyD', go && x > 0.4); key('KeyA', go && x < -0.4); key('KeyS', go && z > 0.4); key('KeyW', go && z < -0.4);
+  };
+  const run = (n, mode = 'to') => new Promise((res) => {
+    const f = () => {
+      if (n-- <= 0 || left <= 0) { res(); return; }
+      left--; steer(mode);
+      window.__smokeRaf(() => {
+        eat(JSON.stringify(G)); eat([P.position.x, P.position.y, P.position.z, ...C.position.toArray(), ...C.quaternion.toArray(), C.fov, ...E.flatMap((e) => [e.root.position.x, e.root.position.y, e.root.position.z, e.root.rotation.y])].join());
+        if (scene && left % scene === 0) look();
+        if (left % 600 === 0) marks.push(`${h1} ${h2}`);
+        f();
+      });
+    };
+    f();
+  });
+  const press = async (code, n, mode, shift) => { key(code, true, shift); await run(n, mode); key(code, false, shift); };
+  while (left > 0) {
+    const a = rnd();
+    if (a < 0.35) for (let i = 0, n = 1 + Math.floor(rnd() * 5); i < n; i++) { await press('Space', 3); await run(8 + Math.floor(rnd() * 16)); }
+    else if (a < 0.55) await press('Space', 20 + Math.floor(rnd() * 80), rnd() < 0.5 ? 'stay' : 'to');
+    else if (a < 0.65) { await press('Space', 3, 'away', true); await run(10); }
+    else if (a < 0.75) await press('Space', 20 + Math.floor(rnd() * 40), 'stay', true);
+    else if (a < 0.82) await press('KeyF', 2 + Math.floor(rnd() * 20));
+    else if (a < 0.9) { await press('KeyF', 8 + Math.floor(rnd() * 12)); await press('Space', 3); await run(30); }
+    else if (a < 0.96) { await press('KeyK', 30 + Math.floor(rnd() * 40), 'stay'); await run(40); }
+    else await run(30, rnd() < 0.5 ? 'to' : 'away');
+    await run(4 + Math.floor(rnd() * 20));
+  }
+  for (const c of [...held]) key(c, false);
+  marks.push(`${h1} ${h2}`);
+  return { marks, g: JSON.parse(JSON.stringify(G)) };
+};

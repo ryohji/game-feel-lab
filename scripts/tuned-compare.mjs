@@ -27,7 +27,7 @@ try {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=1&enemyBody=1&enemyWeapon=1&enemyChain=1&enemyBattle=1&enemyTarget=1&enemyTiming=1`);
+  await page.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&base=off&enemyAI=1&enemyBody=1&enemyWeapon=1&enemyChain=1&enemyBattle=1&enemyTarget=1&enemyTiming=1`);
   const runs = (tuned) => page.evaluate(([seeds, tuned]) => {
     window.__layers.set('enemyTuned', !!tuned);
     // 行ごとにヒット間隔の元の値も付ける
