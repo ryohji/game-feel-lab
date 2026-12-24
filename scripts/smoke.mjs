@@ -8525,6 +8525,46 @@ try {
     await p.close();
     console.log(`smoke: PBI-69g ずれ補正 踏み込み 最大 ${r.lunge.toFixed(3)}m（上限 0.3、OFF ${r.off[0]}）/ 受付の最長 ${r.off[1]} → 猶予 8 で ${r.grace} tick / 値 0 と OFF に戻すと一致 OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-69h: 敵の調整後の値（層 enemyTuned）。ON で振り出し遅れが 小<中<大・隣の差 8 tick 以上。予兆・溜め・入力遅れ・踏ん張りの差し替えがそのまま効く。プレイヤーを狙う時の予定（threats）も調整後の予兆から始まる。ON にして戻すと OFF の戦闘が元と同じ
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-69h): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-69h): ${e.message}`));
+    await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=1&enemyBody=1&enemyWeapon=1&enemyChain=1&enemyBattle=1&enemyTarget=1&enemyTiming=1`);
+    const r = await p.evaluate(async () => {
+      const B = window.__battle; const SIZES = ['small', 'medium', 'large'];
+      const set = (id, on) => window.__layers.set(id, on);
+      const fight = (tuned) => {
+        const runs = SIZES.map((s) => B.run(1, 1200, [s, s], undefined, undefined, tuned));
+        const rows = runs.map((x) => x.rows[0]);
+        return { lead: rows.map((x) => x.lead), gap: rows.map((x) => x.hitGap), armored: rows[2].armored, hits: JSON.stringify(runs.map((x) => x.hits)) };
+      };
+      const off = fight(); set('enemyTuned', true);
+      const on = fight();
+      const over = fight({ small: { telegraphTime: 1, inputDelay: 0.25 }, large: { telegraphTime: 1, windup: 0.5, armor: false } });
+      // プレイヤーを狙う時: 体格ごとに、予兆の最初に見える残り時間 (tick)
+      const first = async () => {
+        const seen = {};
+        for (let n = 0; n < 400 && Object.keys(seen).length < 3; n++) {
+          await new Promise((f) => window.__smokeRaf(f));
+          for (const t of window.__ai.threats()) seen[window.__enemies.find((e) => e.id === t.enemyId).size] ??= Math.round(t.startsIn * 60);
+        }
+        return SIZES.map((s) => seen[s]);
+      };
+      set('enemyBattle', false);
+      const player = await first(); set('enemyTuned', false); set('enemyBattle', true);
+      const again = fight();
+      return { off, on, over, player, back: off.hits === again.hits };
+    });
+    const far = r.on.lead.slice(1).every((v, i) => v - r.on.lead[i] >= 8);
+    if (!far || !r.back || r.off.lead.join() !== '49,49,123' || r.over.lead[0] !== 61 || r.over.lead[2] !== 138 || r.over.armored !== null || !(r.on.armored > 0) || !(r.over.gap[0] > r.on.gap[0]) || r.player.some((v, i) => Math.abs(v - r.on.lead[i]) > 1)) {
+      for (const k of ['off', 'on', 'over']) delete r[k].hits;
+      errors.push(`PBI-69h 敵の調整 ${JSON.stringify(r)}`);
+    }
+    await p.close();
+    console.log(`smoke: PBI-69h 敵の調整 振り出し遅れ OFF ${r.off.lead.join('/')} → ON ${r.on.lead.join('/')} tick（プレイヤー狙いの予兆 ${r.player.join('/')}）/ 差し替え ${r.over.lead.join('/')} / OFF に戻すと一致 OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   await runTasks();
 } finally {
   await browser.close();
