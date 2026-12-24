@@ -8370,6 +8370,56 @@ try {
     await p.close();
     console.log(`smoke: PBI-69c 敵の連撃 ${out.join(' / ')} / OFF ${row(off)}段 / B 側だけ ON OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-69d: 敵同士の戦闘（層 enemyBattle）。同じ seed・構成で 1800 tick 回すと全敵の位置とヒット列が毎 tick 一致し、別 seed では違う。3 体格とも当てて当てられる。プレイヤーには当たらず、OFF でプレイヤーを狙う挙動へ戻る。構成を渡すと足りない敵は参加しない。比較の B 側だけでも効く
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-69d): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-69d): ${e.message}`));
+    const open = (q) => p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=1&enemyBody=1&enemyWeapon=1&enemyChain=1${q}`);
+    const run = (seed, ticks, lineup) => p.evaluate(async ([seed, ticks, lineup]) => {
+      const B = window.__battle; const E = window.__enemies; const pos = []; let maxPush = 0;
+      B.configure({ seed, lineup: lineup ?? undefined });
+      for (let n = 0; n < ticks; n++) {
+        await new Promise((r) => window.__smokeRaf(r));
+        pos.push(E.map((e) => `${e.root.position.x},${e.root.position.z}`).join());
+        E.forEach((e) => { if (window.__reaction.isStaggered(e.id)) maxPush = Math.max(maxPush, window.__reaction.traveledOf(e.id)); });
+      }
+      const by = { small: [0, 0], medium: [0, 0], large: [0, 0] };
+      const size = (id) => E.find((e) => e.id === id).size;
+      B.hits.forEach((h) => { by[size(h.attacker)][0]++; by[size(h.target)][1]++; });
+      return { tick: B.tick, pos: pos.join('|'), hits: JSON.stringify(B.hits), n: B.hits.length, by, maxPush: +maxPush.toFixed(2), friendly: B.hits.filter((h) => B.teamOf(h.attacker) === B.teamOf(h.target)).length, player: window.__ai.playerHits,
+        out: E.filter((e) => B.teamOf(e.id) === null).length, sizes: E.map((e) => e.size[0]).join('') };
+    }, [seed, ticks, lineup]);
+    const brief = (r) => ({ ...r, pos: undefined, hits: undefined });
+    await open('&enemyBattle=1');
+    const a = await run(1, 1800); const b = await run(1, 1800); const c = await run(2, 1800);
+    if (a.tick !== 1800 || a.pos !== b.pos || a.hits !== b.hits) errors.push(`PBI-69d 同じ seed で一致しない ${JSON.stringify([brief(a), brief(b)])}`);
+    if (a.pos === c.pos || a.hits === c.hits) errors.push('PBI-69d 別の seed で同じ');
+    for (const r of [a, c]) if (Object.values(r.by).some(([x, y]) => !x || !y) || r.friendly || r.player || !(r.maxPush > 0)) errors.push(`PBI-69d 当てた・当てられた ${JSON.stringify(brief(r))}`);
+    const duel = await run(1, 600, [{ size: 'medium', team: 0 }, { size: 'small', team: 1 }]);
+    if (!duel.n || duel.out !== 4 || !duel.sizes.startsWith('ms') || duel.by.large.join() !== '0,0') errors.push(`PBI-69d 構成の指定 ${JSON.stringify(brief(duel))}`);
+    await run(1, 420);
+    await p.screenshot({ path: resolve(root, 'screenshots/smoke-enemy-battle.png') });
+    const off = await p.evaluate(async () => {
+      window.__layers.set('enemyBattle', false);
+      const n0 = window.__battle.hits.length;
+      for (let n = 0; n < 420; n++) await new Promise((r) => window.__smokeRaf(r));
+      return { active: window.__battle.active, added: window.__battle.hits.length - n0, player: window.__ai.playerHits, sizes: window.__enemies.map((e) => e.size[0]).join('') };
+    });
+    if (off.active || off.added || !off.player || off.sizes !== 'slmslm') errors.push(`PBI-69d OFF ${JSON.stringify(off)}`);
+    await open('&cmp=enemyBody,enemyWeapon,enemyChain,enemyBattle');
+    const cmp = await p.evaluate(async () => {
+      const B = document.querySelector('iframe').contentWindow;
+      for (let n = 0; n < 300 && !window.__cmp.ready; n++) await new Promise((r) => setTimeout(r, 10));
+      for (let n = 0; n < 300; n++) await new Promise((r) => window.__smokeRaf(r));
+      return [window, B].map((W) => W.__battle.hits.length);
+    });
+    if (cmp[0] !== 0 || !(cmp[1] > 0)) errors.push(`PBI-69d 比較の B 側 ${JSON.stringify(cmp)}`);
+    await p.close();
+    const row = (r) => `${r.n} 回（当てた/当てられた 小 ${r.by.small.join('/')} 中 ${r.by.medium.join('/')} 大 ${r.by.large.join('/')}）`;
+    console.log(`smoke: PBI-69d 敵同士の戦闘 seed1 ${row(a)} / 2 回目一致 / seed2 ${row(c)} / 1 対 1 ${duel.n} 回 / OFF でプレイヤーへ ${off.player} 回 / B 側だけ ON OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   await runTasks();
 } finally {
   await browser.close();
