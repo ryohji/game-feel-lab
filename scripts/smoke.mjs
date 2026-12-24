@@ -5359,7 +5359,7 @@ try {
     await p.click('button[data-option="jumpGroup"]');
     const lay = await measure('layersJump');
     lay.slamCol = laySlam.col; lay.over = [...new Set([...lay.over, ...laySlam.over])]; lay.out ||= laySlam.out;
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak,enemyBody,enemyWeapon,enemyChain,enemyBattle,enemyTarget,enemyTiming' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak,enemyBody,enemyWeapon,enemyChain,enemyBattle,enemyTarget,enemyTiming,enemyTuned' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す

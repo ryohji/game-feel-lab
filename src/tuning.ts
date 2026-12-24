@@ -1301,8 +1301,29 @@ export const ENEMY_TIMING = {
   lungeInside: 0.05,
   /** 踏み込みにかける時間 (s)。速さの上限 = lungeMax / lungeTime。溜めのある武器は判定が出る時に踏み込み終わる */
   lungeTime: 0.1,
-  /** 連撃の受付を延ばす長さ (tick)。0 = 武器の linkWindow のまま */
-  linkGrace: 4,
+  /** 連撃の受付を延ばす長さ (tick)。0 = 武器の linkWindow のまま（押した相手は待っても戻らず、踏み込みだけで足りるので既定は 0。[Q-69g]） */
+  linkGrace: 0,
+};
+
+/** 体格 1 つ分の、調整後の値（層 enemyTuned） */
+export interface EnemyTunedSpec {
+  /** 予兆の長さ (s)。ENEMY_AI.telegraphTime の代わり */
+  telegraphTime: number;
+  /** 溜めの長さ (s)。武器の windup の代わり（溜めのある武器だけ。省略 = 武器のまま） */
+  windup?: number;
+  /** 振り終わりから次の段を入力するまでの遅れ (s)。ENEMY_CHAIN.bySize の inputDelay の代わり */
+  inputDelay: number;
+  /** 踏ん張り。ENEMY_BATTLE.armor の代わり */
+  armor: boolean;
+}
+/**
+ * 敵の調整後の値の組（PBI-69h。層 enemyTuned。層 enemyWeapon が ON の時だけ。次の予兆・振りから効く。プレイヤーを狙う時にも効く）。
+ * 選んだ理由と前後の表は docs/FINDINGS.md「敵の調整」、比べ直すのは scripts/tuned-compare.mjs
+ */
+export const ENEMY_TUNED: Record<EnemySize, EnemyTunedSpec> = {
+  small: { telegraphTime: 0.6, inputDelay: 0.05, armor: false },
+  medium: { telegraphTime: 0.8, inputDelay: 0.12, armor: false },
+  large: { telegraphTime: 0.7, windup: 0.35, inputDelay: 0.2, armor: true },
 };
 
 /** フィール層の定義。既定はすべて OFF（層0 = ベースライン） */
@@ -1446,6 +1467,8 @@ export const LAYERS = [
   { id: 'enemyTarget', label: '敵 狙いを選ぶ', defaultOn: false },
   /** 敵のタイミングずれ補正（PBI-69g。ENEMY_TIMING）: 判定が出る時に相手が間合いの少し外なら踏み込んで詰め、連撃の受付を数 tick 延ばす。層 enemyWeapon（猶予は enemyChain も）が ON の時だけ。OFF = 補正なし */
   { id: 'enemyTiming', label: '敵 ずれを補正', defaultOn: false },
+  /** 敵の調整後の値（PBI-69h。ENEMY_TUNED）: 体格ごとの予兆・溜めの長さ、連撃の次の段の入力遅れ、踏ん張りを調整後の組に切り替える。層 enemyWeapon（入力遅れは enemyChain も）が ON の時だけ。OFF = 69g までの値 */
+  { id: 'enemyTuned', label: '敵 調整後の値', defaultOn: false },
 ] as const;
 
 /**
@@ -1961,7 +1984,7 @@ export const LAYER_PANEL = {
       option: 'propGroup', panel: 'layersProp',
       /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件）。PBI-08b2: 木箱が壊れるをその次へ（4 件）。PBI-70: 仮置きのパッドの振動・角の補正は叩きつけ・ジャンプの列へ戻した */
       /** PBI-69a: 敵の層もここへ（仮。960x540 で右端の列に空きがなく、列を増やすと左端が武器ボタンに掛かる）。開閉ボタンは 2 行にして幅を保つ */
-      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'enemyBody', 'enemyWeapon', 'enemyChain', 'enemyBattle', 'enemyTarget', 'enemyTiming'] as readonly string[],
+      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'enemyBody', 'enemyWeapon', 'enemyChain', 'enemyBattle', 'enemyTarget', 'enemyTiming', 'enemyTuned'] as readonly string[],
       labels: { open: '敵・\nプロップ ▲', closed: '敵・\nプロップ ▼' }, defaultOpen: false,
     },
     /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */

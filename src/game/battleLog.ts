@@ -11,8 +11,8 @@
 //             受付中に当てられた・的が間合いの外で閉じた・打ち切りの時に受付中のものは、入れなかった側。上限の段や連撃のない武器は分母に入らない
 // - ヒット間隔: 同じ 1 体が続けて当てた 2 回の当たりの間。体ごとに取った間隔を行の全員分まとめた中央値（当たりが 1 回以下の体からは出ない）
 // - 段ごとの命中: 段ごとの 当たった振り / 振り。一度も振っていない段は「なし」。「2 段目以降」はその当たりの合計
-// - 踏ん張り中に受けた数: 受けた当たりのうち、踏ん張り（ENEMY_BATTLE.armor）で押し・ひるみがなかったもの / 受けた当たり全部。踏ん張りのない体格は null
-import { ENEMY_BATTLE, type EnemySize } from '../tuning';
+// - 踏ん張り中に受けた数: 受けた当たりのうち、踏ん張り（ENEMY_BATTLE.armor。層 enemyTuned は ENEMY_TUNED）で押し・ひるみがなかったもの / 受けた当たり全部。踏ん張りのない体格は null
+import type { EnemySize } from '../tuning';
 import type { AiStateName } from './enemyAI';
 import type { BattleHit } from './enemyBattle';
 
@@ -115,7 +115,7 @@ export class BattleLog {
     return { count: all.length, max: Math.max(0, ...all) };
   }
 
-  rows(fighters: BattleRun['fighters'], hits: readonly BattleHit[]): BattleRow[] {
+  rows(fighters: BattleRun['fighters'], hits: readonly BattleHit[], armorOf: (size: EnemySize) => boolean): BattleRow[] {
     return [...new Set([...fighters].sort((a, b) => a.team - b.team).map((f) => f.size))].map((size) => {
       const ids = fighters.filter((f) => f.size === size).map((f) => f.id);
       const mine = this.swings.filter((s) => ids.includes(s.attacker));
@@ -140,7 +140,7 @@ export class BattleLog {
         linkOpened: opened.length, linked, linkRate: ratio(linked, opened.length),
         hitGap: median(gaps), steps,
         laterHits: steps.length > 1 ? steps.slice(1).reduce((n, s) => n + s.hits, 0) : null,
-        taken: taken.length, armored: ENEMY_BATTLE.armor[size] ? taken.filter((h) => h.armored).length : null,
+        taken: taken.length, armored: armorOf(size) ? taken.filter((h) => h.armored).length : null,
       };
     });
   }

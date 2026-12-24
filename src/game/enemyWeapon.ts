@@ -2,7 +2,7 @@
 // EnemySwing = 1 回の振り（時間と判定。的の種類を知らない）、EnemyWeaponView = 手に持った武器の見た目。いつ振るか・当てた後の処理は EnemyAI が持つ。
 // 判定の式はプレイヤーと同じ weaponHit.ts。強さは常に 1（溜め武器は windup いっぱいまで自動で溜める）。
 import * as THREE from 'three';
-import { ENEMY_CHAIN, ENEMY_WEAPON as W, LOOP } from '../tuning';
+import { ENEMY_CHAIN, ENEMY_WEAPON as W, LOOP, type EnemyTunedSpec } from '../tuning';
 import { WEAPONS, chainHeldByOther, stepsHeldByOther, type WeaponDef } from '../weapons';
 import { cutsRecovery } from '../weapons/combo';
 import type { AttackStep, WeaponChain, WeaponModel } from '../weapons/types';
@@ -36,9 +36,10 @@ export class EnemySwing {
   private elapsed = 0;
   private beat = 0;
 
-  /** chained = 層 enemyChain: 連携の段（剣は comboChain の段）で振る */
-  constructor(readonly weapon: WeaponDef, readonly chained = false, readonly stepIndex = 0) {
-    this.step = stepsHeldByOther(weapon, chained ? ENEMY_CHAIN.layerOn : undefined)[stepIndex];
+  /** chained = 層 enemyChain: 連携の段（剣は comboChain の段）で振る。tuned = 層 enemyTuned の値（null = 武器と共通の値のまま） */
+  constructor(readonly weapon: WeaponDef, readonly chained = false, readonly stepIndex = 0, readonly tuned: EnemyTunedSpec | null = null) {
+    const step = stepsHeldByOther(weapon, chained ? ENEMY_CHAIN.layerOn : undefined)[stepIndex];
+    this.step = step.motion.windup && tuned?.windup !== undefined ? { ...step, motion: { ...step.motion, windup: tuned.windup } } : step;
     this.model = weapon.model;
   }
 
@@ -143,10 +144,10 @@ export class EnemyLink {
   static after(prev: EnemySwing, enemy: Enemy): EnemyLink | null {
     if (!prev.chained) return null;
     const chain = chainHeldByOther(prev.weapon, ENEMY_CHAIN.layerOn);
-    const { maxSteps, inputDelay } = ENEMY_CHAIN.bySize[bodySizeOf(enemy)];
+    const { maxSteps, inputDelay } = { ...ENEMY_CHAIN.bySize[bodySizeOf(enemy)], ...(prev.tuned && { inputDelay: prev.tuned.inputDelay }) };
     const index = prev.stepIndex + 1;
     if (!chain || index >= Math.min(maxSteps, chain.steps.length)) return null;
-    return new EnemyLink(new EnemySwing(prev.weapon, true, index), chain, prev.step.motion.recovery ?? 0, inputDelay);
+    return new EnemyLink(new EnemySwing(prev.weapon, true, index, prev.tuned), chain, prev.step.motion.recovery ?? 0, inputDelay);
   }
 
   /** 1 tick 進める。start = 次の段を今出す、closed = 受付が終わった。grace = 受付を延ばす時間 (s)、lunge = 間合いの外でも踏み込みで届く距離 (m)（どちらも層 enemyTiming。OFF = 0） */

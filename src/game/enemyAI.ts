@@ -5,9 +5,10 @@
 // 層 enemyWeapon（PBI-69b）ON: 予兆の後に体格ごとの武器の 1 段目を振り（enemyWeapon.ts）、当たりはその判定形状で出す。attack は溜め + 振りの間。
 // 層 enemyChain（PBI-69c）ON: 振り終わりの idle（硬直）の間、的が間合いにいれば連携の次の段の attack へ直接移る（EnemyLink。予兆なし）。
 // 層 enemyTiming（PBI-69g）ON: 判定が出る時に的が間合いの少し外なら踏み込みで詰め（enemyTiming.ts）、連撃の受付を数 tick 延ばす。
+// 層 enemyTuned（PBI-69h）ON: 予兆・溜め・次の段の入力遅れを体格ごとの調整後の値にする（振りごとに EnemySwing.tuned が持つ）。
 // 的は target(敵, 状態) で 1 体ずつ引く（ふだんはプレイヤー、層 enemyBattle（PBI-69d）では相手陣営の敵。null = 的なしで何もしない）。
 import * as THREE from 'three';
-import { ENEMY_AI, LOOP } from '../tuning';
+import { ENEMY_AI, LOOP, type EnemyTunedSpec } from '../tuning';
 import { layers } from '../engine/layers';
 import type { Enemy } from './enemies';
 import { lungeStep, type TimingTuning } from './enemyTiming';
@@ -88,9 +89,14 @@ export interface EnemyAiHooks {
   turnSpeed?: () => number;
   /** タイミングずれ補正の値（層 enemyTiming。省略・null = 補正なし） */
   timing?: () => TimingTuning | null;
+  /** その敵の調整後の値（層 enemyTuned。省略・null = 調整前） */
+  tuned?: (enemy: Enemy) => EnemyTunedSpec | null;
   /** 当たる直前に呼ばれ、false なら今回の tick は当てない（無敵・回避用。持続中は毎 tick 再判定。層 enemyWeapon は 1 振り 1 回だけ聞く。省略 = 常に当たる） */
   canHit?: (enemy: Enemy, target: AttackTarget) => boolean;
 }
+
+/** 今の予兆の長さ (s)。武器の振りは調整後の値があればそれ */
+const telegraphOf = (s: AiState): number => s.swing?.tuned?.telegraphTime ?? ENEMY_AI.telegraphTime;
 
 export class EnemyAI {
   enabled = ENEMY_AI.defaultOn;
@@ -178,7 +184,7 @@ export class EnemyAI {
   private swingThreat(s: AiState, w: EnemySwing): EnemyThreat {
     const p = s.enemy.root.position;
     // 予兆の終わりを 0 とした今の時刻
-    const now = s.state === 'telegraph' ? Math.min(0, s.t - ENEMY_AI.telegraphTime) : s.t;
+    const now = s.state === 'telegraph' ? Math.min(0, s.t - telegraphOf(s)) : s.t;
     const phase = s.state === 'attack' && s.log.active > 0 ? 'attack' : 'telegraph';
     const startsIn = phase === 'attack' ? 0 : Math.max(0, w.lead - now);
     const endsIn = phase === 'attack' ? Math.max(0, w.lead + w.activeTime - now) : startsIn + w.activeTime;
@@ -237,7 +243,7 @@ export class EnemyAI {
       }
       case 'telegraph':
         if (dist > ENEMY_AI.stopDistance + ENEMY_AI.resumeMargin) { this.enter(s, 'approach'); break; }
-        if (s.t >= ENEMY_AI.telegraphTime) {
+        if (s.t >= telegraphOf(s)) {
           this.enter(s, 'attack');
           s.attacks++;
           this.hooks.onTelegraphEnd?.(s.enemy);
@@ -323,11 +329,11 @@ export class EnemyAI {
     if (w && s.state === 'attack') { s.view.show(w.model, w.swingPose(s.t)); return; }
     const rest = w ?? s.link?.next ?? this.firstSwing(s);
     rest.facing = s.facing;
-    s.view.show(rest.model, rest.restPose(s.state === 'telegraph' ? Math.min(1, s.t / ENEMY_AI.telegraphTime) : 0));
+    s.view.show(rest.model, rest.restPose(s.state === 'telegraph' ? Math.min(1, s.t / telegraphOf(s)) : 0));
   }
 
   private firstSwing(s: AiState): EnemySwing {
-    return new EnemySwing(enemyWeaponOf(s.enemy), layers.isOn(CHAIN_LAYER));
+    return new EnemySwing(enemyWeaponOf(s.enemy), layers.isOn(CHAIN_LAYER), 0, this.hooks.tuned?.(s.enemy) ?? null);
   }
 
   /** 層 enemyWeapon を切った: 武器を隠し、武器の振りの途中なら idle へ（円の攻撃はそのまま続ける） */
@@ -374,7 +380,7 @@ export class EnemyAI {
 
   /** 予兆の見た目: 進行に合わせて予兆色へ寄せ、点滅させる */
   private paintTelegraph(s: AiState): void {
-    const progress = Math.min(1, s.t / ENEMY_AI.telegraphTime);
+    const progress = Math.min(1, s.t / telegraphOf(s));
     const pulse = ENEMY_AI.telegraphPulseAmount * (0.5 + 0.5 * Math.cos(2 * Math.PI * ENEMY_AI.telegraphPulseHz * s.t));
     this.paint(s, this.telegraphColor, progress * (1 - pulse));
   }
