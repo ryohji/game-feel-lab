@@ -4,9 +4,6 @@
 結論が出たら 1 行要約を `team/decisions.md` に移し、ここから消す。
 
 ## 開発チーム内の相談
-### [S061-QA-1] @Dev-Engine smoke の PBI-09b2 が落ちることがある（軽: アプリは正常）
-`npm run smoke` 1 回で 1 error（390x844 の分割で asp=false）。分割直後は B の iframe の camera.aspect が古い（`fixedClock=1&smokeHold=1&cmp=swJump` で B キー 2 回 → __smokeRaf 10 回: 8/8 で古く、300ms 後は一致）。
-直し方の案: smoke の `s390 = await split()` の前に resizeSplit と同じ「両側の aspect が合うまで待つ」を入れる（960 側は待っているので通る）。
 
 ## オーナーへの質問
 ### [Q-2] @オーナー 手触りの感想のお願い（PO, 2026-12-13 / S060 で書き直し）

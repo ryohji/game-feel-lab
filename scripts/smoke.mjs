@@ -7864,6 +7864,12 @@ try {
     });
     const uiOk = (u) => u.folded && u.refolded && u.head <= 2 && u.layer === 1 && u.gap >= 0 && u.inView && u.a === u.b;
     await m.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' })));
+    // B（iframe）の resize は次の描画の機会に届くので、両側の縦横比が合うまで待つ（最大 2 秒。合わなければ下の asp で落ちる）
+    await m.evaluate(async () => {
+      const f = document.querySelector('iframe');
+      const same = (cam, e) => { const r = e.getBoundingClientRect(); return Math.abs(cam.aspect - r.width / r.height) < 1e-6; };
+      for (let i = 0; i < 100 && !(same(window.__camera, document.getElementById('app')) && same(f.contentWindow.__camera, f)); i++) await new Promise((res) => setTimeout(res, 20));
+    });
     const s390 = await split();
     const u390 = await splitUi();
     await m.screenshot({ path: resolve(root, 'screenshots/smoke-compare-split-390.png') });
