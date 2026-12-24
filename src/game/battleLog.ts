@@ -50,6 +50,8 @@ export interface BattleRun {
   fighters: { id: string; team: number; size: EnemySize }[];
   rows: BattleRow[];
   hits: BattleHit[];
+  /** 狙う相手が別の敵に変わった回数（全員の合計。PBI-69f） */
+  switches: number;
 }
 
 const median = (v: number[]): number | null => {

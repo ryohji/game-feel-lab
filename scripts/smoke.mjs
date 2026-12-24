@@ -5359,7 +5359,7 @@ try {
     await p.click('button[data-option="jumpGroup"]');
     const lay = await measure('layersJump');
     lay.slamCol = laySlam.col; lay.over = [...new Set([...lay.over, ...laySlam.over])]; lay.out ||= laySlam.out;
-    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak,enemyBody,enemyWeapon,enemyChain,enemyBattle' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
+    if (lay.ids !== 'jump,jumpVariable,jumpBuffer,jumpStep,coyote,jumpHang,jumpFall,jumpCorner,moveAccel' || lay.slam !== 'jumpSlam,jumpSlamStop,jumpSlamSink,jumpSlamRing,jumpSlamTelegraph,padRumble' || lay.prop !== 'propSway,propHang,propRoll,propBreak,enemyBody,enemyWeapon,enemyChain,enemyBattle,enemyTarget' || lay.defense !== 7 || lay.over.length || lay.out) errors.push(`PBI-19a1/70 960x540「ジャンプ」「叩きつけ」の列の中身・位置が違う ${JSON.stringify(lay)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-layers-jump-slam-960.png') });
     await p.click('button[data-option="jumpGroup"]');
     // keys = [tick, 押す(1)/離す(0), code, shift]、js = [tick, 式]。どちらもその tick の step より前。離すのを押すより先に出す
@@ -8449,6 +8449,45 @@ try {
     if (!r.same || r.runs !== 18 || r.combos !== 6 || r.lines.length !== 29 || r.bad.length || !r.stepped || !r.refused.includes('enemyWeapon') || large.length !== 9 || large.some((l) => l.split(' | ')[7] !== 'なし')) errors.push(`PBI-69e 集計 ${JSON.stringify({ ...r, lines: r.lines.length, large })}`);
     await p.close();
     console.log(`smoke: PBI-69e 戦闘の一括実行 ${r.combos} 組 ${r.runs} 戦 ${r.hits} 回 / 2 回目一致 / ヒット列の数え直し一致 OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
+  // PBI-69f: 敵の狙い選び（層 enemyTarget）。基準の seed で命中率が OFF より上がる組が 3 組以上。狙いを変えてから holdTime の間は変えず、予兆の間の向き直りは turnSpeed 以下（OFF は超える）。ON にして戻すと OFF の戦闘が元と同じ
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-69f): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-69f): ${e.message}`));
+    await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=1&enemyBody=1&enemyWeapon=1&enemyChain=1&enemyBattle=1`);
+    const r = await p.evaluate(async () => {
+      const B = window.__battle; const A = window.__ai; const ids = window.__enemies.map((e) => e.id);
+      const set = (on) => window.__layers.set('enemyTarget', on);
+      const rates = (rep) => { const by = {}; rep.runs.forEach((x) => { const s = by[x.matchup.join()] ??= [0, 0]; x.rows.forEach((w) => { s[0] += w.landed; s[1] += w.swings; }); }); return Object.values(by).map(([n, of]) => n / of); };
+      const off = B.report(); set(true); const on = B.report(); set(false); const again = B.report();
+      const [a, b] = [rates(off), rates(on)];
+      // 1 tick ずつ: 予兆が続いた tick の向きの変化の最大 (rad) と、狙いを変えた間隔の最小 (tick)
+      const watch = async (target) => {
+        B.configure({ seed: 1, sizes: ['small', 'medium'], target });
+        const last = {}; let turn = 0; let gap = Infinity; let switches = 0;
+        for (let n = 0; n < 900; n++) {
+          await new Promise((f) => window.__smokeRaf(f));
+          for (const id of ids) {
+            const now = { state: A.stateOf(id), facing: A.facingOf(id), foe: B.foeOf(id), at: last[id]?.at ?? 0 };
+            const was = last[id];
+            if (was?.state === 'telegraph' && now.state === 'telegraph') turn = Math.max(turn, Math.abs(Math.atan2(Math.sin(now.facing - was.facing), Math.cos(now.facing - was.facing))));
+            if (was?.foe && was.foe !== now.foe) { switches++; if (now.at) gap = Math.min(gap, B.tick - now.at); now.at = B.tick; }
+            last[id] = now;
+          }
+        }
+        return { turn, gap, switches };
+      };
+      const free = await watch(); set(true);
+      const held = await watch({ holdTime: 0.5, turnSpeed: 0.5 });
+      return { a, b, up: b.filter((x, i) => x > a[i]).length, back: JSON.stringify(off) === JSON.stringify(again), free, held };
+    });
+    const cap = 0.5 / 60 + 1e-9;
+    if (r.up < 3 || !r.back || !(r.free.turn > cap) || Math.abs(r.held.turn - cap) > 1e-6 || r.held.switches < 2 || r.held.gap < 30) errors.push(`PBI-69f 狙い選び ${JSON.stringify(r)}`);
+    await p.close();
+    const pc = (v) => v.map((x) => (x * 100).toFixed(1)).join('/');
+    console.log(`smoke: PBI-69f 狙い選び 命中率 OFF ${pc(r.a)} → ON ${pc(r.b)}%（上がった組 ${r.up}/6）/ 狙いの保持 最短 ${r.held.gap} tick / 予兆の旋回 最大 ${r.held.turn.toFixed(4)} rad/tick（OFF ${r.free.turn.toFixed(4)}）/ OFF に戻すと一致 OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   await runTasks();
 } finally {

@@ -1263,8 +1263,28 @@ export const ENEMY_BATTLE = {
     matchups: [['small', 'small'], ['medium', 'medium'], ['large', 'large'], ['small', 'medium'], ['small', 'large'], ['medium', 'large']] as readonly (readonly [EnemySize, EnemySize])[],
     seeds: [1, 2, 3] as readonly number[],
     ticks: 3600,
+    /** 狙いの切り替え回数を比べる保持時間 (s)（PBI-69f。scripts/target-compare.mjs） */
+    holdTimes: [0, 0.25, 0.5, 0.75, 1] as readonly number[],
     stallSteps: 120,
   },
+};
+
+/**
+ * 敵の狙い選び（PBI-69f。層 enemyTarget）。点数 = 距離・向き・相手の硬直の重み付きの和で、一番高い相手を狙う（敵同士の戦闘の中だけ）。
+ * 予兆の間の向き直りの上限（turnSpeed）はプレイヤーを狙う時にも効く。仮値（調整は PBI-69h）
+ */
+export const ENEMY_TARGET = {
+  /** 近さの重みと、点数が 0 になる距離 (m) */
+  distanceWeight: 1,
+  range: 6,
+  /** 今の向きに近い相手の重み（真後ろで 0） */
+  facingWeight: 0.3,
+  /** 相手がひるみ・硬直で攻撃していない時に足す点 */
+  stunWeight: 0.2,
+  /** 狙いを変えてから、次に変えられるまでの時間 (s)。0 = 毎 tick 選び直す */
+  holdTime: 0.5,
+  /** 予兆の間に向き直れる速さの上限 (rad/s) */
+  turnSpeed: 6,
 };
 
 /** フィール層の定義。既定はすべて OFF（層0 = ベースライン） */
@@ -1404,6 +1424,8 @@ export const LAYERS = [
   { id: 'enemyChain', label: '敵 連撃', defaultOn: false },
   /** 敵同士の戦闘（PBI-69d。ENEMY_BATTLE）: 敵が 2 陣営（足元の輪の色）に分かれ、近い相手を狙って戦う。当たるとノックバックとひるみ（HP・死亡なし）。ON で全員を初期位置へ戻して始める。敵 AI が ON の時だけ。OFF = 全員がプレイヤーを狙う */
   { id: 'enemyBattle', label: '敵 同士で戦う', defaultOn: false },
+  /** 敵の狙い選び（PBI-69f。ENEMY_TARGET）: 敵同士の戦闘で、近さ・向き・相手の硬直の点数で狙いを選び、保持時間が過ぎるまで変えない。予兆の間は旋回速度の上限内で向き直る。OFF = 一番近い相手を狙い、向きは即座に合わせる */
+  { id: 'enemyTarget', label: '敵 狙いを選ぶ', defaultOn: false },
 ] as const;
 
 /**
@@ -1919,7 +1941,7 @@ export const LAYER_PANEL = {
       option: 'propGroup', panel: 'layersProp',
       /** PBI-08a2: 吊り下げ物の揺れを草の次へ（2 件）。PBI-08b1: 樽をその次へ（3 件）。PBI-08b2: 木箱が壊れるをその次へ（4 件）。PBI-70: 仮置きのパッドの振動・角の補正は叩きつけ・ジャンプの列へ戻した */
       /** PBI-69a: 敵の層もここへ（仮。960x540 で右端の列に空きがなく、列を増やすと左端が武器ボタンに掛かる）。開閉ボタンは 2 行にして幅を保つ */
-      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'enemyBody', 'enemyWeapon', 'enemyChain', 'enemyBattle'] as readonly string[],
+      layers: ['propSway', 'propHang', 'propRoll', 'propBreak', 'enemyBody', 'enemyWeapon', 'enemyChain', 'enemyBattle', 'enemyTarget'] as readonly string[],
       labels: { open: '敵・\nプロップ ▲', closed: '敵・\nプロップ ▼' }, defaultOpen: false,
     },
     /** PBI-19a1: 防御の列が 12 件で一杯になったので、ジャンプの層を一番左の列へ */

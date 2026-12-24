@@ -2,26 +2,30 @@
 // 接近・予兆・振り・硬直・連撃は EnemyAI のまま。当たりは記録（hits）して、その tick の全員の行動が済んでから押し・ひるみを渡す（並び順で先の敵だけが相打ちに勝たないように）。
 // 陣営分けと迷い（行動の前の待ち）は seed から始まる乱数だけで決まる。始める時に全員を初期位置・初期状態へ戻すので、同じ seed・構成なら毎 tick 同じ。
 import * as THREE from 'three';
-import { ENEMY_BATTLE as B, type EnemySize } from '../tuning';
+import { ENEMY_BATTLE as B, ENEMY_TARGET, LOOP, type EnemySize } from '../tuning';
 import { layers } from '../engine/layers';
 import { seededRandom } from '../engine/rng';
 import { bodyOf, bodyReach, bodySizeOf, type Enemy } from './enemies';
-import type { AiStateName } from './enemyAI';
+import { angleDiff, type AiStateName } from './enemyAI';
+import { pickTarget, type TargetTuning } from './enemyTarget';
 import type { AttackTarget } from './enemyWeapon';
 import { BattleLog, battleTable, type BattleRun, type Matchup, type SwingLogView } from './battleLog';
 
 const LAYER = 'enemyBattle';
+const TARGET_LAYER = 'enemyTarget';
 
 /** 1 体分の構成。size は層 enemyBody ON の時に効く */
 export interface BattleMember { size: EnemySize; team: number }
-/** 戦闘の条件。lineup は敵の並び順（足りない敵は参加せず立ったまま）。省略 = seed で半分ずつに分け、体格は今のまま（sizes があれば陣営 0・1 の体格をそれで揃える） */
-export interface BattleSetup { seed: number; lineup?: readonly BattleMember[]; sizes?: Matchup }
+/** 戦闘の条件。lineup は敵の並び順（足りない敵は参加せず立ったまま）。省略 = seed で半分ずつに分け、体格は今のまま（sizes があれば陣営 0・1 の体格をそれで揃える）。target = 狙い選びの値の差し替え（計測用。省略 = ENEMY_TARGET） */
+export interface BattleSetup { seed: number; lineup?: readonly BattleMember[]; sizes?: Matchup; target?: Partial<TargetTuning> }
 /** 当たり 1 回。tick = 戦闘開始からの sim step（1 から）、step = 連撃の段（0 から）、armored = 振りの途中の踏ん張りで押し・ひるみなし */
 export interface BattleHit { tick: number; attacker: string; target: string; step: number; armored: boolean }
 
 export interface BattleDeps {
   aiOn: () => boolean;
   stateOf: (id: string) => AiStateName | undefined;
+  /** 今の向き (rad)。層 enemyTarget の点数に使う */
+  facingOf: (id: string) => number;
   /** 全員の行動・押し・ひるみを捨てて初期位置へ戻す */
   restart: () => void;
   /** 全員の行動を中断する（位置はそのまま。層を切った時） */
@@ -34,12 +38,14 @@ export interface BattleDeps {
   step: () => void;
 }
 
-interface Fighter { enemy: Enemy; team: number | null; foe: Fighter | null; asTarget: AttackTarget; ownSize: EnemySize; ring: THREE.Mesh | null }
+interface Fighter { enemy: Enemy; team: number | null; foe: Fighter | null; foeSince: number; asTarget: AttackTarget; ownSize: EnemySize; ring: THREE.Mesh | null }
 
 export class EnemyBattle {
   /** 戦闘開始からの当たりの列 */
   readonly hits: BattleHit[] = [];
   tick = 0;
+  /** 戦闘開始から、狙う相手が別の敵に変わった回数（全員の合計。最初の 1 体目は数えない） */
+  switches = 0;
   private running = false;
   private setup: BattleSetup = { seed: B.seed };
   private rand = seededRandom(B.seed);
@@ -47,13 +53,16 @@ export class EnemyBattle {
   private pending: { hit: BattleHit; from: Fighter; to: Fighter }[] = [];
 
   constructor(enemies: Enemy[], private deps: BattleDeps) {
-    this.fighters = new Map(enemies.map((enemy) => [enemy.id, { enemy, team: null, foe: null, ownSize: enemy.size, ring: null,
+    this.fighters = new Map(enemies.map((enemy) => [enemy.id, { enemy, team: null, foe: null, foeSince: 0, ownSize: enemy.size, ring: null,
       asTarget: { position: enemy.root.position, get body() { return bodyReach(enemy); }, enemy } }]));
   }
 
   get active(): boolean { return this.running; }
 
   teamOf(id: string): number | null { return this.fighters.get(id)?.team ?? null; }
+
+  /** 今狙っている敵の id（デバッグ・スモーク用） */
+  foeOf(id: string): string | null { return this.fighters.get(id)?.foe?.enemy.id ?? null; }
 
   /** 条件を変えて、次の tick に最初から始める */
   configure(setup: BattleSetup): void {
@@ -65,11 +74,11 @@ export class EnemyBattle {
    * 1 回の戦闘（matchup の 3 対 3）を描画なしでその場で ticks 回し、集計を返す（PBI-69e）。終わったら元の条件に戻し、次の tick に最初から始める。
    * 層は変えない: 測りたい構成（敵 AI・enemyBody・enemyWeapon・enemyBattle は必須、enemyChain など）を先に ON にしておく
    */
-  run(seed: number, ticks: number, matchup: Matchup): BattleRun {
+  run(seed: number, ticks: number, matchup: Matchup, target?: Partial<TargetTuning>): BattleRun {
     const missing = (['enemyBody', 'enemyWeapon', LAYER] as const).filter((id) => !layers.isOn(id));
     if (missing.length || !this.deps.aiOn()) throw new Error(`battle.run: ON にする: ${[...missing, ...(this.deps.aiOn() ? [] : ['enemyAI'])].join(', ')}`);
     const before = this.setup;
-    this.configure({ seed, sizes: matchup });
+    this.configure({ seed, sizes: matchup, target });
     try {
       const log = new BattleLog([...this.fighters.keys()], this.deps);
       for (let done = 0, stalled = 0; done < ticks;) {
@@ -78,15 +87,18 @@ export class EnemyBattle {
         else if (++stalled > B.report.stallSteps) throw new Error('battle.run: シミュレーションが止まっている');
       }
       const fighters = [...this.fighters.values()].map((f) => ({ id: f.enemy.id, team: f.team!, size: bodySizeOf(f.enemy) }));
-      return { seed, ticks, matchup, fighters, rows: log.rows(fighters, this.hits), hits: this.hits.map((h) => ({ ...h })) };
+      return { seed, ticks, matchup, fighters, rows: log.rows(fighters, this.hits), hits: this.hits.map((h) => ({ ...h })), switches: this.switches };
     } finally {
       this.configure(before);
     }
   }
 
+  /** report の既定の条件（計測スクリプトが読む） */
+  readonly reportDefaults = B.report;
+
   /** 体格の組 × seed を全部回す。table = Markdown の表 */
-  report(seeds: readonly number[] = B.report.seeds, ticks: number = B.report.ticks): { runs: BattleRun[]; table: string } {
-    const runs = B.report.matchups.flatMap((m) => seeds.map((seed) => this.run(seed, ticks, m)));
+  report(seeds: readonly number[] = B.report.seeds, ticks: number = B.report.ticks, target?: Partial<TargetTuning>): { runs: BattleRun[]; table: string } {
+    const runs = B.report.matchups.flatMap((m) => seeds.map((seed) => this.run(seed, ticks, m, target)));
     return { runs, table: battleTable(runs) };
   }
 
@@ -111,11 +123,16 @@ export class EnemyBattle {
     this.pending.length = 0;
   }
 
-  /** その敵の的。予兆・攻撃の間は変えず、それ以外は一番近い相手陣営の敵。相手がいなければ null */
+  /** その敵の的。予兆・攻撃の間は変えず、それ以外は一番近い相手陣営の敵。層 enemyTarget ON は近さの代わりに点数と保持時間で選ぶ。相手がいなければ null */
   targetOf(enemy: Enemy, state: AiStateName): AttackTarget | null {
     const f = this.fighters.get(enemy.id)!;
-    if (!f.foe || (state !== 'telegraph' && state !== 'attack')) f.foe = this.nearestFoe(f);
+    if (!f.foe || (state !== 'telegraph' && state !== 'attack')) this.aim(f, layers.isOn(TARGET_LAYER) ? this.bestFoe(f) : this.nearestFoe(f));
     return f.foe?.asTarget ?? null;
+  }
+
+  /** 予兆の間の旋回速度の上限 (rad/s)（層 enemyTarget。OFF = 上限なし） */
+  turnSpeed(): number {
+    return layers.isOn(TARGET_LAYER) ? this.targeting.turnSpeed : Infinity;
   }
 
   /** 行動に入る前の迷い (s)。戦闘中でなければ 0 */
@@ -127,6 +144,29 @@ export class EnemyBattle {
     const hit = { tick: this.tick, attacker: attacker.id, target: target.id, step, armored: false };
     this.hits.push(hit);
     this.pending.push({ hit, from: this.fighters.get(attacker.id)!, to: this.fighters.get(target.id)! });
+  }
+
+  private get targeting(): TargetTuning {
+    return this.setup.target ? { ...ENEMY_TARGET, ...this.setup.target } : ENEMY_TARGET;
+  }
+
+  private aim(f: Fighter, foe: Fighter | null): void {
+    if (foe === f.foe) return;
+    if (f.foe && foe) this.switches++;
+    f.foe = foe;
+    f.foeSince = this.tick;
+  }
+
+  private bestFoe(f: Fighter): Fighter | null {
+    if (f.team === null) return null;
+    const p = f.enemy.root.position;
+    const facing = this.deps.facingOf(f.enemy.id);
+    const foes = [...this.fighters.values()].filter((o) => o.team !== null && o.team !== f.team);
+    return pickTarget(f.foe, (this.tick - f.foeSince) * LOOP.fixedDt, foes, (o) => {
+      const dx = o.enemy.root.position.x - p.x;
+      const dz = o.enemy.root.position.z - p.z;
+      return { distance: Math.hypot(dx, dz), turn: Math.abs(angleDiff(Math.atan2(-dz, dx), facing)), stunned: this.deps.stateOf(o.enemy.id) === 'idle' };
+    }, this.targeting);
   }
 
   private nearestFoe(f: Fighter): Fighter | null {
@@ -146,6 +186,7 @@ export class EnemyBattle {
     const { seed, lineup, sizes } = this.setup;
     this.rand = seededRandom(seed);
     this.tick = 0;
+    this.switches = 0;
     this.hits.length = 0;
     const teams = lineup ? null : this.drawTeams(this.fighters.size);
     let i = 0;

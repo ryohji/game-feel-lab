@@ -196,12 +196,14 @@ const battle: EnemyBattle = new EnemyBattle(enemies, {
   restart: () => { reaction.clear(); ai.restart(); },
   interruptAll: () => ai.interruptAll(),
   strike: (id, dx, dz) => reaction.push(id, dx, dz, ENEMY_BATTLE.push.speed, ENEMY_BATTLE.push.maxDistance, true),
+  facingOf: (id) => ai.facingOf(id),
   swingLog: (id) => ai.swingLog(id),
   step: () => update(LOOP.fixedDt),
 });
 Object.assign(window, { __battle: battle });
 const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.targetOf(e, state) : playerTarget), {
   hesitate: () => battle.hesitate(),
+  turnSpeed: () => battle.turnSpeed(),
   isBusy: (id): boolean => reaction.isKnockedBack(id) || reaction.isStaggered(id) || guardBounce.isStunned(id) || parry.isStunned(id) || combat.isPinned(id),
   onAttackHit: (enemy, target, step) => {
     if (target.enemy) { battle.record(enemy, target.enemy, step); return; }

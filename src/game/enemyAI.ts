@@ -14,6 +14,9 @@ import { EnemyLink, EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarge
 const WEAPON_LAYER = 'enemyWeapon';
 const CHAIN_LAYER = 'enemyChain';
 
+/** a − b を −π〜π に直した差 */
+export const angleDiff = (a: number, b: number): number => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
 export type AiStateName = 'idle' | 'approach' | 'telegraph' | 'attack';
 
 /**
@@ -79,6 +82,8 @@ export interface EnemyAiHooks {
   onAttackHit?: (enemy: Enemy, target: AttackTarget, step: number) => void;
   /** idle に入る時の待ちに足す時間 (s)（層 enemyBattle の迷い。省略 = 0） */
   hesitate?: () => number;
+  /** 予兆の間に向き直れる速さの上限 (rad/s)（層 enemyTarget。省略・Infinity = 即座に向く） */
+  turnSpeed?: () => number;
   /** 当たる直前に呼ばれ、false なら今回の tick は当てない（無敵・回避用。持続中は毎 tick 再判定。層 enemyWeapon は 1 振り 1 回だけ聞く。省略 = 常に当たる） */
   canHit?: (enemy: Enemy, target: AttackTarget) => boolean;
 }
@@ -130,6 +135,11 @@ export class EnemyAI {
 
   stateOf(id: string): AiStateName | undefined {
     return this.states.get(id)?.state;
+  }
+
+  /** 今の向き (rad)（層 enemyWeapon ON の時だけ更新される） */
+  facingOf(id: string): number {
+    return this.states.get(id)?.facing ?? 0;
   }
 
   /** その敵が攻撃を出した回数 */
@@ -204,7 +214,7 @@ export class EnemyAI {
     const dx = target.position.x - p.x;
     const dz = target.position.z - p.z;
     const dist = Math.hypot(dx, dz);
-    if (armed && s.state !== 'attack') s.facing = Math.atan2(-dz, dx);
+    if (armed && s.state !== 'attack') s.facing = this.turned(s, Math.atan2(-dz, dx), dt);
     s.log.ticks++;
     switch (s.state) {
       case 'idle':
@@ -240,6 +250,13 @@ export class EnemyAI {
         if (s.t >= ENEMY_AI.attackDuration) this.enter(s, 'idle', ENEMY_AI.recoverTime);
         break;
     }
+  }
+
+  /** 今の tick の向き。予兆の間だけ、旋回速度の上限内で的の向きへ近づける */
+  private turned(s: AiState, toward: number, dt: number): number {
+    const max = s.state === 'telegraph' ? (this.hooks.turnSpeed?.() ?? Infinity) * dt : Infinity;
+    const diff = angleDiff(toward, s.facing);
+    return Math.abs(diff) <= max ? toward : s.facing + Math.sign(diff) * max;
   }
 
   /** 振り（溜め + 振り）の開始: 向きを固定して段の開始 tick を記録する */
@@ -355,6 +372,7 @@ export class EnemyAI {
       s.t = 0;
       s.wait = 0;
       s.landed = false;
+      s.facing = 0; // 前の戦闘の向きを、狙い選び（層 enemyTarget）の最初の点数に残さない
       s.swing = null;
       s.link = null;
       s.view.hide();
