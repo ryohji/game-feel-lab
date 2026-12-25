@@ -8,7 +8,7 @@
 //   全体を上へ持ち上げる（trailLift。俯瞰のカメラ側なので頭より手前に描かれる）。0/0/0 で S021 の位置。
 // slamSideCam（既定 OFF）: 振り下ろし中だけカメラを右方向へ sideCamOffset 寄せ、向きを肩へ向け直す（プレイヤーは画面の同じ位置）。
 //   removeCamera / applyCamera で前フレームの分を外してから掛け直す（衝撃波の沈み込みと同じ作法）。
-// 値はすべて tuning.ts の HAMMER_SLAM_FX（毎回参照するのでスライダー/URL が即効く）。部品 OFF・層 OFF で即消す。
+// 値はすべて tuning.ts の HAMMER_SLAM_FX。部品 OFF・層 OFF で即消す。
 // PBI-53c: 大剣の短押し=縦斬り（層 holdMoves の slam）にも同じ軌跡・影・予兆円を付ける。大剣を持っている間の層は GREATSWORD_SLAM_FX.layer（holdMoves）、
 //   寸法（軌跡の幅・横の帯・外への伸び・ずらし・持ち上げ・影の半径）は GREATSWORD_SLAM_FX で上書き、強さ・寿命・色・不透明度はハンマーと共用。横寄りカメラはハンマーだけ。
 import * as THREE from 'three';

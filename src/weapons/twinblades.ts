@@ -1,9 +1,9 @@
 // 小剣二刀（PBI-16a/16b）: 短い刃 2 本で回転斬り。1 入力で hitCount 拍の多段（左右の刃が交互に前を通る）。
 // 16b: 層 'twinCombo' ON で連打が 3 段の剣舞につながる（入力猶予・先行入力。間が空くと 1 段目へ）。OFF = 16a と同じ 1 段。
-// 16c: 剣舞の拍数（3/3/6）・締めの倍率・刃の長さ/幅/色相・軌跡の幅をスライダー+URL に。二刀に切り替えると twinCombo が ON（layerOn）。
+// 16c: 剣舞の拍数（3/3/6）・締めの倍率・刃の長さ/幅/色相・軌跡の幅は tuning.ts。二刀に切り替えると twinCombo が ON（layerOn）。
 // PBI-37b: 層 holdMoves ON なら短押し=剣舞（連打で twinCombo の段を進める）・長押し=突進斬り（HOLD_MOVES_WEAPONS.twin）。
 // PBI-40a: 段・猶予・先行入力は combo.ts の comboChain（剣・大剣の comboChain と共通）。
-// 値はすべて tuning.ts の TWIN / TWIN_MOVES / TWIN_COMBO を参照する（毎回読むのでスライダー/URL の値が次の振りから効く）。
+// 値はすべて tuning.ts の TWIN / TWIN_MOVES / TWIN_COMBO を参照する。
 import { HOLD_MOVES, HOLD_MOVES_WEAPONS as HM, TWIN, TWIN_COMBO as C, TWIN_MOVES as M, LUNGE } from '../tuning';
 import { comboChain } from './combo';
 import type { AttackStep, WeaponModel, WeaponMotion } from './types';
@@ -11,7 +11,7 @@ import type { WeaponDef } from './types';
 
 const DEG = Math.PI / 180;
 
-/** 拍の数（スライダーの端数を整数に丸め、最低 1） */
+/** 拍の数（整数に丸め、最低 1） */
 const beats = (n: number): number => Math.max(1, Math.round(n));
 
 /** HSL（h: 度、s/l: 0..1）→ 0xRRGGBB */

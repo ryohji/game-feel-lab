@@ -4,7 +4,7 @@
 // chargeDust: 突撃中、dustSpacing m 進むごとに足元の少し後ろへ土煙（地面の円が広がりながら上がって薄れる。左右交互）、
 //   始点〜今の位置の地面に軌跡の帯。突撃が終わると帯は streakLife 秒で消える。
 // streakFade（PBI-47b）: 帯を後ろ（始点）ほど薄くする（頂点アルファのグラデーション）。OFF = S027 の一様な帯。
-// 値はすべて tuning.ts の SPEAR_CHARGE_FX（毎回参照するのでスライダー/URL が即効く）。部品 OFF・層 OFF で即消す（S026 と同じ見た目）。
+// 値はすべて tuning.ts の SPEAR_CHARGE_FX。部品 OFF・層 OFF で即消す（S026 と同じ見た目）。
 import * as THREE from 'three';
 import { SPEAR, SPEAR_CHARGE_FX as F, SPEAR_CHARGE_FX_PARTS, type SpearChargeFxPart } from '../tuning';
 import { layers } from '../engine/layers';

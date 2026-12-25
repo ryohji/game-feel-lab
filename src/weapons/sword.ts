@@ -1,4 +1,4 @@
-// 剣: 既存の一回転斬り。値はすべて tuning.ts の SWORD / SWING を参照する（スライダー等で書き換えても追従する）。
+// 剣: 既存の一回転斬り。値はすべて tuning.ts の SWORD / SWING を参照する。
 // PBI-40a: 層 comboChain ON で連打が 横薙ぎ → 返し → 回転斬り の 3 段（COMBO_CHAIN.sword）。OFF = 1 入力 1 回転（S013）。
 // PBI-37b: 層 holdMoves ON なら短押し=横薙ぎ・長押し=溜め回転斬り（HOLD_MOVES_WEAPONS.sword）。
 import { COMBO_CHAIN, HOLD_MOVES, HOLD_MOVES_WEAPONS as HM, SWING, SWORD, LUNGE } from '../tuning';

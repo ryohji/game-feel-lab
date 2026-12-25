@@ -25,7 +25,7 @@ export interface AttackTarget {
 /** 敵が今持つ武器 */
 export const enemyWeaponOf = (e: Enemy): WeaponDef => WEAPONS[W.bySize[bodySizeOf(e)]];
 
-/** 1 回の振り。武器定義の値は作った時に読む（振りの途中でスライダーが動いても変わらない） */
+/** 1 回の振り。武器定義の値は作った時に読む */
 export class EnemySwing {
   readonly step: AttackStep;
   readonly model: WeaponModel;

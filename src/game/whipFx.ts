@@ -2,7 +2,7 @@
 // 振りの途中、根元（WHIP.handleOffset）から先端（判定の半径）までを WHIP_FX.segments 本の節でつなぎ、
 // 各節の角度は combat.whipPose（判定と同じ遅れの式）から取る。先端ほど遅れて追うので曲線に見え、whipLag = 0 ならまっすぐ。
 // 層 OFF・鞭以外・振っていない間は何も出さず、武器メッシュ（S028 の仮の見た目）をそのまま見せる。
-// 曲がりの深さは見た目だけの係数 WHIP_VISUAL.curveVisualMul（PBI-17b3）。値はすべて tuning.ts の WHIP / WHIP_FX / WHIP_VISUAL（毎回読むのでスライダーが即効く）。
+// 曲がりの深さは見た目だけの係数 WHIP_VISUAL.curveVisualMul（PBI-17b3）。値はすべて tuning.ts の WHIP / WHIP_FX / WHIP_VISUAL。
 import * as THREE from 'three';
 import { WHIP, WHIP_FX as F, WHIP_VISUAL } from '../tuning';
 import { layers } from '../engine/layers';

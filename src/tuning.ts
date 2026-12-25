@@ -255,9 +255,9 @@ export const GREATSWING = {
   damage: 2,
   /**
    * 振り始めの重さ（PBI-38a。層 greatswordWeight が ON の時だけ）。
-   * windup = 入力から振り始めまでの予備動作（秒。判定なし。ハンマーの windup と同じ仕組み）。スライダー greatswordWindup
-   * windupBackDeg = 予備動作の間に後ろへ引く角度（度。見た目だけ）。スライダー greatswordWindupBack
-   * easeIn = 振りの加速カーブの指数（掃いた割合 = 経過割合^easeIn。1 = 等速、大きいほど前半遅く後半速い）。スライダー greatswordEaseIn
+   * windup = 入力から振り始めまでの予備動作（秒。判定なし。ハンマーの windup と同じ仕組み）
+   * windupBackDeg = 予備動作の間に後ろへ引く角度（度。見た目だけ）
+   * easeIn = 振りの加速カーブの指数（掃いた割合 = 経過割合^easeIn。1 = 等速、大きいほど前半遅く後半速い）
    * windup 0・easeIn 1 で S013 と同じ（層 OFF と同じ）
    */
   windup: 0.22,
@@ -285,15 +285,15 @@ export const HAMMER = {
 };
 
 export const HAMMER_SWING = {
-  /** 溜め上限（秒）。押し続けてこの秒数で溜め切り（最大の強さ）。離すと振る。この間は判定なし。スライダー hammerWindup */
+  /** 溜め上限（秒）。押し続けてこの秒数で溜め切り（最大の強さ）。離すと振る。この間は判定なし */
   windup: 0.45,
-  /** 最小溜め（秒）。これより早く離しても、ここまで溜めてから振る（PBI-15c）。スライダー hammerChargeMin */
+  /** 最小溜め（秒）。これより早く離しても、ここまで溜めてから振る（PBI-15c） */
   chargeMin: 0.12,
-  /** 最小溜めで振った時の強さ（0..1。ダメージに掛ける。溜め切りで 1）。スライダー hammerMinPower */
+  /** 最小溜めで振った時の強さ（0..1。ダメージに掛ける。溜め切りで 1） */
   minPower: 0.34,
   /** 溜めの間に武器を振り始めの向きから後ろへ引く角度（度。見た目だけ） */
   windupBackDeg: 35,
-  /** 振りの所要時間（秒）。剣 0.35・大剣 0.6 より遅い。スライダー hammerDuration */
+  /** 振りの所要時間（秒）。剣 0.35・大剣 0.6 より遅い */
   duration: 0.8,
   /** 掃く角度（度。hammer.ts でラジアンにする）。向きを中心に左右へ半分ずつ */
   arcDeg: 150,
@@ -301,7 +301,7 @@ export const HAMMER_SWING = {
   damage: 3,
   /** 振り終わり後の硬直（秒） */
   recovery: 0.25,
-  /** 短押し技（層 holdMoves。PBI-37）: 溜めなしの速い一撃の振りの時間（秒）。強さは minPower。スライダー hammerTapDuration */
+  /** 短押し技（層 holdMoves。PBI-37）: 溜めなしの速い一撃の振りの時間（秒）。強さは minPower */
   tapDuration: 0.5,
   /** 切替時に適用する調整値（仮値）。大剣（hitStopFirst 6）より重い手応え */
   layerDefaults: { hitStopFirst: 10, hitStopMax: 12, knockbackSpeed: 14, shakeTrauma: 0.8 } satisfies WeaponFeel,
@@ -316,15 +316,15 @@ export const HAMMER_SWING = {
  * 時間・溜め・強さは HAMMER_SWING と共用。OFF = S013 の横扇（arcDeg）
  */
 export const HAMMER_SLAM = {
-  /** 振り上げの角度（度。水平前方 0 → 真上 90 → それ以上で頭の後ろ）。スライダー hammerSlamRaise */
+  /** 振り上げの角度（度。水平前方 0 → 真上 90 → それ以上で頭の後ろ） */
   raiseDeg: 110,
   /** 着弾の角度（度。負 = 水平より下。柄の高さ HAMMER.height から頭が床に届く角度） */
   landDeg: -20,
   /** 振り下ろしの加速カーブの指数（振り下ろした割合 = 経過割合^easeIn。1 = 等速） */
   easeIn: 2,
-  /** 着弾点までの前方距離（m。プレイヤー中心から）。スライダー hammerSlamForward */
+  /** 着弾点までの前方距離（m。プレイヤー中心から） */
   forward: 2.3,
-  /** 着弾点を中心にした判定の円の半径（m）。スライダー hammerSlamRadius */
+  /** 着弾点を中心にした判定の円の半径（m） */
   radius: 1.4,
 };
 
@@ -332,14 +332,14 @@ export const HAMMER_SLAM = {
  * ハンマー縦叩きつけの見せ方（PBI-53。層 hammerSlam の部品。実効 ON = 層 hammerSlam ON かつ部品 ON かつ今の段が slam）。
  * 部品 slamTrail: 振り下ろしの間、頭の通り道（柄先の内端〜外端）を縦の弧のリボンで残す（実時間で消える）。
  * 部品 slamShadow: 溜め〜振り下ろしの間、頭の真下の地面に影（頭が高いほど大きく薄い）と、着弾点に判定の円の予兆円（振り下ろしに合わせて中が満ちる）。
- * strength は両部品の不透明度の倍率（0 = 見えない）。スライダー hammerSlamFx*
+ * strength は両部品の不透明度の倍率（0 = 見えない）
  */
 export const HAMMER_SLAM_FX = {
-  /** 見た目の強さ（不透明度の倍率）。スライダー hammerSlamFxStrength */
+  /** 見た目の強さ（不透明度の倍率） */
   strength: 1,
-  /** 軌跡の寿命（秒）。スライダー hammerSlamTrailLife */
+  /** 軌跡の寿命（秒） */
   trailLife: 0.5,
-  /** 軌跡の幅（m。柄先から柄の根元側へ）。スライダー hammerSlamTrailWidth */
+  /** 軌跡の幅（m。柄先から柄の根元側へ） */
   trailWidth: 0.7,
   /** 軌跡の色・先頭の不透明度・フェードの指数・最大サンプル数 */
   trailColor: 0xffe2b0,
@@ -347,11 +347,11 @@ export const HAMMER_SLAM_FX = {
   trailFadePower: 1.5,
   /** 内端（柄の根元側）の不透明度の倍率（外端 = 1） */
   trailInnerAlphaScale: 0.35,
-  /** 横の帯（頭の幅方向。俯瞰で通り道が帯に見える）の幅 (m) と不透明度の倍率。スライダー hammerSlamTrailSide */
+  /** 横の帯（頭の幅方向。俯瞰で通り道が帯に見える）の幅 (m) と不透明度の倍率 */
   trailSideWidth: 0.6,
   trailSideAlphaScale: 0.8,
   /** PBI-53b 俯瞰で頭に隠れない工夫: 軌跡の外端を柄先よりさらに外へ伸ばす (m)・横の帯を頭の幅方向へずらす (m。負 = 俯瞰で画面の奥側、体と重ならない)・軌跡全体を上（俯瞰のカメラ側）へ持ち上げる (m)。
-   * 0/0/0 で S021 の位置。スライダー hammerSlamTrailExtend / hammerSlamTrailShift / hammerSlamTrailLift */
+   * 0/0/0 で S021 の位置 */
   trailOuterExtend: 0.5,
   trailSideShift: -0.7,
   trailLift: 0.35,
@@ -372,7 +372,7 @@ export const HAMMER_SLAM_FX = {
   ringAlphaEnd: 0.95,
   fillAlpha: 0.3,
   /** PBI-53b 部品 slamSideCam: 振り下ろし中だけカメラを画面の横（カメラの右方向、負で左）へ寄せる量 (m)・寄る時間 (s)・戻る時間 (s)。
-   * 寄せてもプレイヤーが画面の同じ位置に残るよう向きを足元へ向け直す。スライダー hammerSlamSideCam / hammerSlamSideCamIn / hammerSlamSideCamOut */
+   * 寄せてもプレイヤーが画面の同じ位置に残るよう向きを足元へ向け直す */
   sideCamOffset: 1.6,
   sideCamInTime: 0.12,
   sideCamOutTime: 0.3,
@@ -396,7 +396,7 @@ export const GREATSWORD_SLAM_FX: { weaponId: string; layer: LayerId; trailWidth:
   trailSideShift: -0.45,
   trailLift: 0.35,
   shadowRadius: 0.25,
-  /** 予兆円の縁の太さ (m。PBI-57 で大剣用に分離。既定はハンマーと同じ値 = S026 と同じ見た目)。スライダーは gsSlam*（PBI-57） */
+  /** 予兆円の縁の太さ (m。PBI-57 で大剣用に分離。既定はハンマーと同じ値 = S026 と同じ見た目) */
   ringWidth: 0.12,
 };
 
@@ -417,25 +417,25 @@ export type HammerSlamFxPart = keyof typeof HAMMER_SLAM_FX_PARTS;
  * 溜めの強さ power（minPower..1）で半径・押す強さ・カメラを lerp(powerScaleMin, 1, power) 倍にする。
  */
 export const SHOCKWAVE = {
-  /** 輪の最大半径 (m)。スライダー shockwaveRadius */
+  /** 輪の最大半径 (m) */
   radius: 4.5,
-  /** 輪の広がる速さ (m/s)。スライダー shockwaveSpeed */
+  /** 輪の広がる速さ (m/s) */
   speed: 7,
-  /** 押す初速 (m/s)。距離で strengthFalloff まで線形に弱まる。スライダー shockwaveStrength */
+  /** 押す初速 (m/s)。距離で strengthFalloff まで線形に弱まる */
   strength: 9,
   /** 輪の縁での押す強さの割合（中心 1 → 縁でこの値） */
   strengthFalloff: 0.4,
-  /** 衝撃波 1 回の押しの総移動上限 (m)。KNOCKBACK.maxDistance（1m）とは別（PBI-15e）。スライダー shockwaveMaxPush */
+  /** 衝撃波 1 回の押しの総移動上限 (m)。KNOCKBACK.maxDistance（1m）とは別（PBI-15e） */
   maxPushDistance: 2.5,
   /** 溜め最小（power = 0 相当）での倍率。power 1 で 1 倍 */
   powerScaleMin: 0.5,
-  /** 輪の見た目: 太さ (m)・色・不透明度（広がるにつれ 0 へ）・床からの高さ・分割数。太さ/不透明度はスライダー shockwaveRingWidth / shockwaveRingOpacity */
+  /** 輪の見た目: 太さ (m)・色・不透明度（広がるにつれ 0 へ）・床からの高さ・分割数 */
   ringWidth: 0.35,
   ringColor: 0xffd27a,
   ringOpacity: 0.85,
   ringHeight: 0.03,
   ringSegments: 48,
-  /** カメラの沈み込み: 着弾で下へ dip (m) ずれ、減衰振動で戻る。dip はスライダー shockwaveCameraDip */
+  /** カメラの沈み込み: 着弾で下へ dip (m) ずれ、減衰振動で戻る */
   cameraDip: 0.22,
   cameraFreq: 6,
   cameraDecay: 7,
@@ -472,7 +472,7 @@ export const SPEAR_MOVES = {
   },
   sweep: {
     duration: 0.26,
-    /** 払う角度（度。spear.ts でラジアンにする）。向きを中心に左右へ半分ずつ。スライダー spearSweepDeg */
+    /** 払う角度（度。spear.ts でラジアンにする）。向きを中心に左右へ半分ずつ */
     arcDeg: 120,
     radius: 3.2,
     recovery: 0.2,
@@ -501,7 +501,7 @@ export const WHIP = {
 
 /**
  * 鞭の払い（PBI-17a1。hitShape 'whip'）: 向きを中心にした広い扇を、根元から先端へしなって遅れて掃く（先端ほど遅れて当たる）。
- * 先端の遅れ = lag × duration 秒。スライダー whipArcDeg / whipRadius / whipLag / whipDuration（URL も同じ id）
+ * 先端の遅れ = lag × duration 秒
  */
 export const WHIP_SWING = {
   /** 振りの所要時間（秒。先端が掃き切るまで） */
@@ -545,7 +545,6 @@ export const MAGIC = {
  * 溜めの割合 r（0..1）→ 弾数 = round(minBolts + (maxBolts − minBolts) × r)、連射時間（1 発目から最後の発まで）= minBurst + (maxBurst − minBurst) × r、
  * 間隔 = 連射時間 / (弾数 − 1)。弾は撃った瞬間の向き（player.facing）へ speed m/s で range m まで飛び、最初に hitRadius 以内に入った敵 1 体に当たって消える。
  * 着弾ごとにヒット数・hit イベント（hitStreak・コンボ）に数える。層 OFF = 1 押し 1 発（offBolts 発・溜めなし）。
- * スライダー magicChargeTime / magicMinBolts / magicMaxBolts / magicMinBurst / magicMaxBurst / magicBoltSpeed / magicBoltRange（URL も同じ id）
  */
 export const MAGIC_RAPID = {
   /** 溜め切りまでの秒数 */
@@ -573,7 +572,6 @@ export const MAGIC_RAPID = {
   /**
    * 連射の狙い（PBI-18c。softAim の角度ずれ angleDiff を流用）: aimMode 0 = 毎発プレイヤーの向き（既定、S030 のまま）/
    * 1 = 毎発、向きから ±aimMaxDeg 以内かつ range 以内の最寄りの敵へ弾の向きを寄せる（体の向きは変えない。候補がなければ向きのまま）。
-   * スライダー magicAimMode / magicAimMax（URL も同じ id）
    */
   aimMode: 0,
   /** 寄せ角の上限（度。向きから左右それぞれ。これより外の敵には寄せない） */
@@ -594,7 +592,7 @@ export const MAGIC_RAPID = {
 /**
  * 爆発の範囲攻撃（PBI-28a1。game/blast.ts。層 blast）: 魔法・弓の弾が敵に着弾した点で炸裂し、radius m 以内の敵全員へ同時に当たる（直撃した敵も含めて 1 体 1 ヒット）。
  * ダメージ = 弾 1 発のダメージ × power × 減衰。減衰 = edgeRatio + (1 − edgeRatio) × (1 − 距離 / radius) ^ curve（中心 1 → 端 edgeRatio、半径外 0）。距離は敵の中心までの水平距離。
- * 層 OFF = 直撃の 1 体だけ。敵に当たらず射程で消えた弾は炸裂しない。スライダー blastRadius / blastPower / blastEdge / blastCurve（URL も同じ id）
+ * 層 OFF = 直撃の 1 体だけ。敵に当たらず射程で消えた弾は炸裂しない
  */
 export const BLAST = {
   /** 爆風の届く半径（m） */
@@ -606,7 +604,7 @@ export const BLAST = {
   /** 減衰の曲げ（1 = 直線、大きいほど中心から急に落ちる） */
   curve: 1,
   /**
-   * 爆風の伝わり方（PBI-28a2。層 blastWave。層 blast も ON の時だけ効く）。スライダー blastSpeed / blastPush。OFF = 全員同時・プレイヤーから離れる向き（28a1）。
+   * 爆風の伝わり方（PBI-28a2。層 blastWave。層 blast も ON の時だけ効く）。OFF = 全員同時・プレイヤーから離れる向き（28a1）。
    * speed = 0 で向きだけ、push = 0 で遅れだけの効果になる（分けて比べるため）
    */
   wave: {
@@ -617,7 +615,7 @@ export const BLAST = {
     /** 着弾点からこの距離（m）以内の敵は外向きが定まらないので、弾の来た向き（プレイヤー → 着弾点）へ押す */
     centerRadius: 0.3,
   },
-  /** 予兆（PBI-28b。層 blastTelegraph。blast も ON の時だけ）: 飛んでいる弾が着弾しそうな点の床に、爆風の半径の輪 + 着弾に向けて縮む輪。命中は遅らせない。スライダー blastMarkOpacity */
+  /** 予兆（PBI-28b。層 blastTelegraph。blast も ON の時だけ）: 飛んでいる弾が着弾しそうな点の床に、爆風の半径の輪 + 着弾に向けて縮む輪。命中は遅らせない */
   telegraph: {
     /** 敵の攻撃予兆（橙）・爆風の輪（橙〜黄）と見分けるため青系にする */
     color: 0x5eead4,
@@ -630,7 +628,7 @@ export const BLAST = {
     mergeDistance: 0.8,
     maxMarks: 4,
   },
-  /** 炸裂と爆風の輪（PBI-28b。層 blastVisual。blast も ON の時だけ）。時間はシミュレーションの秒（ヒットストップ中は止まる）。スライダー blastCoreRadius / blastRingWidth / blastRingSpeed */
+  /** 炸裂と爆風の輪（PBI-28b。層 blastVisual。blast も ON の時だけ）。時間はシミュレーションの秒（ヒットストップ中は止まる） */
   visual: {
     /** 炸裂の玉: 膨らみ切った半径（m）・出始めの大きさ（割合）・消えるまで（秒）・色・濃さ・高さ（m）・分割数 */
     coreRadius: 0.9,
@@ -675,7 +673,7 @@ export const BOW = {
  * 溜めの割合 r（0..1）→ 届く距離 = minRange + (maxRange − minRange) × r、矢の速さ・ダメージも同様に min〜max を r で補間（ダメージは四捨五入）。
  * 矢は放った瞬間の向き（player.facing）へまっすぐ飛び、通り道が hitRadius 以内を通った最初の敵 1 体に当たって消える。着弾はヒット数・hit イベントに数える。
  * 層 OFF = 押した瞬間に溜めなしの即射（r = offRatio）。
- * スライダー（PBI-26c。URL も同じ id）: bowDrawTime / bowOffRatio / bowMinRange / bowMaxRange / bowMinSpeed / bowMaxSpeed / bowDamageMul。既定は 26a の値のまま
+ * 値は 26a のまま
  */
 export const BOW_SHOT = {
   /** 溜め切りまでの秒数 */
@@ -727,7 +725,6 @@ export const LASER = {
  * レーザー（PBI-27a。新武器の判定・動き。層 laserSweep。game/laserSweep.ts）: 押し続けの間だけ照射し（最大 duration 秒）、
  * ビームの向きがプレイヤーの向きを turnSpeedDeg 度/秒で追うので、移動/向きの入力で横に薙ぐ。なぞった敵には触れた瞬間と、触れている間 hitInterval 秒おきに当たる。
  * 当たりはヒット数・hit イベント（hitStreak・コンボ）に数える。層 OFF = 1 押しで単発の直線弾（最初の敵 1 体に当たって消える）。
- * スライダー laserDuration / laserTurnSpeed / laserHitInterval / laserWidth（URL も同じ id）
  */
 export const LASER_SWEEP = {
   /** 押し続けで照射できる最大の秒数 */
@@ -768,7 +765,6 @@ export const LASER_SWEEP = {
  *   止めの上限に達した後も火花は出る。
  * - 層 laserPulse（太さの脈動）: 照射中のビームの見た目の太さを 1 ± amount 倍の間で 1 秒に frequency 回脈打たせる。判定の太さ（LASER_SWEEP.width）は変えない。
  * - 層 laserScorch（地面の焦げ跡）: ビームの先か根元が gap m 動くごとに真下の地面へ跡を 1 本残す。hotColor から coolTime 秒で color に冷め、最後の fadeTime 秒で薄れて life 秒で消える。
- * スライダー（URL も同じ id）: laserImpactStep / laserImpactMax / laserPulseAmount / laserPulseFreq / laserScorchLife / laserScorchOpacity
  */
 export const LASER_FX = {
   impact: {
@@ -805,7 +801,7 @@ export const LASER_FX = {
  *   r を stages 段に分けて色を変える（colors[段]。最後 = 溜め切り。照準は 1 本に重なって太くなる）。
  * - 層 bowRecoil（放った瞬間の反動）: 弓を手元へ押し戻し、画面を揺らす（CameraShake.kick）。どちらも r で min〜max を補間。
  * - 層 bowImpact（着弾の手応え）: 矢が飛んだ距離 nearDist〜farDist を 0..1 にし、ヒットストップ・ノックバック・揺れ・火花・輪を near〜far で補間。
- * スライダー（PBI-26c。URL も同じ id）: bowImpactStop / bowImpactPush / bowRecoilDist / bowRecoilKick（遠い着弾・溜め切り側の値）。既定は 26b の値のまま
+ * 補間の端は遠い着弾・溜め切り側の値。値は 26b のまま
  */
 export const BOW_FX = {
   stage: {
@@ -889,7 +885,7 @@ export const BOW_FX = {
  *   溜め切り（s = stages）は粒の色が fullColor・大きさ fullScale 倍。
  * - 層 magicRecoil（発射反動）: 1 発ごとに杖を手元へ distance m 押し戻し（returnTime 秒で戻る）、画面を細かく揺らす（CameraShake.kick。cameraShake 層とは別）。
  * - 層 magicImpact（着弾の手応え）: 着弾ごとに hitStopSteps step 止め（1 回の連射で maxStopPerBurst step まで）、着弾点に sparkCount 個の火花（sparkColor）。
- * スライダー（PBI-18d。URL も同じ id）: magicImpactStep / magicImpactMax / magicRecoilDist / magicRecoilKick / magicMoteStages。既定は S031 の値のまま
+ * 値は S031 のまま
  */
 export const MAGIC_FX = {
   motes: {
@@ -929,7 +925,6 @@ export const MAGIC_FX = {
  * 鞭の拘束・引き寄せ（PBI-17b1。層 holdMoves の鞭の長押し。短押し = WHIP_SWING の払い。しきい値は HOLD_MOVES.threshold と共用）。
  * 向きへまっすぐ打ち出す細い線（hitShape 'line'）で、範囲に入った敵のうち一番近い 1 体だけを絡め取り、
  * pullDuration 秒でプレイヤーの方へ pullDistance m 引き寄せる（stopDistance より近くへは引かない）。引き寄せ中はノックバックで押し返さない。
- * スライダー whipPullDistance / whipBindLength（URL も同じ id）
  */
 export const WHIP_BIND = {
   /** 打ち出しの時間（秒） */
@@ -952,7 +947,7 @@ export const WHIP_BIND = {
  * 鞭の拘束・固定（PBI-17b2。層 whipHold。鞭では既定 ON）: 拘束（WHIP_BIND）で絡め取った敵を、引き寄せの間と引き寄せが終わってから duration 秒、
  * その場に固定する（敵 AI・ノックバックで動かない。攻撃の予兆・攻撃も止まる）。別の敵を拘束する・武器を替える・層 OFF で解放。OFF = S029/17b3（引き寄せのみ）。
  * 伝え方（層 whipVisual の絡む線 WhipTether の上）: 拘束中は線を張ったまま輪が締め付けるように脈打ち、残り warnTime 秒で脈が速くなる。
- * 解放の瞬間に線が消え、輪が releaseScale 倍へ広がりながら releaseTime 秒で消える（ほどける）。スライダー whipHoldTime（URL も同じ id）
+ * 解放の瞬間に線が消え、輪が releaseScale 倍へ広がりながら releaseTime 秒で消える（ほどける）
  */
 export const WHIP_HOLD = {
   /** 拘束時間（秒。引き寄せが終わってから。0 = 引き寄せの間だけ） */
@@ -967,7 +962,7 @@ export const WHIP_HOLD = {
   releaseTime: 0.2,
   /**
    * 拘束の印（PBI-17b4。層 whipHold の部品。whipVisual OFF でも出る）: 拘束中の敵の足元に平らな輪を敷く。
-   * markAlpha = 不透明度（0 = 部品 OFF。スライダー whipHoldMark、URL も同じ id）。輪の内径・外径は敵の半径の倍率、markLift = 床からの高さ(m)。
+   * markAlpha = 不透明度（0 = 部品 OFF）。輪の内径・外径は敵の半径の倍率、markLift = 床からの高さ(m)。
    * 脈は線の輪と同じ（pulseHz / warnHz / pulseAmount）
    */
   markAlpha: 0.75,
@@ -996,13 +991,13 @@ export const WHIP_FX = {
   overlap: 0.02,
   /** 縮退を避ける節の最短長（m） */
   minSegment: 0.001,
-  /** 先端の光: 色・半径(m)・不透明度（0 = 光らない）。スライダー whipTipSize / whipTipGlow */
+  /** 先端の光: 色・半径(m)・不透明度（0 = 光らない） */
   tipColor: 0xfff0b8,
   tipRadius: 0.18,
   tipAlpha: 0.95,
   /** 先端の光の球の分割数（幅・高さ） */
   tipDetail: 12,
-  /** 先端の残像: 寿命（秒。短め）・先頭の不透明度・フェードの指数・最小の大きさ（寿命の終わり、先端の光に対する比）・最大数。スライダー whipTipTrailLife */
+  /** 先端の残像: 寿命（秒。短め）・先頭の不透明度・フェードの指数・最小の大きさ（寿命の終わり、先端の光に対する比）・最大数 */
   trailLife: 0.08,
   trailAlpha: 0.55,
   trailFadePower: 1.5,
@@ -1012,8 +1007,8 @@ export const WHIP_FX = {
 
 /**
  * 鞭の曲がりの見た目（PBI-17b3。層 whipVisual の中だけ）: 根元の角度からの遅れを見た目だけ curveVisualMul 倍する。
- * 1.0 = S029 の曲がり（判定と同じ遅れ）。判定・whipLag・先端の届く距離は変えない。スライダー whipCurveVisual（URL も同じ id）
- * PBI-17b4: 絡む線の太さ（m。断面の幅と厚みの両方。17b3 は 0.05 で 390px だと細すぎた）。スライダー whipTetherThickness（URL も同じ id）。
+ * 1.0 = S029 の曲がり（判定と同じ遅れ）。判定・WHIP_SWING.lag・先端の届く距離は変えない
+ * PBI-17b4: 絡む線の太さ（m。断面の幅と厚みの両方。17b3 は 0.05 で 390px だと細すぎた）。
  * hideBodyWhileTethered = 線を張っている間（引き寄せ〜拘束の終わり）は鞭本体（仮の直線メッシュ・しなりの節）を隠して線と重ねない
  */
 export const WHIP_VISUAL = {
@@ -1060,24 +1055,24 @@ export const SPEAR_STEP = {
 /**
  * 小剣二刀（PBI-16a / 16c）: 短い刃 2 本。twin.angleDeg = 回転軸を挟んだ 2 本目の向き（180 = 反対側）。
  * 16c: 剣（長さ 1.8・幅 0.12・灰白）と見分けられるよう、短いが幅広・厚めで、色相をずらした発光色にする。
- * 色 = HSL(hue, saturation, lightness)（スライダー twinBladeHue）、emissive = 発光の強さ（色そのものを光らせる）。
+ * 色 = HSL(hue, saturation, lightness)、emissive = 発光の強さ（色そのものを光らせる）。
  * 軌跡: trailWidth = 帯が刃の長さの何割を覆うか（剣は 1 - SWORD_TRAIL.innerFraction = 0.55）。帯の色は刃の色
  */
 export const TWIN = {
-  /** 刃の長さ（スライダー twinBladeLength）。剣より短く保つ */
+  /** 刃の長さ。剣より短く保つ */
   length: 1.2,
-  /** 刃の幅（太さ。スライダー twinBladeWidth） */
+  /** 刃の幅（太さ） */
   width: 0.18,
   thickness: 0.08,
   handleOffset: 0.25,
   height: 0.8,
-  /** 色相（度。スライダー twinBladeHue）。190 = 水色（剣の灰白・敵の色と別） */
+  /** 色相（度）。190 = 水色（剣の灰白・敵の色と別） */
   hue: 190,
   saturation: 0.9,
   lightness: 0.58,
   /** 発光の強さ（0 = なし。暗い床の上でも刃が浮いて見える） */
   emissive: 0.45,
-  /** 軌跡の幅（刃の長さに対する割合、0..1。スライダー twinTrailWidth） */
+  /** 軌跡の幅（刃の長さに対する割合、0..1） */
   trailWidth: 0.85,
   twin: { angleDeg: 180 },
 };
@@ -1087,11 +1082,11 @@ export const TWIN = {
  * 左右の刃が交互に前を通る。拍ごとに半径内の各敵へ 1 回ずつ当たる（振りの時間 = hitCount × hitInterval）。
  */
 export const TWIN_MOVES = {
-  /** 1 入力の多段の数（拍の数）。スライダー twinHitCount */
+  /** 1 入力の多段の数（拍の数） */
   hitCount: 6,
-  /** 拍の間隔（秒）。スライダー twinHitInterval */
+  /** 拍の間隔（秒） */
   hitInterval: 0.07,
-  /** 判定の半径（プレイヤー中心から）。スライダー twinRadius */
+  /** 判定の半径（プレイヤー中心から） */
   radius: 1.8,
   /** 1 拍で回る角度（度）。刃 2 本が反対向きなので 180 で 1 拍ごとに全周を 1 回掃く */
   beatArcDeg: 180,
@@ -1108,19 +1103,19 @@ export const TWIN_MOVES = {
 
 /**
  * 二刀の剣舞コンボ（PBI-16b）。LAYERS の 'twinCombo' が ON の時だけ（OFF = 16a と同じ 1 入力 1 回の多段）。
- * 連打で 3 段がつながる。段 i の拍の数 = beats（16c: 3/3/6 をスライダー twinBeats1〜3 に）、拍の間隔 = hitInterval × intervalScale、
+ * 連打で 3 段がつながる。段 i の拍の数 = beats（16c: 3/3/6）、拍の間隔 = hitInterval × intervalScale、
  * 半径 = radius × radiusScale。3 段目は締め（拍が多く、少し広く速い・硬直長め）。最後の段の後は 1 段目に戻る。
  */
 export const TWIN_COMBO = {
   steps: [
     { beats: 3, intervalScale: 1, radiusScale: 1, recovery: 0.03 },
     { beats: 3, intervalScale: 1, radiusScale: 1, recovery: 0.03 },
-    /** 締め: 拍間隔の倍率 intervalScale（< 1 で速い。スライダー twinFinishSpeed）・半径の倍率 radiusScale（スライダー twinFinishRadius）・recovery（スライダー twinFinishRecovery） */
+    /** 締め: 拍間隔の倍率 intervalScale（< 1 で速い）・半径の倍率 radiusScale・recovery */
     { beats: 6, intervalScale: 0.8, radiusScale: 1.2, recovery: 0.2 },
   ],
-  /** 硬直明け後、この秒数以内の入力なら次の段（過ぎたら 1 段目へ）。スライダー twinLink */
+  /** 硬直明け後、この秒数以内の入力なら次の段（過ぎたら 1 段目へ） */
   linkWindow: 0.25,
-  /** 振りの途中の入力（先行入力）を覚えておく秒数。スライダー twinBuffer */
+  /** 振りの途中の入力（先行入力）を覚えておく秒数 */
   inputBuffer: 0.25,
   /** 硬直の残りがこの秒数以下なら、先行入力で硬直を切り上げて次の段へ */
   cancelWindow: 0.03,
@@ -1137,9 +1132,9 @@ export const TWIN_COMBO = {
  * windup / windupBackDeg / easeIn = 予備動作（秒）・引く角度（度）・加速カーブ（大剣 2 段目の重さ。0/0/1 で軽い振り）
  */
 export const COMBO_CHAIN = {
-  /** 硬直明け後、この秒数以内の入力なら次の段（過ぎたら 1 段目へ）。スライダー comboLink */
+  /** 硬直明け後、この秒数以内の入力なら次の段（過ぎたら 1 段目へ） */
   linkWindow: 0.25,
-  /** 振りの途中の入力（先行入力）を覚えておく秒数。スライダー comboBuffer */
+  /** 振りの途中の入力（先行入力）を覚えておく秒数 */
   inputBuffer: 0.3,
   /** 硬直の残りがこの秒数以下なら、先行入力で硬直を切り上げて次の段へ */
   cancelWindow: 0.03,
@@ -1150,20 +1145,20 @@ export const COMBO_CHAIN = {
   sword: [
     { arcDeg: 150, startOffsetDeg: -75, duration: 0.2, recovery: 0.05, radiusScale: 1, damageScale: 1, windup: 0, windupBackDeg: 0, easeIn: 1 },
     { arcDeg: -150, startOffsetDeg: 75, duration: 0.2, recovery: 0.05, radiusScale: 1, damageScale: 1, windup: 0, windupBackDeg: 0, easeIn: 1 },
-    /** 締め: 1 回転・少し広く・硬直長め。duration はスライダー swordFinishDuration */
+    /** 締め: 1 回転・少し広く・硬直長め */
     { arcDeg: 360, startOffsetDeg: 0, duration: 0.35, recovery: 0.2, radiusScale: 1.1, damageScale: 2, windup: 0, windupBackDeg: 0, easeIn: 1 },
   ],
   /** 大剣: 横薙ぎ（軽め）→ 重い回転斬り（予備動作 + 加速カーブ + 大ダメージ） */
   greatsword: [
     { arcDeg: 180, startOffsetDeg: -90, duration: 0.4, recovery: 0.08, radiusScale: 1, damageScale: 1, windup: 0, windupBackDeg: 0, easeIn: 1 },
-    /** 2 段目（重い）: windup はスライダー greatswordHeavyWindup、damageScale はスライダー greatswordHeavyDamage */
+    /** 2 段目（重い） */
     { arcDeg: 360, startOffsetDeg: 0, duration: 0.6, recovery: 0.35, radiusScale: 1.15, damageScale: 2, windup: 0.3, windupBackDeg: 45, easeIn: 2.2 },
   ],
   /**
    * PBI-56: 大剣の段に掛ける振り始めの重さ（層 greatswordWeight が ON の時だけ。OFF = S022 の段の値のまま）。
    * 段 i（greatsword[i] と同じ並び）に GREATSWING の windup / windupBackDeg / easeIn を倍率で足す:
    * windup += GREATSWING.windup × windupScale、windupBackDeg += GREATSWING.windupBackDeg × windupScale、easeIn += (GREATSWING.easeIn − 1) × easeInScale。
-   * 2 段目を重く（倍率大きめ）。0/0 で S022 と同じ。スライダー greatswordStep{1,2}{Windup,EaseIn}Scale（PBI-56b、仮値）
+   * 2 段目を重く（倍率大きめ）。0/0 で S022 と同じ。（PBI-56b、仮値）
    */
   greatswordWeight: [
     { windupScale: 0.4, easeInScale: 0.6 },
@@ -1507,23 +1502,23 @@ export const LAYERS = [
  *        + distWeight x (1 - 距離/range) + crowdWeight x (その敵へ向けた時に判定形状へ入る他の敵の数)
  */
 export const SOFT_AIM = {
-  /** 吸着する角度の範囲（度。向きから左右それぞれ）。スライダー softAimAngle */
+  /** 吸着する角度の範囲（度。向きから左右それぞれ） */
   angleDeg: 30,
-  /** 吸着する距離の上限（m）。スライダー softAimRange */
+  /** 吸着する距離の上限（m） */
   range: 6,
-  /** 補正の強さ（0 = なし、1 = 敵の中心へ真っすぐ）。スライダー softAimStrength */
+  /** 補正の強さ（0 = なし、1 = 敵の中心へ真っすぐ） */
   strength: 0.85,
-  /** 重み: タップした敵（最優先にするため他の合計より十分大きく）。スライダー softAimTapW */
+  /** 重み: タップした敵（最優先にするため他の合計より十分大きく） */
   tapWeight: 100,
-  /** 重み: 直前に当てた敵。スライダー softAimRecentW */
+  /** 重み: 直前に当てた敵 */
   recentWeight: 2,
-  /** 直前に当てた敵を優先する猶予（秒。ゲーム時間）。スライダー softAimRecentGrace */
+  /** 直前に当てた敵を優先する猶予（秒。ゲーム時間） */
   recentGrace: 1.5,
-  /** 重み: 角度ずれの小ささ。スライダー softAimAngleW */
+  /** 重み: 角度ずれの小ささ */
   angleWeight: 1,
-  /** 重み: 距離の近さ。スライダー softAimDistW */
+  /** 重み: 距離の近さ */
   distWeight: 0.5,
-  /** 重み: 巻き込める他の敵の数（1 体あたり）。スライダー softAimCrowdW */
+  /** 重み: 巻き込める他の敵の数（1 体あたり） */
   crowdWeight: 0.3,
 };
 
@@ -1541,26 +1536,26 @@ export const SOFT_AIM = {
  * 段階の切替では今の m から u を逆算するので速度は途切れない。時間 0 = その tick で最高速/停止
  */
 export const MOVE_ACCEL = {
-  /** 止まった状態から最高速までの秒数（スライダー moveAccelTime） */
+  /** 止まった状態から最高速までの秒数 */
   accelTime: 0.1,
-  /** 最高速から止まるまでの秒数（スライダー moveDecelTime） */
+  /** 最高速から止まるまでの秒数 */
   decelTime: 0.1,
-  /** 立ち上げのカーブの指数（スライダー moveAccelCurve） */
+  /** 立ち上げのカーブの指数 */
   accelCurve: 2,
-  /** 減衰のカーブの指数（スライダー moveDecelCurve） */
+  /** 減衰のカーブの指数 */
   decelCurve: 2,
   /** 進み u がこれ以内で 1 に届いたら 1 とみなす（dt / 時間 の積み上げの誤差よけ） */
   epsilon: 1e-9,
 };
 
 export const MOMENTUM = {
-  /** 回頭時間（秒）。0 = 即座。スライダー momentumTurnTime */
+  /** 回頭時間（秒）。0 = 即座 */
   turnTime: 0.05,
-  /** 踏み込み係数（秒。移動速度 x これ = 上乗せの踏み込み距離 m）。スライダー momentumStepCoef */
+  /** 踏み込み係数（秒。移動速度 x これ = 上乗せの踏み込み距離 m） */
   stepCoef: 0.12,
-  /** 上乗せの踏み込みにかける時間（秒）。スライダー momentumStepTime */
+  /** 上乗せの踏み込みにかける時間（秒） */
   stepTime: 0.12,
-  /** ノックバックへの上乗せ係数（全速で 1 + これ 倍）。スライダー momentumKnockback */
+  /** ノックバックへの上乗せ係数（全速で 1 + これ 倍） */
   knockbackCoef: 0.5,
   /** 体の向きが攻撃の向きに揃ったとみなす差（ラジアン。smoke の回頭 tick 数用） */
   alignEpsilon: 1e-3,
@@ -1572,7 +1567,7 @@ export const MOMENTUM = {
 export const TAP_ATTACK = {
   /**
    * 吸着半径（m）。タップ位置から伸ばした視線と敵の縦軸（足元〜頭）の最短距離がこれ以下なら、その敵を狙う（嘘: 見た目 ENEMIES.radius 0.4 より広め）。
-   * 複数該当したら最も近い敵。スライダー tapRadius
+   * 複数該当したら最も近い敵
    */
   radius: 0.9,
   /** smoke で許す「敵の方向」と「攻撃の向き」の差（度）。向きは敵中心へ直接合わせるので実際は 0 */
@@ -1603,11 +1598,11 @@ export const TAP_ATTACK = {
 export const LUNGE = {
   /** 止まる位置（間合いに対する割合。1 未満で間合いの内側に入り込む） */
   stopRatio: 0.8,
-  /** 踏み込み終端の吸着量（m）。スライダー lungeSnap */
+  /** 踏み込み終端の吸着量（m） */
   snap: 0.5,
   /**
    * ソフトエイム（層 softAim）で選んだ敵（タップした敵以外）へ詰める距離の倍率（PBI-48 / Q-6）。
-   * 0 = タップした敵だけ詰める、1 = タップと同じ（S016 の挙動）。スライダー lungeSoftAimScale
+   * 0 = タップした敵だけ詰める、1 = タップと同じ（S016 の挙動）
    */
   softAimScale: 1,
   /** 槍: 長く速く */
@@ -1633,19 +1628,19 @@ export const LUNGE = {
  */
 export const SPEAR_CHARGE = {
   weaponId: 'spear',
-  /** 長押しのしきい値（秒。ゲーム時間）。スライダー scHold */
+  /** 長押しのしきい値（秒。ゲーム時間） */
   holdSec: 0.35,
-  /** 突進の最大距離（m）。スライダー scDist */
+  /** 突進の最大距離（m） */
   maxDistance: 6,
   /** 押した点が近すぎる時の最短距離（m。向き x この距離） */
   minDistance: 1,
-  /** 突進の速さ（m/s）。スライダー scSpeed */
+  /** 突進の速さ（m/s） */
   speed: 16,
   /** 進路の判定: 横の半幅・前・後ろ（m。プレイヤー中心から） */
   hitHalfWidth: 0.9,
   hitFront: 0.8,
   hitBack: 0.3,
-  /** 弾く初速（m/s）。スライダー scKnock */
+  /** 弾く初速（m/s） */
   knockSpeed: 24,
   /** 弾く総移動の上限（m） */
   knockDistance: 2.5,
@@ -1672,12 +1667,12 @@ export const SPEAR_CHARGE = {
  * 部品 chargeStance: 突撃中だけ槍を体の前へ構える（握りを stanceHeight へ下げ・stanceBack だけ引き、穂先を stancePitchDeg 下げる）。S026 は突撃中に槍が見えない。
  * 部品 chargeDust: 突撃中、足元の少し後ろに土煙（地面の円が広がりながら上がって薄れる。dustSpacing m 進むごとに 1 つ、左右交互）と、
  *   突撃の始点〜今の位置の地面に軌跡の帯（突撃が終わると streakLife 秒で消える）。
- * strength は土煙・軌跡の不透明度の倍率（0 = 見えない）。スライダー scFxStrength / scFxPitch
+ * strength は土煙・軌跡の不透明度の倍率（0 = 見えない）
  */
 export const SPEAR_CHARGE_FX = {
-  /** 土煙・軌跡の強さ（不透明度の倍率）。スライダー scFxStrength */
+  /** 土煙・軌跡の強さ（不透明度の倍率） */
   strength: 1,
-  /** 構え: 穂先を下げる角度（度）。スライダー scFxPitch */
+  /** 構え: 穂先を下げる角度（度） */
   stancePitchDeg: 10,
   /** 構え: 握りの高さ (m。通常の振りは SPEAR.height)・握りを体の後ろへ引く量 (m) */
   stanceHeight: 0.6,
@@ -1706,7 +1701,7 @@ export const SPEAR_CHARGE_FX = {
   streakAlpha: 0.5,
   streakLife: 0.4,
   streakHeight: 0.02,
-  /** PBI-47b 部品 streakFade: 軌跡を後ろ（始点）ほど薄く。不透明度の倍率 = streakFadeMin + (1 - streakFadeMin) * (前からの割合)^streakFadePower。分割数 streakFadeSegments。スライダー scStreakFade（後ろの倍率） */
+  /** PBI-47b 部品 streakFade: 軌跡を後ろ（始点）ほど薄く。不透明度の倍率 = streakFadeMin + (1 - streakFadeMin) * (前からの割合)^streakFadePower。分割数 streakFadeSegments */
   streakFadeMin: 0,
   streakFadePower: 1.2,
   streakFadeSegments: 16,
@@ -1733,11 +1728,11 @@ export const GREATSWORD_CHARGE = {
   weaponId: 'greatsword',
   /** 長押しのしきい値（秒） */
   holdSec: 0.35,
-  /** 突進の最大距離（m）。スライダー gcDist */
+  /** 突進の最大距離（m） */
   maxDistance: 6,
   /** 押した点が近すぎる時の最短距離（m） */
   minDistance: 1,
-  /** 突進の速さ（m/s。槍より遅め）。スライダー gcSpeed */
+  /** 突進の速さ（m/s。槍より遅め） */
   speed: 12,
   /** 串刺しの吸着判定: 横の半幅（嘘: 広め）・前・後ろ（m） */
   hitHalfWidth: 1.4,
@@ -1749,15 +1744,15 @@ export const GREATSWORD_CHARGE = {
   /** 運ぶ間の短いヒットストップ (step) と間隔（秒）。串刺しにした瞬間も 1 回 */
   carryHitStopSteps: 1,
   carryHitInterval: 0.08,
-  /** 切り上げ: 上への初速 (m/s)・重力 (m/s^2)。スライダー gcLaunch */
+  /** 切り上げ: 上への初速 (m/s)・重力 (m/s^2) */
   launchUp: 7,
   gravity: 20,
   /** 切り上げの前への押し: 初速 (m/s)・総移動 (m) */
   launchForwardSpeed: 6,
   launchForwardDistance: 1.5,
-  /** 切り上げのヒットストップ (step。大きめ。層1 のヒットストップ部品 ON の時だけ)。振りのヒットストップ（HIT_STOP）とは別の値で、振りの上限にも数えない。スライダー gcLaunchStop（PBI-47b） */
+  /** 切り上げのヒットストップ (step。大きめ。層1 のヒットストップ部品 ON の時だけ)。振りのヒットストップ（HIT_STOP）とは別の値で、振りの上限にも数えない */
   launchHitStopSteps: 8,
-  /** PBI-47b 部品 gcLaunchLift ON の時の打ち上げの最高点 (m。敵の足元の高さ)。初速は離散積分（LOOP.fixedDt）で最高点がこの値になるよう求める。スライダー gcLaunchH。OFF = launchUp（S027） */
+  /** PBI-47b 部品 gcLaunchLift ON の時の打ち上げの最高点 (m。敵の足元の高さ)。初速は離散積分（LOOP.fixedDt）で最高点がこの値になるよう求める。OFF = launchUp（S027） */
   launchHeight: 2.2,
   /** PBI-58: 串刺し（敵 1 体につき 1 回）・切り上げ（1 体につき 1 回）のダメージ。どちらもヒット数・hitStreak に数える */
   skewerDamage: 2,
@@ -1773,8 +1768,8 @@ export const GREATSWORD_CHARGE = {
  * 大剣の突撃の見せ方（PBI-47b。層 greatswordCharge ON 中の部品。大剣の突撃（mode 'skewer'）だけ）。
  * 部品 gcUpperArc: 切り上げた瞬間、到達点に縦の弧（突撃の向きの縦の面。前の下 → 上）を出し、arcLife 秒で薄れる。見た目だけ。
  * 部品 gcAirMark: 打ち上げた敵の真下に影（高いほど小さく薄い）と、地面から敵までの縦の線。見た目だけ。
- * 部品 gcLaunchLift: 打ち上げ高さを GREATSWORD_CHARGE.launchHeight（スライダー gcLaunchH）で決める。OFF = 初速 launchUp（S027 の最高 0.97m）。
- * strength は弧・影・線の不透明度の倍率。スライダー gcFxStrength
+ * 部品 gcLaunchLift: 打ち上げ高さを GREATSWORD_CHARGE.launchHeight で決める。OFF = 初速 launchUp（S027 の最高 0.97m）。
+ * strength は弧・影・線の不透明度の倍率
  */
 export const GREATSWORD_CHARGE_FX = {
   strength: 1,
@@ -1823,7 +1818,7 @@ export const GREATSWORD_CHARGE_FX_PARTS = {
 export type GreatswordChargeFxPart = keyof typeof GREATSWORD_CHARGE_FX_PARTS;
 
 export const HOLD_MOVES = {
-  /** しきい値（秒）。スライダー holdThreshold */
+  /** しきい値（秒） */
   threshold: 0.2,
 };
 
@@ -1855,7 +1850,7 @@ export const HOLD_MOVES_WEAPONS = {
  * 強さは HAMMER_SWING.minPower（早離し）〜 1。max 1 なら溜め切りは S010 と同じ手応え。
  * hitStop はヒットストップの step 数と 1 振りの上限、knockback は初速と最大距離、shake はトラウマ加算に掛ける。
  */
-/** min/max はスライダー charge{HitStop,Knockback,Shake}{Min,Max}（PBI-15e） */
+/** min = 最小溜め、max = 溜め切りの倍率（PBI-15e） */
 export const CHARGE_FEEL = {
   hitStop: { min: 0.1, max: 1 },
   knockback: { min: 0.1, max: 1 },
@@ -1995,7 +1990,7 @@ export const SWORD_TRAIL = {
    * 帯の先端 = 判定の長さ × 伸び、幅 = 判定の幅 × lineWidthFraction（判定より細く見せる）
    */
   lineWidthFraction: 0.9,
-  /** 突きの帯の寿命（秒）。振りの life と別。長いほど突いた筋が残る（スライダー spearTrailLife） */
+  /** 突きの帯の寿命（秒）。振りの life と別。長いほど突いた筋が残る */
   lineLife: 0.26,
   /** 突きの帯の最新サンプルの不透明度（振りの headAlpha より濃く。加算合成なので 1 で最も明るい） */
   lineAlpha: 1,
@@ -2035,9 +2030,9 @@ export const LAYER_PANEL = {
  * 1 step に複数の出来事が重なったら成分ごとの最大を 1 回だけ渡す（次の step の頭で出す）。
  */
 export const PAD_RUMBLE = {
-  /** 強さの倍率（スライダー rumbleStrength。0..2） */
+  /** 強さの倍率（0..2） */
   strengthScale: 1,
-  /** 長さの倍率（スライダー rumbleLength。0..2） */
+  /** 長さの倍率（0..2） */
   durationScale: 1,
   /** 元の値（strong = 低い周波数の重いモーター、weak = 高い周波数の軽いモーター、0..1。durationMs はミリ秒）。倍率 2 で 1 を超えないように 0.5 以下 */
   effects: {
@@ -2372,17 +2367,17 @@ export const PLAYER_HIT = {
 export const PLAYER_HURT = {
   /** 振り途中（溜め・振り・硬直）に被弾したら、その step で攻撃を止める（PBI-49。Combat.cancel）。false = S017 と同じ（振りは続く） */
   interruptSwing: true,
-  /** 操作不能の時間 (s)。この間は移動・攻撃入力を受け付けない（溜めた攻撃入力も捨てる）。スライダー hurtStun */
+  /** 操作不能の時間 (s)。この間は移動・攻撃入力を受け付けない（溜めた攻撃入力も捨てる） */
   stunTime: 0.35,
-  /** 無敵の時間 (s)（被弾の瞬間から数える）。この間は敵の攻撃が当たらず、体が点滅する。スライダー hurtInvuln */
+  /** 無敵の時間 (s)（被弾の瞬間から数える）。この間は敵の攻撃が当たらず、体が点滅する */
   invulnTime: 0.9,
-  /** のけぞりの押し出し初速 (m/s)。敵から離れる向き。スライダー hurtKnockSpeed */
+  /** のけぞりの押し出し初速 (m/s)。敵から離れる向き */
   knockbackSpeed: 7,
-  /** 押し出しの最大距離 (m)。スライダー hurtKnockDist */
+  /** 押し出しの最大距離 (m) */
   knockbackDistance: 0.6,
   /** 押し出し速度の減衰（1/s。指数減衰） */
   knockbackDecay: 12,
-  /** のけぞりの傾き（rad。敵から離れる向きへ体を倒す）。スライダー hurtLeanAngle */
+  /** のけぞりの傾き（rad。敵から離れる向きへ体を倒す） */
   leanAngle: 0.45,
   /** 傾きが戻るまでの時間 (s)。操作不能の間に戻す想定 */
   leanTime: 0.3,
@@ -2413,15 +2408,15 @@ export const PLAYER_SILHOUETTE = {
 
 /** 防御派生の共通土台（PBI-41b。層 defense）。パリィ判定・回避の無敵などは PBI-42〜45 でこの状態に乗せる */
 export const DEFENSE = {
-  /** 押し続けがこの秒数に達したらガード、それより前に離したら回避（タップ）。tick 整数に切り上げて比べる（PBI-50。0.2s → 12 tick が 13 にならない）。スライダー defHold */
+  /** 押し続けがこの秒数に達したらガード、それより前に離したら回避（タップ）。tick 整数に切り上げて比べる（PBI-50。0.2s → 12 tick が 13 にならない） */
   holdThreshold: 0.18,
-  /** 攻撃（段）の開始からこの秒数以降なら、防御入力で攻撃をキャンセルして防御へ移る。前なら防御入力を保留してこの時刻に移る。スライダー defCancel */
+  /** 攻撃（段）の開始からこの秒数以降なら、防御入力で攻撃をキャンセルして防御へ移る。前なら防御入力を保留してこの時刻に移る */
   attackCancelAfter: 0.12,
   /** attackCancelAfter を tick 数（LOOP.fixedDt 単位、切り上げ）へ直す時の浮動小数の誤差の許容。0.15s → 9 tick が 10 tick にならないように（PBI-49） */
   tickEpsilon: 1e-6,
   /** 攻撃中に保留した防御入力の寿命 (s)。キャンセル可能になる前に切れたら捨てる。holdThreshold と同じく tick 整数（切り上げ）で比べる（PBI-50） */
   defenseBuffer: 0.4,
-  /** 防御中（回避/ガード/判定待ち）の攻撃入力を保持する秒数。防御が明けた時に残っていれば攻撃を出す。0 = 捨てる。スライダー defBuffer */
+  /** 防御中（回避/ガード/判定待ち）の攻撃入力を保持する秒数。防御が明けた時に残っていれば攻撃を出す。0 = 捨てる */
   attackBuffer: 0.25,
   /** 回避: 所要時間 (s) と移動距離 (m)。向きは移動入力（なければ向きの逆 = 後ろへ）。無敵は後続 PBI */
   evadeTime: 0.28,
@@ -2473,28 +2468,28 @@ export const DEFENSE = {
 
 /**
  * ジャンプの嘘（PBI-10a1。層 jump / jumpVariable）。重力と初速は height と airTime から決める（g = 8h/T², v0 = 4h/T）ので、
- * 2 つのスライダーを動かしても「その高さまで上がり、その時間で着地する」は崩れない。
+ * 2 つの値を変えても「その高さまで上がり、その時間で着地する」は崩れない。
  */
 export const JUMP = {
-  /** 最高点の高さ (m)。スライダー jumpHeight */
+  /** 最高点の高さ (m) */
   height: 1.2,
-  /** 踏み切りから着地までの時間 (s)。スライダー jumpAirTime */
+  /** 踏み切りから着地までの時間 (s) */
   airTime: 0.6,
   /**
    * 短押し（1 tick で離す）の最高点 (m。層 jumpVariable ON)。離した後、頂点までの重力はこの高さになる強さに決まり、長く押すほど高くなる。
-   * height 以上なら効かない。1 tick で上がる高さ（既定 0.13m）より低くはならない。スライダー jumpShort
+   * height 以上なら効かない。1 tick で上がる高さ（既定 0.13m）より低くはならない
    */
   shortHeight: 0.5,
   /** 離してから頂点までに上がる高さの下限 (m)。shortHeight が 1 tick で上がる高さ以下の時に、離した後の重力が無限にならないように */
   minReleaseRise: 0.01,
   /**
    * 先行入力の猶予 (s。層 jumpBuffer ON)。着地のこの秒数前までに空中で押したジャンプは、着地した tick に跳ぶ（tick 整数に切り上げ。既定 6 tick）。
-   * 0 = 覚えない。スライダー jumpBufferTime
+   * 0 = 覚えない
    */
   bufferTime: 0.1,
   /**
    * コヨーテタイム (s。層 coyote ON)。跳ばずに縁を離れてからこの秒数の間は、空中でも押した tick に跳ぶ（tick 整数に切り上げ。既定 6 tick）。
-   * 落ちた分の高さは戻さない。0 = 跳べない。スライダー coyoteTime
+   * 落ちた分の高さは戻さない。0 = 跳べない
    */
   coyoteTime: 0.1,
   /** 着地とみなす高さ (m)。浮動小数の誤差で着地が 1 tick 遅れないように */
@@ -2524,9 +2519,9 @@ export const JUMP = {
  * 既定（高さ 1.2m・滞空 0.6s）: 初速 8m/s・帯 ±2m/s で、帯の中は 0.075s×2 → 0.15s×2（滞空 +0.15s ≒ +9 tick）、最高点 +0.075m。
  */
 export const JUMP_HANG = {
-  /** 帯の広さ（踏み切りの初速に対する比 0〜1）。スライダー jumpHangBand */
+  /** 帯の広さ（踏み切りの初速に対する比 0〜1） */
   speedRatio: 0.25,
-  /** 帯の中の重力の倍率（1 = 変わらない。小さいほど浮く）。スライダー jumpHangScale */
+  /** 帯の中の重力の倍率（1 = 変わらない。小さいほど浮く） */
   gravityScale: 0.5,
   /** 倍率の下限（0 で重力が消えて頂点から降りなくならないように） */
   minGravityScale: 0.05,
@@ -2538,7 +2533,7 @@ export const JUMP_HANG = {
  * 既定（高さ 1.2m・滞空 0.6s）: 落下 0.3s → 0.3/√1.5 ≒ 0.245s（18 → 15 tick）。
  */
 export const JUMP_FALL = {
-  /** 落下中の重力の倍率（1 = 変わらない。大きいほど速く落ちる）。スライダー jumpFallScale */
+  /** 落下中の重力の倍率（1 = 変わらない。大きいほど速く落ちる） */
   gravityScale: 1.5,
   /** 倍率の下限（1 未満にして落下を遅くする用途は層 jumpHang に任せる） */
   minGravityScale: 1,
@@ -2546,17 +2541,17 @@ export const JUMP_FALL = {
 
 /**
  * ジャンプ叩きつけ（PBI-19a1。層 jumpSlam）: 空中で攻撃を押すと speed (m/s) で急降下する（全武器共通）。普通に落ちる方が速い時はその速さ。
- * 既定のジャンプは 8 m/s で着地するので、それより十分速くする。スライダー slamSpeed
+ * 既定のジャンプは 8 m/s で着地するので、それより十分速くする
  */
 export const JUMP_SLAM = {
   speed: 20,
   /**
    * 同時押しの猶予 (s。PBI-19a3)。踏み切りからこの秒数以内の攻撃は、その場で降りずに頂点まで待ってから急降下する（tick 整数に切り上げ。既定 5 tick）。
-   * 指が少しずれても低い所で降りないように。0 = 同じ tick に押した時だけ待つ。スライダー slamGrace
+   * 指が少しずれても低い所で降りないように。0 = 同じ tick に押した時だけ待つ
    */
   grace: 0.08,
   /**
-   * 着地の当たり（PBI-19a2）: 急降下で着地した tick に、足元から x/z の距離が radius (m) 以内の敵（中心で測る）へ 1 回ずつ当てる。スライダー slamRadius
+   * 着地の当たり（PBI-19a2）: 急降下で着地した tick に、足元から x/z の距離が radius (m) 以内の敵（中心で測る）へ 1 回ずつ当てる
    * 高さの差は見ない（他の攻撃と同じ。段差 0.9m の上の足元は、床の敵の体 1.6m の中ほどの高さ）。
    */
   radius: 2.1,
@@ -2566,7 +2561,7 @@ export const JUMP_SLAM = {
 
 /**
  * 叩きつけの止め（PBI-19b1。層 jumpSlamStop）: 急降下の着地で 1 体以上に当たった時、ヒットの層の止め（HIT_STOP。振りの上限 5 step）とは別に
- * round(落差 m × stepsPerMeter) step（上限 maxSteps）を足す。落差 = 急降下を始めた足元の高さ − 着地面の高さ。高いほど減らない。スライダー slamStopPerMeter
+ * round(落差 m × stepsPerMeter) step（上限 maxSteps）を足す。落差 = 急降下を始めた足元の高さ − 着地面の高さ。高いほど減らない
  * 既定 4: 0.2/0.4/0.6/0.9/1.2m → 1/2/2/4/5 step（+ ヒットの層の 3 step）
  */
 export const JUMP_SLAM_STOP = {
@@ -2577,7 +2572,7 @@ export const JUMP_SLAM_STOP = {
 /**
  * 叩きつけの沈み（PBI-19b3。層 jumpSlamSink）: 急降下の着地（当たりの有無を問わない）で、カメラを下へ dip = min(落差 m × dipPerMeter, maxDip) (m) ずらし、
  * ハンマーの衝撃波の沈み込み（SHOCKWAVE.cameraDip/Freq/Decay/Duration）と同じ式 −dip·e^(−decay·t)·cos(2π·freq·t) で戻す。t はシミュレーション時間（ヒットストップ中は沈んだまま）。
- * 落差は 19b1 と同じ（急降下を始めた足元の高さ − 着地面の高さ）。高いほど減らない。スライダー slamSinkPerMeter
+ * 落差は 19b1 と同じ（急降下を始めた足元の高さ − 着地面の高さ）。高いほど減らない
  * 既定 0.2: 0.2/0.4/0.6/0.9/1.2m → 0.04/0.08/0.12/0.18/0.24m（ハンマーの溜め最大 0.22m と同程度）
  */
 export const JUMP_SLAM_SINK = {
@@ -2593,7 +2588,7 @@ export const JUMP_SLAM_SINK = {
  * 叩きつけの輪（PBI-19b2。層 jumpSlamRing）: 急降下の着地（当たりの有無を問わない）で、着地点の着地面の高さ + lift (m) に輪を出す。
  * 外径は startRatio × 半径から expandTime (s) で当たりの半径（JUMP_SLAM.radius。着地の時の値）まで広がり、そこで holdTime (s) かけて薄れて消える。
  * 太さ width (m)。色・不透明度・分割数はハンマーの衝撃波の輪（SHOCKWAVE.ringColor / ringOpacity / ringSegments）と同じ。
- * 時間はシミュレーション時間（ヒットストップ中は止まる。止まっている間も startRatio の大きさで見える）。半径は当たりのスライダー slamRadius に従う
+ * 時間はシミュレーション時間（ヒットストップ中は止まる。止まっている間も startRatio の大きさで見える）。半径は当たりの半径（JUMP_SLAM.radius）に従う
  */
 export const JUMP_SLAM_RING = {
   startRatio: 0.35,
@@ -2605,7 +2600,7 @@ export const JUMP_SLAM_RING = {
 
 /**
  * 叩きつけの予兆円（PBI-19b4。層 jumpSlamTelegraph）: 急降下の間（jump.slamming）、足元の真下の着地面の高さ + lift (m) に
- * 外径 = 当たりの半径（JUMP_SLAM.radius。スライダー slamRadius。毎 tick 参照）の円を出す。縁の太さ width (m)・縁の不透明度 edgeOpacity、内側の塗り fillOpacity。
+ * 外径 = 当たりの半径（JUMP_SLAM.radius。毎 tick 参照）の円を出す。縁の太さ width (m)・縁の不透明度 edgeOpacity、内側の塗り fillOpacity。
  * 色は color。着地・被弾・武器切替・層 OFF で消す（急降下が終われば出さない）
  */
 export const JUMP_SLAM_TELEGRAPH = {
@@ -2625,7 +2620,6 @@ export const JUMP_SLAM_TELEGRAPH = {
  * 1 回の振り（刃が見えている間）では、それまでより近づいた tick だけ倒し直す。
  * 倒れた後の角度 = 最大角 × e^(−decay·t) × cos(2π·freq·t)（t は倒れてからのシミュレーション時間、duration で 0 に戻す）。今の角度より大きい時だけ倒し直す。
  * 振り = 刃が振りの最中（combat.sweeping。溜め・予備動作・硬直は含まない。射撃武器は構え・撃っている間）。
- * スライダー propSwayAngle（maxAngleDeg）・propSwayReach（reach）
  */
 export const PROP_SWAY = {
   /** 揺れの強さ: 軌跡の上（d = 0）での最大角（度） */
@@ -2662,7 +2656,6 @@ export const PROP_SWAY = {
  * PBI-08a3: d は高さも見る。刃の上で最も近い点が tick 間に通った高さの範囲と、静止したランタンの中心の高さ（pivotY − ropeLength − lanternHeight/2）
  *   の差から heightReach を引いた分（負は 0）を縦の隔たり g とし、d ← √(d² + g²)。地上の振り（刃の高さ 0.8m、ランタン 1.14m）は g = 0 で 08a2 のまま、
  *   ジャンプ中の振り（刃が高い）は遠くなり弱く押す
- * スライダー propHangAmp（ampScale）・propHangDamping（damping）
  */
 export const PROP_HANG = {
   /** 振れ幅の倍率（押す強さに掛ける） */
@@ -2726,7 +2719,6 @@ export const PROP_HANG = {
  * 樽どうしは半分ずつ押し離し法線方向の速度を反発係数 barrelBounce で交換、敵・プレイヤー（半径 ENEMIES/PLAYER.radius。足元が bodyHeight 以上なら無視）からは
  * 樽だけを押し出し相手の速度（前 tick との差。bodySpeedMax で頭打ち）に対して bodyBounce で跳ねる（敵・プレイヤーは動かさない = 一方向）。
  * 段差（層 jumpStep ON の時だけ）と場の端（床 FLOOR.size の内側 edgeInset）は壁: 押し戻して wallBounce で跳ね返る。最後に場の端へ必ず収める。
- * スライダー propRollPush（pushScale）・propRollFriction（friction）
  *
  * weaponPush の表（PBI-08b3 で決定。重さの順: 鞭 < 双剣 < 剣 < 槍 < 大剣 < ハンマー。摩擦 0.6・倍率 1 の平地で 1 振り後に転がる/滑る距離）:
  * | 武器 | weaponPush | 速さ m/s | 樽 m | 木箱 m |
@@ -2790,7 +2782,7 @@ export const PROP_ROLL = {
  * breakHits 回目の当たりで木箱を消して（押さない）debrisCount 個の破片を出す。破片の初速 = 当たりの向き × debrisSpeed
  * + 水平に均等な向き（i / debrisCount 周）× debrisSpread + 上へ debrisUp（偶数番は × debrisUpAlt）。重力 gravity で落ち、
  * 地面で debrisBounce で跳ね水平は debrisGroundFriction を掛ける。debrisLife 秒（シミュレーション時間）で消え、最後の debrisShrink 秒で縮む。
- * 割れた木箱は押し合い・当たりから外れる。乱数なし（毎回同じ飛び方）。PBI-08b4: 層 propRoll OFF でも、places の木箱だけを置いたまま（押さない・押し合わない）同じ判定で数えて割る。PBI-08b5: その木箱は足元が crateSize より下の敵・プレイヤーを足跡（crateSize 角）の外へ押し戻す（割れたら通れる）。スライダー propBreakHits（breakHits = 耐久回数）
+ * 割れた木箱は押し合い・当たりから外れる。乱数なし（毎回同じ飛び方）。PBI-08b4: 層 propRoll OFF でも、places の木箱だけを置いたまま（押さない・押し合わない）同じ判定で数えて割る。PBI-08b5: その木箱は足元が crateSize より下の敵・プレイヤーを足跡（crateSize 角）の外へ押し戻す（割れたら通れる）。breakHits = 耐久回数
  */
 export const PROP_BREAK = {
   /** 耐久回数（この回数目の当たりで割れる） */
@@ -2841,7 +2833,7 @@ export const JUMP_STEP = {
  * 跳ばずに縁から落ちている間は効かない（縁から歩いて降りられなくならないように）。段差の下側（頭をぶつける天井）はないので、頭の補正はない。
  */
 export const JUMP_CORNER = {
-  /** 補正幅 (m): 天面からこの深さまで足が下がっていても乗せる（0 = 補正なし）。スライダー jumpCornerReach */
+  /** 補正幅 (m): 天面からこの深さまで足が下がっていても乗せる（0 = 補正なし） */
   reach: 0.1,
   /** 寄せる先を天面の縁からこれだけ内側にする (m)。縁ちょうどだと計算の丸めで「天面の上でない」になり、乗った次の tick に落ちることがある */
   edgeInset: 0.01,
@@ -2855,9 +2847,9 @@ export const JUMP_CORNER = {
  * - すり抜け: 回避中は敵との押し合いを無視する（passThrough）。現状プレイヤーと敵の押し合い処理はないので、回避の移動を何にも止めさせない約束として持つ。
  */
 export const JUST_EVADE = {
-  /** 回避の無敵を見た目より長くする秒数。スライダー jeInvulnExtra */
+  /** 回避の無敵を見た目より長くする秒数 */
   invulnExtra: 0.1,
-  /** ジャスト判定の窓（判定が出るまでの残り秒数がこれ以下）。スライダー jeWindow */
+  /** ジャスト判定の窓（判定が出るまでの残り秒数がこれ以下） */
   window: 0.3,
   /** 判定が出てからこの秒数以内の回避もジャスト（遅め救済） */
   lateGrace: 0.05,
@@ -2865,7 +2857,7 @@ export const JUST_EVADE = {
   reachMargin: 0.3,
   /** 回避中は敵との押し合いを無視する */
   passThrough: true,
-  /** ジャスト回避のスロー: 時間の倍率と長さ（実時間 s。step 数 = ceil(slowTime * slowScale / fixedDt) に直して数える。0.35×0.35 → 8 step。PBI-50）。スライダー jeSlowScale / jeSlowTime */
+  /** ジャスト回避のスロー: 時間の倍率と長さ（実時間 s。step 数 = ceil(slowTime * slowScale / fixedDt) に直して数える。0.35×0.35 → 8 step。PBI-50） */
   slowScale: 0.35,
   slowTime: 0.35,
   /** 残像: 間隔（実時間 s）・寿命 (s)・最初の不透明度・色・最大数 */
@@ -2893,11 +2885,11 @@ export const JUST_EVADE = {
 export const GUARD_BOUNCE = {
   /** 見た目の扇の半角（度） */
   visualHalfAngleDeg: 55,
-  /** 有効角の上乗せ（度）。スライダー gbAngleExtra */
+  /** 有効角の上乗せ（度） */
   angleExtraDeg: 35,
-  /** 弾きのヒットストップ (step)。スライダー gbHitStop */
+  /** 弾きのヒットストップ (step) */
   hitStopSteps: 7,
-  /** 敵ノックバックの初速 (m/s) と総移動の上限 (m)。スライダー gbKnockSpeed / gbKnockDist */
+  /** 敵ノックバックの初速 (m/s) と総移動の上限 (m) */
   knockbackSpeed: 24,
   knockbackDistance: 2.0,
   /** 弾いた敵の AI を止める秒数（のけぞり） */
@@ -2916,20 +2908,20 @@ export const GUARD_BOUNCE = {
  *   その敵が magnetRange m 以内なら判定の形に関係なく必ず当たる。
  */
 export const PARRY = {
-  /** 正直な窓 (s)。当たる tick から遡ってこの秒数以内に押していればパリィ。スライダー pyWindow */
+  /** 正直な窓 (s)。当たる tick から遡ってこの秒数以内に押していればパリィ */
   window: 0.1,
-  /** 窓を当たる瞬間より手前に広げる嘘 (s)。スライダー pyEarly */
+  /** 窓を当たる瞬間より手前に広げる嘘 (s) */
   earlyExtra: 0.1,
-  /** パリィのヒットストップ (step)。スライダー pyHitStop */
+  /** パリィのヒットストップ (step) */
   hitStopSteps: 9,
-  /** スロー: 倍率と長さ（実時間 s）。スライダー pySlowScale */
+  /** スロー: 倍率と長さ（実時間 s） */
   slowScale: 0.3,
   slowTime: 0.3,
   /** 敵を押す初速 (m/s)・総移動の上限 (m)・よろめき (s) */
   knockbackSpeed: 10,
   knockbackDistance: 0.6,
   enemyStun: 1.0,
-  /** 反撃猶予 (s)・反撃のダメージ倍率・必ず当たる距離 (m)。スライダー pyCounterTime / pyDamageMul */
+  /** 反撃猶予 (s)・反撃のダメージ倍率・必ず当たる距離 (m) */
   counterTime: 0.8,
   damageMul: 2.5,
   magnetRange: 3.0,
@@ -2946,13 +2938,13 @@ export const PARRY = {
  *   振り始めに受けた敵へ向き直り（吸着）、その敵が magnetRange m 以内なら判定の形に関係なく必ず当たる。
  */
 export const CHARGE_COUNTER = {
-  /** 溜め段階の数（溜め上限を等分）。スライダーなし */
+  /** 溜め段階の数（溜め上限を等分） */
   stages: 3,
-  /** 受けるたびに進める段数（溜め上限 × boostStages / stages 秒を足す）。スライダー ccBoost */
+  /** 受けるたびに進める段数（溜め上限 × boostStages / stages 秒を足す） */
   boostStages: 2,
   /** 吸収のヒットストップ (step) */
   absorbHitStopSteps: 4,
-  /** 返し技の判定範囲の倍率（スライダー ccRangeMul）・ダメージ倍率・必ず当たる距離 (m) */
+  /** 返し技の判定範囲の倍率・ダメージ倍率・必ず当たる距離 (m) */
   rangeMul: 1.5,
   damageMul: 1.8,
   magnetRange: 4.0,
@@ -2964,11 +2956,11 @@ export const CHARGE_COUNTER = {
  * 倍率は [段階0, 段階1, 段階2] の順。段階 0 は必ず 1（層 OFF と同じ）。
  */
 export const HIT_STREAK = {
-  /** 最後のヒットからこの秒数ヒットがなければ途切れて段階 0。スライダー hsGrace */
+  /** 最後のヒットからこの秒数ヒットがなければ途切れて段階 0 */
   graceSec: 1.5,
-  /** 強化段階に入るヒット数。スライダー hsBoost */
+  /** 強化段階に入るヒット数 */
   boostHits: 5,
-  /** 締め技が派生するヒット数。スライダー hsFinisher */
+  /** 締め技が派生するヒット数 */
   finisherHits: 10,
   /** 軌跡の帯の太さの倍率（刃の内側へ広げる） */
   trailWidthMul: [1, 1.6, 2.2],
@@ -2984,7 +2976,7 @@ export const HIT_STREAK = {
   /**
    * 締め技の専用モーション（PBI-40c）。武器 id ごとに、締め技の振りの掃く角度 arcDeg（度。向きは元の段の向き）と長さの倍率 durationMul で置き換える。
    * 掃く払い（判定 arc・多段でない段）だけに効く。載っていない武器は倍率（上の damageMul / rangeMul 等）だけ。
-   * 剣はスライダー hsFinisherArc / hsFinisherDur（PBI-57）
+   * 剣の値は PBI-57
    */
   finisherMotion: {
     sword: { arcDeg: 540, durationMul: 1.4 },
@@ -2997,7 +2989,7 @@ export const HIT_STREAK = {
  * 実被弾（敵の攻撃がプレイヤーに当たった）にもヒットストップ hurtHitStopSteps を出す（スローとの重なりは JUST_EVADE の規則どおり）。
  */
 export const GUARD_FX = {
-  /** 実被弾のヒットストップ (step)。0 で出さない。スライダー gfHurtHitStop */
+  /** 実被弾のヒットストップ (step)。0 で出さない */
   hurtHitStopSteps: 4,
   /** 火花の発生位置: プレイヤー→敵の線上の割合（0 = プレイヤー、1 = 敵）と高さ (m。HIT_SPARK.offsetY に足す) */
   sparkAlong: 0.5,
@@ -3014,293 +3006,6 @@ export const GUARD_FX = {
 };
 
 export type GuardFxKind = keyof typeof GUARD_FX.sparks;
-
-/** 調整値の表（画面のスライダーは 73c1 で消した。読む所はもうない。73c3d2 で消す）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
-export interface TuningSliderDef {
-  id: string;
-  label: string;
-  target: Record<string, unknown>;
-  key: string;
-  min: number;
-  max: number;
-  step: number;
-}
-
-export const TUNING_SLIDERS: TuningSliderDef[] = [
-  { id: 'hitStopFirst', label: 'ヒットストップ初回(step)', target: HIT_STOP, key: 'firstHitSteps', min: 0, max: 12, step: 1 },
-  { id: 'hitStopMax', label: 'ヒットストップ上限(step)', target: HIT_STOP, key: 'maxStepsPerSwing', min: 0, max: 20, step: 1 },
-  { id: 'knockbackSpeed', label: 'ノックバック初速', target: KNOCKBACK, key: 'speed', min: 0, max: 20, step: 0.5 },
-  { id: 'knockbackMaxDist', label: 'ノックバック最大距離', target: KNOCKBACK, key: 'maxDistance', min: 0, max: 3, step: 0.05 },
-  { id: 'aiApproachSpeed', label: '敵 接近速度', target: ENEMY_AI, key: 'approachSpeed', min: 0, max: 6, step: 0.1 },
-  { id: 'aiStopDistance', label: '敵 停止距離', target: ENEMY_AI, key: 'stopDistance', min: 0.5, max: 4, step: 0.05 },
-  { id: 'aiTelegraphTime', label: '敵 予兆時間(s)', target: ENEMY_AI, key: 'telegraphTime', min: 0.1, max: 3, step: 0.05 },
-  { id: 'aiAttackReach', label: '敵 攻撃の届く距離', target: ENEMY_AI, key: 'attackReach', min: 0.5, max: 4, step: 0.05 },
-  { id: 'aiAttackDuration', label: '敵 攻撃の持続(s)', target: ENEMY_AI, key: 'attackDuration', min: 0.05, max: 1, step: 0.05 },
-  { id: 'aiRecoverTime', label: '敵 攻撃後の硬直(s)', target: ENEMY_AI, key: 'recoverTime', min: 0, max: 3, step: 0.05 },
-  { id: 'hurtStun', label: '被弾 操作不能(s)', target: PLAYER_HURT, key: 'stunTime', min: 0, max: 1.5, step: 0.05 },
-  { id: 'hurtInvuln', label: '被弾 無敵(s)', target: PLAYER_HURT, key: 'invulnTime', min: 0, max: 3, step: 0.05 },
-  { id: 'hurtKnockSpeed', label: '被弾 のけぞり初速', target: PLAYER_HURT, key: 'knockbackSpeed', min: 0, max: 20, step: 0.5 },
-  { id: 'hurtKnockDist', label: '被弾 のけぞり距離(m)', target: PLAYER_HURT, key: 'knockbackDistance', min: 0, max: 3, step: 0.05 },
-  { id: 'defHold', label: '防御 ガード判定(s)', target: DEFENSE, key: 'holdThreshold', min: 0.05, max: 0.6, step: 0.01 },
-  { id: 'defCancel', label: '防御 攻撃キャンセル可(s)', target: DEFENSE, key: 'attackCancelAfter', min: 0, max: 1, step: 0.01 },
-  { id: 'defBuffer', label: '防御 攻撃バッファ(s)', target: DEFENSE, key: 'attackBuffer', min: 0, max: 1, step: 0.01 },
-  { id: 'jeInvulnExtra', label: '回避 無敵の延長(s)', target: JUST_EVADE, key: 'invulnExtra', min: 0, max: 0.5, step: 0.01 },
-  { id: 'jeWindow', label: 'ジャスト回避 窓(s)', target: JUST_EVADE, key: 'window', min: 0, max: 0.8, step: 0.01 },
-  { id: 'jeSlowScale', label: 'ジャスト回避 スロー倍率', target: JUST_EVADE, key: 'slowScale', min: 0.05, max: 1, step: 0.05 },
-  { id: 'jeSlowTime', label: 'ジャスト回避 スロー(s)', target: JUST_EVADE, key: 'slowTime', min: 0, max: 1, step: 0.05 },
-  { id: 'gbAngleExtra', label: '弾き 有効角の上乗せ(度)', target: GUARD_BOUNCE, key: 'angleExtraDeg', min: 0, max: 90, step: 5 },
-  { id: 'gbHitStop', label: '弾き ヒットストップ(step)', target: GUARD_BOUNCE, key: 'hitStopSteps', min: 0, max: 16, step: 1 },
-  { id: 'gbKnockSpeed', label: '弾き 敵ノックバック速度', target: GUARD_BOUNCE, key: 'knockbackSpeed', min: 0, max: 40, step: 1 },
-  { id: 'pyWindow', label: 'パリィ 窓(s)', target: PARRY, key: 'window', min: 0, max: 0.4, step: 0.02 },
-  { id: 'pyEarly', label: 'パリィ 窓の手前上乗せ(s)', target: PARRY, key: 'earlyExtra', min: 0, max: 0.4, step: 0.02 },
-  { id: 'pyHitStop', label: 'パリィ ヒットストップ(step)', target: PARRY, key: 'hitStopSteps', min: 0, max: 20, step: 1 },
-  { id: 'pySlowScale', label: 'パリィ スロー倍率', target: PARRY, key: 'slowScale', min: 0.1, max: 1, step: 0.05 },
-  { id: 'ccBoost', label: '溜め返し 段階の進み(段)', target: CHARGE_COUNTER, key: 'boostStages', min: 0, max: 3, step: 1 },
-  { id: 'ccRangeMul', label: '溜め返し 範囲倍率', target: CHARGE_COUNTER, key: 'rangeMul', min: 1, max: 3, step: 0.1 },
-  { id: 'scHold', label: '槍突撃 長押し(s)', target: SPEAR_CHARGE, key: 'holdSec', min: 0.1, max: 1.5, step: 0.05 },
-  { id: 'scDist', label: '槍突撃 最大距離(m)', target: SPEAR_CHARGE, key: 'maxDistance', min: 1, max: 12, step: 0.1 },
-  { id: 'scSpeed', label: '槍突撃 速さ(m/s)', target: SPEAR_CHARGE, key: 'speed', min: 2, max: 40, step: 0.5 },
-  { id: 'scKnock', label: '槍突撃 弾く力(m/s)', target: SPEAR_CHARGE, key: 'knockSpeed', min: 0, max: 40, step: 0.5 },
-  { id: 'scFxStrength', label: '槍突撃 土煙/軌跡の強さ', target: SPEAR_CHARGE_FX, key: 'strength', min: 0, max: 2, step: 0.05 },
-  { id: 'scFxPitch', label: '槍突撃 構えの穂先の下げ(度)', target: SPEAR_CHARGE_FX, key: 'stancePitchDeg', min: 0, max: 30, step: 1 },
-  { id: 'gcDist', label: '大剣突撃 最大距離(m)', target: GREATSWORD_CHARGE, key: 'maxDistance', min: 1, max: 12, step: 0.1 },
-  { id: 'gcSpeed', label: '大剣突撃 速さ(m/s)', target: GREATSWORD_CHARGE, key: 'speed', min: 2, max: 40, step: 0.5 },
-  { id: 'gcWidth', label: '大剣突撃 吸着幅(m)', target: GREATSWORD_CHARGE, key: 'hitHalfWidth', min: 0.3, max: 3, step: 0.05 },
-  { id: 'gcLaunch', label: '大剣突撃 切り上げ(m/s。高さ部品 OFF)', target: GREATSWORD_CHARGE, key: 'launchUp', min: 0, max: 20, step: 0.5 },
-  { id: 'gcLaunchH', label: '大剣突撃 打ち上げ高さ(m)', target: GREATSWORD_CHARGE, key: 'launchHeight', min: 0, max: 6, step: 0.1 },
-  { id: 'gcLaunchStop', label: '大剣突撃 切り上げヒットストップ(step)', target: GREATSWORD_CHARGE, key: 'launchHitStopSteps', min: 0, max: 30, step: 1 },
-  { id: 'gcFxStrength', label: '大剣突撃 軌跡/影の強さ', target: GREATSWORD_CHARGE_FX, key: 'strength', min: 0, max: 2, step: 0.05 },
-  { id: 'gcArcFacing', label: '大剣突撃 縦の軌跡の最小の向き(|sin|)', target: GREATSWORD_CHARGE_FX, key: 'arcMinFacing', min: 0, max: 1, step: 0.05 },
-  { id: 'scStreakFade', label: '槍突撃 軌跡の後ろの濃さ', target: SPEAR_CHARGE_FX, key: 'streakFadeMin', min: 0, max: 1, step: 0.05 },
-  { id: 'hsGrace', label: '連続強化 猶予(s)', target: HIT_STREAK, key: 'graceSec', min: 0.2, max: 5, step: 0.05 },
-  { id: 'hsBoost', label: '連続強化 強化ヒット数', target: HIT_STREAK, key: 'boostHits', min: 2, max: 20, step: 1 },
-  { id: 'hsFinisher', label: '連続強化 締め技ヒット数', target: HIT_STREAK, key: 'finisherHits', min: 3, max: 40, step: 1 },
-  { id: 'hsFinisherArc', label: '連続強化 締め技の回転角(度・剣)', target: HIT_STREAK.finisherMotion.sword, key: 'arcDeg', min: 90, max: 1080, step: 15 },
-  { id: 'hsFinisherDur', label: '連続強化 締め技の長さ倍率(剣)', target: HIT_STREAK.finisherMotion.sword, key: 'durationMul', min: 0.5, max: 3, step: 0.05 },
-  { id: 'gfHurtHitStop', label: '実被弾 ヒットストップ(step)', target: GUARD_FX, key: 'hurtHitStopSteps', min: 0, max: 12, step: 1 },
-  { id: 'pyCounterTime', label: 'パリィ 反撃猶予(s)', target: PARRY, key: 'counterTime', min: 0, max: 2, step: 0.05 },
-  { id: 'pyDamageMul', label: 'パリィ 反撃ダメージ倍率', target: PARRY, key: 'damageMul', min: 1, max: 5, step: 0.1 },
-  { id: 'gbKnockDist', label: '弾き 敵ノックバック距離(m)', target: GUARD_BOUNCE, key: 'knockbackDistance', min: 0, max: 4, step: 0.1 },
-  { id: 'hurtLeanAngle', label: '被弾 傾き(rad)', target: PLAYER_HURT, key: 'leanAngle', min: 0, max: 1.2, step: 0.05 },
-  { id: 'squashAmount', label: 'スクワッシュ量', target: SQUASH, key: 'amount', min: 0, max: 0.8, step: 0.02 },
-  { id: 'staggerAngle', label: 'よろめき角度(rad)', target: STAGGER, key: 'angle', min: 0, max: 1, step: 0.01 },
-  { id: 'shakeTrauma', label: 'シェイク加算/ヒット', target: CAMERA_SHAKE, key: 'traumaPerHit', min: 0, max: 1, step: 0.05 },
-  { id: 'shakeMaxOffset', label: 'シェイク最大オフセット', target: CAMERA_SHAKE, key: 'maxOffset', min: 0, max: 1.5, step: 0.05 },
-  { id: 'dmgFontPx', label: 'ダメージ数字 サイズ(px)', target: DAMAGE_NUMBERS, key: 'fontPx', min: 10, max: 60, step: 1 },
-  { id: 'dmgRise', label: 'ダメージ数字 上昇量', target: DAMAGE_NUMBERS, key: 'rise', min: 0, max: 3, step: 0.05 },
-  { id: 'dmgLife', label: 'ダメージ数字 寿命(s)', target: DAMAGE_NUMBERS, key: 'life', min: 0.2, max: 3, step: 0.05 },
-  { id: 'comboGrace', label: 'コンボ 猶予(s)', target: COMBO, key: 'graceSec', min: 0.2, max: 5, step: 0.05 },
-  { id: 'comboMinShow', label: 'コンボ 表示する最小ヒット数', target: COMBO, key: 'minShow', min: 1, max: 10, step: 1 },
-  { id: 'spearCancel', label: '槍 キャンセル猶予(s)', target: SPEAR_STEP, key: 'cancelWindow', min: 0, max: 0.3, step: 0.01 },
-  { id: 'spearBuffer', label: '槍 入力バッファ(s)', target: SPEAR_STEP, key: 'inputBuffer', min: 0, max: 0.6, step: 0.01 },
-  { id: 'spearBackDur', label: '槍 退く時間(s)', target: SPEAR_STEP, key: 'backstepDuration', min: 0.02, max: 0.6, step: 0.01 },
-  { id: 'spearTrailLife', label: '槍 突きの帯 寿命(s)', target: SWORD_TRAIL, key: 'lineLife', min: 0.05, max: 0.8, step: 0.01 },
-  { id: 'spearTrailWidth', label: '槍 突きの帯 幅(判定比)', target: SWORD_TRAIL, key: 'lineWidthFraction', min: 0.1, max: 1.5, step: 0.05 },
-  { id: 'spearBackDist', label: '槍 退く距離', target: SPEAR_STEP, key: 'backstepDistance', min: 0, max: 2.5, step: 0.05 },
-  { id: 'spearLength', label: '槍 突きの判定長さ', target: SPEAR_MOVES.thrust, key: 'length', min: 1.5, max: 7, step: 0.1 },
-  { id: 'spearSweepDeg', label: '槍 払いの扇角(度)', target: SPEAR_MOVES.sweep, key: 'arcDeg', min: 30, max: 360, step: 5 },
-  { id: 'whipArcDeg', label: '鞭 払いの扇角(度)', target: WHIP_SWING, key: 'arcDeg', min: 30, max: 360, step: 5 },
-  { id: 'whipRadius', label: '鞭 届く範囲(m)', target: WHIP_SWING, key: 'radius', min: 1.5, max: 8, step: 0.1 },
-  { id: 'whipLag', label: '鞭 しなりの遅れ(割合)', target: WHIP_SWING, key: 'lag', min: 0, max: 0.9, step: 0.05 },
-  { id: 'whipDuration', label: '鞭 払いの時間(s)', target: WHIP_SWING, key: 'duration', min: 0.15, max: 1.5, step: 0.05 },
-  { id: 'whipPullDistance', label: '鞭 引き寄せ距離(m)', target: WHIP_BIND, key: 'pullDistance', min: 0, max: 6, step: 0.1 },
-  { id: 'whipHoldTime', label: '鞭 拘束時間(s)', target: WHIP_HOLD, key: 'duration', min: 0, max: 5, step: 0.1 },
-  { id: 'whipBindLength', label: '鞭 拘束の届く長さ(m)', target: WHIP_BIND, key: 'length', min: 2, max: 8, step: 0.1 },
-  { id: 'whipTipGlow', label: '鞭 先端の光(不透明度)', target: WHIP_FX, key: 'tipAlpha', min: 0, max: 1, step: 0.05 },
-  { id: 'whipTipSize', label: '鞭 先端の光の大きさ(m)', target: WHIP_FX, key: 'tipRadius', min: 0.05, max: 0.5, step: 0.01 },
-  { id: 'whipTipTrailLife', label: '鞭 先端の残像(s)', target: WHIP_FX, key: 'trailLife', min: 0, max: 0.3, step: 0.01 },
-  { id: 'magicChargeTime', label: '魔法 溜め切り(s)', target: MAGIC_RAPID, key: 'chargeTime', min: 0.2, max: 3, step: 0.05 },
-  { id: 'magicMinBolts', label: '魔法 弾数(溜め0)', target: MAGIC_RAPID, key: 'minBolts', min: 1, max: 10, step: 1 },
-  { id: 'magicMaxBolts', label: '魔法 弾数(溜め切り)', target: MAGIC_RAPID, key: 'maxBolts', min: 1, max: 30, step: 1 },
-  { id: 'magicMinBurst', label: '魔法 連射時間(溜め0,s)', target: MAGIC_RAPID, key: 'minBurst', min: 0, max: 2, step: 0.05 },
-  { id: 'magicMaxBurst', label: '魔法 連射時間(溜め切り,s)', target: MAGIC_RAPID, key: 'maxBurst', min: 0, max: 4, step: 0.05 },
-  { id: 'magicBoltSpeed', label: '魔法 弾速(m/s)', target: MAGIC_RAPID, key: 'speed', min: 4, max: 40, step: 1 },
-  { id: 'magicBoltRange', label: '魔法 弾の届く距離(m)', target: MAGIC_RAPID, key: 'range', min: 2, max: 20, step: 0.5 },
-  { id: 'magicAimMode', label: '魔法 狙い(0=向き,1=最寄りの敵)', target: MAGIC_RAPID, key: 'aimMode', min: 0, max: 1, step: 1 },
-  { id: 'magicAimMax', label: '魔法 狙いの寄せ角の上限(度)', target: MAGIC_RAPID, key: 'aimMaxDeg', min: 0, max: 90, step: 1 },
-  { id: 'whipCurveVisual', label: '鞭 曲がりの見た目(倍)', target: WHIP_VISUAL, key: 'curveVisualMul', min: 0, max: 2, step: 0.05 },
-  { id: 'whipTetherThickness', label: '鞭 絡む線の太さ(m)', target: WHIP_VISUAL, key: 'tetherThickness', min: 0.01, max: 0.3, step: 0.01 },
-  { id: 'whipHoldMark', label: '鞭 拘束の印(不透明度,0=OFF)', target: WHIP_HOLD, key: 'markAlpha', min: 0, max: 1, step: 0.05 },
-  { id: 'spearThrustRecovery', label: '槍 突きの硬直(s)', target: SPEAR_MOVES.thrust, key: 'recovery', min: 0, max: 0.6, step: 0.01 },
-  { id: 'spearSweepRecovery', label: '槍 払いの硬直(s)', target: SPEAR_MOVES.sweep, key: 'recovery', min: 0, max: 0.8, step: 0.01 },
-  { id: 'greatswordWindup', label: '大剣 予備動作(s)', target: GREATSWING, key: 'windup', min: 0, max: 0.8, step: 0.01 },
-  { id: 'greatswordWindupBack', label: '大剣 予備動作の引き(度)', target: GREATSWING, key: 'windupBackDeg', min: 0, max: 90, step: 1 },
-  { id: 'greatswordEaseIn', label: '大剣 加速カーブ(指数)', target: GREATSWING, key: 'easeIn', min: 1, max: 4, step: 0.1 },
-  { id: 'hammerWindup', label: 'ハンマー 溜め上限(s)', target: HAMMER_SWING, key: 'windup', min: 0, max: 1.5, step: 0.05 },
-  { id: 'hammerChargeMin', label: 'ハンマー 最小溜め(s)', target: HAMMER_SWING, key: 'chargeMin', min: 0, max: 1, step: 0.01 },
-  { id: 'holdThreshold', label: '長押しのしきい値(s)', target: HOLD_MOVES, key: 'threshold', min: 0.05, max: 0.8, step: 0.01 },
-  { id: 'hammerTapDuration', label: 'ハンマー 短押しの振り(s)', target: HAMMER_SWING, key: 'tapDuration', min: 0.2, max: 1.5, step: 0.05 },
-  { id: 'hammerMinPower', label: 'ハンマー 最小溜めの強さ', target: HAMMER_SWING, key: 'minPower', min: 0, max: 1, step: 0.02 },
-  { id: 'hammerSlamRaise', label: 'ハンマー 叩きつけの振り上げ(度)', target: HAMMER_SLAM, key: 'raiseDeg', min: 60, max: 170, step: 1 },
-  { id: 'hammerSlamForward', label: 'ハンマー 着弾点の距離(m)', target: HAMMER_SLAM, key: 'forward', min: 0.5, max: 4, step: 0.05 },
-  { id: 'hammerSlamRadius', label: 'ハンマー 着弾の円の半径(m)', target: HAMMER_SLAM, key: 'radius', min: 0.3, max: 3, step: 0.05 },
-  { id: 'hammerSlamFxStrength', label: 'ハンマー 叩きつけの見せ方の強さ', target: HAMMER_SLAM_FX, key: 'strength', min: 0, max: 2, step: 0.05 },
-  { id: 'hammerSlamTrailLife', label: 'ハンマー 叩きつけの軌跡の寿命(s)', target: HAMMER_SLAM_FX, key: 'trailLife', min: 0.05, max: 1.5, step: 0.05 },
-  { id: 'hammerSlamTrailSide', label: 'ハンマー 叩きつけの軌跡の横幅(m)', target: HAMMER_SLAM_FX, key: 'trailSideWidth', min: 0, max: 1.5, step: 0.05 },
-  { id: 'magicImpactStep', label: '魔法 着弾の止め(step/発)', target: MAGIC_FX.impact, key: 'hitStopSteps', min: 0, max: 8, step: 1 },
-  { id: 'magicImpactMax', label: '魔法 着弾の止め上限(step/連射)', target: MAGIC_FX.impact, key: 'maxStopPerBurst', min: 0, max: 30, step: 1 },
-  { id: 'magicRecoilDist', label: '魔法 発射反動の押し戻し(m)', target: MAGIC_FX.recoil, key: 'distance', min: 0, max: 0.4, step: 0.01 },
-  { id: 'magicRecoilKick', label: '魔法 発射反動の揺れ(加算)', target: MAGIC_FX.recoil, key: 'shakeKick', min: 0, max: 1, step: 0.05 },
-  { id: 'magicMoteStages', label: '魔法 溜めの粒の段数', target: MAGIC_FX.motes, key: 'stages', min: 1, max: 8, step: 1 },
-  { id: 'bowDrawTime', label: '弓 溜め切り(s)', target: BOW_SHOT, key: 'drawTime', min: 0.2, max: 3, step: 0.05 },
-  { id: 'bowOffRatio', label: '弓 層OFFの即射の強さ(溜め割合)', target: BOW_SHOT, key: 'offRatio', min: 0, max: 1, step: 0.05 },
-  { id: 'bowMinRange', label: '弓 射程(溜め0,m)', target: BOW_SHOT, key: 'minRange', min: 1, max: 20, step: 0.5 },
-  { id: 'bowMaxRange', label: '弓 射程(溜め切り,m)', target: BOW_SHOT, key: 'maxRange', min: 1, max: 30, step: 0.5 },
-  { id: 'bowMinSpeed', label: '弓 矢の速さ(溜め0,m/s)', target: BOW_SHOT, key: 'minSpeed', min: 4, max: 60, step: 1 },
-  { id: 'bowMaxSpeed', label: '弓 矢の速さ(溜め切り,m/s)', target: BOW_SHOT, key: 'maxSpeed', min: 4, max: 60, step: 1 },
-  { id: 'bowDamageMul', label: '弓 ダメージ倍率', target: BOW_SHOT, key: 'damageMul', min: 0.5, max: 5, step: 0.1 },
-  { id: 'blastRadius', label: '爆発 半径(m)', target: BLAST, key: 'radius', min: 1, max: 8, step: 0.1 },
-  { id: 'blastPower', label: '爆発 中心の威力(弾の倍)', target: BLAST, key: 'power', min: 1, max: 20, step: 0.5 },
-  { id: 'blastEdge', label: '爆発 端の威力(中心比)', target: BLAST, key: 'edgeRatio', min: 0, max: 1, step: 0.05 },
-  { id: 'blastCurve', label: '爆発 減衰の曲げ(1=直線)', target: BLAST, key: 'curve', min: 0.5, max: 4, step: 0.1 },
-  { id: 'blastSpeed', label: '爆風 速さ(m/s,0=遅れなし)', target: BLAST.wave, key: 'speed', min: 0, max: 40, step: 1 },
-  { id: 'blastPush', label: '爆風 外への押し(倍,0=従来)', target: BLAST.wave, key: 'push', min: 0, max: 8, step: 0.5 },
-  { id: 'blastMarkOpacity', label: '爆発 予兆の濃さ', target: BLAST.telegraph, key: 'opacity', min: 0.1, max: 1, step: 0.05 },
-  { id: 'blastCoreRadius', label: '爆発 炸裂の玉(m)', target: BLAST.visual, key: 'coreRadius', min: 0.2, max: 3, step: 0.1 },
-  { id: 'blastRingWidth', label: '爆風 輪の太さ(m)', target: BLAST.visual, key: 'ringWidth', min: 0.05, max: 1.5, step: 0.05 },
-  { id: 'blastRingSpeed', label: '爆風 輪の速さ(遅れなし時)', target: BLAST.visual, key: 'ringSpeed', min: 4, max: 60, step: 1 },
-  { id: 'bowImpactStop', label: '弓 遠い着弾の止め(step)', target: BOW_FX.impact, key: 'stopFar', min: 0, max: 20, step: 1 },
-  { id: 'bowImpactPush', label: '弓 遠い着弾の押し(倍)', target: BOW_FX.impact, key: 'pushFarMul', min: 0, max: 3, step: 0.05 },
-  { id: 'bowRecoilDist', label: '弓 溜め切りの反動の押し戻し(m)', target: BOW_FX.recoil, key: 'distanceMax', min: 0, max: 1, step: 0.02 },
-  { id: 'bowRecoilKick', label: '弓 溜め切りの反動の揺れ(加算)', target: BOW_FX.recoil, key: 'shakeKickMax', min: 0, max: 1, step: 0.05 },
-  { id: 'laserDuration', label: 'レーザー 照射時間(s)', target: LASER_SWEEP, key: 'duration', min: 0.2, max: 5, step: 0.1 },
-  { id: 'laserTurnSpeed', label: 'レーザー 旋回速度(度/s)', target: LASER_SWEEP, key: 'turnSpeedDeg', min: 10, max: 720, step: 10 },
-  { id: 'laserHitInterval', label: 'レーザー ヒット間隔(s)', target: LASER_SWEEP, key: 'hitInterval', min: 0.05, max: 1, step: 0.05 },
-  { id: 'laserWidth', label: 'レーザー 太さ(m)', target: LASER_SWEEP, key: 'width', min: 0.1, max: 2, step: 0.05 },
-  { id: 'laserImpactStep', label: 'レーザー 当たりの止め(step/回)', target: LASER_FX.impact, key: 'hitStopSteps', min: 0, max: 8, step: 1 },
-  { id: 'laserImpactMax', label: 'レーザー 止めの上限(step/照射)', target: LASER_FX.impact, key: 'maxStopPerBeam', min: 0, max: 30, step: 1 },
-  { id: 'laserPulseAmount', label: 'レーザー 太さの脈動の幅(倍)', target: LASER_FX.pulse, key: 'amount', min: 0, max: 0.9, step: 0.05 },
-  { id: 'laserPulseFreq', label: 'レーザー 太さの脈動の速さ(回/s)', target: LASER_FX.pulse, key: 'frequency', min: 1, max: 20, step: 1 },
-  { id: 'laserScorchLife', label: 'レーザー 焦げ跡が消えるまで(s)', target: LASER_FX.scorch, key: 'life', min: 0.2, max: 8, step: 0.1 },
-  { id: 'laserScorchOpacity', label: 'レーザー 焦げ跡の濃さ', target: LASER_FX.scorch, key: 'opacity', min: 0, max: 1, step: 0.05 },
-  { id: 'hammerSlamTrailWidth', label: 'ハンマー 叩きつけの軌跡の幅(m)', target: HAMMER_SLAM_FX, key: 'trailWidth', min: 0.1, max: 1.5, step: 0.05 },
-  { id: 'hammerSlamTrailExtend', label: 'ハンマー 叩きつけの軌跡の外への伸び(m)', target: HAMMER_SLAM_FX, key: 'trailOuterExtend', min: 0, max: 1, step: 0.05 },
-  { id: 'hammerSlamTrailShift', label: 'ハンマー 叩きつけの軌跡の横ずらし(m)', target: HAMMER_SLAM_FX, key: 'trailSideShift', min: -1.5, max: 1.5, step: 0.05 },
-  { id: 'hammerSlamTrailLift', label: 'ハンマー 叩きつけの軌跡の持ち上げ(m)', target: HAMMER_SLAM_FX, key: 'trailLift', min: 0, max: 1.5, step: 0.05 },
-  { id: 'gsSlamTrailWidth', label: '大剣 縦斬りの軌跡の幅(m)', target: GREATSWORD_SLAM_FX, key: 'trailWidth', min: 0.1, max: 2.5, step: 0.05 },
-  { id: 'gsSlamTrailSide', label: '大剣 縦斬りの軌跡の横幅(m)', target: GREATSWORD_SLAM_FX, key: 'trailSideWidth', min: 0, max: 1.5, step: 0.05 },
-  { id: 'gsSlamTrailExtend', label: '大剣 縦斬りの軌跡の外への伸び(m)', target: GREATSWORD_SLAM_FX, key: 'trailOuterExtend', min: 0, max: 1, step: 0.05 },
-  { id: 'gsSlamTrailShift', label: '大剣 縦斬りの軌跡の横ずらし(m)', target: GREATSWORD_SLAM_FX, key: 'trailSideShift', min: -1.5, max: 1.5, step: 0.05 },
-  { id: 'gsSlamTrailLift', label: '大剣 縦斬りの軌跡の持ち上げ(m)', target: GREATSWORD_SLAM_FX, key: 'trailLift', min: 0, max: 1.5, step: 0.05 },
-  { id: 'gsSlamShadowRadius', label: '大剣 縦斬りの影の半径(m)', target: GREATSWORD_SLAM_FX, key: 'shadowRadius', min: 0.05, max: 1.5, step: 0.05 },
-  { id: 'gsSlamRingWidth', label: '大剣 縦斬りの予兆円の縁(m)', target: GREATSWORD_SLAM_FX, key: 'ringWidth', min: 0.02, max: 0.5, step: 0.01 },
-  { id: 'hammerSlamSideCam', label: 'ハンマー 叩きつけの横寄りカメラ量(m)', target: HAMMER_SLAM_FX, key: 'sideCamOffset', min: -4, max: 4, step: 0.1 },
-  { id: 'hammerSlamSideCamIn', label: 'ハンマー 横寄りカメラの寄る時間(s)', target: HAMMER_SLAM_FX, key: 'sideCamInTime', min: 0.01, max: 1, step: 0.01 },
-  { id: 'hammerSlamSideCamOut', label: 'ハンマー 横寄りカメラの戻る時間(s)', target: HAMMER_SLAM_FX, key: 'sideCamOutTime', min: 0.01, max: 1.5, step: 0.01 },
-  { id: 'hammerDuration', label: 'ハンマー 振りの時間(s)', target: HAMMER_SWING, key: 'duration', min: 0.2, max: 1.5, step: 0.05 },
-  { id: 'shockwaveRadius', label: '衝撃波 半径', target: SHOCKWAVE, key: 'radius', min: 0.5, max: 10, step: 0.1 },
-  { id: 'shockwaveSpeed', label: '衝撃波 速さ(m/s)', target: SHOCKWAVE, key: 'speed', min: 1, max: 30, step: 0.5 },
-  { id: 'shockwaveStrength', label: '衝撃波 押す強さ', target: SHOCKWAVE, key: 'strength', min: 0, max: 30, step: 0.5 },
-  { id: 'shockwaveMaxPush', label: '衝撃波 押し上限(m)', target: SHOCKWAVE, key: 'maxPushDistance', min: 0, max: 5, step: 0.05 },
-  { id: 'shockwaveRingWidth', label: '衝撃波 輪の太さ(m)', target: SHOCKWAVE, key: 'ringWidth', min: 0.05, max: 1.5, step: 0.05 },
-  { id: 'shockwaveRingOpacity', label: '衝撃波 輪の濃さ', target: SHOCKWAVE, key: 'ringOpacity', min: 0.1, max: 1, step: 0.05 },
-  { id: 'shockwaveCameraDip', label: '衝撃波 カメラの沈み(m)', target: SHOCKWAVE, key: 'cameraDip', min: 0, max: 1, step: 0.01 },
-  { id: 'chargeHitStopMin', label: '溜め倍率 ヒットストップ min', target: CHARGE_FEEL.hitStop, key: 'min', min: 0, max: 2, step: 0.05 },
-  { id: 'chargeHitStopMax', label: '溜め倍率 ヒットストップ max', target: CHARGE_FEEL.hitStop, key: 'max', min: 0, max: 2, step: 0.05 },
-  { id: 'chargeKnockbackMin', label: '溜め倍率 押し距離 min', target: CHARGE_FEEL.knockback, key: 'min', min: 0, max: 2, step: 0.05 },
-  { id: 'chargeKnockbackMax', label: '溜め倍率 押し距離 max', target: CHARGE_FEEL.knockback, key: 'max', min: 0, max: 2, step: 0.05 },
-  { id: 'chargeShakeMin', label: '溜め倍率 シェイク min', target: CHARGE_FEEL.shake, key: 'min', min: 0, max: 2, step: 0.05 },
-  { id: 'chargeShakeMax', label: '溜め倍率 シェイク max', target: CHARGE_FEEL.shake, key: 'max', min: 0, max: 2, step: 0.05 },
-  { id: 'knockbackForward', label: 'ノックバック 前方寄せ', target: KNOCKBACK, key: 'forwardBias', min: 0, max: 1, step: 0.05 },
-  { id: 'zoomAmount', label: '層4 ヒット微ズーム量', target: CAMERA_ZOOM, key: 'amount', min: 0, max: 0.3, step: 0.01 },
-  { id: 'zoomIn', label: '層4 ズーム 寄る時間(s)', target: CAMERA_ZOOM, key: 'inTime', min: 0.01, max: 0.3, step: 0.01 },
-  { id: 'zoomHold', label: '層4 ズーム 保持(s)', target: CAMERA_ZOOM, key: 'hold', min: 0, max: 0.5, step: 0.01 },
-  { id: 'zoomOut', label: '層4 ズーム 戻る時間(s)', target: CAMERA_ZOOM, key: 'outTime', min: 0.05, max: 1.5, step: 0.05 },
-  { id: 'viewOverheadPitch', label: '層4 俯瞰 角度(度)', target: CAMERA_VIEW.overhead, key: 'pitchDeg', min: 30, max: 89, step: 1 },
-  { id: 'viewOverheadDist', label: '層4 俯瞰 距離', target: CAMERA_VIEW.overhead, key: 'distance', min: 6, max: 30, step: 0.5 },
-  { id: 'viewClosePitch', label: '層4 寄り 角度(度)', target: CAMERA_VIEW.close, key: 'pitchDeg', min: 15, max: 80, step: 1 },
-  { id: 'viewCloseDist', label: '層4 寄り 距離', target: CAMERA_VIEW.close, key: 'distance', min: 3, max: 20, step: 0.5 },
-  { id: 'viewPortraitFov', label: '層4 縦長 画角(度)', target: CAMERA_VIEW.portrait, key: 'fovDeg', min: 30, max: 100, step: 1 },
-  { id: 'viewPortraitCloseFit', label: '層4 縦長 寄り 収める半径', target: CAMERA_VIEW.portrait.close, key: 'fitRadius', min: 1, max: 8, step: 0.1 },
-  { id: 'viewPortraitCloseDist', label: '層4 縦長 寄り 距離下限', target: CAMERA_VIEW.portrait.close, key: 'distance', min: 3, max: 20, step: 0.5 },
-  { id: 'twinHitCount', label: '二刀 多段の数', target: TWIN_MOVES, key: 'hitCount', min: 1, max: 12, step: 1 },
-  { id: 'twinHitInterval', label: '二刀 多段の間隔(s)', target: TWIN_MOVES, key: 'hitInterval', min: 0.03, max: 0.2, step: 0.01 },
-  { id: 'twinRadius', label: '二刀 判定半径', target: TWIN_MOVES, key: 'radius', min: 1, max: 3.5, step: 0.05 },
-  { id: 'twinLink', label: '二刀 コンボ猶予(s)', target: TWIN_COMBO, key: 'linkWindow', min: 0, max: 1, step: 0.01 },
-  { id: 'twinBuffer', label: '二刀 入力バッファ(s)', target: TWIN_COMBO, key: 'inputBuffer', min: 0, max: 0.6, step: 0.01 },
-  { id: 'twinFinishRecovery', label: '二刀 締めの硬直(s)', target: TWIN_COMBO.steps[2], key: 'recovery', min: 0, max: 0.6, step: 0.01 },
-  // PBI-16c: 剣舞 3 段の拍数と締めの倍率、刃と軌跡の見た目（見た目は次の振りから）
-  { id: 'twinBeats1', label: '二刀 剣舞 1段の拍数', target: TWIN_COMBO.steps[0], key: 'beats', min: 1, max: 12, step: 1 },
-  { id: 'twinBeats2', label: '二刀 剣舞 2段の拍数', target: TWIN_COMBO.steps[1], key: 'beats', min: 1, max: 12, step: 1 },
-  { id: 'twinBeats3', label: '二刀 剣舞 締めの拍数', target: TWIN_COMBO.steps[2], key: 'beats', min: 1, max: 16, step: 1 },
-  { id: 'twinFinishSpeed', label: '二刀 締めの拍間隔(倍)', target: TWIN_COMBO.steps[2], key: 'intervalScale', min: 0.3, max: 2, step: 0.05 },
-  { id: 'twinFinishRadius', label: '二刀 締めの半径(倍)', target: TWIN_COMBO.steps[2], key: 'radiusScale', min: 0.5, max: 2, step: 0.05 },
-  // PBI-40a: 剣・大剣の連続コンボ（層 comboChain）
-  { id: 'comboLink', label: '剣・大剣 コンボ猶予(s)', target: COMBO_CHAIN, key: 'linkWindow', min: 0, max: 1, step: 0.01 },
-  { id: 'comboBuffer', label: '剣・大剣 入力バッファ(s)', target: COMBO_CHAIN, key: 'inputBuffer', min: 0, max: 0.6, step: 0.01 },
-  { id: 'swordFinishDuration', label: '剣 コンボ締めの時間(s)', target: COMBO_CHAIN.sword[2], key: 'duration', min: 0.15, max: 1, step: 0.01 },
-  { id: 'greatswordHeavyWindup', label: '大剣 コンボ 2段の溜め(s)', target: COMBO_CHAIN.greatsword[1], key: 'windup', min: 0, max: 0.8, step: 0.01 },
-  { id: 'greatswordHeavyDamage', label: '大剣 コンボ 2段のダメージ(倍)', target: COMBO_CHAIN.greatsword[1], key: 'damageScale', min: 1, max: 4, step: 0.1 },
-  // PBI-56b: 大剣コンボ段ごとの振り始めの重さの倍率（層 greatswordWeight ON の時だけ効く。0/0 で S022 の段のまま）
-  { id: 'greatswordStep1WindupScale', label: '大剣 コンボ 1段の溜め倍率', target: COMBO_CHAIN.greatswordWeight[0], key: 'windupScale', min: 0, max: 2, step: 0.05 },
-  { id: 'greatswordStep1EaseInScale', label: '大剣 コンボ 1段の加速倍率', target: COMBO_CHAIN.greatswordWeight[0], key: 'easeInScale', min: 0, max: 2, step: 0.05 },
-  { id: 'greatswordStep2WindupScale', label: '大剣 コンボ 2段の溜め倍率', target: COMBO_CHAIN.greatswordWeight[1], key: 'windupScale', min: 0, max: 2, step: 0.05 },
-  { id: 'greatswordStep2EaseInScale', label: '大剣 コンボ 2段の加速倍率', target: COMBO_CHAIN.greatswordWeight[1], key: 'easeInScale', min: 0, max: 2, step: 0.05 },
-  { id: 'twinBladeLength', label: '二刀 刃の長さ', target: TWIN, key: 'length', min: 0.5, max: 1.6, step: 0.05 },
-  { id: 'twinBladeWidth', label: '二刀 刃の幅', target: TWIN, key: 'width', min: 0.04, max: 0.4, step: 0.01 },
-  { id: 'twinBladeHue', label: '二刀 刃の色相(度)', target: TWIN, key: 'hue', min: 0, max: 360, step: 5 },
-  { id: 'twinTrailWidth', label: '二刀 軌跡の幅(刃比)', target: TWIN, key: 'trailWidth', min: 0.1, max: 1, step: 0.05 },
-  { id: 'tapRadius', label: '敵タップ 吸着半径(m)', target: TAP_ATTACK, key: 'radius', min: 0.3, max: 2.5, step: 0.05 },
-  { id: 'lungeSpearDist', label: '間合い詰め 槍 距離(m)', target: LUNGE.spear, key: 'distance', min: 0, max: 5, step: 0.05 },
-  { id: 'lungeSpearSpeed', label: '間合い詰め 槍 速さ(m/s)', target: LUNGE.spear, key: 'speed', min: 1, max: 40, step: 0.5 },
-  { id: 'lungeSpearMax', label: '間合い詰め 槍 上限(m)', target: LUNGE.spear, key: 'maxRange', min: 0, max: 12, step: 0.1 },
-  { id: 'lungeGreatswordDist', label: '間合い詰め 大剣 距離(m)', target: LUNGE.greatsword, key: 'distance', min: 0, max: 5, step: 0.05 },
-  { id: 'lungeGreatswordSpeed', label: '間合い詰め 大剣 速さ(m/s)', target: LUNGE.greatsword, key: 'speed', min: 1, max: 40, step: 0.5 },
-  { id: 'lungeGreatswordMax', label: '間合い詰め 大剣 上限(m)', target: LUNGE.greatsword, key: 'maxRange', min: 0, max: 12, step: 0.1 },
-  { id: 'lungeSwordDist', label: '間合い詰め 剣 距離(m)', target: LUNGE.sword, key: 'distance', min: 0, max: 5, step: 0.05 },
-  { id: 'lungeSwordSpeed', label: '間合い詰め 剣 速さ(m/s)', target: LUNGE.sword, key: 'speed', min: 1, max: 40, step: 0.5 },
-  { id: 'lungeSwordMax', label: '間合い詰め 剣 上限(m)', target: LUNGE.sword, key: 'maxRange', min: 0, max: 12, step: 0.1 },
-  { id: 'lungeTwinDist', label: '間合い詰め 二刀 距離(m)', target: LUNGE.twin, key: 'distance', min: 0, max: 5, step: 0.05 },
-  { id: 'lungeTwinSpeed', label: '間合い詰め 二刀 速さ(m/s)', target: LUNGE.twin, key: 'speed', min: 1, max: 40, step: 0.5 },
-  { id: 'lungeTwinMax', label: '間合い詰め 二刀 上限(m)', target: LUNGE.twin, key: 'maxRange', min: 0, max: 12, step: 0.1 },
-  { id: 'lungeHammerDist', label: '間合い詰め ハンマー 距離(m)', target: LUNGE.hammer, key: 'distance', min: 0, max: 5, step: 0.05 },
-  { id: 'lungeHammerSpeed', label: '間合い詰め ハンマー 速さ(m/s)', target: LUNGE.hammer, key: 'speed', min: 1, max: 40, step: 0.5 },
-  { id: 'lungeHammerMax', label: '間合い詰め ハンマー 上限(m)', target: LUNGE.hammer, key: 'maxRange', min: 0, max: 12, step: 0.1 },
-  { id: 'lungeSnap', label: '間合い詰め 終端の吸着(m)', target: LUNGE, key: 'snap', min: 0, max: 2, step: 0.05 },
-  { id: 'lungeSoftAimScale', label: '間合い詰め ソフトエイム対象の倍率', target: LUNGE, key: 'softAimScale', min: 0, max: 1, step: 0.05 },
-  { id: 'lungeStop', label: '間合い詰め 止まる位置(間合い比)', target: LUNGE, key: 'stopRatio', min: 0.3, max: 1, step: 0.05 },
-  { id: 'softAimAngle', label: 'ソフトエイム 角度(度)', target: SOFT_AIM, key: 'angleDeg', min: 0, max: 90, step: 1 },
-  { id: 'softAimRange', label: 'ソフトエイム 距離(m)', target: SOFT_AIM, key: 'range', min: 0, max: 12, step: 0.1 },
-  { id: 'softAimStrength', label: 'ソフトエイム 強さ', target: SOFT_AIM, key: 'strength', min: 0, max: 1, step: 0.05 },
-  { id: 'softAimTapW', label: 'ソフトエイム 重み タップ', target: SOFT_AIM, key: 'tapWeight', min: 0, max: 200, step: 1 },
-  { id: 'softAimRecentW', label: 'ソフトエイム 重み 直前の敵', target: SOFT_AIM, key: 'recentWeight', min: 0, max: 10, step: 0.1 },
-  { id: 'softAimRecentGrace', label: 'ソフトエイム 直前の敵 猶予(s)', target: SOFT_AIM, key: 'recentGrace', min: 0, max: 5, step: 0.1 },
-  { id: 'softAimAngleW', label: 'ソフトエイム 重み 角度', target: SOFT_AIM, key: 'angleWeight', min: 0, max: 10, step: 0.1 },
-  { id: 'softAimDistW', label: 'ソフトエイム 重み 距離', target: SOFT_AIM, key: 'distWeight', min: 0, max: 10, step: 0.1 },
-  { id: 'softAimCrowdW', label: 'ソフトエイム 重み 巻き込み', target: SOFT_AIM, key: 'crowdWeight', min: 0, max: 10, step: 0.1 },
-  { id: 'momentumTurnTime', label: '結びつき 回頭時間(s)', target: MOMENTUM, key: 'turnTime', min: 0, max: 0.3, step: 0.01 },
-  { id: 'momentumStepCoef', label: '結びつき 踏み込み係数(s)', target: MOMENTUM, key: 'stepCoef', min: 0, max: 0.4, step: 0.01 },
-  { id: 'momentumStepTime', label: '結びつき 踏み込み時間(s)', target: MOMENTUM, key: 'stepTime', min: 0.02, max: 0.4, step: 0.01 },
-  { id: 'momentumKnockback', label: '結びつき ノックバック係数', target: MOMENTUM, key: 'knockbackCoef', min: 0, max: 2, step: 0.05 },
-  { id: 'jumpHeight', label: 'ジャンプ 高さ(m)', target: JUMP, key: 'height', min: 0.2, max: 4, step: 0.05 },
-  { id: 'jumpAirTime', label: 'ジャンプ 滞空(s)', target: JUMP, key: 'airTime', min: 0.2, max: 1.5, step: 0.05 },
-  { id: 'jumpShort', label: 'ジャンプ 短押しの高さ(m)', target: JUMP, key: 'shortHeight', min: 0.2, max: 4, step: 0.05 },
-  { id: 'jumpBufferTime', label: 'ジャンプ 先行猶予(s)', target: JUMP, key: 'bufferTime', min: 0, max: 0.3, step: 0.01 },
-  { id: 'coyoteTime', label: 'コヨーテ 猶予(s)', target: JUMP, key: 'coyoteTime', min: 0, max: 0.3, step: 0.01 },
-  { id: 'jumpHangScale', label: '頂点の滞空 重力の倍率', target: JUMP_HANG, key: 'gravityScale', min: 0.05, max: 1, step: 0.05 },
-  { id: 'jumpFallScale', label: '落下 重力の倍率', target: JUMP_FALL, key: 'gravityScale', min: 1, max: 4, step: 0.25 },
-  { id: 'jumpCornerReach', label: '角の補正 幅(m)', target: JUMP_CORNER, key: 'reach', min: 0, max: 0.3, step: 0.01 },
-  { id: 'moveAccelTime', label: '移動 加速時間(s)', target: MOVE_ACCEL, key: 'accelTime', min: 0, max: 0.6, step: 0.01 },
-  { id: 'moveDecelTime', label: '移動 減速時間(s)', target: MOVE_ACCEL, key: 'decelTime', min: 0, max: 0.6, step: 0.01 },
-  { id: 'moveAccelCurve', label: '移動 加速カーブ(指数)', target: MOVE_ACCEL, key: 'accelCurve', min: 0.5, max: 4, step: 0.1 },
-  { id: 'moveDecelCurve', label: '移動 減速カーブ(指数)', target: MOVE_ACCEL, key: 'decelCurve', min: 0.5, max: 4, step: 0.1 },
-  { id: 'jumpHangBand', label: '頂点の滞空 帯(初速比)', target: JUMP_HANG, key: 'speedRatio', min: 0, max: 1, step: 0.05 },
-  { id: 'slamSpeed', label: '叩きつけ 降りる速さ(m/s)', target: JUMP_SLAM, key: 'speed', min: 10, max: 40, step: 1 },
-  { id: 'slamGrace', label: '叩きつけ 同時猶予(s)', target: JUMP_SLAM, key: 'grace', min: 0, max: 0.15, step: 0.01 },
-  { id: 'slamRadius', label: '叩きつけ 当たりの半径(m)', target: JUMP_SLAM, key: 'radius', min: 0.5, max: 4, step: 0.1 },
-  { id: 'slamSinkPerMeter', label: '叩きつけ 沈み(m/m)', target: JUMP_SLAM_SINK, key: 'dipPerMeter', min: 0, max: 0.5, step: 0.01 },
-  { id: 'slamStopPerMeter', label: '叩きつけ 止め(step/m)', target: JUMP_SLAM_STOP, key: 'stepsPerMeter', min: 0, max: 10, step: 0.5 },
-  { id: 'sfxVolume', label: '効果音 全体音量', target: SFX, key: 'masterVolume', min: 0, max: 1, step: 0.05 },
-  { id: 'rumbleStrength', label: 'パッド振動 強さの倍率', target: PAD_RUMBLE, key: 'strengthScale', min: 0, max: 2, step: 0.05 },
-  { id: 'rumbleLength', label: 'パッド振動 長さの倍率', target: PAD_RUMBLE, key: 'durationScale', min: 0, max: 2, step: 0.05 },
-  { id: 'propSwayAngle', label: '草の揺れ 強さ(度)', target: PROP_SWAY, key: 'maxAngleDeg', min: 0, max: 80, step: 1 },
-  { id: 'propSwayReach', label: '草の揺れ 届く距離(m)', target: PROP_SWAY, key: 'reach', min: 0, max: 3, step: 0.1 },
-  { id: 'propHangAmp', label: '吊り下げ物 振れ幅の倍率', target: PROP_HANG, key: 'ampScale', min: 0, max: 2, step: 0.05 },
-  { id: 'propHangDamping', label: '吊り下げ物 減衰(1/s)', target: PROP_HANG, key: 'damping', min: 0.4, max: 6, step: 0.1 },
-  { id: 'propRollPush', label: '樽 押す強さの倍率', target: PROP_ROLL, key: 'pushScale', min: 0, max: 2, step: 0.05 },
-  { id: 'propRollFriction', label: '樽 摩擦', target: PROP_ROLL, key: 'friction', min: 0.1, max: 2, step: 0.05 },
-  { id: 'propBreakHits', label: '木箱 耐久回数', target: PROP_BREAK, key: 'breakHits', min: 1, max: 5, step: 1 },
-];
 
 /**
  * 比較モード: 入力の録画（PBI-09a1）。層パネルの「録画/停止」で開始・終了し、列の下の欄に書き出し/読み込みする。

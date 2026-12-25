@@ -161,3 +161,17 @@
 - 2026-12-26 PBI-73c3b 弱くなった検査: 滞空・落下の式は 5 点ではなく既定 1 点と層 OFF だけ、滞空+落下の境目も既定 1 点だけで見る。先行入力の「層 OFF = 猶予 0」は「層 OFF = 猶予の外側の押し（7・8 tick 前）」に替えた。攻撃・防御・回避中の押しは猶予 0.3s ではなく 0.1s の内側（終わる 3 tick 前）だけ。踏み込みの倍率は既定が 1 なので、倍率が効くこと自体はもう見ていない。弓の着弾のノックバックは上限以内で、遠い着弾は上限の 8 割超・近い着弾は 4 割超の幅で見る（QA の指摘で遠い側を 4 割から締めた。半減させると失敗する）
 - 2026-12-26 PBI-73c3c URL の調整値と window.__tuning を消したので、触った調整値の印（touched）も消し、武器切替は常に全部の値を次の武器の既定にする。以前の URL の調整値は未知のキーと同じく黙って無視する（知らせは出さない）。tick-compare の調整値つき 2 構成は外した
 - 2026-12-26 PBI-73c3d1 武器が替える手応えは 5 つの値だけなので、型 WeaponFeel（id の誤記は型エラー）と src/weapons/index.ts の writeFeel で直接書く。範囲の丸めは消した（今の値は全部範囲内）。切替で残り 265 個の調整値を書き戻す処理も消した（実行中に書く所はないことを確認）。TUNING_SLIDERS を読む所はなくなった
+- 2026-12-26 PBI-73c3d2 TUNING_SLIDERS を 270 本すべて消した（残した本数 0）。値は変えず、消す前の開始時の値で固定（正は src/tuning.ts）。書き込みがないことは型を使った全代入の検査（tuning.ts の値への代入は writeFeel の 5 値だけ）と、5 値の入る表以外を凍らせたビルドで確かめた。消した本数の内訳:
+  - 当たりの手応え 28 本: HIT_STOP / KNOCKBACK / CAMERA_SHAKE / CHARGE_FEEL / SQUASH / STAGGER / DAMAGE_NUMBERS / COMBO / HIT_STREAK / SFX / PAD_RUMBLE
+  - カメラ 11 本: CAMERA_VIEW / CAMERA_ZOOM
+  - 操作と補助 37 本: SOFT_AIM / MOVE_ACCEL / MOMENTUM / TAP_ATTACK / LUNGE / HOLD_MOVES
+  - 剣・大剣 29 本: COMBO_CHAIN / SWORD_TRAIL / GREATSWING / GREATSWORD_CHARGE / GREATSWORD_CHARGE_FX / GREATSWORD_SLAM_FX
+  - ハンマー・衝撃波 25 本: HAMMER_SWING / HAMMER_SLAM / HAMMER_SLAM_FX / SHOCKWAVE
+  - 槍 15 本: SPEAR_MOVES / SPEAR_STEP / SPEAR_CHARGE / SPEAR_CHARGE_FX
+  - 二刀 15 本: TWIN / TWIN_MOVES / TWIN_COMBO
+  - 鞭 13 本: WHIP_SWING / WHIP_BIND / WHIP_HOLD / WHIP_FX / WHIP_VISUAL
+  - 魔法・爆風 24 本: MAGIC_RAPID / MAGIC_FX / BLAST
+  - 弓・レーザー 21 本: BOW_SHOT / BOW_FX / LASER_SWEEP / LASER_FX
+  - 防御・被弾・敵 AI 31 本: DEFENSE / JUST_EVADE / GUARD_BOUNCE / PARRY / CHARGE_COUNTER / GUARD_FX / PLAYER_HURT / ENEMY_AI
+  - ジャンプ・急降下 14 本: JUMP / JUMP_CORNER / JUMP_FALL / JUMP_HANG / JUMP_SLAM / JUMP_SLAM_SINK / JUMP_SLAM_STOP
+  - 置物 7 本: PROP_BREAK / PROP_HANG / PROP_ROLL / PROP_SWAY

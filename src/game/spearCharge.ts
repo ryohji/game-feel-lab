@@ -310,7 +310,7 @@ export class SpearCharge {
     this.lastLaunchVy = vy;
     this.launchPos.copy(this.d.playerPos());
     this.launchAngle = this.angle;
-    // 切り上げのヒットストップは振りのもの（HIT_STOP）とは別の値（PBI-47b。スライダー gcLaunchStop）
+    // 切り上げのヒットストップは振りのもの（HIT_STOP）とは別の値（PBI-47b。GREATSWORD_CHARGE）
     this.lastLaunchStop = Math.max(0, Math.round(G.launchHitStopSteps));
     this.d.hitStop(this.lastLaunchStop);
   }

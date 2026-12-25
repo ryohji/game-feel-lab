@@ -21,7 +21,7 @@ export function cutsRecovery(feel: { cancelWindow: number } | null | undefined, 
   return !!feel && left <= feel.cancelWindow;
 }
 
-/** 層 layer が ON なら steps() の段で連携を作る（毎回読むのでスライダー/URL の値が次の段から効く） */
+/** 層 layer が ON なら steps() の段で連携を作る */
 export function comboChain(layer: LayerId, timing: ComboTiming, steps: () => AttackStep[]): WeaponChain | undefined {
   if (!layers.isOn(layer)) return undefined;
   const { linkWindow, inputBuffer, cancelWindow, backstepDistance, backstepDuration } = timing;

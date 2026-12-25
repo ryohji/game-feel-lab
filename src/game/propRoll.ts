@@ -32,7 +32,7 @@ interface Barrel {
   vz: number;
   /** 0 = 樽（転がる） / 1 = 木箱（滑る） */
   kind: number;
-  /** 試験用: この物だけの摩擦（null = スライダーの値） */
+  /** 試験用: この物だけの摩擦（null = PROP_ROLL の値） */
   mu: number | null;
   /** 試験用: 押す速さに掛ける倍率（既定 1） */
   push: number;
@@ -138,7 +138,7 @@ export class PropRoll {
     this.prevBlock.clear();
   }
 
-  /** smoke 用: 試験用の点（メッシュなし。[x, z, 摩擦（省略 = スライダー）, 種類, 押す強さの倍率（省略 = 1）]）に置き換える。null で元の物へ。
+  /** smoke 用: 試験用の点（メッシュなし。[x, z, 摩擦（省略 = PROP_ROLL の値）, 種類, 押す強さの倍率（省略 = 1）]）に置き換える。null で元の物へ。
    *  collide = false（既定）なら押し合い・場の端・段差を見ない（転がりだけ）。true なら元の物と同じに押し合う */
   setTest(points: [number, number, number?, number?, number?][] | null, collide = false): void {
     this.reset();

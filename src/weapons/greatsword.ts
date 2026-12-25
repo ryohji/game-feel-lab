@@ -1,6 +1,6 @@
 // 大剣: 長く重い 1 回転の振り。値はすべて tuning.ts の GREATSWORD / GREATSWING を参照する。
 // PBI-38a: 層 greatswordWeight ON なら予備動作（後ろへ引く windup、ハンマーと同じ仕組み）の後、前半遅く後半速い加速カーブ（easeIn）で振る。
-// OFF = S013（すぐ振る・等速）。毎回読むのでスライダー/URL の値が次の振りから効く。
+// OFF = S013（すぐ振る・等速）。
 // PBI-40a: 層 comboChain ON で連打が 横薙ぎ → 重い回転斬り（予備動作 + 加速カーブ）の 2 段（COMBO_CHAIN.greatsword）。OFF = S013。
 // PBI-37b: 層 holdMoves ON なら短押し=縦斬り（slam）・長押し=溜め横薙ぎ（HOLD_MOVES_WEAPONS.greatsword）。振り始めの重さ（greatswordWeight）は両方に段 0 の倍率で効く。
 // PBI-56: comboChain ON でも層 greatswordWeight ON なら各段に溜めと加速を倍率（COMBO_CHAIN.greatswordWeight）で足す。OFF = S022 の段のまま。

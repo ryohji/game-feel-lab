@@ -164,7 +164,7 @@ export interface WeaponDef {
   chain?: WeaponChain;
   /** 短押し/長押しの技（省略 = 押した時間で技が変わらない） */
   holdMoves?: HoldMoves;
-  /** 間合い詰め（PBI-39c。層 lunge）。値は tuning.ts の LUNGE（スライダーで直接書き換わる）。省略 = 詰めない */
+  /** 間合い詰め（PBI-39c。層 lunge）。値は tuning.ts の LUNGE。省略 = 詰めない */
   lunge?: LungeDef;
   /** 魔法連射（PBI-18a）: 振らずに溜め→連射の小魔弾を撃つ（game/magicRapid.ts。値は MAGIC_RAPID）。省略 = 振る武器 */
   rapidFire?: boolean;

@@ -28,7 +28,7 @@ interface Sample {
 
 const tmpPos = new THREE.Vector3();
 
-/** サンプルの寿命: 突きの帯は lineLife、振りの帯は life（毎回読むのでスライダーが即効く） */
+/** サンプルの寿命: 突きの帯は lineLife、振りの帯は life */
 const lifeOf = (s: Sample): number => (s.reach >= 0 ? T.lineLife : T.life);
 
 export class SwordTrail {

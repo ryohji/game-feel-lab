@@ -1731,7 +1731,7 @@ try {
     console.log(`smoke: PBI-51 just-evade slow (default) hits=${hOn.hits} invuln=${hOn.invuln} slowSteps=${hOn.slowSteps} (want ${hOn.want})`);
     await fp.close();
   });
-  // PBI-33c: URL のスライダー差分は今の武器の既定（layerDefaults）基準。何も触らなければ weapon だけ、1 本変えればその 1 本だけ。開き直すと同値で復元
+  // PBI-33c: 武器を替えただけなら URL に出るのは weapon だけ（調整値は出ない。73c3c）。開き直すと武器の既定の手応えになる
   T(async () => {
     const up = await browser.newPage({ viewport: { width: 960, height: 540 } });
     up.on('console', (m) => { if (m.type() === 'error') errors.push(`console(url33c): ${m.text()}`); });
@@ -1751,7 +1751,7 @@ try {
       const s = await S();
       out.push(`${s.w}:?${s.q}:${s.v.hitStopFirst}/${s.v.knockbackSpeed}`);
       if (JSON.stringify(s.v) !== JSON.stringify(feelOf(s.w))) errors.push(`${s.w} に切り替えて手応えの値がその武器の既定にならない ${JSON.stringify({ got: s.v, want: feelOf(s.w) })}`);
-      if (s.q !== (s.w === 'sword' ? '' : `weapon=${s.w}`)) errors.push(`武器既定のままなのに URL にスライダー値が出る ${s.w} q=${s.q}`);
+      if (s.q !== (s.w === 'sword' ? '' : `weapon=${s.w}`)) errors.push(`武器既定のままなのに URL に weapon 以外が出る ${s.w} q=${s.q}`);
     }
     console.log(`smoke: url33c untouched ${out.join(' ')}`);
     const changed = [];
@@ -2627,7 +2627,7 @@ try {
     if (!q) return;
     const { w0, w1 } = q;
     try {
-      // PBI-16a: 二刀は Q 4 回（剣 → 大剣 → 槍 → ハンマー → 二刀）。1 入力で多段（twinHitCount 拍 × 半径内の敵）。間隔・数をスライダー/URL で変えると拍が変わる
+      // PBI-16a: 二刀は Q 4 回（剣 → 大剣 → 槍 → ハンマー → 二刀）。1 入力で多段（twinHitCount 拍 × 半径内の敵）
       {
         await wp.goto(`${pathToFileURL(html).href}?hitFeedback=1`);
         await wp.waitForTimeout(300);
@@ -2805,7 +2805,7 @@ try {
     }
   }, true);
   // PBI-17a1: 鞭は Q 5 回（剣 → 大剣 → 槍 → ハンマー → 二刀 → 鞭）。しなって遅れて届く広い払い: 同じ向きの近・中・遠の敵に、遠いほど遅れて当たる。
-  // 遅れ（whipLag）をスライダーで 0 にすると同時に当たり、URL で大きくすると差が開く。計測は hitFeedback OFF（ヒットストップで時刻がずれない）
+  // 計測は hitFeedback OFF（ヒットストップで時刻がずれない）
   T(async () => {
     const { wp, W } = await weaponPage(true);
     try {
@@ -3020,7 +3020,7 @@ try {
   });
   // PBI-18a: 魔法連射（層 magicCharge。魔法では既定 ON）。Q 6 回で魔法。前方 5m の敵 1 体へ、溜め短（4 tick）/溜め切り（90 tick）で押して離し、
   // 弾数・連射時間（1 発目から最後の発までの tick）・間隔を出す。着弾ごと（毎 tick）に hits・hitStreak の増分が着弾数と一致し、HUD が hits と一致するかを見る。
-  // スライダー magicMaxBolts → URL、URL（magicMaxBolts / magicMaxBurst）の復元で溜め切りの弾数・連射時間が変わる。層 OFF = 1 押し 1 発（溜めなし）
+  // 層 OFF = 1 押し 1 発（溜めなし）
   T(async () => {
     const { wp, W } = await weaponPage(true);
     const run = async (holdTicks) => {
@@ -3093,7 +3093,7 @@ try {
   });
   // PBI-18c: 魔法連射の狙い（MAGIC_RAPID.aimMode。既定 0 = 毎発プレイヤーの向き）。向き 0 のまま、横 30°・5m の敵 1 体へ溜め切り（90 tick）で連射し、
   // 狙い（既定 = 向き）の着弾数を、横 30° の敵と正面の敵で出す。
-  // 着弾ごとに hits・hitStreak・HUD が一致するか、スライダー magicAimMode → URL、既定 URL が weapon=magic のみかを見る
+  // 着弾ごとに hits・hitStreak・HUD が一致するか、既定 URL が weapon=magic のみかを見る
   T(async () => {
     const { wp } = await weaponPage(true);
     const run = async (deg) => {
@@ -4145,7 +4145,7 @@ try {
     console.log(`smoke: PBI-17b4 whip tether+hold 390px @bind+${on.dk}t ON ${fmt(on)} markPulse ${on.markPulse} | whipVisual=0 ${fmt(visOff)} | whipHold=0 ${fmt(holdOff)} -> screenshots/smoke-whip-tether-hold-390.png, -visoff.png`);
   });
   // PBI-17b1: 鞭の拘束・引き寄せ（層 holdMoves。鞭では既定 ON）。長押し = 向きへ打ち出す線で一番近い 1 体だけを引き寄せる、短押し = 払い（引き寄せない）。
-  // 向きの線上に近・遠の 2 体と、払いの扇に入る横の 1 体を置き、プレイヤーからの距離を前後で出す。引き寄せ距離はスライダー whipPullDistance。holdMoves=0 は S028 の払いだけ
+  // 向きの線上に近・遠の 2 体と、払いの扇に入る横の 1 体を置き、プレイヤーからの距離を前後で出す。引き寄せ距離は WHIP_BIND.pullDistance。holdMoves=0 は S028 の払いだけ
   T(async () => {
     const { wp } = await weaponPage(true);
     try {
@@ -4383,7 +4383,7 @@ try {
     await p.close();
   });
   // PBI-20a1: 層 moveAccel（移動の加速・減速カーブ）。D を押して最高速（PLAYER.speed）に届く tick、離して止まる tick が 加速/減速時間 × 60 の切り上げ（0 は 1 tick 目）。
-  // OFF は毎 tick 速度 = 入力 × speed（以前の挙動）。URL のスライダー値・層が読み込まれる。比較モード（cmp=moveAccel）の B 側だけ立ち上がる。ボタンはジャンプの列の最後（960x540 / 390x844 で画面内）
+  // OFF は毎 tick 速度 = 入力 × speed（以前の挙動）。URL の層が読み込まれる。比較モード（cmp=moveAccel）の B 側だけ立ち上がる。ボタンはジャンプの列の最後（960x540 / 390x844 で画面内）
   T(async () => {
     const watch = (p, tag) => { p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(moveAccel ${tag}): ${m.text()}`); }); p.on('pageerror', (e) => errors.push(`pageerror(moveAccel ${tag}): ${e.message}`)); };
     const open = async (q, vp = { width: 960, height: 540 }) => { const p = await lightDraw(await browser.newPage({ viewport: vp })); watch(p, q); await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0&${q}`); await p.evaluate(() => new Promise((r) => window.__smokeRaf(r))); return p; };
@@ -4528,7 +4528,7 @@ try {
       return { peak, gr, ticks: Math.ceil((t + v / gr + Math.sqrt((2 * peak) / g)) * 60 - 1e-6) };
     };
     const rows = [];
-    // PBI-67: 押し長さ 1〜20t の全部で、最高点も着地 tick も減らない。既定は 1t = 0.50m、18t〜 = 1.20m/36t、離した後 1 tick で消える速さ ≤ 1.5m/s。短押しのスライダーの端でも単調。可変 OFF は一定
+    // PBI-67: 押し長さ 1〜20t の全部で、最高点も着地 tick も減らない。既定は 1t = 0.50m、18t〜 = 1.20m/36t、離した後 1 tick で消える速さ ≤ 1.5m/s。可変 OFF は一定
     const sweeps = {};
     /** 開いているページ（地上・キーを離した状態）で押し長さを 1〜20t 流す */
     const sweep = async (name) => {

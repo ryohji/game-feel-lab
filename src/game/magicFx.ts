@@ -102,7 +102,7 @@ export class MagicFx {
     this.sparksEmitted += Math.round(f.sparkCount);
   }
 
-  /** 粒のメッシュを n 個まで用意する（PBI-18d: 段数スライダーで増えた分を足す。減らす時は余りを隠すだけ） */
+  /** 粒のメッシュを n 個まで用意する（足りない分を足す。余りは隠すだけ） */
   private ensureMotes(n: number): void {
     while (this.moteMeshes.length < n) {
       const mesh = new THREE.Mesh(this.moteGeo, this.moteMat);

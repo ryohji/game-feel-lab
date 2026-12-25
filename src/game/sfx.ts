@@ -61,7 +61,6 @@ export class Sfx {
     const ctx = this.ctx;
     if (!ctx || !this.master || !this.noise) return null;
     if (ctx.state !== 'running' || SFX.masterVolume <= 0 || volume <= 0) return null;
-    // 実行時にスライダーで変わるので毎回反映する
     this.master.gain.value = SFX.masterVolume;
     return ctx;
   }

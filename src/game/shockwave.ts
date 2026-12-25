@@ -2,7 +2,7 @@
 // 着弾点から輪が広がり（シミュレーション時間）、輪が届いた敵を 1 回だけ外へ押す（遠い敵ほど遅れる）。
 // 攻撃した側へ引き戻す向きになる敵（着弾点より手前）と、直撃のノックバックの方が遠くまで動く敵は押さない（PBI-73f。直撃を打ち消さない）。
 // 着弾の瞬間にカメラを下へ沈ませ、減衰振動で戻す（カメラシェイク層とは独立。前フレームの分を外してから足す）。
-// 値はすべて tuning.ts の SHOCKWAVE（毎回参照するのでスライダー/URL が次の着弾から効く）。
+// 値はすべて tuning.ts の SHOCKWAVE。
 import * as THREE from 'three';
 import { SHOCKWAVE as S } from '../tuning';
 import { baseOff, layers } from '../engine/layers';
