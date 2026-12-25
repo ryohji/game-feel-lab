@@ -234,6 +234,20 @@ export const GREATSWORD = {
   height: 0.8,
 };
 
+/** 武器が切替時に替える手応えの値（PBI-73c3d1）。書かない値は全体の既定（HIT_STOP / CAMERA_SHAKE / KNOCKBACK）。書き込み先は src/weapons/index.ts */
+export interface WeaponFeel {
+  /** HIT_STOP.firstHitSteps */
+  hitStopFirst?: number;
+  /** HIT_STOP.maxStepsPerSwing */
+  hitStopMax?: number;
+  /** CAMERA_SHAKE.traumaPerHit */
+  shakeTrauma?: number;
+  /** KNOCKBACK.speed */
+  knockbackSpeed?: number;
+  /** KNOCKBACK.forwardBias */
+  knockbackForward?: number;
+}
+
 export const GREATSWING = {
   duration: 0.6,
   arc: Math.PI * 2,
@@ -251,8 +265,8 @@ export const GREATSWING = {
   easeIn: 2,
   /** 大剣を持っている時の層の既定（PBI-16c と同じ仕組み）。振り始めの重さと連続コンボ（PBI-54）は大剣では既定 ON（剣は comboChain OFF のまま） */
   layerOn: { greatswordWeight: true, comboChain: true } as Partial<Record<LayerId, boolean>>,
-  /** 切替時に適用する調整値（TUNING_SLIDERS の id → 値）。重い手応え寄り */
-  layerDefaults: { hitStopFirst: 6, knockbackSpeed: 10, shakeTrauma: 0.55 } as Record<string, number>,
+  /** 切替時に適用する手応えの値（WeaponFeel）。重い手応え寄り */
+  layerDefaults: { hitStopFirst: 6, knockbackSpeed: 10, shakeTrauma: 0.55 } satisfies WeaponFeel,
 };
 
 /** ハンマー（PBI-15a / 15c）: 細い柄（color/width/thickness）の先に重い頭（head）。真上から T 字に見える */
@@ -290,7 +304,7 @@ export const HAMMER_SWING = {
   /** 短押し技（層 holdMoves。PBI-37）: 溜めなしの速い一撃の振りの時間（秒）。強さは minPower。スライダー hammerTapDuration */
   tapDuration: 0.5,
   /** 切替時に適用する調整値（仮値）。大剣（hitStopFirst 6）より重い手応え */
-  layerDefaults: { hitStopFirst: 10, hitStopMax: 12, knockbackSpeed: 14, shakeTrauma: 0.8 } as Record<string, number>,
+  layerDefaults: { hitStopFirst: 10, hitStopMax: 12, knockbackSpeed: 14, shakeTrauma: 0.8 } satisfies WeaponFeel,
   /** ハンマーを持っている時の層の既定（PBI-16c と同じ仕組み）。縦の叩きつけはハンマーでは既定 ON（PBI-38b） */
   layerOn: { hammerSlam: true } as Partial<Record<LayerId, boolean>>,
 };
@@ -467,10 +481,10 @@ export const SPEAR_MOVES = {
   /** 硬直明け後も次の段を出せる猶予（秒） */
   linkWindow: 0.3,
   /**
-   * 切替時に適用する調整値（TUNING_SLIDERS の id → 値）。仮値（PBI-14c）:
+   * 切替時に適用する手応えの値（WeaponFeel）。仮値（PBI-14c）:
    * ヒットストップは短め（突きの速さを殺さない）、ノックバックは突いた向きへ寄せる
    */
-  layerDefaults: { hitStopFirst: 2, hitStopMax: 3, knockbackForward: 0.7 } as Record<string, number>,
+  layerDefaults: { hitStopFirst: 2, hitStopMax: 3, knockbackForward: 0.7 } satisfies WeaponFeel,
   /** 切替時に ON/OFF する層（PBI-37c）: 槍は短押し=突き/長押し=払いを既定 ON。URL/トグルで OFF にすると S013 の突き→払い連携 */
   layerOn: { holdMoves: true, softAim: true } as Partial<Record<LayerId, boolean>>,
 };
@@ -509,7 +523,7 @@ export const WHIP_SWING = {
   recovery: 0.25,
   damage: 1,
   /** 切替時に適用する調整値（PBI-17a2 の仮値）: 軽く速い鞭。ヒットストップは短く、シェイクは軽く、ノックバックは弱め（先端で弾く程度） */
-  layerDefaults: { hitStopFirst: 2, hitStopMax: 3, shakeTrauma: 0.15, knockbackSpeed: 4 } as Record<string, number>,
+  layerDefaults: { hitStopFirst: 2, hitStopMax: 3, shakeTrauma: 0.15, knockbackSpeed: 4 } satisfies WeaponFeel,
   /** 鞭を持っている時の層の既定（PBI-16c と同じ仕組み）: しなりの見た目（PBI-17a2）は鞭では既定 ON。PBI-17b1: 短押し=払い/長押し=拘束（holdMoves）も既定 ON */
   layerOn: { whipVisual: true, holdMoves: true, whipHold: true } as Partial<Record<LayerId, boolean>>,
 };
@@ -572,7 +586,7 @@ export const MAGIC_RAPID = {
    * 切替時に適用する調整値（PBI-18b。仮値）: 小魔弾は 1 押しで最大 12 発当たるので、1 発ごとの汎用の揺れ（cameraShake の加算）と
    * ノックバック初速を小さくする（剣の 0.35 / 既定のまま だと連射で画面が揺れ続け、敵が射程外へ押し出される）
    */
-  layerDefaults: { shakeTrauma: 0.06, knockbackSpeed: 2 } as Record<string, number>,
+  layerDefaults: { shakeTrauma: 0.06, knockbackSpeed: 2 } satisfies WeaponFeel,
   /** 魔法を持っている時の層の既定: 溜め連射（magicCharge）と見た目の 3 層（PBI-18b）は既定 ON */
   layerOn: { magicCharge: true, magicMotes: true, magicRecoil: true, magicImpact: true } as Partial<Record<LayerId, boolean>>,
 };
@@ -694,7 +708,7 @@ export const BOW_SHOT = {
    * 切替時に適用する調整値（PBI-26b。仮値）: 汎用の揺れ（cameraShake）は小さめにし、遠い着弾の重さは層 bowImpact の揺れで足す。
    * ノックバックは層 bowImpact が距離で決めるので、汎用の初速は変えない（層 OFF で 26a と同じ押し方）。着弾は汎用ヒットストップの対象外（hit.charge）
    */
-  layerDefaults: { shakeTrauma: 0.2 } as Record<string, number>,
+  layerDefaults: { shakeTrauma: 0.2 } satisfies WeaponFeel,
   /** 弓を持っている時の層の既定: 引き絞り（bowDraw）と見た目の 3 層（PBI-26b）は既定 ON */
   layerOn: { bowDraw: true, bowStage: true, bowRecoil: true, bowImpact: true } as Partial<Record<LayerId, boolean>>,
 };
@@ -742,8 +756,8 @@ export const LASER_SWEEP = {
   boltSegments: 8,
   /** ビームと弾の色（仮） */
   color: 0x67e8f9,
-  /** 切替時に適用する調整値（TUNING_SLIDERS の id → 値）。なし（手応えは層 laserImpact の LASER_FX） */
-  layerDefaults: {} as Record<string, number>,
+  /** 切替時に適用する手応えの値（WeaponFeel）。なし（手応えは層 laserImpact の LASER_FX） */
+  layerDefaults: {} satisfies WeaponFeel,
   /** レーザーを持っている時の層の既定: 薙ぎ払い（laserSweep）と当たりの手応え（laserImpact。PBI-27b）・見た目の 2 層（laserPulse / laserScorch。PBI-27c）は既定 ON */
   layerOn: { laserSweep: true, laserImpact: true, laserPulse: true, laserScorch: true } as Partial<Record<LayerId, boolean>>,
 };
@@ -1087,7 +1101,7 @@ export const TWIN_MOVES = {
    * 切替時に適用する調整値（PBI-16b）: 軽く速い手応え。多段でヒットストップが 1 振りの上限まで積み上がらないよう
    * 初回・上限とも 1 step（剣は初回 3・上限 5）。シェイクは 1 ヒットを軽く、ノックバックは弱く（多段の間に半径の外へ押し出さない）
    */
-  layerDefaults: { hitStopFirst: 1, hitStopMax: 1, shakeTrauma: 0.08, knockbackSpeed: 1.5 } as Record<string, number>,
+  layerDefaults: { hitStopFirst: 1, hitStopMax: 1, shakeTrauma: 0.08, knockbackSpeed: 1.5 } satisfies WeaponFeel,
   /** 切替時に ON/OFF する層（PBI-16c）: 剣舞コンボはオーナー好評につき二刀では既定 ON。ユーザーが URL/トグルで触った層は保つ */
   layerOn: { twinCombo: true } as Partial<Record<LayerId, boolean>>,
 };
@@ -3001,7 +3015,7 @@ export const GUARD_FX = {
 
 export type GuardFxKind = keyof typeof GUARD_FX.sparks;
 
-/** 調整値の表（画面のスライダーは 73c1 で消した。武器切替・URL・テスト用の口が使う。73c2 で定数にする）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
+/** 調整値の表（画面のスライダーは 73c1 で消した。読む所はもうない。73c3d2 で消す）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
 export interface TuningSliderDef {
   id: string;
   label: string;

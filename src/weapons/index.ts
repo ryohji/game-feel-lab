@@ -1,5 +1,5 @@
 // 武器の登録簿。切替 UI（12b）は setWeapon / cycleWeapon / onWeaponChange を使う。
-import { TUNING_SLIDERS, WEAPON, type LayerId } from '../tuning';
+import { CAMERA_SHAKE, HIT_STOP, KNOCKBACK, WEAPON, type LayerId, type WeaponFeel } from '../tuning';
 import { layerDefault, layers } from '../engine/layers';
 import { sword } from './sword';
 import { greatsword } from './greatsword';
@@ -17,10 +17,23 @@ export type { WeaponDef } from './types';
 /** 登録順 = 切替の順 */
 export const WEAPONS: Record<string, WeaponDef> = { [sword.id]: sword, [greatsword.id]: greatsword, [spear.id]: spear, [hammer.id]: hammer, [twinblades.id]: twinblades, [whip.id]: whip, [magic.id]: magic, [bow.id]: bow, [laser.id]: laser };
 
-/** tuning.ts の初期値（読み込み時点）。layerDefaults を持たない武器に戻した時にここへ戻す */
-const baseSliderValues = new Map(TUNING_SLIDERS.map((d) => [d.id, d.target[d.key] as number]));
+/** 手応えの値を全部書く。切替時に値を書くのはここだけ */
+function writeFeel(f: Required<WeaponFeel>): void {
+  HIT_STOP.firstHitSteps = f.hitStopFirst;
+  HIT_STOP.maxStepsPerSwing = f.hitStopMax;
+  CAMERA_SHAKE.traumaPerHit = f.shakeTrauma;
+  KNOCKBACK.speed = f.knockbackSpeed;
+  KNOCKBACK.forwardBias = f.knockbackForward;
+}
 
-type TuningDef = (typeof TUNING_SLIDERS)[number];
+/** tuning.ts の初期値（読み込み時点）。武器の layerDefaults にない値はこれになる */
+const baseFeel: Required<WeaponFeel> = {
+  hitStopFirst: HIT_STOP.firstHitSteps,
+  hitStopMax: HIT_STOP.maxStepsPerSwing,
+  shakeTrauma: CAMERA_SHAKE.traumaPerHit,
+  knockbackSpeed: KNOCKBACK.speed,
+  knockbackForward: KNOCKBACK.forwardBias,
+};
 
 let current: WeaponDef = WEAPONS[WEAPON.defaultId] ?? sword;
 const listeners: ((w: WeaponDef) => void)[] = [];
@@ -32,29 +45,6 @@ export function currentWeapon(): WeaponDef {
 /** 切替の通知（メッシュ作り直し・UI 更新用） */
 export function onWeaponChange(fn: (w: WeaponDef) => void): void {
   listeners.push(fn);
-}
-
-/** 武器 w を持っている時の、スライダー id の「既定値」（layerDefaults か tuning.ts の初期値。範囲内に丸める） */
-function weaponDefault(w: WeaponDef, d: TuningDef): number | undefined {
-  const v = w.layerDefaults[d.id] ?? baseSliderValues.get(d.id);
-  return v === undefined ? undefined : Math.min(d.max, Math.max(d.min, v));
-}
-
-/** 調整値を 1 つ書く（範囲内に丸める）。書くのは武器切替だけ（PBI-73c3c） */
-function writeTuning(d: TuningDef, v: number): void {
-  d.target[d.key] = Math.min(d.max, Math.max(d.min, v));
-}
-
-/**
- * 武器の layerDefaults を調整値に適用する（PBI-12c / PBI-33）。前の武器だけが持つ値は tuning.ts の初期値に戻る。
- */
-function applyLayerDefaults(prev: WeaponDef, next: WeaponDef): void {
-  for (const d of TUNING_SLIDERS) {
-    const was = weaponDefault(prev, d);
-    const want = weaponDefault(next, d);
-    if (was === undefined || want === undefined) continue;
-    writeTuning(d, want);
-  }
 }
 
 /** URL/トグルで触った層の id（PBI-16c）。武器の layerOn はこれを上書きしない */
@@ -109,7 +99,7 @@ export function setWeapon(id: string): boolean {
   if (w === current) return true;
   const prev = current;
   current = w;
-  applyLayerDefaults(prev, w);
+  writeFeel({ ...baseFeel, ...w.layerDefaults });
   applyLayerOn(prev, w);
   for (const fn of listeners) fn(w);
   return true;

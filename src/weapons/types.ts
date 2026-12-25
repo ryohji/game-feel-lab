@@ -1,4 +1,4 @@
-import type { LayerId } from '../tuning';
+import type { LayerId, WeaponFeel } from '../tuning';
 
 // 武器定義の型。数値の実体は src/tuning.ts に置き、定義はそれを参照する（マジックナンバー禁止）。
 
@@ -153,10 +153,9 @@ export interface WeaponDef {
   damage: number;
   model: WeaponModel;
   /**
-   * 層ごとの既定調整値（TUNING_SLIDERS の id → 値）。武器に切り替えた時に適用する想定（12b）。
-   * 空なら tuning.ts の初期値そのまま。
+   * 武器に切り替えた時に適用する手応えの値（12b）。書かない値は tuning.ts の初期値そのまま。
    */
-  layerDefaults: Partial<Record<string, number>>;
+  layerDefaults: WeaponFeel;
   /** 切り替えた時に ON/OFF する層（PBI-16c）。ユーザーが URL/トグルで触った層は上書きしない。離れたら LAYERS の既定へ戻す */
   layerOn?: Partial<Record<LayerId, boolean>>;
   /** true なら振り終わりに地面へ着弾し 'impact' イベントを出す（ハンマー。PBI-15b） */
