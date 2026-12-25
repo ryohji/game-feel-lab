@@ -1,7 +1,7 @@
-// PBI-09a1 比較モード（入力の録画）の UI: 層パネルの列に「録画/停止」ボタン、調整値シートに書き出し/読み込みの欄。
+// PBI-09a1 比較モード（入力の録画）の UI: 層パネルの列に「録画/停止」ボタンと、書き出し/読み込みの欄（73c1 で調整値シートから列へ移した）。
 // 録画はメモリ（tape.last）に残り、書き出しでテキスト欄と URL（INPUT_TAPE.urlKey=）に載る。読み込みは欄の文字列（URL ごとでも可）から。
 // PBI-09a2: 録画の開始と「再生」は読み込み直して（URL の INPUT_TAPE.modeUrlKey）同じ初期状態の tick 1 から始める。層・武器・調整値は押した時の現在値。
-import { INPUT_TAPE as R, LAYER_PANEL as P, TUNING_PANEL as T } from '../tuning';
+import { INPUT_TAPE as R, LAYER_PANEL as P } from '../tuning';
 import { decodeRecording, encodeRecording, type InputTape, type Recording } from '../engine/inputTape';
 import type { InputReplay } from '../engine/inputReplay';
 import { shareUrl } from './urlState';
@@ -14,11 +14,11 @@ const style = (el: HTMLElement): void => {
 };
 
 /**
- * list: 層・部品ボタンの列（[data-panel="layers"]）。sheet: 調整値シート（[data-tuning="body"]）。
+ * list: 切替の列（[data-panel="layers"]）。ボタンと書き出し/読み込みの欄を足す。
  * tick / query: 録画開始時の tick と URL クエリ（層・武器・調整値）。
  * 戻り値 mode: 読み込み直しの理由（録画開始 / 再生 / なし）。paint: 再生ボタンの表示を書き直す
  */
-export function createRecordPanel(tape: InputTape, replay: InputReplay, list: HTMLElement, sheet: HTMLElement, tick: () => number, query: () => string):
+export function createRecordPanel(tape: InputTape, replay: InputReplay, list: HTMLElement, tick: () => number, query: () => string):
   { mode: string | null; paint: () => void } {
   /** 今の層・武器・調整値で読み込み直す（rec を付けると再生用に URL へ載せる） */
   const reloadAs = (mode: string, rec: Recording | null) => {
@@ -73,16 +73,16 @@ export function createRecordPanel(tape: InputTape, replay: InputReplay, list: HT
   const paintAll = () => { paint(); paintPlay(); };
   replay.onEnd = paintAll;
 
-  // 調整値シート: 見出し・欄・書き出し/読み込み・状態
+  // 見出し・欄・書き出し/読み込み・状態
   const box = document.createElement('div');
   box.dataset.record = 'io';
-  Object.assign(box.style, { display: 'flex', flexDirection: 'column', gap: P.gap });
+  Object.assign(box.style, { ...P.sheet, display: 'flex', flexDirection: 'column', gap: P.gap });
   const title = document.createElement('span');
   title.textContent = R.ioTitle;
   const field = document.createElement('textarea');
   field.dataset.record = 'text';
   field.rows = R.textRows;
-  Object.assign(field.style, { width: T.sliderWidth, font: P.font, boxSizing: 'border-box', userSelect: 'text', resize: 'vertical' });
+  Object.assign(field.style, { width: '100%', font: P.font, boxSizing: 'border-box', userSelect: 'text', resize: 'vertical' });
   // 欄へのキー入力をゲームの操作にしない（Input は window の bubble で聞いている）
   for (const t of ['keydown', 'keyup'] as const) field.addEventListener(t, (e) => e.stopPropagation());
   const row = document.createElement('div');
@@ -117,7 +117,7 @@ export function createRecordPanel(tape: InputTape, replay: InputReplay, list: HT
     paintAll();
   });
   box.append(title, field, row, status);
-  sheet.appendChild(box);
+  list.appendChild(box);
 
   // 読み込み時: URL に録画があればメモリへ
   const fromUrl = new URLSearchParams(window.location.search).get(R.urlKey);

@@ -135,7 +135,7 @@ export const GAMEPAD = {
   switchProIds: ['057e', 'pro controller', 'nintendo'],
   /**
    * PBI-68b2 十字キーで層パネルを操作: toggleButtons（standard 8 = Back / Switch の −）で開閉。開いている間はゲームに移動・ボタンを渡さない。
-   * 十字キー上下で選択、confirm（刻印 A）で押す、左右はスライダーの値（ボタンなら隣の列へ）、cancel（刻印 B）でも閉じる
+   * 十字キー上下で選択、confirm（刻印 A）で押す、左右は隣の列へ、cancel（刻印 B）でも閉じる
    */
   panelNav: {
     toggleButtons: [8] as readonly number[],
@@ -144,9 +144,6 @@ export const GAMEPAD = {
     /** 押し続けの繰り返し: 押してからこの step 数で始め、以後この間隔（60 step = 1 秒） */
     repeatDelaySteps: 20,
     repeatIntervalSteps: 5,
-    /** スライダー: 繰り返しがこの回数を超えたら 1 回に動かす目盛りをこの倍に */
-    fastAfterRepeats: 10,
-    fastStepMul: 5,
     /** 左右で隣の列を探す: 横に重なってよい px と、縦のずれの重み（横の距離 1 に対して） */
     columnSlackPx: 2,
     columnYWeight: 3,
@@ -154,12 +151,11 @@ export const GAMEPAD = {
     ring: { outline: '3px solid #38bdf8', outlineOffset: '-3px' },
     /**
      * PBI-68b3 グループ（ページ）送り: 開いている間だけ LB（4）で前、RB（5）で次のページの先頭へ（端で反対側へ回る。閉じている間は従来どおり視点・武器切替）。
-     * ページの先頭 = 見えている最初の要素・開閉ボタン（aria-expanded を持つ）・種類（層 / スライダー / その他のボタン）が変わる所・スライダー sliderPageSize 本ごと。
+     * ページの先頭 = 見えている最初の要素・開閉ボタン（aria-expanded を持つ）・種類（大スイッチ / その他のボタン）が変わる所。
      * LB はページの途中ならそのページの先頭へ、先頭なら前のページへ
      */
     pagePrev: [4] as readonly number[],
     pageNext: [5] as readonly number[],
-    sliderPageSize: 16,
   },
   /** PBI-68b3 パッド接続中だけ出す案内（閉じている時 = 開き方、開いている時 = ページ送りと閉じ方）。未接続・切断後は出さない */
   hint: {
@@ -2012,6 +2008,11 @@ export const LAYER_PANEL = {
   scrollFade: '40px',
   /** 端まで何 px 以内なら「続きなし」としてフェードを消すか（小数スクロール位置の誤差よけ） */
   scrollEndSlackPx: 2,
+  /** 列の中の欄（録画の書き出し/読み込み・URL の手動コピー）の枠。73c1 で調整値シートから移した */
+  sheet: {
+    width: '220px', maxWidth: '100%', padding: '6px 10px', border: '1px solid #555b6a', borderRadius: '4px', background: 'rgba(40,44,54,0.85)',
+    color: '#c8ccd6', font: '12px monospace', boxSizing: 'border-box', pointerEvents: 'auto', flexShrink: '0',
+  },
 };
 
 /**
@@ -2043,8 +2044,6 @@ export const HUD = {
   font: '12px monospace',
   color: '#c8ccd6',
   margin: '8px',
-  /** ボトムシート展開中はシート上端からこの距離だけ上に逃がす（px） */
-  sheetGapPx: 4,
 };
 
 /** 効果音（WebAudio で合成。音声ファイルなし）。層1 とは独立に LAYERS の 'sfx' で ON/OFF */
@@ -2417,7 +2416,7 @@ export const DEFENSE = {
   guardMoveScale: 0.35,
   /** 状態遷移ログ（smoke 用）の最大件数 */
   logMax: 32,
-  /** スマホの防御ボタン（右下。親指で届く位置。ボトムシートの右の攻撃余白 MOBILE_PANEL.attackGap 内に収める） */
+  /** スマホの防御ボタン（右下。親指で届く位置。右端 64px の内に収める） */
   button: {
     size: '56px',
     right: '4px',
@@ -2488,7 +2487,7 @@ export const JUMP = {
   landEpsilon: 1e-6,
   /** 足元の影（空中だけ）: 半径は体の radiusScale 倍。fadeHeight (m) で minScale / minOpacity（倍率）まで縮む・薄まる */
   shadow: { color: 0x000000, radiusScale: 1.1, segments: 24, y: 0.02, opacity: 0.45, fadeHeight: 1.5, minScale: 0.6, minOpacity: 0.55 },
-  /** ジャンプボタン。スマホ幅は右下の防御ボタンの操作説明（DEFENSE.button.hint）の上で、ボトムシートの右の余白（MOBILE_PANEL.attackGap）に収める */
+  /** ジャンプボタン。スマホ幅は右下の防御ボタンの操作説明（DEFENSE.button.hint）の上で、右端 64px の内に収める */
   button: {
     size: '56px',
     right: '4px',
@@ -3002,7 +3001,7 @@ export const GUARD_FX = {
 
 export type GuardFxKind = keyof typeof GUARD_FX.sparks;
 
-/** 調整値スライダー（フィール層パネルの折りたたみ内）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
+/** 調整値の表（画面のスライダーは 73c1 で消した。武器切替・URL・テスト用の口が使う。73c2 で定数にする）。target[key] を実行時に直接書き換える（各モジュールは毎回参照する） */
 export interface TuningSliderDef {
   id: string;
   label: string;
@@ -3289,22 +3288,8 @@ export const TUNING_SLIDERS: TuningSliderDef[] = [
   { id: 'propBreakHits', label: '木箱 耐久回数', target: PROP_BREAK, key: 'breakHits', min: 1, max: 5, step: 1 },
 ];
 
-/** スライダー群の見た目 */
-export const TUNING_PANEL = {
-  toggleLabels: { open: '調整値 ▲', closed: '調整値 ▼' },
-  resetLabel: '初期値に戻す',
-  /** 既定で閉じる（スマホでパネルが画面を埋めないように） */
-  defaultOpen: false,
-  /** 開いた時の最大高さ（ビューポート比）。超えたらスクロール */
-  maxHeight: '50vh',
-  width: '220px',
-  sliderWidth: '100%',
-  /** 値表示の小数桁数 */
-  valueDigits: 2,
-};
-
 /**
- * 比較モード: 入力の録画（PBI-09a1）。層パネルの「録画/停止」で開始・終了し、調整値シートの欄に書き出し/読み込みする。
+ * 比較モード: 入力の録画（PBI-09a1）。層パネルの「録画/停止」で開始・終了し、列の下の欄に書き出し/読み込みする。
  * 録画はメモリ（最後の 1 本）と、書き出した文字列（URL の urlKey= / テキスト欄）に残る
  */
 /** PBI-09b1 比較モード: B の層構成を載せる URL のキー（INPUT_TAPE の読み込み直しでも残す） */
@@ -3319,7 +3304,7 @@ export const INPUT_TAPE = {
   canvasTarget: 'c',
   /** 層パネルの録画ボタンの表示（idle の n = 最後の録画の tick 数） */
   labels: { idle: '● 録画', recording: '■ 停止', last: (n: number) => `● 録画（前回 ${n} tick）` },
-  /** 調整値シートの書き出し/読み込み */
+  /** 切替の列の書き出し/読み込み */
   ioTitle: '入力の録画',
   exportLabel: '書き出し',
   importLabel: '読み込み',
@@ -3398,17 +3383,10 @@ export const COMPARE = {
   },
 };
 
-/** スマホ幅のパネル配置（PBI-03b3）。この幅以下で調整値をボトムシートにし、層ボタン列を折りたためるようにする */
+/** スマホ幅のパネル配置（PBI-03b3）。この幅以下をスマホ幅の UI にする */
 export const MOBILE_PANEL = {
   /** スマホ扱いにする最大ビューポート幅（px） */
   maxWidth: 600,
-  /** ボトムシートの最大高さ（40vh 以下。390x700 で中央下の敵・プレイヤーに掛からない高さ） */
-  sheetMaxHeight: '34vh',
-  /** 右端を攻撃タップ用に空ける幅（シートはこの分だけ右を開ける） */
-  attackGap: '64px',
-  /** 半透明の背景（ゲーム画面が透けて見える） */
-  sheetBg: 'rgba(40,44,54,0.6)',
-  sheetRadius: '8px 8px 0 0',
   /** 層ボタン列の折りたたみボタン */
   layersToggleLabels: { open: '層 ▲', closed: '層 ▼' },
   /** 切替の列は既定で折りたたむ（右側の敵とダメージ数字を隠さない。PBI-73b2 で PC 幅も） */

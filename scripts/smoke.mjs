@@ -161,9 +161,11 @@ const lightDraw = async (p) => {
 };
 /**
  * PBI-73b2: パネルから消した層・部品ごとの切替を、テスト用の口 window.__panel で 1 回切り替える（以前のボタンと同じ経路）。kind = 'layer' | 'option'。
+ * PBI-73c1: 画面から消した調整値は window.__tuning.set(id, 値)（補助関数 tune）で変える。武器切替と同じ書き込み口を通る。
  * パネルは既定で閉じているので、列のボタンを押す・見る節は openPanel で開いてから
  */
 const fine = (p, kind, id) => p.evaluate(([k, i]) => window.__panel[k](i), [kind, id]);
+const tune = (p, id, v) => p.evaluate(([i, v]) => window.__tuning.set(i, v), [id, v]);
 const openPanel = (p) => p.evaluate(() => { const t = document.querySelector('[data-option="layersToggle"]'); if (t.getAttribute('aria-expanded') === 'false') t.click(); });
 const runTasks = async () => {
   const lanes = Number(process.env.SMOKE_LANES) || smokeRun.lanes || 1;
@@ -386,20 +388,22 @@ try {
     await page.waitForTimeout(400);
     if ((await page.evaluate(() => document.querySelector('[data-ui="combo"]').style.display)) !== 'none') errors.push('コンボ OFF 中のヒットで表示が出た');
     console.log(`smoke: combo shown=${comboShown} text=${JSON.stringify(comboText)} broke=${comboBroke} off=${JSON.stringify(comboOff)}`);
-    // 調整値スライダー: 既定は閉じる → 開いて動かすと tuning 値が変わる → 初期値リセットで戻る
+    // PBI-73c1: 調整値はテスト用の口で変わり、既定と同じ値に戻すと URL も空に戻る。画面に調整値の入力・ボタンはない
     const tv = () => page.evaluate(() => window.__tuning && window.__tuning.get('knockbackSpeed'));
     const tv0 = await tv();
     if (tv0 === undefined) errors.push('window.__tuning がない');
-    if (await page.isVisible('[data-tuning="body"]')) errors.push('スライダー群が既定で開いている');
     if (!(await page.isVisible('button[data-option="layersToggle"]')) || (await page.isVisible('[data-panel="layers"]'))) errors.push('PC 幅で切替の列が既定で折りたたまれていない');
-    await page.click('button[data-option="tuningToggle"]');
-    await page.locator('input[data-tuning="knockbackSpeed"]').fill('12');
+    const uiLeft = await page.evaluate(() => [...document.querySelectorAll('[data-tuning], input[type="range"], button')].filter((e) => e.tagName !== 'BUTTON' || /調整値/.test(e.textContent) || /^tuning/.test(e.dataset.option ?? '')).length);
+    if (uiLeft) errors.push(`PBI-73c1 調整値の画面が ${uiLeft} 個残っている`);
+    const tq0 = await page.evaluate(() => window.__urlState.query());
+    await tune(page, 'knockbackSpeed', 12);
     const tv1 = await tv();
-    if (tv1 !== 12) errors.push(`スライダーで KNOCKBACK.speed が変わらない ${tv0} -> ${tv1}`);
-    await page.click('button[data-option="tuningReset"]');
+    if (tv1 !== 12) errors.push(`テスト用の口で KNOCKBACK.speed が変わらない ${tv0} -> ${tv1}`);
+    await tune(page, 'knockbackSpeed', tv0);
     const tv2 = await tv();
-    if (tv2 !== tv0) errors.push(`初期値リセットで戻らない ${tv2} (期待 ${tv0})`);
-    console.log(`smoke: tuning knockbackSpeed ${tv0} -> ${tv1} -> reset ${tv2}`);
+    const tq2 = await page.evaluate(() => window.__urlState.query());
+    if (tv2 !== tv0 || tq2 !== tq0) errors.push(`既定の値に戻しても元に戻らない ${tv2} (期待 ${tv0}) q=${tq2}`);
+    console.log(`smoke: tuning knockbackSpeed ${tv0} -> ${tv1} -> back ${tv2}`);
     console.log(`smoke: layers ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   }
   await page.close(); // PBI-55c: 開いたままだと描画が残りの節の CPU を食う
@@ -419,9 +423,7 @@ try {
     else if (!pflash) errors.push('敵の攻撃が当たってもプレイヤーに被弾表示が出ない');
     else await ap.screenshot({ path: resolve(root, 'screenshots/smoke-ai-attack.png') });
     // 中断: 予兆を長くして、予兆中の敵を斬ってノックバック → その敵の攻撃回数が増えない
-    await ap.click('button[data-option="tuningToggle"]');
-    await ap.locator('input[data-tuning="aiTelegraphTime"]').fill('3');
-    await ap.click('button[data-option="tuningToggle"]');
+    await tune(ap, 'aiTelegraphTime', 3);
     await fine(ap, 'layer', 'hitReaction');
     await ap.waitForFunction(() => window.__gfl.aiAttack === 0 && window.__gfl.aiTelegraph > 0, null, { timeout: 6000, polling: 'raf' }).catch(() => {});
     const ids = ['enemy-0', 'enemy-1', 'enemy-2', 'enemy-3', 'enemy-4', 'enemy-5'];
@@ -1605,7 +1607,7 @@ try {
     const wDef = await win('');
     const wUrl = await win('&pyWindow=0.2&pyEarly=0.1');
     const wSl = await sp.evaluate(async () => {
-      const i = document.querySelector('input[data-tuning="pyEarly"]'); i.value = '0.3'; i.dispatchEvent(new Event('input'));
+      window.__tuning.set('pyEarly', 0.3);
       const t = window.__gfl.tick;
       await new Promise((res) => { const f = () => (window.__gfl.tick > t + 1 ? res() : (window.__smokeRaf || requestAnimationFrame)(f)); f(); });
       return { w: window.__gfl.parryWindow, q: window.__urlState.query() };
@@ -1766,7 +1768,7 @@ try {
     const up = await browser.newPage({ viewport: { width: 960, height: 540 } });
     up.on('console', (m) => { if (m.type() === 'error') errors.push(`console(url33c): ${m.text()}`); });
     up.on('pageerror', (e) => errors.push(`pageerror(url33c): ${e.message}`));
-    const S = () => up.evaluate(() => ({ w: window.__gfl.weapon, q: window.__urlState.query(), v: Object.fromEntries([...document.querySelectorAll('input[data-tuning]')].map((el) => [el.dataset.tuning, window.__tuning.get(el.dataset.tuning)])) }));
+    const S = () => up.evaluate(() => ({ w: window.__gfl.weapon, q: window.__urlState.query(), v: Object.fromEntries(window.__tuning.defs.map((d) => [d.id, window.__tuning.get(d.id)])) }));
     await up.goto(pathToFileURL(html).href);
     await up.waitForTimeout(300);
     const s0 = await S();
@@ -1775,10 +1777,8 @@ try {
     // PBI-48（33c の残）: 武器既定と同じ値に戻したスライダーは、武器を一周しても各武器の既定値に追従する
     {
       const nudge = (delta) => up.evaluate((delta) => {
-        const el = document.querySelector('input[data-tuning="hitStopFirst"]');
-        el.value = String(Number(el.value) + delta * (Number(el.step) || 1));
-        el.dispatchEvent(new Event('input'));
-        return Number(el.value);
+        const d = window.__tuning.defs.find((x) => x.id === 'hitStopFirst');
+        window.__tuning.set(d.id, window.__tuning.get(d.id) + delta * d.step);
       }, delta);
       const v0 = (await S()).v.hitStopFirst;
       await nudge(1);
@@ -1819,12 +1819,10 @@ try {
       if (a.w !== w || a.q !== `weapon=${w}`) errors.push(`?weapon=${w} を開いて URL がそのまま戻らない ${JSON.stringify({ w: a.w, q: a.q })}`);
       // 1 本だけ 1 刻み動かす（武器の layerDefaults を持つ値を優先: hitStopFirst）
       const id = await up.evaluate(() => {
-        const el = document.querySelector('input[data-tuning="hitStopFirst"]') ?? document.querySelector('input[data-tuning]');
-        const step = Number(el.step) || 1;
-        const v = Number(el.value);
-        el.value = String(v + step <= Number(el.max) ? v + step : v - step);
-        el.dispatchEvent(new Event('input'));
-        return el.dataset.tuning;
+        const d = window.__tuning.defs.find((x) => x.id === 'hitStopFirst');
+        const v = window.__tuning.get(d.id);
+        window.__tuning.set(d.id, v + d.step <= d.max ? v + d.step : v - d.step);
+        return d.id;
       });
       const b = await S();
       const keys = [...new URLSearchParams(b.q).keys()].sort().join(',');
@@ -1894,7 +1892,7 @@ try {
       if (w3.len !== w0.len) errors.push(`剣に戻した後の振りで剣のメッシュにならない len=${w3.len}`);
       // PBI-12c: スライダーで変えた値は武器を往復しても残り、触っていない値だけ武器の既定値になる
       const kbUser = 15;
-      await wp.evaluate((v) => { const el = document.querySelector('input[data-tuning="knockbackSpeed"]'); el.value = String(v); el.dispatchEvent(new Event('input')); }, kbUser);
+      await wp.evaluate((v) => { window.__tuning.set('knockbackSpeed', Number(v)); }, kbUser);
       await wp.keyboard.press('KeyQ');
       await wp.waitForTimeout(100);
       const w5 = await W();
@@ -1917,7 +1915,7 @@ try {
       if (w4.id !== 'greatsword' || w4.hs !== 2 || w4.kb !== 10 || !(w4.len > w0.len)) errors.push(`URL から武器が復元されない ${JSON.stringify(w4)}`);
       // PBI-33 → PBI-48 で変更: 今の武器（大剣）の既定値と同じ値にしたスライダーは「既定に戻した」扱い（未変更）になり、武器切替で次の武器の既定に追従する
       // （URL は既定と同じ値を書き出さないので、開き直した時と同じ結果になる。33c の残）
-      await wp.evaluate((v) => { const el = document.querySelector('input[data-tuning="knockbackSpeed"]'); el.value = String(v); el.dispatchEvent(new Event('input')); }, w4.kb);
+      await wp.evaluate((v) => { window.__tuning.set('knockbackSpeed', Number(v)); }, w4.kb);
       await wp.keyboard.press('KeyQ'); // 大剣 → 槍（槍は knockbackSpeed の既定を持たない＝剣の初期値に戻る対象）
       await wp.waitForTimeout(100);
       const w7 = await W();
@@ -2809,7 +2807,7 @@ try {
         if (t1.swings !== 1 || t1.hits !== t1.n * t1.inR || !(t1.n > 1)) errors.push(`二刀の 1 入力で多段にならない ${JSON.stringify(t1)}`);
         if (!(t1.mid.trail > 1 && t1.mid.twin > 1)) errors.push(`二刀の 2 本の軌跡が出ない ${JSON.stringify(t1.mid)}`);
         // スライダーで数を増やし間隔を延ばすと、hits が増え多段の拍の幅（最初〜最後のヒット）が伸びる
-        await wp.evaluate(() => { for (const [id, v] of [['twinHitCount', 9], ['twinHitInterval', 0.12]]) { const el = document.querySelector(`input[data-tuning="${id}"]`); el.value = String(v); el.dispatchEvent(new Event('input')); } });
+        await wp.evaluate(() => { for (const [id, v] of [['twinHitCount', 9], ['twinHitInterval', 0.12]]) { window.__tuning.set(id, Number(v)); } });
         const t2 = await twinRun();
         if (t2.n !== 9 || t2.hits !== 9 * t2.inR) errors.push(`二刀の多段の数がスライダーで変わらない ${JSON.stringify(t2)}`);
         if (!(t2.span > t1.span * 1.5)) errors.push(`二刀の多段の間隔がスライダーで伸びない span ${t1.span.toFixed(0)} -> ${t2.span.toFixed(0)}ms`);
@@ -3023,7 +3021,7 @@ try {
       if (r1.swings !== 1 || r1.hits !== DISTS.length || r1.shape !== 'whip') errors.push(`PBI-17a1 鞭の 1 払いで近・中・遠（${DISTS}m）に 1 回ずつ当たらない ${JSON.stringify(r1)}`);
       if (!(r1.t[0] < r1.t[1] && r1.t[1] < r1.t[2])) errors.push(`PBI-17a1 鞭の先端ほど遅れて当たらない ${fmt(r1)}`);
       // スライダーで遅れを 0 → 近・遠が同時（1 フレーム以内）
-      await wp.evaluate(() => { const el = document.querySelector('input[data-tuning="whipLag"]'); el.value = '0'; el.dispatchEvent(new Event('input')); });
+      await wp.evaluate(() => { window.__tuning.set('whipLag', 0); });
       const r0 = await whipRun();
       if (r0.hits !== DISTS.length || !(r0.spread >= 0 && r0.spread <= 20)) errors.push(`PBI-17a1 whipLag=0 で同時に当たらない ${fmt(r0)}`);
       const uq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
@@ -3267,7 +3265,7 @@ try {
       if (!short.layer || !okRun(short) || !okRun(long)) errors.push(`PBI-18a 着弾ごとに hits・hitStreak・HUD が弾数と一致しない short ${JSON.stringify(short)} long ${JSON.stringify(long)}`);
       if (!(long.count > short.count && long.fireTicks > short.fireTicks && long.ratio === 1 && long.charge === 1)) errors.push(`PBI-18a 溜め短/長で弾数・連射時間が変わらない short ${fmt(short)} long ${fmt(long)}`);
       // スライダー → URL
-      await wp.evaluate(() => { const el = document.querySelector('input[data-tuning="magicMaxBolts"]'); el.value = '20'; el.dispatchEvent(new Event('input')); });
+      await wp.evaluate(() => { window.__tuning.set('magicMaxBolts', 20); });
       const slid = await run(90);
       const uq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
       if (slid.count !== 20 || !okRun(slid) || uq.get('magicMaxBolts') !== '20' || uq.get('weapon') !== 'magic') errors.push(`PBI-18a スライダー magicMaxBolts=20 が弾数・URL に載らない ${fmt(slid)} q=${uq}`);
@@ -3347,7 +3345,7 @@ try {
       const cap30 = await run(30);
       // スライダー → URL、既定 URL
       await open('');
-      await wp.evaluate(() => { const el = document.querySelector('input[data-tuning="magicAimMode"]'); el.value = '1'; el.dispatchEvent(new Event('input')); });
+      await wp.evaluate(() => { window.__tuning.set('magicAimMode', 1); });
       const sq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
       const sl30 = await run(30);
       await wp.goto(`${pathToFileURL(html).href}?weapon=magic`);
@@ -4257,7 +4255,7 @@ try {
           await pg.screenshot({ path: resolve(root, `screenshots/${file}`) });
         }
         if (slider) {
-          await pg.evaluate(() => { const el = document.querySelector('input[data-tuning="whipHoldTime"]'); el.value = '2.5'; el.dispatchEvent(new Event('input')); });
+          await pg.evaluate(() => { window.__tuning.set('whipHoldTime', 2.5); });
           r.uq = new URLSearchParams(await pg.evaluate(() => window.__urlState.query())).get('whipHoldTime');
         }
         return r;
@@ -4353,7 +4351,7 @@ try {
         }), [h0, bind]);
         if (file) await pg.screenshot({ path: resolve(root, `screenshots/${file}`) });
         if (slider) {
-          await pg.evaluate(() => { const el = document.querySelector('input[data-tuning="whipTetherThickness"]'); el.value = '0.2'; el.dispatchEvent(new Event('input')); });
+          await pg.evaluate(() => { window.__tuning.set('whipTetherThickness', 0.2); });
           r.uq = new URLSearchParams(await pg.evaluate(() => window.__urlState.query())).get('whipTetherThickness');
         }
         return r;
@@ -4417,7 +4415,7 @@ try {
       const hold = await run(true);
       await wp.screenshot({ path: resolve(root, 'screenshots/smoke-whip-bind.png') });
       const tap = await run(false);
-      await wp.evaluate(() => { const el = document.querySelector('input[data-tuning="whipPullDistance"]'); el.value = '1.5'; el.dispatchEvent(new Event('input')); });
+      await wp.evaluate(() => { window.__tuning.set('whipPullDistance', 1.5); });
       const slider = await run(true);
       const uq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
       await wp.goto(`${pathToFileURL(html).href}?weapon=whip&hitFeedback=0&softAim=0&holdMoves=0`);
@@ -4441,39 +4439,8 @@ try {
     const { w0, w1, w2, w4, w5, w6, h0, h1, trSword, tr } = q;
     console.log(`smoke: weapon pc ${w0.id}(len ${w0.len}) -> ${w1.id}(len ${w1.len}, hs ${w1.hs}) hits+${h1 - h0} -> ${w2.id}; keep kb ${w5.kb}/${w6.kb}; trail ${trSword} -> ${tr.outer}; url ${w4.q}`);
   });
-  // PBI-33b: 「既定に戻す」は今の武器の既定値（layerDefaults）へ戻し touched を消す（剣は上の調整値テストで従来どおり）
-  T(async () => {
-    const rp = await browser.newPage({ viewport: { width: 960, height: 540 } });
-    rp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(reset): ${m.text()}`); });
-    rp.on('pageerror', (e) => errors.push(`pageerror(reset): ${e.message}`));
-    const ids = ['hitStopFirst', 'hitStopMax', 'knockbackSpeed', 'knockbackForward', 'shakeTrauma'];
-    const V = () => rp.evaluate((xs) => ({ id: window.__gfl.weapon, v: xs.map((x) => window.__tuning.get(x)).join() }), ids);
-    const fresh = async (w) => { await rp.goto(`${pathToFileURL(html).href}?weapon=${w}`); await rp.waitForFunction((x) => window.__gfl?.weapon === x, w, { timeout: 3000 }).catch(() => {}); return V(); };
-    const hamDef = await fresh('hammer');
-    const spDef = await fresh('spear');
-    await rp.click('button[data-option="tuningToggle"]');
-    const bump = async (id) => { const sl = rp.locator(`input[data-tuning="${id}"]`); await sl.fill(await sl.getAttribute('max')); };
-    await bump('hitStopFirst');
-    await bump('knockbackForward');
-    const spMoved = await V();
-    if (spMoved.v === spDef.v) errors.push(`槍でスライダーを動かしても値が変わらない ${spMoved.v}`);
-    await rp.click('button[data-option="tuningReset"]');
-    const spReset = await V();
-    if (spReset.id !== 'spear' || spReset.v !== spDef.v) errors.push(`槍で「既定に戻す」が槍の既定に戻らない ${spReset.v} (期待 ${spDef.v})`);
-    await rp.keyboard.press('KeyQ'); // 槍 → ハンマー: touched が消えていればハンマーの layerDefaults が全部効く
-    await rp.waitForFunction(() => window.__gfl.weapon === 'hammer', null, { timeout: 1000 }).catch(() => {});
-    const hamSw = await V();
-    if (hamSw.id !== 'hammer' || hamSw.v !== hamDef.v) errors.push(`リセット後の切替でハンマーの既定にならない（touched が残る？） ${hamSw.v} (期待 ${hamDef.v})`);
-    await bump('knockbackSpeed');
-    await bump('shakeTrauma');
-    await rp.click('button[data-option="tuningReset"]');
-    const hamReset = await V();
-    if (hamReset.v !== hamDef.v) errors.push(`ハンマーで「既定に戻す」がハンマーの既定に戻らない ${hamReset.v} (期待 ${hamDef.v})`);
-    console.log(`smoke: reset spear ${spMoved.v} -> ${spReset.v}; hammer switch ${hamSw.v}, reset ${hamReset.v}`);
-    await rp.close();
-  });
   // PBI-32: コンボ猶予はゲーム時間（ヒットストップ中は減らさない）。実時間に切り替えると同じ条件で途切れる（OFF で S007 の挙動）。
-  // PC 960x540 で層列を展開しても下端がはみ出さない（列だけスクロール、調整値ボタンは画面内）
+  // PC 960x540 で層列を展開しても下端がはみ出さない（列だけスクロール、「層」ボタンは画面内）
   T(async () => {
     const hp = tickify(await browser.newPage({ viewport: { width: 960, height: 540 } })); // PBI-63: tick 送り（旧: 実時間の rAF でコンボの最大を拾っていた）
     hp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(hitstop-combo): ${m.text()}`); });
@@ -4484,9 +4451,9 @@ try {
     const lay = await hp.evaluate(() => {
       const r = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; };
       const list = document.querySelector('[data-panel="layers"]');
-      return { list: r(list), scroll: list.scrollHeight > list.clientHeight, fade: list.dataset.fade, toggle: r(document.querySelector('button[data-option="tuningToggle"]')), vh: window.innerHeight };
+      return { list: r(list), scroll: list.scrollHeight > list.clientHeight, fade: list.dataset.fade, toggle: r(document.querySelector('button[data-option="layersToggle"]')), vh: window.innerHeight };
     });
-    if (lay.list.bottom > lay.vh || lay.toggle.bottom > lay.vh) errors.push(`960x540 で層列・調整値ボタンが下端からはみ出す ${JSON.stringify(lay)}`);
+    if (lay.list.bottom > lay.vh || lay.toggle.bottom > lay.vh) errors.push(`960x540 で層列・「層」ボタンが下端からはみ出す ${JSON.stringify(lay)}`);
     // PBI-33: はみ出す時は下端にフェード（スクロールの目印）。下端まで送るとフェードが上端に移る
     if (lay.scroll && lay.fade !== 'bottom') errors.push(`960x540 で層列がはみ出すのにスクロールの目印がない fade=${lay.fade}`);
     if (lay.scroll) {
@@ -4500,7 +4467,7 @@ try {
     }
     // 長いヒットストップ（12 step ≈ 0.2s）と短い猶予（0.2s）で多段ヒット
     await hp.evaluate(() => {
-      const set = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = String(v); i.dispatchEvent(new Event('input')); };
+      const set = (id, v) => { window.__tuning.set(id, Number(v)); };
       set('hitStopFirst', 12); set('hitStopMax', 20); set('comboGrace', 0.2);
       window.__layers.set('hitFeedback', true); window.__layers.set('uiCombo', true);
       window.__peak = 0; window.__smokeEach(() => { window.__peak = Math.max(window.__peak, window.__gfl.combo); });
@@ -4625,7 +4592,7 @@ try {
       const P = window.__player.position; const j = window.__jump;
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
       const fire = (n) => o.keys.forEach((k) => { if (k[0] === n) key(k[1], k[2]); });
-      for (const [k, v] of Object.entries(o.tune)) { const i = document.querySelector(`input[data-tuning="${k}"]`); i.step = 'any'; i.value = v; i.dispatchEvent(new Event('input')); }
+      for (const [k, v] of Object.entries(o.tune)) { window.__tuning.set(k, Number(v)); }
       P.set(...o.at); j.lastX = P.x; j.lastZ = P.z;
       let n = 0; let lands = j.lands; const land = []; let bad = 0;
       const f = () => {
@@ -4667,7 +4634,7 @@ try {
       const pl = window.__player;
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
       const fire = (n) => o.keys.filter((k) => k[0] === n).sort((a, b) => a[1] - b[1]).forEach((k) => key(k[1], k[2]));
-      for (const [k, v] of Object.entries(o.tune || {})) { const i = document.querySelector(`input[data-tuning="${k}"]`); i.step = 'any'; i.value = v; i.dispatchEvent(new Event('input')); }
+      for (const [k, v] of Object.entries(o.tune || {})) { window.__tuning.set(k, Number(v)); }
       pl.position.set(0, 0, 0);
       let n = 0; const tr = [];
       const f = () => { n++; tr.push([pl.vx, pl.vz]); if (n === o.n) { ['KeyW', 'KeyA', 'KeyS', 'KeyD'].forEach((k) => key(0, k)); res(tr); return; } fire(n + 1); window.__smokeRaf(f); };
@@ -4703,7 +4670,7 @@ try {
     await po.close();
     // URL: 層とスライダーが読み込まれる
     const pu = await open('moveAccel=1&moveAccelTime=0.3&moveDecelCurve=3');
-    const url = await pu.evaluate(() => [window.__layers.isOn('moveAccel'), document.querySelector('input[data-tuning="moveAccelTime"]').value, document.querySelector('input[data-tuning="moveDecelCurve"]').value].join());
+    const url = await pu.evaluate(() => [window.__layers.isOn('moveAccel'), window.__tuning.get('moveAccelTime'), window.__tuning.get('moveDecelCurve')].join());
     const ua = await run(pu, { n: 30, keys: [[1, 1, 'KeyD']] });
     const ut = ua.findIndex((r) => Math.abs(r[0] - sp) < 1e-9) + 1;
     if (url !== 'true,0.3,3' || ut !== 18) errors.push(`PBI-20a1 URL の層/スライダーが効かない ${JSON.stringify({ url, ut })}`);
@@ -4934,7 +4901,7 @@ try {
       const click = (id) => document.querySelector(`[data-option="${id}"]`).click();
       const toggle = (id) => { window.__layers.set(id, false); window.__layers.set(id, true); };
       const hurt = () => { const P = window.__player.position; window.__hurt.hit({ x: P.x + 1, y: 0, z: P.z }, window.__gfl.tick); };
-      const does = { blur: () => window.dispatchEvent(new Event('blur')), 武器切替: () => key('keydown', 'KeyQ'), '層 OFF': () => toggle('jumpBuffer'), 'jump OFF': () => toggle('jump'), リセット: () => click('tuningReset'), 'AI OFF': () => { click('enemyAI'); click('enemyAI'); }, 被弾: hurt };
+      const does = { blur: () => window.dispatchEvent(new Event('blur')), 武器切替: () => key('keydown', 'KeyQ'), '層 OFF': () => toggle('jumpBuffer'), 'jump OFF': () => toggle('jump'), 'AI OFF': () => { click('enemyAI'); click('enemyAI'); }, 被弾: hurt };
       const j = window.__jump; const P = window.__player.position; const s = { jumps: j.jumps, lands: j.lands };
       const LAND = 36; // 既定のジャンプの着地 tick
       let n = 0; let land = 0; let land2 = 0; let jumpAt = 0; let peak = 0; const ys = [];
@@ -4981,7 +4948,7 @@ try {
     const sameOff = JSON.stringify(runs.OFF) === JSON.stringify(runs['猶予 0']);
     if (!sameOff || runs.OFF.some((r) => r.jumps !== 1)) errors.push(`PBI-10a2 層 OFF と猶予 0 が違う、または跳ぶ ${JSON.stringify({ sameOff, jumps: runs.OFF.map((r) => r.jumps) })}`);
     const gone = [];
-    for (const ev of [null, 'blur', '武器切替', '層 OFF', 'jump OFF', 'リセット', 'AI OFF', '被弾', '被弾中']) {
+    for (const ev of [null, 'blur', '武器切替', '層 OFF', 'jump OFF', 'AI OFF', '被弾', '被弾中']) {
       await jp.goto(url('jump=1&jumpBuffer=1&defense=1&playerHurt=1&enemyAI=0'));
       const r = await bufferedJump(3, null, ev === '被弾中' ? null : ev, ev === '被弾中' ? ev : null);
       if (r.jumps !== (ev ? 1 : 2)) errors.push(`PBI-10a2 ${ev ?? '何もしない'} で覚えた押しの扱いが違う ${JSON.stringify({ ...r, ys: undefined })}`);
@@ -5073,11 +5040,6 @@ try {
         o.push(`列を開く 操作ボタン ${open.pads} 個 行の重なり ${(open.max * 100).toFixed(0)}%（${open.rows} 行） 閉じる ${closed.pads} 個`);
       }
       if (width === 390) {
-        await bp.click('button[data-option="tuningToggle"]');
-        const sheet = await bp.evaluate((sel) => { const a = document.querySelector(sel).getBoundingClientRect(); const s = document.querySelector('[data-tuning="body"]').getBoundingClientRect(); return { hit: a.left < s.right && s.left < a.right && a.top < s.bottom && s.top < a.bottom, h: s.height }; }, sel);
-        if (sheet.hit || !sheet.h) errors.push(`PBI-10a1 ${width}x${height} でジャンプボタンが調整値シートに重なる ${JSON.stringify(sheet)}`);
-        await check('調整値');
-        await bp.click('button[data-option="tuningToggle"]');
         const tap = (hold) => bp.evaluate(({ sel, hold }) => new Promise((res) => {
           const el = document.querySelector(sel); const sw = window.__gfl.swings; const j0 = window.__jump.jumps;
           const ev = (type, t) => t.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', bubbles: true, cancelable: true }));
@@ -5116,7 +5078,7 @@ try {
       const P = window.__player.position; const j = window.__jump;
       const key = (on, code, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, shiftKey }));
       const fire = (n) => o.keys.forEach((k) => { if (k[0] === n) key(k[1], k[2], k[3]); });
-      for (const [k, v] of Object.entries(o.tune || {})) { const i = document.querySelector(`input[data-tuning="${k}"]`); i.value = v; i.dispatchEvent(new Event('input')); }
+      for (const [k, v] of Object.entries(o.tune || {})) { window.__tuning.set(k, Number(v)); }
       for (const [k, v] of Object.entries(o.on || {})) window.__layers.set(k, v);
       P.set(...o.at); j.lastX = P.x; j.lastZ = P.z;
       const r = { jump: [], land: [], fall: [], peak: 0, bad: 0 };
@@ -5233,7 +5195,7 @@ try {
     const run = (o) => p.evaluate((o) => new Promise((res) => {
       const P = window.__player.position; const j = window.__jump; const G = window.__gfl;
       const key = (on, code, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, shiftKey }));
-      for (const [k, v] of Object.entries(o.tune || {})) { const i = document.querySelector(`input[data-tuning="${k}"]`); i.value = v; i.dispatchEvent(new Event('input')); }
+      for (const [k, v] of Object.entries(o.tune || {})) { window.__tuning.set(k, Number(v)); }
       for (const [k, v] of Object.entries(o.on || {})) window.__layers.set(k, v);
       P.set(...(o.at || [0, 0, 0])); j.lastX = P.x; j.lastZ = P.z;
       const count = () => ({ jump: j.jumps, land: j.lands, fall: j.falls, slam: j.slams });
@@ -5319,12 +5281,12 @@ try {
     p.on('pageerror', (e) => errors.push(`pageerror(slamGrace): ${e.message}`));
     await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpStep=1&playerHurt=1&slamGrace=0.15`);
     await p.waitTicks(1);
-    const fromUrl = await p.evaluate(() => [Number(document.querySelector('input[data-tuning="slamGrace"]').value), new URLSearchParams(window.__urlState.query()).get('slamGrace')].join());
+    const fromUrl = await p.evaluate(() => [window.__tuning.get('slamGrace'), new URLSearchParams(window.__urlState.query()).get('slamGrace')].join());
     // 踏み切りの tick = 1。hold = ジャンプを押す tick 数、atk = 踏み切りから何 tick 後に攻撃を押すか（2 tick で離す）、js = [tick, 式]、climb = 段差へ前進
     const run = (o) => p.evaluate((o) => new Promise((res) => {
       const P = window.__player.position; const j = window.__jump; const G = window.__gfl;
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
-      if (o.grace !== undefined) { const i = document.querySelector('input[data-tuning="slamGrace"]'); i.value = o.grace; i.dispatchEvent(new Event('input')); }
+      if (o.grace !== undefined) { window.__tuning.set('slamGrace', Number(o.grace)); }
       window.__layers.set('jumpSlam', true);
       P.set(0, 0, o.climb ? -4.2 : 0); j.lastX = P.x; j.lastZ = P.z;
       const c = [j.jumps, j.lands, j.slams, G.swings]; let n = 0; let land = 0;
@@ -5372,7 +5334,7 @@ try {
     }
     const mash4 = await run({ hold: 50, grace: 0.08, atk: [0, 2, 4, 6] });
     for (const d of [1, 6, 12]) re.g0.push(brief(await run({ hold: 50, grace: 0, atk: [0, d] })));
-    await p.evaluate(() => { const i = document.querySelector('input[data-tuning="slamGrace"]'); i.value = 0.08; i.dispatchEvent(new Event('input')); });
+    await p.evaluate(() => { window.__tuning.set('slamGrace', 0.08); });
     if (re.bad.length || mash4.n !== '1,1,1,0' || brief(mash4) !== '1.20m/21t') errors.push(`PBI-19a4 待つ間の再押しで降りる ${JSON.stringify({ bad: re.bad, mash4 })}`);
     if (re.g0.some((b) => b === '1.20m/21t')) errors.push(`PBI-19a4 猶予 0 の再押しが 19a1 と違う ${re.g0.join(' ')}`);
     const stops = [];
@@ -5403,14 +5365,14 @@ try {
     p.on('pageerror', (e) => errors.push(`pageerror(slamRadius): ${e.message}`));
     await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpStep=1&slamRadius=2.5`);
     await p.waitTicks(1);
-    const fromUrl = await p.evaluate(() => [Number(document.querySelector('input[data-tuning="slamRadius"]').value), new URLSearchParams(window.__urlState.query()).get('slamRadius')].join());
+    const fromUrl = await p.evaluate(() => [window.__tuning.get('slamRadius'), new URLSearchParams(window.__urlState.query()).get('slamRadius')].join());
     // atk = 踏み切りから何 tick 後に攻撃を押すか（2 tick で離す。null = 押さない）。around = 足元からの距離の列（敵を等角度に置く。なければ初期配置、残りの敵は遠くへ）
     // hits = [tick, 当たった数] の列、stop = ヒットストップで止まった step、move = 敵の最大の移動 (m)
     const run = (o) => p.evaluate((o) => new Promise((res) => {
       const P = window.__player.position; const j = window.__jump; const G = window.__gfl; const E = window.__enemies.map((e) => e.root.position);
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
       window.__slamHome ??= E.map((e) => e.clone());
-      if (o.radius) { const i = document.querySelector('input[data-tuning="slamRadius"]'); i.value = o.radius; i.dispatchEvent(new Event('input')); }
+      if (o.radius) { window.__tuning.set('slamRadius', Number(o.radius)); }
       for (const [k, v] of Object.entries(o.on || {})) window.__layers.set(k, v);
       P.set(...(o.at || [0, 0, 0])); j.lastX = P.x; j.lastZ = P.z;
       E.forEach((e, i) => { const d = o.around?.[i]; const a = 0.3 + (i * Math.PI) / 3; if (!o.around) e.copy(window.__slamHome[i]); else if (d === undefined) e.set(50 + i, 0, 50); else e.set(P.x + Math.cos(a) * d, 0, P.z + Math.sin(a) * d); });
@@ -5470,12 +5432,12 @@ try {
     p.on('pageerror', (e) => errors.push(`pageerror(slamStop): ${e.message}`));
     await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpSlamStop=1&jumpStep=1&slamStopPerMeter=5`);
     await p.waitTicks(1);
-    const fromUrl = await p.evaluate(() => [Number(document.querySelector('input[data-tuning="slamStopPerMeter"]').value), new URLSearchParams(window.__urlState.query()).get('slamStopPerMeter')].join());
+    const fromUrl = await p.evaluate(() => [window.__tuning.get('slamStopPerMeter'), new URLSearchParams(window.__urlState.query()).get('slamStopPerMeter')].join());
     // h = jumpHeight（同時押しなので頂点 = 叩き始めの高さ）。far = 敵を遠くへ。shotAt = 着地から何 tick 後に止めて返すか（スクショ用）
     const run = (o) => p.evaluate((o) => new Promise((res) => {
       const P = window.__player.position; const j = window.__jump; const G = window.__gfl; const S = window.__slamStop; const E = window.__enemies.map((e) => e.root.position);
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
-      const tune = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = v; i.dispatchEvent(new Event('input')); };
+      const tune = (id, v) => { window.__tuning.set(id, Number(v)); };
       window.__stopHome ??= E.map((e) => e.clone());
       tune('jumpHeight', o.h); tune('slamStopPerMeter', 4);
       for (const [k, v] of Object.entries({ hitFeedback: false, jumpSlamStop: true, ...o.on })) window.__layers.set(k, v);
@@ -5544,12 +5506,12 @@ try {
     p.on('pageerror', (e) => errors.push(`pageerror(slamSink): ${e.message}`));
     await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpSlamSink=1&slamSinkPerMeter=0.3`);
     await p.waitTicks(1);
-    const fromUrl = await p.evaluate(() => [Number(document.querySelector('input[data-tuning="slamSinkPerMeter"]').value), new URLSearchParams(window.__urlState.query()).get('slamSinkPerMeter')].join());
+    const fromUrl = await p.evaluate(() => [window.__tuning.get('slamSinkPerMeter'), new URLSearchParams(window.__urlState.query()).get('slamSinkPerMeter')].join());
     // h = jumpHeight（同時押しなので頂点 = 叩き始めの高さ）。far = 敵を遠くへ。shotAt = 着地から何 tick 後に止めて返すか（スクショ用）
     const run = (o) => p.evaluate((o) => new Promise((res) => {
       const P = window.__player.position; const j = window.__jump; const G = window.__gfl; const S = window.__slamSink; const E = window.__enemies.map((e) => e.root.position);
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
-      const tune = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = v; i.dispatchEvent(new Event('input')); };
+      const tune = (id, v) => { window.__tuning.set(id, Number(v)); };
       window.__sinkHome ??= E.map((e) => e.clone());
       tune('jumpHeight', o.h); tune('slamSinkPerMeter', 0.2);
       for (const [k, v] of Object.entries({ hitFeedback: false, jumpSlamSink: true, ...o.on })) window.__layers.set(k, v);
@@ -5622,7 +5584,7 @@ try {
     const run = (o) => p.evaluate((o) => new Promise((res) => {
       const P = window.__player.position; const j = window.__jump; const G = window.__gfl; const S = window.__slamRing; const E = window.__enemies.map((e) => e.root.position);
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
-      const tune = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = v; i.dispatchEvent(new Event('input')); };
+      const tune = (id, v) => { window.__tuning.set(id, Number(v)); };
       window.__ringHome ??= E.map((e) => e.clone());
       tune('jumpHeight', 1.2); tune('slamRadius', o.radius ?? 2.1);
       for (const [k, v] of Object.entries({ hitFeedback: false, jumpSlamRing: true, ...o.on })) window.__layers.set(k, v);
@@ -5726,7 +5688,7 @@ try {
     const run = (o) => p.evaluate((o) => new Promise((res) => {
       const P = window.__player.position; const j = window.__jump; const G = window.__gfl; const S = window.__slamTelegraph; const E = window.__enemies.map((e) => e.root.position);
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
-      const tune = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = v; i.dispatchEvent(new Event('input')); };
+      const tune = (id, v) => { window.__tuning.set(id, Number(v)); };
       window.__teleHome ??= E.map((e) => e.clone());
       j.reset(); // 前の run の落下（武器切替・被弾の後）を残さない
       tune('jumpHeight', 1.2); tune('slamRadius', o.radius ?? 2.1);
@@ -5794,13 +5756,13 @@ try {
     const DS = [0, 0.5, 1, 1.5, 2, 2.5];
     await p.goto(`${pathToFileURL(html).href}?enemyAI=0&propSway=1&propSwayAngle=40&propSwayReach=2`);
     await p.waitTicks(1);
-    const fromUrl = await p.evaluate(() => ['propSwayAngle', 'propSwayReach'].map((k) => [Number(document.querySelector(`input[data-tuning="${k}"]`).value), new URLSearchParams(window.__urlState.query()).get(k)].join()).join('|'));
+    const fromUrl = await p.evaluate(() => ['propSwayAngle', 'propSwayReach'].map((k) => [window.__tuning.get(k), new URLSearchParams(window.__urlState.query()).get(k)].join()).join('|'));
     if (fromUrl !== '40,40|2,2') errors.push(`PBI-08a1 URL の propSwayAngle/propSwayReach が往復しない ${fromUrl}`);
     // o.ring: 半径 0.25〜3.5m・48 方向の点で向きを見る / o.ds: 外端 + d の輪で最大角。o.far = 敵を遠くへ（空振り）
     const run = (o) => p.evaluate((o) => new Promise((res) => {
       const S = window.__propSway; const P = window.__player.position; const pv = window.__player.swordPivot; const G = window.__gfl;
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
-      const tune = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = v; i.dispatchEvent(new Event('input')); };
+      const tune = (id, v) => { window.__tuning.set(id, Number(v)); };
       tune('propSwayAngle', 50); tune('propSwayReach', 1.5);
       const E = window.__enemies.map((e) => e.root.position);
       window.__propHome ??= E.map((e) => e.clone());
@@ -5900,13 +5862,13 @@ try {
     p.on('pageerror', (e) => errors.push(`pageerror(propHang): ${e.message}`));
     await p.goto(`${pathToFileURL(html).href}?enemyAI=0&propHang=1&propHangAmp=1.5&propHangDamping=2.5`);
     await p.waitTicks(1);
-    const fromUrl = await p.evaluate(() => ['propHangAmp', 'propHangDamping'].map((k) => [Number(document.querySelector(`input[data-tuning="${k}"]`).value), new URLSearchParams(window.__urlState.query()).get(k)].join()).join('|'));
+    const fromUrl = await p.evaluate(() => ['propHangAmp', 'propHangDamping'].map((k) => [window.__tuning.get(k), new URLSearchParams(window.__urlState.query()).get(k)].join()).join('|'));
     if (fromUrl !== '1.5,1.5|2.5,2.5') errors.push(`PBI-08a2 URL の propHangAmp/propHangDamping が往復しない ${fromUrl}`);
     // o.rs: プレイヤーからの半径 (m) の輪 120 点ずつ。剣の 1 振り（敵は遠く）の後、全部止まるまで（上限 o.max tick）進める
     const run = (o) => p.evaluate((o) => new Promise((res) => {
       const H = window.__propHang; const G = window.__gfl;
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
-      const tune = (id, v) => { const i = document.querySelector(`input[data-tuning="${id}"]`); i.value = v; i.dispatchEvent(new Event('input')); };
+      const tune = (id, v) => { window.__tuning.set(id, Number(v)); };
       tune('propHangAmp', 1); tune('propHangDamping', o.damping);
       window.__enemies.forEach((e, i) => e.root.position.set(50 + i, 0, 50));
       window.__player.position.set(0, 0, 0);
@@ -5951,7 +5913,7 @@ try {
         const H = window.__propHang; const P = window.__player;
         const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
         window.__enemies.forEach((e, i) => e.root.position.set(50 + i, 0, 50));
-        const hy = jump ? Number(document.querySelector('input[data-tuning="jumpHeight"]').value) : 0;
+        const hy = jump ? window.__tuning.get('jumpHeight') : 0;
         P.position.set(0, 0, 0); // 高さは毎 tick の頭で置く（読み込み前から浮かせると落下中になり振れない）
         const by = hy + P.swordPivot.position.y; const r = 1.5; const rings = jump ? [...DH.map((d) => by - d), null] : DH.map((d) => by + d);
         const pts = [];
@@ -6067,11 +6029,11 @@ try {
       const q = weapon === 'sword' ? '&propRollPush=1.5&propRollFriction=0.9' : '';
       await p.goto(`${pathToFileURL(html).href}?weapon=${weapon}&enemyAI=0&propRoll=1${q}`);
       await p.waitTicks(1);
-      if (q) fromUrl = await p.evaluate(() => ['propRollPush', 'propRollFriction'].map((k) => [Number(document.querySelector(`input[data-tuning="${k}"]`).value), new URLSearchParams(window.__urlState.query()).get(k)].join()).join('|'));
+      if (q) fromUrl = await p.evaluate(() => ['propRollPush', 'propRollFriction'].map((k) => [window.__tuning.get(k), new URLSearchParams(window.__urlState.query()).get(k)].join()).join('|'));
       tab[weapon] = await p.evaluate((MU) => new Promise((res) => {
         const R = window.__propRoll; const G = window.__gfl;
         const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
-        const i = document.querySelector('input[data-tuning="propRollPush"]'); i.value = 1; i.dispatchEvent(new Event('input'));
+        window.__tuning.set('propRollPush', 1);
         window.__enemies.forEach((e, k) => e.root.position.set(50 + k, 0, 50));
         window.__player.position.set(0, 0, 0);
         const pts = []; const N = 72; const RS = [0.8, 1.2, 1.6];
@@ -6260,14 +6222,14 @@ try {
     const DUR = [1, 2, 3, 4, 5]; const GAP = 50;
     await p.goto(`${pathToFileURL(html).href}?enemyAI=0&propRoll=1&propBreak=1&propBreakHits=4`);
     await p.waitTicks(1);
-    const fromUrl = await p.evaluate(() => [Number(document.querySelector('input[data-tuning="propBreakHits"]').value), new URLSearchParams(window.__urlState.query()).get('propBreakHits')].join());
+    const fromUrl = await p.evaluate(() => [window.__tuning.get('propBreakHits'), new URLSearchParams(window.__urlState.query()).get('propBreakHits')].join());
     if (fromUrl !== '4,4') errors.push(`PBI-08b2 URL の propBreakHits が往復しない ${fromUrl}`);
     const dur = await p.evaluate(([DUR, GAP]) => new Promise((res) => {
       const R = window.__propRoll; const G = window.__gfl; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
       window.__enemies.forEach((e, k) => e.root.position.set(50 + k, 0, 50));
       const rows = []; let di = 0; let n = 0; const h0 = G.hits;
       const start = () => {
-        const i = document.querySelector('input[data-tuning="propBreakHits"]'); i.value = DUR[di]; i.dispatchEvent(new Event('input'));
+        window.__tuning.set('propBreakHits', Number(DUR[di]));
         window.__player.position.set(0, 0, 0);
         const pts = []; const N = 72;
         for (const r of [0.8, 1.2]) for (let k = 0; k < N; k++) { const a = (k / N) * Math.PI * 2; pts.push([r * Math.cos(a), -r * Math.sin(a), undefined, 1, 0]); }
@@ -6368,7 +6330,7 @@ try {
       window.__enemies.forEach((e, k) => e.root.position.set(50 + k, 0, 50));
       const rows = []; let di = 0; let n = 0; const h0 = G.hits;
       const start = () => {
-        const i = document.querySelector('input[data-tuning="propBreakHits"]'); i.value = DUR[di]; i.dispatchEvent(new Event('input'));
+        window.__tuning.set('propBreakHits', Number(DUR[di]));
         window.__player.position.set(0, 0, 0);
         const pts = []; const N = 72;
         for (const r of [0.8, 1.2]) for (let k = 0; k < N; k++) { const a = (k / N) * Math.PI * 2; pts.push([r * Math.cos(a), -r * Math.sin(a), undefined, k % 6 ? 1 : 0]); }
@@ -6954,7 +6916,7 @@ try {
     console.log(`smoke: PBI-49 momentum shots same tick=+${mOn?.tick}/+${mOff?.tick} step ON=${mOn?.moved.toFixed(3)}m OFF=${mOff?.moved.toFixed(3)}m`);
     console.log('smoke: PBI-48 screenshots smoke-softaim-{on,off}-390.png smoke-momentum-{on,off}-390.png');
   });
-  // スマホ幅・タッチ: 調整値パネルを閉じた状態/開いた状態で、右下タップで攻撃が出る（パネルがタップを吸わない）
+  // スマホ幅・タッチ: パネルを閉じた状態で、右下タップで攻撃が出る
   T(async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
   const mp = tickify(await lightDraw(await ctx.newPage())); // PBI-63: tick 送り
@@ -6970,10 +6932,7 @@ try {
     return s1 - s0;
   };
   const closedSw = await tapAttack('閉じた');
-  await mp.touchscreen.tap(...(await (async () => { const b = await mp.locator('button[data-option="tuningToggle"]').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; })()));
-  if (!(await mp.isVisible('[data-tuning="body"]'))) errors.push('タップでスライダー群が開かない');
-  const openSw = await tapAttack('開いた');
-  console.log(`smoke: mobile tap attack closed=${closedSw} open=${openSw}`);
+  console.log(`smoke: mobile tap attack closed=${closedSw}`);
   await checkViews(async () => lightDraw(await ctx.newPage()), 'mobile', true);
   // URL 共有: クエリなし = 既定値（空クエリ）。クエリ付き URL を開くと設定が復元され、未知/不正な値は無視される
   const q0 = await mp.evaluate(() => window.__urlState && window.__urlState.query());
@@ -7064,7 +7023,7 @@ try {
   if ([...want].some(([k, v]) => got.get(k) !== v) || [...got].length !== [...want].length) errors.push(`復元後の書き出しが元と一致しない ${restored.q}`);
   if (!(await up.locator('button[data-switch="swHit"]').textContent()).endsWith('一部')) errors.push('URL 復元後に層ボタン表示が更新されていない');
   // URL をコピー: タップで反応（コピー済み表示 or 選択可能テキストのフォールバック）し、URL を開き直すと同じ設定
-  await up.tap('button[data-option="tuningToggle"]');
+  await openPanel(up);
   await up.tap('button[data-option="shareUrl"]');
   await up.waitForTimeout(200);
   const label = await up.locator('button[data-option="shareUrl"]').textContent();
@@ -7089,7 +7048,7 @@ try {
   const mPopped = await dp.waitForFunction(() => window.__gfl.damageNumbers > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
   if (!mPopped) errors.push('スマホ幅で層3b ON のヒットでダメージ数字が出ない');
   else await dp.screenshot({ path: resolve(root, 'screenshots/smoke-damage-mobile.png') });
-  // スマホ幅パネル配置（PBI-03b3）: 層ボタン列は既定で折りたたみ・1 タップで開閉。調整値は下部のボトムシート（40vh 以下）
+  // スマホ幅パネル配置（PBI-03b3）: 層ボタン列は既定で折りたたみ・1 タップで開閉
   if (await dp.isVisible('button[data-switch="swHit"]')) errors.push('スマホ幅で層ボタン列が既定で折りたたまれていない');
   await dp.tap('button[data-option="layersToggle"]');
   if (!(await dp.isVisible('button[data-switch="swHit"]'))) errors.push('層 ▼ のタップで層ボタン列が開かない');
@@ -7097,39 +7056,24 @@ try {
   if (await dp.isVisible('button[data-switch="swHit"]')) errors.push('層 ▲ のタップで層ボタン列が閉じない');
   await dp.evaluate(() => { window.__gfl.freezeFx = false; });
   await dp.waitForTimeout(1500);
-  await dp.tap('button[data-option="tuningToggle"]');
-  const sheet = await dp.locator('[data-tuning="body"]').boundingBox();
-  const vh = 700;
-  if (!sheet || sheet.height > vh * 0.4 + 1 || sheet.y + sheet.height < vh - 1) errors.push(`調整値がボトムシート（下端・高さ 40vh 以下）になっていない ${JSON.stringify(sheet)}`);
-  else if (sheet.x + sheet.width > 360) errors.push(`ボトムシートが右下の攻撃タップ位置を覆う ${JSON.stringify(sheet)}`);
-  // PBI-32: シート展開中は左下の hits 表示をシート上端の上へ逃がす（画面内・シートと重ならない）
-  {
-    const hudBox = await dp.locator('[data-ui="hud"]').boundingBox();
-    if (!hudBox || !sheet || hudBox.y + hudBox.height > sheet.y || hudBox.y < 0) errors.push(`シート展開中に hits 表示がシートに重なる/画面外 hud=${JSON.stringify(hudBox)} sheet=${JSON.stringify(sheet)}`);
-    await dp.screenshot({ path: resolve(root, 'screenshots/smoke-mobile-sheet-hud.png') });
-    console.log(`smoke: mobile sheet hud ${JSON.stringify(hudBox)}`);
-  }
   await dp.evaluate(() => { window.__gfl.freezeFx = true; });
   const sw0 = await dp.evaluate(() => window.__gfl.swings);
   await dp.touchscreen.tap(360, 650);
   const mPopped2 = await dp.waitForFunction(() => window.__gfl.damageNumbers > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
-  if (!(await dp.evaluate((s) => window.__gfl.swings > s, sw0))) errors.push('ボトムシート表示中に右下タップで攻撃が出ない');
-  if (mPopped2) await dp.screenshot({ path: resolve(root, 'screenshots/smoke-mobile-sheet.png') });
-  else errors.push('ボトムシート表示中のヒットでダメージ数字が出ない');
-  // コンボ表示（スマホ幅）: ボトムシート・層ボタン列と重ならない（左上）
+  if (!(await dp.evaluate((s) => window.__gfl.swings > s, sw0))) errors.push('列を閉じた後に右下タップで攻撃が出ない');
+  if (!mPopped2) errors.push('列を閉じた後のヒットでダメージ数字が出ない');
+  // コンボ表示（スマホ幅）: 層ボタン列と重ならない（左上）
   const overlap = (a, b) => a && b && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
   const mCombo = await dp.waitForFunction(() => window.__gfl.combo > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
   const comboBox = await dp.locator('[data-ui="combo"]').boundingBox();
   if (!mCombo) errors.push('スマホ幅でコンボが出ない');
-  else if (overlap(comboBox, sheet)) errors.push(`コンボがボトムシートに重なる ${JSON.stringify(comboBox)}`);
-  await dp.tap('button[data-option="tuningToggle"]');
   await dp.tap('button[data-option="layersToggle"]');
   for (const id of ['swHit', 'swCamera', 'layersToggle']) {
     const sel = id === 'layersToggle' ? 'button[data-option="layersToggle"]' : `button[data-switch="${id}"]`;
     if (overlap(comboBox, await dp.locator(sel).boundingBox())) errors.push(`コンボが層ボタン ${id} に重なる ${JSON.stringify(comboBox)}`);
   }
   if (mCombo) await dp.screenshot({ path: resolve(root, 'screenshots/smoke-combo-mobile.png') });
-  // 武器切替（PBI-12b）スマホ: ボタンのタップで切替。ボタンはコンボ（最大サイズ・ポップ中）・ボトムシート・層ボタン・右端の攻撃タップ領域と重ならない
+  // 武器切替（PBI-12b）スマホ: ボタンのタップで切替。ボタンはコンボ（最大サイズ・ポップ中）・層ボタン・右端の攻撃タップ領域と重ならない
   {
     const wbtn = 'button[data-option="weaponSwitch"]';
     if (!(await dp.isVisible(wbtn))) errors.push('スマホ幅で武器切替ボタンが出ていない');
@@ -7145,9 +7089,8 @@ try {
       return { x: r.x, y: r.y, width: r.width, height: r.height };
     });
     if (overlap(wBox, comboMax)) errors.push(`武器ボタンがコンボ表示（最大）に重なる btn=${JSON.stringify(wBox)} combo=${JSON.stringify(comboMax)}`);
-    if (overlap(wBox, sheet)) errors.push(`武器ボタンがボトムシートに重なる ${JSON.stringify(wBox)}`);
     if (wBox && wBox.x + wBox.width > 390 - 64) errors.push(`武器ボタンが右端の攻撃タップ領域に掛かる ${JSON.stringify(wBox)}`);
-    for (const sel of ['button[data-option="layersToggle"]', 'button[data-option="tuningToggle"]', 'button[data-switch="swHit"]']) {
+    for (const sel of ['button[data-option="layersToggle"]', 'button[data-switch="swHit"]']) {
       if (overlap(wBox, await dp.locator(sel).boundingBox())) errors.push(`武器ボタンが ${sel} に重なる`);
     }
     await dp.tap('button[data-option="layersToggle"]'); // 層ボタン列を閉じる
@@ -7159,14 +7102,12 @@ try {
     if (mw.id !== 'greatsword') errors.push(`スマホでボタンをタップしても武器が切り替わらない ${JSON.stringify(mw)}`);
     if (mw.swings !== sw) errors.push('武器ボタンのタップで攻撃が出た');
     if (mw.label.includes('[Q]')) errors.push(`スマホ幅でキー表示が出ている ${mw.label}`);
-    await dp.tap('button[data-option="tuningToggle"]'); // ボトムシートを開いた状態で撮る
     await dp.touchscreen.tap(360, 650);
     await dp.waitForTimeout(200);
     await dp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-mobile.png') });
     console.log(`smoke: weapon mobile btn=${JSON.stringify(wBox)} comboMax=${JSON.stringify(comboMax)} -> ${mw.id}`);
   }
   console.log(`smoke: mobile combo ${JSON.stringify(comboBox)}`);
-  console.log(`smoke: mobile sheet ${JSON.stringify(sheet)}`);
   await dp.close();
   await ctx.close();
   }, true);
@@ -7308,7 +7249,7 @@ try {
       // pad: 'ok' = 記録する playEffect / 'bad' = playEffect なし / 'none' = vibrationActuator なし / null = 未接続。keys = [tick, 押す1/離す0, code]（その tick の step より前）
       const run = (o) => p.evaluate((o) => new Promise((res) => {
         const P = window.__player.position; const j = window.__jump; const g = window.__gfl;
-        for (const [k, v] of Object.entries(o.tune || {})) { const i = document.querySelector(`input[data-tuning="${k}"]`); i.value = v; i.dispatchEvent(new Event('input')); }
+        for (const [k, v] of Object.entries(o.tune || {})) { window.__tuning.set(k, Number(v)); }
         const mk = (a) => ({ id: 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: [...Array(17)].map(() => ({ pressed: false, value: 0 })),
           ...(a === 'none' ? {} : { vibrationActuator: a === 'bad' ? { type: 'dual-rumble' } : { type: 'dual-rumble', playEffect: (t, prm) => { window.__rumbleCalls.push([t, { ...prm }]); return Promise.resolve('complete'); } } }) });
         window.__fakePads = o.pad ? [mk(o.pad)] : [];
@@ -7398,8 +7339,8 @@ try {
     console.log(`smoke: PBI-68b1 ${noLine} | ${eqLine}`);
     console.log(`smoke: PBI-68b1 ${shots.join(' / ')} -> screenshots/smoke-pad-rumble-{960x540,390x844}.png (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
-  // PBI-68b2: パッドで層パネル（tick 送り）。偽パッドで Back を押して開き、十字キー + A だけで全層・全スライダーに届くか、A で層が切り替わるか、
-  // 左右でスライダーの値が 1 目盛り動くか、開いている間は移動・攻撃が効かないか、B で閉じても防御にならないか、閉じた後は十字キーの移動がキーボードと毎 tick 同じかを見る
+  // PBI-68b2: パッドで層パネル（tick 送り）。偽パッドで Back を押して開き、十字キー + A だけで全スイッチに届くか、A で層が切り替わるか、
+  // 開いている間は移動・攻撃が効かないか、B で閉じても防御にならないか、閉じた後は十字キーの移動がキーボードと毎 tick 同じかを見る
   T(async () => {
     const t0 = Date.now();
     const shots = [];
@@ -7448,35 +7389,18 @@ try {
         out.blocked = { dx: +(P.x - x0).toFixed(4), dz: +(P.z - z0).toFixed(4), swings: g.swings - s0 };
         if (out.blocked.dx || out.blocked.dz || out.blocked.swings) out.errs.push(`開いている間に動く ${JSON.stringify(out.blocked)}`);
         // 全層に十字キー（下）+ A（閉じたグループ・層の開閉を開く）だけで届く
-        const name = (e) => e.dataset.switch || e.dataset.tuning || e.dataset.option || '';
         const allL = [...document.querySelectorAll('[data-switch]')].map((e) => e.dataset.switch);
         const seenL = new Set(); let moves = 0;
         await N.press(14); await N.press(15); // 左右（列移動）もエラーなく動く
         for (; moves < 600 && seenL.size < allL.length; moves++) {
           const e = nav.selected;
-          if (e.getAttribute('aria-expanded') === 'false' && e.dataset.option !== 'tuningToggle') await N.press(0);
+          if (e.getAttribute('aria-expanded') === 'false') await N.press(0);
           if (e.dataset.switch) seenL.add(e.dataset.switch);
           await N.press(13);
         }
         out.layers = `${seenL.size}/${allL.length} ${moves}手`;
         if (seenL.size !== allL.length) out.errs.push(`届かない層 ${allL.filter((l) => !seenL.has(l)).join(',')}`);
-        // 調整値を開いて全スライダーへ（上で回る）
-        for (let i = 0; i < 300 && name(nav.selected) !== 'tuningToggle'; i++) await N.press(12);
-        await N.press(0);
-        const allS = [...document.querySelectorAll('input[data-tuning]')].map((e) => e.dataset.tuning);
-        const seenS = new Set(); moves = 0;
-        for (; moves < 300 && seenS.size < allS.length; moves++) {
-          if (nav.selected.dataset.tuning) seenS.add(nav.selected.dataset.tuning);
-          await N.press(13);
-        }
-        out.sliders = `${seenS.size}/${allS.length} ${moves}手`;
-        if (seenS.size !== allS.length) out.errs.push(`届かないスライダー ${allS.filter((l) => !seenS.has(l)).join(',')}`);
-        // 左右で 1 目盛り
-        for (let i = 0; i < 300 && !(nav.selected.dataset.tuning && +nav.selected.value < +nav.selected.max); i++) await N.press(13);
-        const sl = nav.selected; const sid = sl.dataset.tuning; const st = +sl.step;
-        const v0 = window.__tuning.get(sid); await N.press(15); const v1 = window.__tuning.get(sid); await N.press(14); const v2 = window.__tuning.get(sid);
-        out.slider = `${sid} ${v0}→${v1}→${v2}`;
-        if (Math.abs(v1 - Math.min(+sl.max, v0 + st)) > 1e-9 || Math.abs(v2 - v0) > 1e-9) out.errs.push(`左右で値が 1 目盛り動かない ${out.slider}`);
+        const sl = nav.selected;
         // 選択中の枠が見える（画面内・枠あり・その位置で一番上）
         const b = sl.getBoundingClientRect(); const cs = getComputedStyle(sl);
         const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
@@ -7503,7 +7427,7 @@ try {
         return out;
       });
       for (const e of [...r.errs, ...c.errs]) errors.push(`PBI-68b2 ${w}x${h} ${e}`);
-      lines.push(`${w}x${h} 開始 ${r.start} A ${r.toggle} | 層 ${r.layers} | スライダー ${r.slider ? r.sliders : '-'} ${r.slider ?? ''} | 開時 ${JSON.stringify(r.blocked)} | B閉 ${JSON.stringify(c.close?.evades)} | 閉後=キー ${c.eq}`);
+      lines.push(`${w}x${h} 開始 ${r.start} A ${r.toggle} | 層 ${r.layers} | 開時 ${JSON.stringify(r.blocked)} | B閉 ${JSON.stringify(c.close?.evades)} | 閉後=キー ${c.eq}`);
       shots.push(`${w}x${h} 枠 ${JSON.stringify(r.ring)}`);
       await p.close();
     }
@@ -7511,7 +7435,7 @@ try {
     console.log(`smoke: PBI-68b2 ${shots.join(' / ')} -> screenshots/smoke-pad-panel-{960x540,390x844}.png (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   // PBI-68b3: パッドの層パネルの仕上げ（tick 送り）。未接続では案内なし、接続中だけ「Back/− でパネル」、開いている間は LB/RB でページの先頭へ飛び
-  // 一番下のスライダーまでの手数（Back・RB/LB・十字キー・A を 1 手）を数える。開いている間の LB/RB はゲームに渡らず、閉じた後の LB/RB は キーボードの V/Q と毎 tick 同じ
+  // 一番下のボタンまでの手数（Back・RB/LB・十字キー・A を 1 手）を数える。開いている間の LB/RB はゲームに渡らず、閉じた後の LB/RB は キーボードの V/Q と毎 tick 同じ
   T(async () => {
     const t0 = Date.now();
     const shots = [];
@@ -7539,7 +7463,7 @@ try {
         const out = { errs: [] };
         const hintEl = () => document.querySelector('[data-ui="padHint"]');
         const hintShown = () => { const e = hintEl(); return !!e && e.style.display !== 'none' && e.getClientRects().length > 0; };
-        const name = (e) => e?.dataset.switch || e?.dataset.tuning || e?.dataset.option || '';
+        const name = (e) => e?.dataset.switch || e?.dataset.option || '';
         await N.tick(5);
         out.before = hintShown();
         if (out.before) out.errs.push('未接続なのに案内が出る');
@@ -7556,39 +7480,36 @@ try {
         if (!nav.open) { out.errs.push('Back で開かない'); return out; }
         out.openText = hintEl().textContent;
         if (out.openText !== T.hint.open.standard) out.errs.push(`開いている時の案内 ${JSON.stringify(out.openText)}`);
-        // スマホ幅: 層 ▼ を開かなくても調整値へ RB で届く。RB で調整値 ▼ へ
+        // 開いた直後の選択は「層 ▼」。A で列を開く
         const pg0 = nav.pages; const g = window.__gfl; const wp0 = g.weapon; const vm0 = window.__cameraView.mode;
-        for (let i = 0; i < 40 && name(nav.selected) !== 'tuningToggle'; i++) await mv(5);
-        out.toTuning = moves;
-        if (name(nav.selected) !== 'tuningToggle') { out.errs.push('RB で調整値 ▼ に届かない'); return out; }
+        if (name(nav.selected) !== 'layersToggle') { out.errs.push(`最初の選択が 層 ▼ でない ${name(nav.selected)}`); return out; }
         await mv(0);
         const atToggle = moves;
         const all = () => nav.items();
-        const sl = () => all().filter((e) => e.dataset.tuning);
-        const last = sl()[sl().length - 1];
-        out.sliders = sl().length; out.pagesIn = nav.pageStarts().filter((i) => all()[i].dataset.tuning).length;
-        // RB で一番下のスライダーのページへ、下で一番下へ
+        const last = all()[all().length - 1];
+        out.items = all().length; out.pagesIn = nav.pageStarts().length; out.last = name(last);
+        // RB で一番下のボタンのページへ、下で一番下へ
         for (let i = 0; i < 60 && nav.selected !== last; i++) {
           const items = all(); const ci = items.indexOf(nav.selected); const li = items.indexOf(last);
           const next = nav.pageStarts().find((s) => s > ci);
           await mv(next !== undefined && next <= li ? 5 : 13);
         }
         out.rb = moves - atToggle; out.rbTotal = moves;
-        if (nav.selected !== last) out.errs.push('RB + 下で一番下のスライダーに届かない');
-        // LB: 一番下のスライダー → LB でそのページの先頭 → LB で前のページ
+        if (nav.selected !== last) out.errs.push('RB + 下で一番下のボタンに届かない');
+        // LB: 一番下のボタン → LB でそのページの先頭 → LB で前のページ
         const pi = (e) => all().indexOf(e);
         const s0 = pi(nav.selected); await N.press(4); const s1 = pi(nav.selected); await N.press(4); const s2 = pi(nav.selected);
         const st = nav.pageStarts(); const k = st.indexOf(s1);
         out.lb = `${s0}→${s1}→${s2}`;
         if (k < 1 || s1 >= s0 || s2 !== st[k - 1]) out.errs.push(`LB でページの先頭/前のページへ行かない ${out.lb} 先頭 ${st.join(',')}`);
-        // 調整値 ▼ から LB（回って最後のページ）+ 上で一番下のスライダーへ
-        for (let i = 0; i < 300 && name(nav.selected) !== 'tuningToggle'; i++) await N.press(12);
+        // 層 ▲ から LB（回って最後のページ）+ 下で一番下のボタンへ
+        for (let i = 0; i < 300 && name(nav.selected) !== 'layersToggle'; i++) await N.press(12);
         let m2 = 0;
-        for (let i = 0; i < 10 && pi(nav.selected) < pi(last); i++) { await N.press(4); m2++; } // 前のページへ回って一番下のページの次（初期化ボタン）まで
+        await N.press(4); m2++;
         for (let i = 0; i < 40 && nav.selected !== last; i++) { await N.press(pi(nav.selected) > pi(last) ? 12 : 13); m2++; }
         out.lbRoute = m2; out.lbTotal = atToggle + m2;
-        if (out.lbTotal > 20) out.errs.push(`一番下のスライダーまで ${out.lbTotal} 手（20 手以内）`);
-        if (nav.selected !== last) out.errs.push('LB + 上で一番下のスライダーに届かない');
+        if (out.lbTotal > 20) out.errs.push(`一番下のボタンまで ${out.lbTotal} 手（20 手以内）`);
+        if (nav.selected !== last) out.errs.push('LB + 下で一番下のボタンに届かない');
         // 開いている間の LB/RB はゲームへ渡らない
         out.openGame = { pages: nav.pages - pg0, weapon: g.weapon === wp0, view: window.__cameraView.mode === vm0 };
         if (!out.openGame.weapon || !out.openGame.view) out.errs.push(`開いている間に LB/RB が武器・視点を変えた ${JSON.stringify(out.openGame)}`);
@@ -7624,7 +7545,7 @@ try {
         return out;
       });
       for (const e of [...r.errs, ...(c.errs || [])]) errors.push(`PBI-68b3 ${w}x${h} ${e}`);
-      lines.push(`${w}x${h} 案内 未接続${r.before ? 'あり' : 'なし'}→「${r.closedText}」→開「${r.openText}」 | スライダー ${r.sliders} 本 ${r.pagesIn} ページ | 一番下まで: Back+RB で調整値▼ ${r.toTuning} 手 + A + RB/下 ${r.rb} 手 = ${r.rbTotal} 手、調整値▼から LB+上 ${r.lbRoute} 手 = ${r.lbTotal} 手 | LB ${r.lb} | 開時 ${JSON.stringify(r.openGame)} | 閉後 ${c.closed}`);
+      lines.push(`${w}x${h} 案内 未接続${r.before ? 'あり' : 'なし'}→「${r.closedText}」→開「${r.openText}」 | ボタン ${r.items} 個 ${r.pagesIn} ページ | 一番下（${r.last}）まで: Back + A + RB/下 ${r.rb} 手 = ${r.rbTotal} 手、層▲から LB+下 ${r.lbRoute} 手 = ${r.lbTotal} 手 | LB ${r.lb} | 開時 ${JSON.stringify(r.openGame)} | 閉後 ${c.closed}`);
       shots.push(`${w}x${h} 案内 画面内 ${r.hintInView}`);
       await p.close();
     }
@@ -7669,7 +7590,7 @@ try {
         const L = window.__tape.last;
         return { ticks: g.tick - tick0, frames: L.frames.length, events: L.frames.reduce((a, f) => a + f.e.length, 0), padTicks: L.frames.filter((f) => f.p[0] !== 0).length, mem: JSON.stringify(L.frames) };
       });
-      await p.click('button[data-option="tuningToggle"]');
+      await openPanel(p);
       await p.click('button[data-option="recordExport"]');
       const code = await p.inputValue('[data-record="text"]');
       const url = p.url();
@@ -7846,7 +7767,7 @@ try {
         asp: Math.abs(window.__camera.aspect - a.width / a.height) < 1e-6 && Math.abs(f.contentWindow.__camera.aspect - b.width / b.height) < 1e-6,
         lab: [...document.querySelectorAll('[data-ui="compareLabel"]')].map((d) => (d.style.display !== 'none' ? d.textContent : '')), btn: document.querySelector('button[data-option="compareView"]').textContent };
     });
-    // PBI-09b4: 分割中は層の列が畳まれ、開くと見出し 1〜2 行・層ボタン 1 行で調整値ボタンに重ならない。B 側のボタンの文言（PC/スマホ幅の UI）が A と同じ。確かめたら畳む
+    // PBI-09b4: 分割中は層の列が畳まれ、開くと見出し 1〜2 行・層ボタン 1 行で「層」ボタンに重ならない。B 側のボタンの文言（PC/スマホ幅の UI）が A と同じ。確かめたら畳む
     const splitUi = () => m.evaluate(() => {
       const q = (d, o) => d.querySelector(`[data-option="${o}"]`);
       const lt = q(document, 'layersToggle');
@@ -7856,7 +7777,7 @@ try {
       const lines = (e) => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size; };
       const max = (es) => Math.max(...es.map(lines));
       const list = document.querySelector('[data-panel="layers"]').getBoundingClientRect();
-      const tune = q(document, 'tuningToggle').getBoundingClientRect();
+      const tune = lt.getBoundingClientRect();
       const res = { folded, head: max(seen().filter((e) => !e.dataset.switch)), layer: max(seen().filter((e) => e.dataset.switch)), gap: list.top - tune.bottom, inView: list.height > 0 && list.bottom <= innerHeight && innerWidth - tune.right < 20 };
       lt.click();
       const kind = (d) => ['weaponSwitch', 'jumpButton'].map((o) => q(d, o).textContent).join('/');
@@ -7895,7 +7816,7 @@ try {
     if (!Object.values(uis).every(uiOk)) errors.push(`PBI-09b4 分割中の層パネル・B 側の UI 種別 ${JSON.stringify(uis)}`);
     out.push(`390x844 開始 tick A ${r.aTick} B ${r.bTick} B 全層 OFF ${r.bOff} 表示切替 ボタン ${viewB.b} B キー 分割 ${s390.split} → A ${!viewA.split}`);
     out.push(`分割 390 上下 ${s390.a[3]}/${s390.b[3]}px 960 左右 ${s960.a[2]}/${s960.b[2]}px 10 tick で A+${s390.dA}/${s960.dA} B+${s390.dB}/${s960.dB} ラベル ${s960.lab.join('・')}`);
-    out.push(`分割の層パネル（畳む・開いた時の見出し/層ボタンの行数・調整値ボタンとの間隔・B の UI）${Object.entries(uis).map(([w, u]) => `${w}: ${u.folded} ${u.head}/${u.layer} ${u.gap}px ${u.a === u.b ? 'A と同じ' : 'NG'}`).join(' ')}`);
+    out.push(`分割の層パネル（畳む・開いた時の見出し/層ボタンの行数・「層」ボタンとの間隔・B の UI）${Object.entries(uis).map(([w, u]) => `${w}: ${u.folded} ${u.head}/${u.layer} ${u.gap}px ${u.a === u.b ? 'A と同じ' : 'NG'}`).join(' ')}`);
     await m.close();
     console.log(`smoke: PBI-09b1 比較 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
@@ -7959,7 +7880,7 @@ try {
     }
     console.log(`smoke: PBI-09b3 B 側の構成 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
-  // PBI-71: 層の列（比較ボタン込み）が「調整値」ボタンを覆わない。列のスクロール上端/下端で elementFromPoint
+  // PBI-71: 層の列（比較・録画・URL の欄込み）が「層」ボタンを覆わない。列のスクロール上端/下端で elementFromPoint
   T(async () => {
     const t0 = Date.now();
     const out = [];
@@ -7976,7 +7897,7 @@ try {
         const lt = q('layersToggle');
         if (lt?.offsetParent && lt.getAttribute('aria-expanded') === 'false') lt.click();
         const hitOk = (el) => { el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return t === el || el.contains(t); };
-        const toggleOk = () => { const t = q('tuningToggle'); const r = t.getBoundingClientRect(); return r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === t; };
+        const toggleOk = () => { const t = q('layersToggle'); const r = t.getBoundingClientRect(); return r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === t; };
         const cols = [...document.querySelectorAll('[data-panel]')];
         const res = [];
         {
@@ -7986,25 +7907,26 @@ try {
           cols.forEach((c) => { c.scrollTop = c.scrollHeight; });
           const bottom = toggleOk();
           const shown = [...document.querySelectorAll('button[data-switch], button[data-option="enemyAI"]')].filter((e) => e.offsetParent);
-          const bad = shown.filter((e) => !hitOk(e)).map((e) => e.textContent);
+          // PBI-73c1: 列に残る全部のボタンと欄が押せて、画面からはみ出さない
+          const bad = [...document.querySelectorAll('[data-panel="layers"] button, [data-panel="layers"] textarea')].filter((e) => e.offsetParent).filter((e) => { const ok = hitOk(e); const r = e.getBoundingClientRect(); return !ok || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight; }).map((e) => e.textContent || e.tagName);
           const cb = ['compare', ...(cmp ? ['compareView'] : [])].filter((o) => !q(o) || !hitOk(q(o)));
           const afterScroll = toggleOk();
           res.push({ top, bottom, afterScroll, shown: shown.length, total: window.__switches.list.length + 1, bad, cb });
         }
         return res;
       }, cmp);
-      // 列を開いたまま実際にタップ（クリック）して開くこと
-      await p.click('button[data-option="tuningToggle"]', { timeout: 3000 }).catch((e) => errors.push(`PBI-71 ${tag} 列を開いて tuningToggle をクリックできない: ${e.message.split('\n')[0]}`));
-      const opened = await p.evaluate(() => document.querySelector('[data-option="tuningToggle"]').getAttribute('aria-expanded') === 'true');
+      // 列を開いたまま実際にクリックして閉じること
+      await p.click('button[data-option="layersToggle"]', { timeout: 3000 }).catch((e) => errors.push(`PBI-71 ${tag} 列を開いて layersToggle をクリックできない: ${e.message.split('\n')[0]}`));
+      const closed = await p.evaluate(() => document.querySelector('[data-option="layersToggle"]').getAttribute('aria-expanded') === 'false');
       for (const r of rows) {
         const ok = r.top && r.bottom && r.afterScroll && !r.bad.length && !r.cb.length && r.shown === r.total;
-        if (!ok) errors.push(`PBI-71 ${tag} で調整値ボタンが覆われる/層・比較ボタンが押せない ${JSON.stringify(r)}`);
+        if (!ok) errors.push(`PBI-71 ${tag} で「層」ボタンが覆われる/列のボタンが押せない ${JSON.stringify(r)}`);
       }
-      if (!opened) errors.push(`PBI-71 ${tag} 列を開いて調整値シートが開かない`);
-      out.push(`${tag} ${rows.map((r) => `${r.top && r.bottom && r.afterScroll ? 'OK' : 'NG'}(${r.shown})`).join(' ')} 開く ${opened}`);
+      if (!closed) errors.push(`PBI-71 ${tag} 「層」ボタンで列が閉じない`);
+      out.push(`${tag} ${rows.map((r) => `${r.top && r.bottom && r.afterScroll ? 'OK' : 'NG'}(${r.shown})`).join(' ')} 閉じる ${closed}`);
       await p.close();
     }
-    console.log(`smoke: PBI-71 調整値ボタンの重なり ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+    console.log(`smoke: PBI-71 「層」ボタンの重なり ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   // PBI-69a: 敵の体格 3 種（層 enemyBody）。同じ剣の一撃で ノックバック・ひるみ が 小>中>大、当たる境界（体の表面まで）が 3 種で同じ、見た目の半径 = 当たりの半径、OFF は全員が中、比較の B 側だけでも効く
   T(async () => {
@@ -8438,7 +8360,7 @@ try {
       const p = listen(await lightDraw(await ctx.newPage()));
       await p.gotoNow(url(''));
       const press = (sel) => (mobile ? p.tap(sel, { timeout: 3000 }) : p.click(sel, { timeout: 3000 }));
-      // PBI-73b2: 閉じた状態で見えるのは「層」「調整値」だけ。画面の上のボタンはどれもプレイヤー・敵（体の箱を投影した矩形）に重ならない
+      // PBI-73b2: パネルを閉じた状態で見えるのは「層」だけ（73c1 で「調整値」を消した）。画面の上のボタンはどれもプレイヤー・敵（体の箱を投影した矩形）に重ならない
       await p.evaluate(() => new Promise((r) => window.__smokeRaf(r)));
       const field = await p.evaluate(() => {
         const cam = window.__cameraView.camera; cam.updateMatrixWorld();
@@ -8448,7 +8370,7 @@ try {
         const btns = [...document.querySelectorAll('button')].filter((b) => b.offsetParent && getComputedStyle(b).visibility !== 'hidden').map((b) => { const r = b.getBoundingClientRect(); return { id: b.dataset.option || b.dataset.switch || b.textContent, l: r.left, r: r.right, t: r.top, b: r.bottom }; });
         return { btns: btns.map((b) => b.id), n: at.length, over: btns.flatMap((b) => at.filter((a) => b.l < a.r && a.l < b.r && b.t < a.b && a.t < b.b).map((a) => `${b.id}×${a.id}`)), out: btns.filter((b) => b.l < 0 || b.t < 0 || b.r > innerWidth || b.b > innerHeight).map((b) => b.id) };
       });
-      if (field.over.length || field.out.length || field.n !== 7 || !field.btns.includes('layersToggle') || field.btns.some((b) => /^sw|enemyAI|record|compare/.test(b))) bad(`${w}x${h} 閉じた状態のボタンが戦闘の場を隠す`, field);
+      if (field.over.length || field.out.length || field.n !== 7 || !field.btns.includes('layersToggle') || field.btns.some((b) => /^sw|enemyAI|record|compare|tuning|shareUrl/.test(b))) bad(`${w}x${h} 閉じた状態のボタンが戦闘の場を隠す`, field);
       await p.screenshot({ path: resolve(root, `screenshots/smoke-panel-closed-${w}.png`) });
       await press('button[data-option="layersToggle"]');
       info = await p.evaluate(() => ({ list: window.__switches.list, of: window.__switches.of, except: window.__switches.except, ids: window.__layers.ids() }));
@@ -8461,7 +8383,7 @@ try {
         const box = (e) => { const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { id: e.dataset.switch || e.dataset.option, ok: top === e && r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, bottom: r.bottom }; };
         return { other: [...document.querySelectorAll('[data-panel] button:not([data-switch])')].map((e) => e.dataset.option).join(), sw: [...document.querySelectorAll('button[data-switch], button[data-option="enemyAI"]')].filter(shown).map(box) };
       });
-      if (seen.other !== 'enemyAI,record,replay,compare' || seen.sw.length > 10 || seen.sw.length !== info.list.length + 1 || seen.sw.some((s) => !s.ok)) bad(`${w}x${h} で大スイッチが押せない`, seen);
+      if (seen.other !== 'enemyAI,shareUrl,record,replay,recordExport,recordImport,compare' || seen.sw.length > 10 || seen.sw.length !== info.list.length + 1 || seen.sw.some((s) => !s.ok)) bad(`${w}x${h} で大スイッチが押せない`, seen);
       fits.push(`${w}x${h} 下端 ${Math.max(...seen.sw.map((s) => s.bottom))}px`);
       await p.screenshot({ path: resolve(root, `screenshots/smoke-big-switch-${w}.png`) });
       for (const s of info.list) {
@@ -8596,6 +8518,6 @@ if (errors.length) {
   console.log(elapsedLine());
   process.exit(1);
 }
-console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-just-evade.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-mobile-sheet.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-hammer-slam-390.png, screenshots/smoke-hammer-slamfx-on-390.png, screenshots/smoke-hammer-slamfx-off-390.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-mobile-sheet-hud.png, screenshots/smoke-hit-streak.png, screenshots/smoke-compare-b-390.png, screenshots/smoke-compare-split-390.png');
+console.log('smoke: OK (0 errors) -> screenshots/smoke.png, screenshots/smoke-layers-on.png, screenshots/smoke-shake.png, screenshots/smoke-camera-zoom.png, screenshots/smoke-ai-attack.png, screenshots/smoke-player-hurt.png, screenshots/smoke-defense-390.png, screenshots/smoke-just-evade.png, screenshots/smoke-damage-numbers.png, screenshots/smoke-damage-mobile.png, screenshots/smoke-combo.png, screenshots/smoke-combo-mobile.png, screenshots/smoke-weapon-pc.png, screenshots/smoke-weapon-trail.png, screenshots/smoke-weapon-mobile.png, screenshots/smoke-spear-thrust.png, screenshots/smoke-spear-thrust-mobile.png, screenshots/smoke-hammer.png, screenshots/smoke-hammer-charge.png, screenshots/smoke-hammer-mobile.png, screenshots/smoke-hammer-shockwave.png, screenshots/smoke-hammer-shockwave-mobile.png, screenshots/smoke-hammer-slam-390.png, screenshots/smoke-hammer-slamfx-on-390.png, screenshots/smoke-hammer-slamfx-off-390.png, screenshots/smoke-twin.png, screenshots/smoke-twin-hits.png, screenshots/smoke-layers-pc-540.png, screenshots/smoke-hit-streak.png, screenshots/smoke-compare-b-390.png, screenshots/smoke-compare-split-390.png');
 console.log(totalsLine());
 console.log(elapsedLine());

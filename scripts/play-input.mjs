@@ -1,8 +1,8 @@
 // プレイヤー操作の台本（PBI-73a）。tick-compare（毎 tick の一致）と smoke（全部 ON の起動）が page.evaluate に渡して使う。
 // 乱数の種から 連打・長押し・回避・ガード・ジャンプ・叩きつけ・突撃（K）・歩き を順に選び、近い敵へ寄りながら ticks だけ進める。同じ状態なら同じ入力になる。
-// 毎 tick の値（位置・向き・__gfl の数・カメラ・HP）を 2 本の 32 bit ハッシュに畳む。戻り値 marks = 600 tick ごとのハッシュ、g = 最後の __gfl
+// 毎 tick の値（位置・向き・__gfl の数・カメラ・HP）を 2 本の 32 bit ハッシュに畳む。swap = この tick ごとに Q で次の武器へ（PBI-73c1）。戻り値 marks = 600 tick ごとのハッシュ、g = 最後の __gfl
 export const WEAPONS = ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser'];
-export const play = async ({ seed, ticks, scene = 0 }) => {
+export const play = async ({ seed, ticks, scene = 0, swap = 0 }) => {
   let r = seed;
   const rnd = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; };
   const G = window.__gfl; const P = window.__player; const E = window.__enemies; const C = window.__camera;
@@ -28,6 +28,7 @@ export const play = async ({ seed, ticks, scene = 0 }) => {
     const f = () => {
       if (n-- <= 0 || left <= 0) { res(); return; }
       left--; steer(mode);
+      if (swap && left % swap === 0) { key('KeyQ', true); key('KeyQ', false); }
       window.__smokeRaf(() => {
         eat(JSON.stringify(G)); eat([P.position.x, P.position.y, P.position.z, ...C.position.toArray(), ...C.quaternion.toArray(), C.fov, ...E.flatMap((e) => [e.root.position.x, e.root.position.y, e.root.position.z, e.root.rotation.y])].join());
         if (scene && left % scene === 0) look();

@@ -437,10 +437,6 @@ const layerPanelBox = createLayerPanel(app, [{
   value: () => onOff(reaction.staggerOn),
 }], [{ id: WEAPON.urlKey, value: () => currentWeapon().id, onClick: () => { cycleWeapon(); } },
   { id: CAMERA_VIEW.urlKey, value: () => view.mode, onClick: () => view.toggle() }]);
-app.querySelector('[data-option="tuningReset"]')?.addEventListener('click', forgetJump);
-// ボトムシート（スマホ幅の調整値）展開中は左下の hits 表示をシートの上へ
-const sheet = app.querySelector<HTMLElement>('[data-tuning="body"]');
-if (sheet) hud.avoid(sheet);
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 (window as unknown as { __layers: typeof layers }).__layers = layers;
 Object.assign(window, { __switches: { list: switches, of: LAYER_SWITCH, except: Object.keys(LAYER_DEFAULT.except) } }); // PBI-73b1: smoke が区分の漏れ・重複を見る
@@ -458,7 +454,7 @@ Object.assign(window, { __pad: pad, __padTuning: GAMEPAD, __input: input });
 pad.panel = new PadPanelNav(layerPanelBox);
 Object.assign(window, { __padNav: pad.panel }); // smoke: 偽パッドで不感帯を変えて確かめる
 // 層 padRumble（PBI-68b1）: ヒット・ヒットストップの始まり・叩きつけの着地でパッドを震わせる（読むだけ。未接続・非対応なら呼ばない）
-// PBI-09a1 比較モード（入力の録画）: 入力を tick ごとのスナップショットにまとめる（パネル内の操作は録らない）。録画ボタンは層列、書き出し/読み込みは調整値シート
+// PBI-09a1 比較モード（入力の録画）: 入力を tick ごとのスナップショットにまとめる（パネル内の操作は録らない）。ボタンと書き出し/読み込みは切替の列
 const inPanel = (t: EventTarget | null) => t instanceof Node && layerPanelBox.contains(t);
 // PBI-09b1 比較モード: URL に B の構成（COMPARE.urlKey）があれば B の iframe を作り、毎 tick 同じ入力で並走させる（InputTape・InputReplay より先に作る = 表示切替キーを先に受ける）
 const urlQuery = () => (window as unknown as { __urlState: { query: () => string } }).__urlState.query();
@@ -477,7 +473,7 @@ if (cmpOn) {
 }
 // PBI-09a2 比較モード（決定的な再生）: 録画開始と再生は読み込み直して同じ初期状態から。再生中はライブ入力を止め、tick ごとに録画の入力を流す
 const replay = new InputReplay(input, renderer.domElement, inPanel, (id) => { pickOverride = id; });
-const recordPanel = createRecordPanel(tape, replay, layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!, layerPanelBox.querySelector<HTMLElement>('[data-tuning="body"]')!,
+const recordPanel = createRecordPanel(tape, replay, layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!,
   () => tick, urlQuery);
 cmp.mountButtons(layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!, layerPanelBox, urlQuery, layerEditor);
 // 録画・再生・比較の読み込み直しでは見た目のばらつき（ダメージ数字・火花）も同じ種から

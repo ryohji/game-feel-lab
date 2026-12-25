@@ -5,6 +5,7 @@
 // ずれ補正の猶予の既定は 69h で 4 → 0 に変えたので、linkGrace は両方に同じ値（0 と 4）を渡す。プレイヤー狙いは値を渡せないので enemyTiming OFF だけ。
 // 新しい層 enemyTuned は、1 戦だけ ON で回してから OFF に戻した後の値で比べる（層のない古いビルドでは何もしない）。
 // PBI-73a: 続けて、プレイヤー操作の台本（play-input.mjs）を base=off の全武器 × 3 構成（既定 / 敵 AI・防御・ジャンプ ON / 全層 ON）× 3600 tick で比べる
+// PBI-73c1: さらに既定（全 ON）の全武器と、途中で武器を切り替える構成（base=off / 既定 / 調整値つき URL）も比べる。引数 2 に play を付けると操作の台本だけ
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -58,7 +59,7 @@ const trace = async (file, { layers, timing }) => {
   return out;
 };
 try {
-  for (const c of CONFIGS) {
+  for (const c of process.argv[3] === 'play' ? [] : CONFIGS) {
     const [a, b] = [await trace(builds[0], c), await trace(builds[1], c)];
     const bad = b.filter((x, i) => x !== a[i]);
     const name = `${c.layers.join('+')}${c.timing ? ` linkGrace=${c.timing.linkGrace}` : ''}`;
@@ -66,12 +67,12 @@ try {
     console.log(`${bad.length ? '不一致' : '一致'} ${a.length - bad.length}/${a.length}: ${name}`);
   }
   // プレイヤー操作。乱数は種を固定する（火花・数字のばらつき）
-  const playTrace = async (file, q) => {
+  const playTrace = async (file, q, base = 'base=off&', swap = 0) => {
     const page = await browser.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript(() => { let r = 7; Math.random = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; }; });
-    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&base=off&${q}`);
-    const out = await page.evaluate(play, { seed: 5, ticks: 3600, scene: 10 });
+    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&${base}${q}`);
+    const out = await page.evaluate(play, { seed: 5, ticks: 3600, scene: 10, swap });
     const ids = await page.evaluate(() => window.__layers.ids());
     await page.close();
     return { ...out, ids };
@@ -82,6 +83,18 @@ try {
     const same = a.marks.join() === b.marks.join();
     if (!same) errors.push(`操作 ${name} ${w}: 不一致`);
     console.log(`${same ? '一致' : '不一致'}: 操作 ${name} ${w} ${a.g.tick} tick 振り ${a.g.swings} 当たり ${a.g.hits} 被弾 ${a.g.playerHits}`);
+  }
+  const SWAP = 300; // 9 武器を一周以上（3600 / 300 = 12 回）
+  const TUNED = 'knockbackSpeed=12&hitStopFirst=3&enemyAI=1&';
+  for (const [name, q, base, swap] of [
+    ...WEAPONS.map((w) => [`全部 ON ${w}`, `weapon=${w}`, '', 0]),
+    ['base=off 武器を切替', 'enemyAI=1&hitFeedback=1&hitReaction=1', 'base=off&', SWAP], ['全部 ON 武器を切替', '', '', SWAP],
+    ['base=off 調整値つき 武器を切替', TUNED, 'base=off&', SWAP], ['全部 ON 調整値つき 武器を切替', TUNED, '', SWAP],
+  ]) {
+    const [a, b] = [await playTrace(builds[0], q, base, swap), await playTrace(builds[1], q, base, swap)];
+    const same = a.marks.join() === b.marks.join();
+    if (!same) errors.push(`操作 ${name}: 不一致`);
+    console.log(`${same ? '一致' : '不一致'}: 操作 ${name} ${a.g.tick} tick 振り ${a.g.swings} 当たり ${a.g.hits} 被弾 ${a.g.playerHits} 最後の武器 ${a.g.weapon}`);
   }
 } finally {
   await browser.close();

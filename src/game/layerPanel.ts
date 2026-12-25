@@ -1,13 +1,13 @@
-// 画面右上の切替パネル（DOM ボタン。クリック/タップ両対応）。層をまとめる大スイッチと敵 AI だけを出す（PBI-73b2。層・部品ごとの切替は URL だけ）。
+// 画面右上の切替パネル（DOM ボタン。クリック/タップ両対応）。層をまとめる大スイッチと敵 AI だけを出す（PBI-73b2。層・部品ごとの切替と調整値は URL だけ。73c1）。
 // HUD は左下、仮想スティックは左半分のタッチ、攻撃は右半分のキャンバスタップ。
 // ボタンはキャンバス外の要素なので攻撃入力にはならない。
-import { COMPARE as C, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, TUNING_PANEL as T, URL_SHARE as U, type LayerId } from '../tuning';
+import { COMPARE as C, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, URL_SHARE as U, type LayerId } from '../tuning';
 import type { LayerEditor, LayerEditTarget } from '../engine/compareSim';
 import { switches, switchPlan, switchState } from '../engine/bigSwitch';
 import { applyBaseDefaults, layers } from '../engine/layers';
 import { mobileQuery } from '../engine/uiKind';
 import { applyState, captureDefaults, encodeState, shareUrl, type ShareableOption } from './urlState';
-import { markLayerTouched, markSliderSet, onWeaponChange, resetToWeaponDefaults } from '../weapons';
+import { markLayerTouched, setTuningValue } from '../weapons';
 
 /** 大スイッチ以外の切替（敵 AI・部品） */
 export interface PanelOption {
@@ -34,7 +34,7 @@ export const layerEditor: LayerEditor & { setQueryExtra: (fn: (q: string) => str
  */
 export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [], shareOnly: ShareableOption[] = []): HTMLElement {
   const shared: ShareableOption[] = [...shareOnly, ...options];
-  // 既定値を控えてから URL のクエリを反映する（ボタン・スライダーは反映後の値で描く）
+  // 既定値を控えてから URL のクエリを反映する（ボタンは反映後の値で描く）
   applyBaseDefaults();
   const defaults = captureDefaults(shared);
   applyState(window.location.search, shared);
@@ -56,7 +56,7 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   });
   /** PBI-09b3: 列の上に置く見出し（比較中の編集対象ボタン）。列と一緒に出し入れする */
   let head: HTMLElement | null = null;
-  // 切替の列: 低い画面では列だけスクロールする（縮む）。上の「層」「調整値」の行は常に画面内
+  // 切替の列: 低い画面では列だけスクロールする（縮む）。上の「層」の行は常に画面内
   const list = document.createElement('div');
   list.dataset.panel = 'layers';
   Object.assign(list.style, {
@@ -83,7 +83,6 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
   /** PBI-09b4: 比較の分割中か・その間の列の開閉（分割に入るたびに既定から。単独表示の開閉 layersOpen は出たら元のまま） */
   let split = false;
   let splitOpen = C.splitLayersDefaultOpen;
-  let tuningOpen = T.defaultOpen;
   const layersToggle = document.createElement('button');
   layersToggle.type = 'button';
   layersToggle.dataset.option = 'layersToggle';
@@ -92,11 +91,10 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     const open = split ? splitOpen : layersOpen;
     layersToggle.textContent = open ? M.layersToggleLabels.open : M.layersToggleLabels.closed;
     layersToggle.setAttribute('aria-expanded', String(open));
-    const hide = tuningOpen || !open;
-    list.style.display = hide ? 'none' : 'flex';
-    if (head) head.style.display = hide ? 'none' : '';
+    list.style.display = open ? 'flex' : 'none';
+    if (head) head.style.display = open ? '' : 'none';
     // PBI-67: スマホ幅で列が出ている間は、行を覆う右下のジャンプ・防御ボタンを隠す（表示の ON/OFF = display は各ボタンが持つので visibility で）
-    for (const el of parent.querySelectorAll<HTMLElement>(M.hideWhileLayersOpen.join())) el.style.visibility = mq.matches && !hide ? 'hidden' : '';
+    for (const el of parent.querySelectorAll<HTMLElement>(M.hideWhileLayersOpen.join())) el.style.visibility = mq.matches && open ? 'hidden' : '';
     paintFade();
   };
   layersToggle.addEventListener('click', () => { if (split) splitOpen = !splitOpen; else layersOpen = !layersOpen; paintButtons(); layersToggle.blur(); });
@@ -146,9 +144,15 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     layer: (id) => setLayer(id, !isOn(id)),
     option: (id) => { options.find((o) => o.id === id)!.onClick(); optionPaints.get(id)?.(); },
   };
+  // テスト用の口（PBI-73c1）: 画面から消した調整値を読み書きする。書き込みは武器切替と同じ経路（setTuningValue）。73c2 で消す
+  Object.assign(window, { __tuning: {
+    get: (id: string) => { const d = TUNING_SLIDERS.find((x) => x.id === id); return d && (d.target[d.key] as number); },
+    set: setTuningValue,
+    defs: TUNING_SLIDERS.map(({ id, min, max, step }) => ({ id, min, max, step })),
+  } });
   window.addEventListener('resize', paintFade);
-  // スライダー表示中は切替の列を隠し、パネルを右上に収める（右下の攻撃タップ領域を空ける）
-  box.append(createTuningSliders(currentQuery, layersToggle, (open) => { tuningOpen = open; paintButtons(); }), list);
+  list.appendChild(createShareButton(currentQuery));
+  box.append(layersToggle, list);
   parent.appendChild(box);
   paintButtons(); // DOM に載ってから寸法が決まる
   Object.assign(layerEditor, {
@@ -178,104 +182,10 @@ const btnStyle = (): Partial<CSSStyleDeclaration> => ({
   color: P.colorOff, background: P.bgOff, pointerEvents: 'auto',
 });
 
-/** 調整値スライダー群（折りたたみ。既定は閉じる）。値は tuning のオブジェクトを直接書き換えて即反映 */
-function createTuningSliders(
-  currentQuery: () => string, beside: HTMLElement, onOpenChange: (open: boolean) => void,
-): HTMLElement {
-  const wrap = document.createElement('div');
-  Object.assign(wrap.style, { pointerEvents: 'none', display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end', flexShrink: '0' });
-
-  const toggle = document.createElement('button');
-  toggle.type = 'button';
-  toggle.dataset.option = 'tuningToggle';
-  Object.assign(toggle.style, btnStyle());
-
-  const body = document.createElement('div');
-  body.dataset.tuning = 'body';
-  Object.assign(body.style, {
-    flexDirection: 'column', gap: P.gap, width: T.width, maxHeight: T.maxHeight, overflowY: 'auto',
-    padding: P.padding, border: P.border, borderRadius: P.radius, background: P.bgOff,
-    color: P.colorOff, font: P.font, boxSizing: 'border-box', pointerEvents: 'auto',
-  });
-
-  // スマホ幅: 画面下部の半透明ボトムシート（右端は攻撃タップ用に空ける）。PC 幅: 右上のパネル（従来どおり）
-  const mq = mobileQuery();
-  const desktopStyle = { position: '', left: '', right: '', bottom: '', width: T.width, maxHeight: T.maxHeight, background: P.bgOff, borderRadius: P.radius };
-  const paintLayout = () => {
-    Object.assign(body.style, mq.matches
-      ? { position: 'fixed', left: '0', right: M.attackGap, bottom: '0', width: 'auto', maxHeight: M.sheetMaxHeight, background: M.sheetBg, borderRadius: M.sheetRadius }
-      : desktopStyle);
-  };
-  mq.addEventListener('change', paintLayout);
-  paintLayout();
-
-  let open = T.defaultOpen;
-  const paintOpen = () => {
-    body.style.display = open ? 'flex' : 'none';
-    toggle.textContent = open ? T.toggleLabels.open : T.toggleLabels.closed;
-    toggle.setAttribute('aria-expanded', String(open));
-    onOpenChange(open);
-  };
-  toggle.addEventListener('click', () => { open = !open; paintOpen(); toggle.blur(); });
-
-  const refreshers: (() => void)[] = [];
-  for (const def of TUNING_SLIDERS) {
-    const row = document.createElement('label');
-    Object.assign(row.style, { display: 'flex', flexDirection: 'column' });
-    const text = document.createElement('span');
-    const input = document.createElement('input');
-    input.type = 'range';
-    input.dataset.tuning = def.id;
-    input.min = String(def.min);
-    input.max = String(def.max);
-    input.step = String(def.step);
-    input.style.width = T.sliderWidth;
-    const refresh = () => {
-      const v = def.target[def.key] as number;
-      input.value = String(v);
-      text.textContent = `${def.label}: ${Number.isInteger(def.step) ? v : v.toFixed(T.valueDigits)}`;
-    };
-    input.addEventListener('input', () => { def.target[def.key] = Number(input.value); markSliderSet(def); refresh(); });
-    refreshers.push(refresh);
-    refresh();
-    row.append(text, input);
-    body.appendChild(row);
-  }
-
-  const reset = document.createElement('button');
-  reset.type = 'button';
-  reset.dataset.option = 'tuningReset';
-  Object.assign(reset.style, btnStyle());
-  reset.textContent = T.resetLabel;
-  reset.addEventListener('click', () => {
-    resetToWeaponDefaults();
-    refreshers.forEach((r) => r());
-    reset.blur();
-  });
-  body.appendChild(reset);
-  body.appendChild(createShareButton(currentQuery));
-
-  // 武器切替で layerDefaults が適用されたらスライダー表示を追従させる
-  onWeaponChange(() => refreshers.forEach((r) => r()));
-
-  // テスト用: 現在値の参照
-  (window as unknown as { __tuning: { get: (id: string) => number | undefined } }).__tuning = {
-    get: (id) => { const d = TUNING_SLIDERS.find((x) => x.id === id); return d ? (d.target[d.key] as number) : undefined; },
-  };
-
-  // 「層 ▼」は調整値ボタンと同じ行に置く（閉じた時は 1 行だけ。PBI-73b2）
-  const row = document.createElement('div');
-  Object.assign(row.style, { display: 'flex', gap: P.gap, pointerEvents: 'none' });
-  row.append(beside, toggle);
-  paintOpen();
-  wrap.append(row, body);
-  return wrap;
-}
-
 /** 「URL をコピー」ボタン。clipboard API が使えなければ選択可能なテキスト欄に URL を出す */
 function createShareButton(currentQuery: () => string): HTMLElement {
   const wrap = document.createElement('div');
-  Object.assign(wrap.style, { display: 'flex', flexDirection: 'column', gap: P.gap });
+  Object.assign(wrap.style, { display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end', flexShrink: '0', maxWidth: '100%' });
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.dataset.option = 'shareUrl';
@@ -283,14 +193,14 @@ function createShareButton(currentQuery: () => string): HTMLElement {
   btn.textContent = U.copyLabel;
   const fallback = document.createElement('div');
   fallback.dataset.share = 'fallback';
-  Object.assign(fallback.style, { display: 'none', flexDirection: 'column' });
+  Object.assign(fallback.style, { ...P.sheet, display: 'none', flexDirection: 'column' });
   const hint = document.createElement('span');
   hint.textContent = U.fallbackHint;
   const field = document.createElement('input');
   field.type = 'text';
   field.readOnly = true;
   field.dataset.share = 'url';
-  Object.assign(field.style, { width: T.sliderWidth, font: P.font, boxSizing: 'border-box', userSelect: 'text' });
+  Object.assign(field.style, { width: '100%', font: P.font, boxSizing: 'border-box', userSelect: 'text' });
   fallback.append(hint, field);
 
   const showFallback = (url: string) => {

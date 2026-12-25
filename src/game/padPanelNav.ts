@@ -1,6 +1,6 @@
 // PBI-68b2 ゲームパッドで層パネルを操作する。Back/−（GAMEPAD.panelNav.toggleButtons）で開閉し、開いている間は
-// 十字キー上下でパネルの見えているボタン・スライダーを順に選び（端で反対側へ回る）、A で押す（層の ON/OFF・グループの開閉・調整値の開閉など）。
-// 左右はスライダーなら値を 1 目盛り動かし（押し続けで繰り返し・加速）、ボタンなら隣の列の一番近いボタンへ移る。B でも閉じる。
+// 十字キー上下でパネルの見えているボタンを順に選び（端で反対側へ回る）、A で押す（層の ON/OFF・列の開閉など）。
+// 左右は隣の列の一番近いボタンへ移る。B でも閉じる。
 // 開いている間は PadInput がゲームへの移動・ボタンを止める。閉じている間は Back の押下を見張るだけで何もしない。
 // PBI-68b3: 開いている間だけ LB/RB でページ（グループ）の先頭へ飛ぶ（閉じている間の LB/RB は従来どおりゲームへ）。
 import { GAMEPAD as G } from '../tuning';
@@ -12,7 +12,6 @@ const N = G.panelNav;
 
 const pressed = (b: GamepadButton | undefined): boolean => !!b && (b.pressed || b.value >= G.pressThreshold);
 const shown = (el: HTMLElement): boolean => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !(el as HTMLButtonElement).disabled;
-const isRange = (el: HTMLElement | null): el is HTMLInputElement => el instanceof HTMLInputElement && el.type === 'range';
 
 /** 大スイッチ（PBI-73b1） */
 const isToggle = (el: HTMLElement): boolean => el.dataset.switch !== undefined;
@@ -20,10 +19,9 @@ const isToggle = (el: HTMLElement): boolean => el.dataset.switch !== undefined;
 export class PadPanelNav {
   open = false;
   selected: HTMLElement | null = null;
-  /** smoke 用: 開いた回数・A で押した回数・スライダーを動かした回数 */
+  /** smoke 用: 開いた回数・A で押した回数 */
   opens = 0;
   clicks = 0;
-  nudges = 0;
   /** smoke 用: LB/RB でページを送った回数 */
   pages = 0;
   private prev = new Set<number>();
@@ -54,7 +52,7 @@ export class PadPanelNav {
     }
     if (toggle || cancel) { this.close(); return false; }
     if (!this.selected || !this.root.contains(this.selected) || !shown(this.selected)) this.select(this.initial());
-    if (confirm && this.selected && !isRange(this.selected)) {
+    if (confirm && this.selected) {
       this.clicks++;
       this.selected.click();
       if (!shown(this.selected)) this.select(this.initial());
@@ -67,8 +65,7 @@ export class PadPanelNav {
       const k = this.held[d]++; // 押した step = 0
       const fire = k === 0 || (k >= N.repeatDelaySteps && (k - N.repeatDelaySteps) % N.repeatIntervalSteps === 0);
       if (!fire) continue;
-      const repeats = k < N.repeatDelaySteps ? 0 : (k - N.repeatDelaySteps) / N.repeatIntervalSteps + 1;
-      this.move(d, repeats >= N.fastAfterRepeats ? N.fastStepMul : 1);
+      this.move(d);
     }
     return true;
   }
@@ -80,20 +77,17 @@ export class PadPanelNav {
     this.select(null);
   }
 
-  /** 見えているボタン・スライダー（DOM の順 = 列ごとに上から） */
+  /** 見えているボタン（DOM の順 = 列ごとに上から） */
   items(): HTMLElement[] {
-    return [...this.root.querySelectorAll<HTMLElement>('button, input[type="range"]')].filter(shown);
+    return [...this.root.querySelectorAll<HTMLElement>('button')].filter(shown);
   }
 
-  /** ページの先頭（items() の index）。説明は tuning の GAMEPAD.panelNav.sliderPageSize */
+  /** ページの先頭（items() の index）。説明は tuning の GAMEPAD.panelNav.pagePrev */
   pageStarts(all = this.items()): number[] {
-    const kind = (el: HTMLElement) => (isRange(el) ? 'range' : isToggle(el) ? 'layer' : 'other');
+    const kind = (el: HTMLElement) => (isToggle(el) ? 'layer' : 'other');
     const starts: number[] = [];
-    let ranges = 0;
     all.forEach((el, i) => {
-      const r = isRange(el);
-      const head = i === 0 || el.hasAttribute('aria-expanded') || kind(el) !== kind(all[i - 1]) || (r && ranges % N.sliderPageSize === 0);
-      if (r) ranges++;
+      const head = i === 0 || el.hasAttribute('aria-expanded') || kind(el) !== kind(all[i - 1]);
       if (head) starts.push(i);
     });
     return starts;
@@ -116,18 +110,9 @@ export class PadPanelNav {
     return all.find((el) => isToggle(el) && el.closest('[data-panel="layers"]')) ?? all[0] ?? null;
   }
 
-  private move(d: Dir, mul: number): void {
+  private move(d: Dir): void {
     const cur = this.selected;
     if (!cur) return;
-    if ((d === 'left' || d === 'right') && isRange(cur)) {
-      const step = Number(cur.step) || 1;
-      const v = Math.min(Number(cur.max), Math.max(Number(cur.min), Number(cur.value) + (d === 'right' ? 1 : -1) * step * mul));
-      if (v === Number(cur.value)) return;
-      cur.value = String(v);
-      cur.dispatchEvent(new Event('input', { bubbles: true }));
-      this.nudges++;
-      return;
-    }
     const all = this.items();
     if (d === 'up' || d === 'down') {
       const i = all.indexOf(cur);
@@ -159,9 +144,8 @@ export class PadPanelNav {
     this.reveal();
   }
 
-  /** 選択をスクロールで見せる（スライダーは名前と値の行ごと） */
+  /** 選択をスクロールで見せる */
   private reveal(): void {
-    const el = this.selected;
-    if (el) (isRange(el) ? el.parentElement ?? el : el).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    this.selected?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 }
