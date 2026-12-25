@@ -1,10 +1,11 @@
 // ハンマーの地面衝撃波（PBI-15b）。'hammerShockwave' 層が ON の時だけ 'impact' を処理する。
 // 着弾点から輪が広がり（シミュレーション時間）、輪が届いた敵を 1 回だけ外へ押す（遠い敵ほど遅れる）。
+// 攻撃した側へ引き戻す向きになる敵（着弾点より手前）と、直撃のノックバックの方が遠くまで動く敵は押さない（PBI-73f。直撃を打ち消さない）。
 // 着弾の瞬間にカメラを下へ沈ませ、減衰振動で戻す（カメラシェイク層とは独立。前フレームの分を外してから足す）。
 // 値はすべて tuning.ts の SHOCKWAVE（毎回参照するのでスライダー/URL が次の着弾から効く）。
 import * as THREE from 'three';
 import { SHOCKWAVE as S } from '../tuning';
-import { layers } from '../engine/layers';
+import { baseOff, layers } from '../engine/layers';
 import { onImpact } from '../engine/events';
 import { bodyReach, type Enemy } from './enemies';
 
@@ -23,6 +24,9 @@ export function ringFadeOpacity(base: number, r: number, maxR: number): number {
 interface Wave {
   x: number;
   z: number;
+  /** 着弾した時の攻撃者の位置（引き戻しの判定） */
+  ax: number;
+  az: number;
   /** 経過 (s) */
   t: number;
   /** 強さの倍率（溜めの強さから） */
@@ -45,7 +49,11 @@ export class Shockwave {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly enemies: Enemy[],
+    /** 攻撃者の位置 */
+    private readonly attacker: () => THREE.Vector3,
     private readonly push: (id: string, dx: number, dz: number, speed: number, maxDistance: number) => void,
+    /** 今の押しの方が遠くまで動くか */
+    private readonly outruns: (id: string, dx: number, dz: number, speed: number, maxDistance: number) => boolean,
   ) {
     onImpact(({ point, power }) => {
       if (!layers.isOn(LAYER)) return;
@@ -58,7 +66,7 @@ export class Shockwave {
       mesh.position.set(point.x, S.ringHeight, point.z);
       mesh.visible = false;
       this.scene.add(mesh);
-      this.waves.push({ x: point.x, z: point.z, t: 0, scale, mesh, pending: new Set(this.enemies.map((e) => e.id)) });
+      this.waves.push({ x: point.x, z: point.z, ax: this.attacker().x, az: this.attacker().z, t: 0, scale, mesh, pending: new Set(this.enemies.map((e) => e.id)) });
       this.camT = 0;
       this.camScale = scale;
     });
@@ -92,8 +100,11 @@ export class Shockwave {
         if (d > maxR) { w.pending.delete(e.id); continue; }
         if (d > r) continue;
         w.pending.delete(e.id);
+        if (!baseOff && dx * (e.root.position.x - w.ax) + dz * (e.root.position.z - w.az) < 0) continue;
         const k = 1 - (1 - S.strengthFalloff) * (maxR > 0 ? d / maxR : 0);
-        this.push(e.id, dx, dz, S.strength * w.scale * k, S.maxPushDistance);
+        const speed = S.strength * w.scale * k;
+        if (!baseOff && this.outruns(e.id, dx, dz, speed, S.maxPushDistance)) continue;
+        this.push(e.id, dx, dz, speed, S.maxPushDistance);
         this.pushes++;
         this.log.push({ id: e.id, t: w.t, dist: d });
       }

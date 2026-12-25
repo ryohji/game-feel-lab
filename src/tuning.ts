@@ -1339,7 +1339,6 @@ export const LAYER_DEFAULT = {
   baseOff: 'off',
   except: {
     enemyBattle: '敵がプレイヤーを狙わなくなるモード切替',
-    hammerShockwave: '着弾点より手前（約 2.1m 以内）の敵を手前へ押し、hitReaction のノックバックを打ち消す（docs/FINDINGS.md の PBI-73a）',
   } as Readonly<Record<string, string>>,
 };
 
@@ -1362,6 +1361,8 @@ export const LAYERS = [
   { id: 'hammerSlam', label: 'ハンマー 縦の叩きつけ', defaultOn: false },
   /** 層4 カメラアングル（PBI-07a/07b）: ヒット時の微ズーム + 俯瞰/寄りの視点切替。OFF = ズームなし・S011 の視点 */
   { id: 'cameraAngle', label: '層4 カメラアングル', defaultOn: false },
+  /** 体の透かし（PBI-73f）: プレイヤーの体が敵・プロップの陰になった部分を単色で重ねて描く。OFF = 隠れたまま */
+  { id: 'playerSilhouette', label: '体の透かし', defaultOn: false },
   /** 大剣の振り始めの重さ（PBI-38a）: 予備動作（後ろへ引く溜め）+ 前半遅く後半速い加速カーブ。OFF = S013（すぐ振る・等速）。大剣だけ。全体の既定は OFF、大剣に切り替えると ON（GREATSWING.layerOn） */
   { id: 'greatswordWeight', label: '大剣 振り始めの重さ', defaultOn: false },
   /** 二刀の剣舞コンボ（PBI-16b）: 連打で 3 段につながる。OFF = 16a と同じ 1 入力 1 回の多段。他武器には効かない。全体の既定は OFF、二刀に切り替えると ON（TWIN_MOVES.layerOn。PBI-16c） */
@@ -1879,7 +1880,7 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   hitFeedback: 'swHit', sfx: 'swHit', hitReaction: 'swHit', uiFeedback: 'swHit', uiCombo: 'swHit',
   padRumble: 'swHit',
   // カメラ
-  cameraShake: 'swCamera', cameraAngle: 'swCamera',
+  cameraShake: 'swCamera', cameraAngle: 'swCamera', playerSilhouette: 'swCamera',
   // 操作の補助
   attackFacingLock: 'swAssist', tapAttack: 'swAssist', lunge: 'swAssist', momentumLink: 'swAssist', softAim: 'swAssist',
   moveAccel: 'swAssist',
@@ -2260,6 +2261,18 @@ export const DAMAGE_NUMBERS = {
   fontWeight: '800',
   /** 縁取り（背景に埋もれないよう影で輪郭を付ける） */
   outline: '0 0 3px #000, 0 2px 0 #000, 0 -1px 0 #000, 2px 0 0 #000, -2px 0 0 #000',
+  /**
+   * 多段のまとめ（PBI-73f。base=off では使わない）: 振りをまたいでも、同じ敵への前のヒットから window 秒以内のヒットは新しい数字を出さず、出ている数字に足す。
+   * 足している間は浮き上がりを止め（window 秒）、popScale で小さく跳ねる。1 つの数字に足し続けるのは最初のヒットから maxTime 秒まで
+   */
+  merge: { window: 0.2, maxTime: 0.5, popScale: 1.3 },
+  /**
+   * 数字の置き場所（PBI-73f。base=off では使わない）: 出る時に cols × rows（数字の幅・高さの倍数。rows は上が正）の候補から、
+   * この先の寿命の samples 点で他の数字・プレイヤーの体と重なる割合の合計が一番小さい所を選ぶ。寿命の間は動かさない。
+   * charWidth / lineHeight = 文字の大きさに対する 1 文字の幅・行の高さ（見積もり）、minChars = 足されて伸びる分を見込んだ最小の文字数（大きさも comboSizeMax で見込む）、bodyWeight = 体と重なる時の重み、
+   * farWeight = 元の位置から離れる量 1 つ分の重み（小さいほど遠くへ逃げる）、outWeight = 画面からはみ出す候補の重み
+   */
+  layout: { cols: [0, -1, 1, -2, 2], rows: [0, 1, 2, 3, -1], samples: [0, 0.25, 0.5, 0.75], charWidth: 0.62, lineHeight: 1.2, minChars: 3, bodyWeight: 6, farWeight: 0.08, outWeight: 4 },
   /** PBI-61: 固定クロック（?fixedClock=1、smoke）のときだけ値・位置のばらつきをこのシードの決まった乱数列にする（回ごとに同じ数字）。通常は Math.random */
   fixedClockSeed: 61,
 };
@@ -2360,8 +2373,13 @@ export const PLAYER_HURT = {
   leanAngle: 0.45,
   /** 傾きが戻るまでの時間 (s)。操作不能の間に戻す想定 */
   leanTime: 0.3,
-  /** 点滅の周波数 (Hz)（無敵の間、体の表示を切り替える） */
+  /** 点滅の周波数 (Hz)（無敵の間、体の表示を切り替える）。base=off の時だけ */
   blinkHz: 14,
+  /**
+   * 無敵の明滅（PBI-73f）: 体は常に描き、色を color へ 0〜amount の割合でなめらかに寄せて戻す。
+   * 光過敏に配慮して 1 秒 3 回以下・白まで上げない（元の青が残る割合）
+   */
+  pulse: { hz: 3, color: 0xdbeafe, amount: 0.45 },
   /** HP 表示（体力処理なし。被弾で減り、0 になったら最大へ戻る） */
   maxHp: 100,
   damage: 10,
@@ -2371,6 +2389,13 @@ export const PLAYER_HURT = {
   /** スマホ幅は画面上端の中央。PC 幅は左下の hits 表示の右（上端は層列の見出しボタンが並ぶ。PBI-67） */
   hpTop: '8px',
   hpDesktop: { left: '96px', bottom: '8px' },
+};
+
+/** 体の透かし（PBI-73f。層 playerSilhouette）: 敵・プロップの陰になった部分だけに重ねる単色。renderOrder = 敵などの後・自分の体と武器の前に描くための順 */
+export const PLAYER_SILHOUETTE = {
+  color: 0x93c5fd,
+  opacity: 0.6,
+  renderOrder: 1,
 };
 
 /** 防御派生の共通土台（PBI-41b。層 defense）。パリィ判定・回避の無敵などは PBI-42〜45 でこの状態に乗せる */

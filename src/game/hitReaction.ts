@@ -133,6 +133,16 @@ export class HitReaction {
     return Math.min(maxDistance, (speed * LOOP.fixedDt) / (1 - Math.exp(-KNOCKBACK.damping * LOOP.fixedDt)));
   }
 
+  /** 今の押しの残り（(dx, dz) の向きの分）が、これから speed・maxDistance で押すより遠くまで動くか（PBI-73f: 衝撃波が強い直撃を弱めないように見る） */
+  outruns(targetId: string, dx: number, dz: number, speed: number, maxDistance: number): boolean {
+    const s = this.states.get(targetId);
+    const len = Math.hypot(dx, dz);
+    if (!s || len === 0) return false;
+    const k = bodyOf(s.enemy).knockback;
+    const room = Math.max(0, (s.capDist ?? KNOCKBACK.maxDistance * s.kbScale) - s.traveled);
+    return HitReaction.pushReach((s.vx * dx + s.vz * dz) / len, room) >= HitReaction.pushReach(speed * k, maxDistance * k);
+  }
+
   /** 全員の押し・つぶれ・よろめき・光を捨てる（位置は keepPosition に従う） */
   clear(): void {
     this.reset();

@@ -34,6 +34,7 @@ import { PlayerHurt } from './game/playerHurt';
 import { DamageNumbers } from './game/damageNumbers';
 import { ComboCounter } from './game/comboCounter';
 import { Shockwave } from './game/shockwave';
+import { PlayerSilhouette } from './game/playerSilhouette';
 import { TapAttack } from './game/tapAttack';
 import { Defense, createDefenseButton } from './game/defense';
 import { Jump, createJumpButton } from './game/jump';
@@ -179,8 +180,9 @@ const reaction = new HitReaction(enemies, (id) => (id === player.id ? player.pos
 
 // --- 層0: 敵の簡易 AI（既定 OFF。ノックバック・よろめき中は動かさず、予兆/攻撃を中断する） ---
 // 攻撃が当たるとプレイヤーを短く発光させる（体力処理なし。剣は光らせない）
-const playerBody = player.root.children[0] as THREE.Mesh;
-const playerHitFlash = new PlayerHitFlash([playerBody.material as THREE.MeshStandardMaterial]);
+const playerBody = player.root.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+const playerHitFlash = new PlayerHitFlash([playerBody.material]);
+new PlayerSilhouette(player, playerBody); // PBI-73f: 層 playerSilhouette
 // 層 playerHurt（PBI-41a）: ON なら当たった時にのけぞり・点滅・操作不能・HP 表示。無敵中は当たらない。OFF = S016（発光だけ）
 const hurt = new PlayerHurt(player, app, playerBody);
 /** シミュレーション step の通し番号（被弾 tick の記録用） */
@@ -353,12 +355,13 @@ const view = new CameraView(camera, () => player.position, (pos, quat) => shake.
 Object.assign(window, { __cameraView: view, __swingRadius: SWING.radius });
 
 // --- ハンマー衝撃波（hammerShockwave 層が ON のときだけ。振り終わりの着弾から輪が広がり、届いた敵を押す） ---
-const shockwave = new Shockwave(scene, enemies, (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist));
+const shockwave = new Shockwave(scene, enemies, () => player.position, (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist),
+  (id, dx, dz, speed, maxDist) => reaction.outruns(id, dx, dz, speed, maxDist));
 (window as unknown as { __shockwave: typeof shockwave }).__shockwave = shockwave;
 
 // --- 層3b: UI フィードバック（uiFeedback 層が ON のときだけ。ダメージ数字は見た目用で体力処理なし） ---
 // パネルより先に DOM へ足す（パネルのボタンが数字より手前に来るように）
-const damageNumbers = new DamageNumbers(app, camera);
+const damageNumbers = new DamageNumbers(app, camera, () => player.position);
 // コンボ表示（uiCombo 層）: 左上に連続ヒット数と猶予バー
 const combo = new ComboCounter(app);
 // 武器切替（PC: Q キー、スマホ: 左上のボタン）。振っていなければ即メッシュを作り直す（振り中は次の振り始めで追いつく）

@@ -8404,7 +8404,7 @@ try {
     const one = await read();
     await p.gotoNow(`${pathToFileURL(html).href}?base=off`);
     const old = await read();
-    const except = 'hammerShockwave,enemyBattle';
+    const except = 'enemyBattle';
     if (now.off !== except || !now.ai || now.q !== '' || now.base) errors.push(`PBI-73a 既定で例外以外が ON になっていない ${JSON.stringify(now)}`);
     if (one.off.split(',').sort().join() !== `${except},jump`.split(',').sort().join() || one.q !== 'jump=0') errors.push(`PBI-73a 個別の指定が既定の上で効かない ${JSON.stringify(one)}`);
     if (old.on !== 'attackFacingLock,tapAttack,lunge' || old.ai || old.q !== '' || !old.base) errors.push(`PBI-73a base=off が以前の既定でない ${JSON.stringify(old)}`);
@@ -8527,6 +8527,54 @@ try {
     if (labels.length !== 2 || !labels[0].includes(`${all.length}/`) || !labels[1].includes(`${edited.length}/`) || !(ab.g.swings > 0)) bad('A/B が並ばない', labels);
     await p.close();
     console.log(`smoke: PBI-73b1 大スイッチ ${info.list.map((s) => `${s.id} ${s.layers.length}`).join(' / ')} = ${info.ids.length} 層、固定 ON ${Object.values(info.of).filter((v) => v === 'fixedOn').length} / ${fits.join('、')} / 比較 ${labels.join(' | ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
+  // PBI-73f: 全部 ON の見え方。無敵の間も体を描き続け弱く明滅、二刀の数字は敵ごとにまとまって重ならない、陰の体の透かし、衝撃波は手前の敵を引き戻さず 2.8m は遠くへ（詳しい数え方は scripts/look-compare.mjs）
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 390, height: 844 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-73f): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-73f): ${e.message}`));
+    const open = (q) => p.gotoNow(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&${q}`);
+    const wait = (n) => p.evaluate((n) => new Promise((res) => { const f = () => (n-- > 0 ? window.__smokeRaf(f) : res()); f(); }), n);
+    const key = (on, code) => p.evaluate(([on, code]) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true })), [on, code]);
+    await open('weapon=sword');
+    const hurt = await p.evaluate(() => new Promise((res) => {
+      const b = window.__player.root.children[0]; const blue = b.material.color.getHex(); const m = { hidden: 0, invuln: 0, flips: 0, tinted: 0, left: true, sil: b.children.some((o) => o.name === 'silhouette' && o.visible) };
+      let last = 0; let up = false; let n = 0;
+      const f = () => {
+        if (!b.visible || b.material.opacity < 1) m.hidden++;
+        if (window.__gfl.hurtInvuln) { m.invuln++; const r = b.material.color.r; if (r > last && !up) { m.flips++; up = true; } if (r < last) up = false; last = r; m.tinted = Math.max(m.tinted, r); } else if (b.material.color.getHex() !== blue) m.left = false;
+        if (n++ < 900) window.__smokeRaf(f); else res({ ...m, count: window.__gfl.hurtCount });
+      };
+      f();
+    }));
+    if (hurt.hidden || !hurt.count || !(hurt.tinted > 0.1) || hurt.flips > hurt.count * 3 || !hurt.left || !hurt.sil) errors.push(`PBI-73f 無敵の明滅 ${JSON.stringify(hurt)}`);
+    await open('weapon=twin&enemyAI=0');
+    await p.evaluate(() => window.__enemies.slice(0, 3).forEach((e, i) => { const q = window.__player.position; const a = (i - 1) * 0.7; e.root.position.set(q.x + Math.cos(a) * 1.3, 0, q.z + Math.sin(a) * 1.3); }));
+    for (let i = 0; i < 6; i++) { await key(true, 'Space'); await wait(3); await key(false, 'Space'); await wait(9); }
+    const num = await p.evaluate(() => {
+      const r = [...document.querySelectorAll('[data-ui="damageNumbers"] > div')].filter((d) => d.style.display !== 'none' && Number(d.style.opacity) >= 0.5).map((d) => { const b = d.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top + b.height * 0.15, b: b.bottom - b.height * 0.15 }; });
+      const area = (a) => (a.r - a.l) * (a.b - a.t);
+      const over = r.filter((a, i) => r.some((b, j) => i !== j && Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t)) >= 0.25 * Math.min(area(a), area(b)))).length;
+      return { n: r.length, over, hits: window.__gfl.hits };
+    });
+    await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await p.screenshot({ path: resolve(root, 'screenshots/smoke-numbers-twin-390.png') });
+    if (!num.n || num.over || num.n >= num.hits / 2) errors.push(`PBI-73f 二刀の数字が重なる ${JSON.stringify(num)}`);
+    const wave = [];
+    for (const d of [1.2, 1.6, 2, 2.8]) {
+      const r = [];
+      for (const on of [0, 1]) {
+        await open(`weapon=hammer&enemyAI=0${on ? '' : '&hammerShockwave=0'}`);
+        await p.evaluate((d) => { const q = window.__player.position; window.__enemies.forEach((e, i) => e.root.position.set(q.x + (i ? 30 + i * 3 : d), 0, q.z)); }, d);
+        await key(true, 'Space'); await wait(3); await key(false, 'Space'); await wait(120);
+        r.push(await p.evaluate(() => window.__enemies[0].root.position.distanceTo(window.__player.position)));
+      }
+      if (r[1] < r[0] - 1e-6 || r[0] <= d || (d > 2.5 && r[1] < r[0] + 0.2)) errors.push(`PBI-73f 衝撃波 ${d}m OFF→ON ${r}`);
+      wave.push(`${d}m ${r.map((x) => x.toFixed(2)).join('→')}`);
+    }
+    await p.close();
+    console.log(`smoke: PBI-73f 被弾 ${hurt.count} 体なし ${hurt.hidden} 明滅 ${hurt.flips} / 二刀の数字 ${num.n}（当たり ${num.hits}）重なり ${num.over} / 衝撃波 OFF→ON ${wave.join(' ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   await runTasks();
 } finally {

@@ -1,10 +1,10 @@
 // プレイヤーの被弾リアクション（PBI-41a。層 playerHurt）。敵 AI の攻撃が当たると:
-// のけぞり（敵から離れる向きへ押し出し + 体を傾ける）・点滅（無敵の間）・短い操作不能・HP 表示（体力処理なし）。
+// のけぞり（敵から離れる向きへ押し出し + 体を傾ける）・色の弱い明滅（無敵の間。体は消さない。PBI-73f。base=off では表示の点滅）・短い操作不能・HP 表示（体力処理なし）。
 // 層 OFF では何もしない（S016: 発光だけ）。押し出し・タイマーはシミュレーション step（updateSim）、点滅・傾きは描画（updateFx）。
 import * as THREE from 'three';
 import { PLAYER_HURT as H } from '../tuning';
 import { mobileQuery } from '../engine/uiKind';
-import { layers } from '../engine/layers';
+import { baseOff, layers } from '../engine/layers';
 import type { Player } from './player';
 
 export class PlayerHurt {
@@ -29,8 +29,12 @@ export class PlayerHurt {
   hp = H.maxHp;
   private readonly hpEl: HTMLDivElement;
   private readonly axis = new THREE.Vector3();
+  /** 明滅（PBI-73f）: 体の元の色と寄せる先の色 */
+  private readonly baseColor: THREE.Color;
+  private readonly pulseColor = new THREE.Color(H.pulse.color);
 
-  constructor(private player: Player, parent: HTMLElement, private body: THREE.Object3D) {
+  constructor(private player: Player, parent: HTMLElement, private body: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>) {
+    this.baseColor = body.material.color.clone();
     this.hpEl = document.createElement('div');
     this.hpEl.dataset.ui = 'hp';
     Object.assign(this.hpEl.style, {
@@ -117,7 +121,10 @@ export class PlayerHurt {
       this.axis.set(this.kdz, 0, -this.kdx).normalize();
       this.player.root.quaternion.setFromAxisAngle(this.axis, H.leanAngle * k);
     } else this.player.root.quaternion.identity();
-    this.body.visible = this.invuln <= 0 || Math.floor(this.since * H.blinkHz * 2) % 2 === 0;
+    if (baseOff) { this.body.visible = this.invuln <= 0 || Math.floor(this.since * H.blinkHz * 2) % 2 === 0; return; }
+    // 0 → amount → 0 をなめらかに繰り返す（被弾の瞬間は元の色から始まる）
+    const pulse = this.invuln > 0 ? (H.pulse.amount * (1 - Math.cos(2 * Math.PI * H.pulse.hz * this.since))) / 2 : 0;
+    this.body.material.color.copy(this.baseColor).lerp(this.pulseColor, pulse);
   }
 
   /** のけぞりの傾き (rad)（スモーク用） */
@@ -133,5 +140,6 @@ export class PlayerHurt {
     this.leanT = 0;
     this.player.root.quaternion.identity();
     this.body.visible = true;
+    this.body.material.color.copy(this.baseColor);
   }
 }
