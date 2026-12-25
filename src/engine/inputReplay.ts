@@ -1,6 +1,6 @@
 // PBI-09a2 比較モード（決定的な再生）: 録画（Recording）の入力を tick ごとに流し直す。
 // 初期状態は読み込み直し（INPUT_TAPE.modeUrlKey）でそろえ、録画も再生も読み込み直後の tick 1 から始める（敵・プロップ・乱数の種が同じ）。
-// 層・武器・調整値は読み込み直す時の現在値なので、層を切り替えてから同じ入力で再生できる。
+// 層・武器は読み込み直す時の現在値なので、層を切り替えてから同じ入力で再生できる。
 // 流し方: main の update が tick を進めるたびに step() を呼び、その tick の e を届いた順に dispatch し直し、p を Input.setPadMove へ入れる。
 // 再生中のライブ入力（キー・ポインタ・クリック・blur）は window の捕捉フェーズで止める（パネル内の操作 = ignore は通す）。
 import { INPUT_TAPE as R } from '../tuning';

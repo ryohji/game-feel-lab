@@ -23,7 +23,7 @@ export type TapeEvent =
 /** 1 tick 分の入力。e = その tick の update までに届いたイベント（届いた順）、p = その tick のパッドの移動 [x, y] */
 export interface InputFrame { e: TapeEvent[]; p: [number, number] }
 
-/** 録画 1 本。frames[i] = 録画開始から i 番目の tick。q = 開始時の URL クエリ（層・武器・調整値。再生の初期状態用）、startTick = 開始時の tick */
+/** 録画 1 本。frames[i] = 録画開始から i 番目の tick。q = 開始時の URL クエリ（層・武器。再生の初期状態用）、startTick = 開始時の tick */
 export interface Recording { v: number; startTick: number; q: string; frames: InputFrame[] }
 
 /** keydown/keyup の修飾キー → flags（ビットの定義は INPUT_TAPE.keyFlags の 1 か所） */

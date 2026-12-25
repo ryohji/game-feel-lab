@@ -1,13 +1,13 @@
-// 画面右上の切替パネル（DOM ボタン。クリック/タップ両対応）。層をまとめる大スイッチと敵 AI だけを出す（PBI-73b2。層・部品ごとの切替と調整値は URL だけ。73c1）。
+// 画面右上の切替パネル（DOM ボタン。クリック/タップ両対応）。層をまとめる大スイッチと敵 AI だけを出す（PBI-73b2。層・部品ごとの切替は URL だけ。調整値は tuning.ts だけ。73c3c）。
 // HUD は左下、仮想スティックは左半分のタッチ、攻撃は右半分のキャンバスタップ。
 // ボタンはキャンバス外の要素なので攻撃入力にはならない。
-import { COMPARE as C, LAYER_PANEL as P, MOBILE_PANEL as M, TUNING_SLIDERS, URL_SHARE as U, type LayerId } from '../tuning';
+import { COMPARE as C, LAYER_PANEL as P, MOBILE_PANEL as M, URL_SHARE as U, type LayerId } from '../tuning';
 import type { LayerEditor, LayerEditTarget } from '../engine/compareSim';
 import { switches, switchPlan, switchState } from '../engine/bigSwitch';
 import { applyBaseDefaults, layers } from '../engine/layers';
 import { mobileQuery } from '../engine/uiKind';
 import { applyState, captureDefaults, encodeState, shareUrl, type ShareableOption } from './urlState';
-import { markLayerTouched, setTuningValue } from '../weapons';
+import { markLayerTouched } from '../weapons';
 
 /** 大スイッチ以外の切替（敵 AI・部品） */
 export interface PanelOption {
@@ -30,7 +30,7 @@ export const layerEditor: LayerEditor & { setQueryExtra: (fn: (q: string) => str
 
 /**
  * shareOnly: パネルにボタンを出さず URL 共有だけに載せる切替（例: 武器。専用ボタンは別にある）。
- * options より先に反映する（武器の layerDefaults の後に URL のスライダー値で上書きするため、スライダーは最後）。
+ * options より先に反映する。
  */
 export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [], shareOnly: ShareableOption[] = []): HTMLElement {
   const shared: ShareableOption[] = [...shareOnly, ...options];
@@ -144,12 +144,6 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     layer: (id) => setLayer(id, !isOn(id)),
     option: (id) => { options.find((o) => o.id === id)!.onClick(); optionPaints.get(id)?.(); },
   };
-  // テスト用の口（PBI-73c1）: 画面から消した調整値を読み書きする。書き込みは武器切替と同じ経路（setTuningValue）。73c2 で消す
-  Object.assign(window, { __tuning: {
-    get: (id: string) => { const d = TUNING_SLIDERS.find((x) => x.id === id); return d && (d.target[d.key] as number); },
-    set: setTuningValue,
-    defs: TUNING_SLIDERS.map(({ id, min, max, step }) => ({ id, min, max, step })),
-  } });
   window.addEventListener('resize', paintFade);
   list.appendChild(createShareButton(currentQuery));
   box.append(layersToggle, list);

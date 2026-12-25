@@ -34,51 +34,22 @@ export function onWeaponChange(fn: (w: WeaponDef) => void): void {
   listeners.push(fn);
 }
 
-/** 武器 w を持っている時の、スライダー id の「既定値」（layerDefaults か tuning.ts の初期値。範囲内に丸める）。URL の差分の基準（PBI-33c） */
-export function weaponDefault(w: WeaponDef, d: TuningDef): number | undefined {
+/** 武器 w を持っている時の、スライダー id の「既定値」（layerDefaults か tuning.ts の初期値。範囲内に丸める） */
+function weaponDefault(w: WeaponDef, d: TuningDef): number | undefined {
   const v = w.layerDefaults[d.id] ?? baseSliderValues.get(d.id);
   return v === undefined ? undefined : Math.min(d.max, Math.max(d.min, v));
 }
 
-/** URL（とテスト用の口）で触った調整値の id（PBI-33）。値が前の武器の既定値と同じでも「変更済み」として保つ */
-const touched = new Set<string>();
-
-/** URL で値を設定したら呼ぶ。以後の武器切替でその値は上書きされない */
-export function markTouched(id: string): void {
-  touched.add(id);
-}
-
-/**
- * テスト用の口で値を設定したら呼ぶ（PBI-48: 33c の残）。今の武器の既定値と同じ値に戻したら「未変更」に戻し、
- * 以後の武器切替でその武器の既定値に追従させる（違う値なら markTouched と同じ）
- */
-export function markSliderSet(d: TuningDef): void {
-  const def = weaponDefault(current, d);
-  const v = d.target[d.key] as number;
-  if (def !== undefined && Math.abs(v - def) < d.step / 2) touched.delete(d.id);
-  else touched.add(d.id);
-}
-
-/** 調整値を 1 つ書く（範囲内に丸める）。武器切替・URL・テスト用の口が通る唯一の書き込み口（PBI-73c1） */
-export function writeTuning(d: TuningDef, v: number): void {
+/** 調整値を 1 つ書く（範囲内に丸める）。書くのは武器切替だけ（PBI-73c3c） */
+function writeTuning(d: TuningDef, v: number): void {
   d.target[d.key] = Math.min(d.max, Math.max(d.min, v));
 }
 
-/** テスト用の口（window.__tuning.set）: id の調整値を設定する。以前のスライダーと同じく「変更済み」の印も付ける */
-export function setTuningValue(id: string, v: number): void {
-  const d = TUNING_SLIDERS.find((x) => x.id === id);
-  if (!d || !Number.isFinite(v)) throw new Error(`調整値 ${id} に ${v} を設定できない`);
-  writeTuning(d, v);
-  markSliderSet(d);
-}
-
 /**
- * 武器の layerDefaults を調整値に適用する（PBI-12c / PBI-33）。
- * ユーザーが触っていない値だけを新しい武器の既定値にし、触った値（touched）はそのまま保つ。
+ * 武器の layerDefaults を調整値に適用する（PBI-12c / PBI-33）。前の武器だけが持つ値は tuning.ts の初期値に戻る。
  */
 function applyLayerDefaults(prev: WeaponDef, next: WeaponDef): void {
   for (const d of TUNING_SLIDERS) {
-    if (touched.has(d.id)) continue;
     const was = weaponDefault(prev, d);
     const want = weaponDefault(next, d);
     if (was === undefined || want === undefined) continue;

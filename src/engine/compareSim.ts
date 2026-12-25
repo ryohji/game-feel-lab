@@ -1,6 +1,6 @@
 // PBI-09b1 比較モード（2 構成の同時シミュレーション）: 同じ入力・同じ初期状態から、層構成 A（このページ）と B（隠した iframe）を毎 tick 並走させる。
 // B は同じページを about:blank の iframe へ書き直して作る（モジュールの状態・window の __* が A と別。file:// でも同じオリジンのまま触れる）。
-// B の URL は A の今の設定（武器・調整値など）に B の層構成を重ねたもの + COMPARE.roleUrlKey。B は自分のループでは時間を進めず、
+// B の URL は A の今の設定（武器など）に B の層構成を重ねたもの + COMPARE.roleUrlKey。B は自分のループでは時間を進めず、
 // A の update が tick を進めるたびに、A がその tick に受けた入力（ライブ = InputTape.capture / 再生 = InputReplay.step の戻り値）を渡して 1 tick 進める。
 // 始める時は読み込み直す（INPUT_TAPE と同じく tick 1 から、同じ乱数の種）。表示は A、COMPARE.viewKeys / ボタンで B の iframe を前に出す。
 import { COMPARE as C, INPUT_TAPE as R, LAYERS, LAYER_PANEL as P, URL_SHARE as U } from '../tuning';
@@ -71,7 +71,7 @@ export function reloadCompare(query: string, cmp: string | null): void { window.
 /**
  * A 側の比較。active = false（URL に cmp がない）なら何もしない（比較 OFF は以前と同じ）。
  * parent: A のパネルと同じ重なりの文脈（#app。fixed は自分の重なりを作るので、iframe も中に入れてパネルを上に出す）。
- * query: A の今の設定（層・武器・調整値。urlState.query）。layerDefault: 層 id の既定（今の武器の既定を含む）
+ * query: A の今の設定（層・武器。urlState.query）。layerDefault: 層 id の既定（今の武器の既定を含む）
  */
 export class CompareSim {
   readonly active = activeA;

@@ -1,10 +1,10 @@
-// 設定（層・部品・敵 AI の切替、スライダー値）をクエリ文字列に書き出す／URL から復元する。
-// 既定値と違う項目だけを書き出す（例: ?hitFeedback=1&enemyAI=1&knockbackSpeed=12）。
-// 未知のキーや不正な値は黙って無視する。
-import { LAYERS, LAYER_DEFAULT as D, TUNING_SLIDERS, URL_SHARE as U, type LayerId } from '../tuning';
+// 設定（層・部品・敵 AI・武器の切替）をクエリ文字列に書き出す／URL から復元する。
+// 既定値と違う項目だけを書き出す（例: ?hitFeedback=1&enemyAI=1&weapon=spear）。
+// 未知のキーや不正な値は黙って無視する。以前の URL に付いていた調整値（knockbackSpeed=12 など）も未知のキーとして無視する（PBI-73c3c）。
+import { LAYERS, LAYER_DEFAULT as D, URL_SHARE as U, type LayerId } from '../tuning';
 import { switches, switchPlan } from '../engine/bigSwitch';
 import { baseOff, layers } from '../engine/layers';
-import { currentWeapon, markLayerTouched, markTouched, weaponDefault, weaponLayerDefault, writeTuning } from '../weapons';
+import { currentWeapon, markLayerTouched, weaponLayerDefault } from '../weapons';
 
 /** 切替ボタンの状態（URL 用の値と、1 段進める操作） */
 export interface ShareableOption {
@@ -16,18 +16,14 @@ export interface ShareableOption {
 export interface Defaults {
   layers: Map<LayerId, boolean>;
   options: Map<string, string>;
-  sliders: Map<string, number>;
 }
 
 export function captureDefaults(options: ShareableOption[]): Defaults {
   return {
     layers: new Map(LAYERS.map((l) => [l.id, layers.isOn(l.id)])),
     options: new Map(options.map((o) => [o.id, o.value()])),
-    sliders: new Map(TUNING_SLIDERS.map((d) => [d.id, d.target[d.key] as number])),
   };
 }
-
-const fmt = (v: number): string => String(Number(v.toFixed(U.valueDigits)));
 
 /** 現在の設定のうち既定値と違うものをクエリ文字列（先頭 ? なし）にする */
 export function encodeState(options: ShareableOption[], defaults: Defaults): string {
@@ -48,13 +44,6 @@ export function encodeState(options: ShareableOption[], defaults: Defaults): str
   for (const o of options) {
     const v = o.value();
     if (v !== defaults.options.get(o.id)) q.set(o.id, v);
-  }
-  // スライダーは今の武器の既定（layerDefaults か tuning.ts の初期値）と比べる（PBI-33c）。
-  // デコード側は武器（options）を先に反映して武器既定を敷き、その上に URL の値を重ねるので、これで往復が一致する
-  for (const d of TUNING_SLIDERS) {
-    const v = d.target[d.key] as number;
-    const def = weaponDefault(currentWeapon(), d) ?? defaults.sliders.get(d.id) ?? v;
-    if (fmt(v) !== fmt(def)) q.set(d.id, fmt(v));
   }
   return q.toString();
 }
@@ -85,15 +74,6 @@ export function applyState(search: string, options: ShareableOption[]): number {
       if (o.value() === start) break;
     }
     if (o.value() === want && want !== start) applied++;
-  }
-  for (const d of TUNING_SLIDERS) {
-    const raw = q.get(d.id);
-    if (raw === null || raw.trim() === '') continue;
-    const n = Number(raw);
-    if (!Number.isFinite(n)) continue;
-    writeTuning(d, n);
-    markTouched(d.id);
-    applied++;
   }
   return applied;
 }

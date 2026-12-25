@@ -1,6 +1,6 @@
 // PBI-09a1 比較モード（入力の録画）の UI: 層パネルの列に「録画/停止」ボタンと、書き出し/読み込みの欄（73c1 で調整値シートから列へ移した）。
 // 録画はメモリ（tape.last）に残り、書き出しでテキスト欄と URL（INPUT_TAPE.urlKey=）に載る。読み込みは欄の文字列（URL ごとでも可）から。
-// PBI-09a2: 録画の開始と「再生」は読み込み直して（URL の INPUT_TAPE.modeUrlKey）同じ初期状態の tick 1 から始める。層・武器・調整値は押した時の現在値。
+// PBI-09a2: 録画の開始と「再生」は読み込み直して（URL の INPUT_TAPE.modeUrlKey）同じ初期状態の tick 1 から始める。層・武器は押した時の現在値。
 import { INPUT_TAPE as R, LAYER_PANEL as P } from '../tuning';
 import { decodeRecording, encodeRecording, type InputTape, type Recording } from '../engine/inputTape';
 import type { InputReplay } from '../engine/inputReplay';
@@ -15,12 +15,12 @@ const style = (el: HTMLElement): void => {
 
 /**
  * list: 切替の列（[data-panel="layers"]）。録画・再生のボタンを足す。
- * tick / query: 録画開始時の tick と URL クエリ（層・武器・調整値）。
+ * tick / query: 録画開始時の tick と URL クエリ（層・武器）。
  * 戻り値 mode: 読み込み直しの理由（録画開始 / 再生 / なし）。paint: 再生ボタンの表示を書き直す / io: 書き出し/読み込みの欄（列の一番下に呼び出し側が置く）
  */
 export function createRecordPanel(tape: InputTape, replay: InputReplay, list: HTMLElement, tick: () => number, query: () => string):
   { mode: string | null; paint: () => void; io: HTMLElement } {
-  /** 今の層・武器・調整値で読み込み直す（rec を付けると再生用に URL へ載せる） */
+  /** 今の層・武器で読み込み直す（rec を付けると再生用に URL へ載せる） */
   const reloadAs = (mode: string, rec: Recording | null) => {
     const cur = new URLSearchParams(window.location.search);
     const q = new URLSearchParams(query());

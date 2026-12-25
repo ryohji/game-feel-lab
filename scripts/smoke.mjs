@@ -1763,6 +1763,21 @@ try {
       changed.push(`${w}:?${a.q}`);
     }
     console.log(`smoke: url33c open ${changed.join(' ')}`);
+    // PBI-73c3c: 以前の URL に付いていた調整値（数・数でない値・空・範囲外）は無視する。値は武器の既定のまま、URL に書き戻さず、武器を替えても既定に追従する。層と武器の指定は効く
+    if (await up.evaluate(() => '__tuning' in window)) errors.push('PBI-73c3c window.__tuning が残っている');
+    for (const old of ['knockbackSpeed=12&hitStopFirst=3', 'hitStopFirst=abc&knockbackSpeed=', 'hitStopFirst=NaN&knockbackSpeed=1e9']) {
+      await up.goto(`${pathToFileURL(html).href}?${old}&weapon=hammer&hitFeedback=1`);
+      await up.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
+      const a = await S();
+      const on = await up.evaluate(() => window.__layers.isOn('hitFeedback'));
+      const q = [...new URLSearchParams(a.q)].map((x) => x.join('=')).sort().join('&');
+      if (a.w !== 'hammer' || !on || q !== 'hitFeedback=1&weapon=hammer' || JSON.stringify(a.v) !== JSON.stringify(feelOf('hammer'))) errors.push(`PBI-73c3c 調整値つきの URL ?${old} が無視されない/層と武器が効かない ${JSON.stringify({ ...a, on })}`);
+      await up.keyboard.press('KeyQ');
+      await up.waitForFunction(() => window.__gfl?.weapon !== 'hammer', null, { timeout: 3000 }).catch(() => {});
+      const b = await S();
+      if (b.w === 'hammer' || JSON.stringify(b.v) !== JSON.stringify(feelOf(b.w))) errors.push(`PBI-73c3c ?${old} の後の武器切替で値が既定に追従しない ${JSON.stringify(b)}`);
+      console.log(`smoke: 73c3c ?${old} -> ${a.w} ?${q} ${a.v.hitStopFirst}/${a.v.knockbackSpeed} -> ${b.w} ${b.v.hitStopFirst}/${b.v.knockbackSpeed}`);
+    }
     await up.close();
   });
   // 武器切替（PBI-12b）PC: Q キーで大剣 → メッシュ作り直し・layerDefaults 適用・URL に載る。もう一度 Q で剣に戻り値も戻る
