@@ -91,7 +91,12 @@ export function createRecordPanel(tape: InputTape, replay: InputReplay, list: HT
     title.setAttribute('aria-expanded', String(open));
     list.dispatchEvent(new Event('scroll')); // 列の端のフェードを塗り直す
   };
-  title.addEventListener('click', () => { openIo(body.style.display === 'none'); title.blur(); });
+  title.addEventListener('click', () => {
+    const open = body.style.display === 'none';
+    openIo(open);
+    if (open) box.scrollIntoView({ block: 'nearest' }); // PBI-73c3a: 低い画面で欄が画面の下に隠れないよう、欄まで送る
+    title.blur();
+  });
   const field = document.createElement('textarea');
   field.dataset.record = 'text';
   field.rows = R.textRows;
