@@ -2543,7 +2543,7 @@ try {
         // PBI-15b: 層 hammerShockwave OFF（既定）では輪も押しも出ない（上の 2 振りで確認）。ON で着弾点から輪が広がり、遠い敵ほど遅れて押される
         const swOff = await wp.evaluate(() => ({ pushes: window.__shockwave.pushes, active: window.__shockwave.active }));
         if (swOff.pushes !== 0 || swOff.active !== 0) errors.push(`hammerShockwave OFF なのに衝撃波が出た ${JSON.stringify(swOff)}`);
-        // PBI-15e: 押しは 0 より大きく、衝撃波の上限（maxPushDistance）以内
+        // PBI-15e: 押しは 0.5m より大きく（既定の実測 0.60m）、衝撃波の上限（maxPushDistance）以内
         await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&hammerShockwave=1`);
         await wp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
         await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); });
@@ -2557,7 +2557,7 @@ try {
         await wp.waitForFunction(() => window.__shockwave.active === 0, null, { timeout: 4000 }).catch(() => {});
         const swLog = await wp.evaluate(() => window.__shockwave.log.slice());
         const swPush = await wp.evaluate(() => ({ pushed: window.__gfl.pushed, kbMax: window.__T.KNOCKBACK.maxDistance, cap: window.__T.SHOCKWAVE.maxPushDistance }));
-        if (!(swPush.pushed > 0 && swPush.pushed <= swPush.cap + 1e-6)) errors.push(`衝撃波で押せない/押しが上限を超える ${JSON.stringify(swPush)}`);
+        if (!(swPush.pushed > 0.5 && swPush.pushed <= swPush.cap + 1e-6)) errors.push(`衝撃波で押せない/押しが上限を超える ${JSON.stringify(swPush)}`);
         console.log(`smoke: shockwave push ${swPush.pushed.toFixed(2)}m (kb cap ${swPush.kbMax}, shockwave cap ${swPush.cap})`);
         const near = swLog.reduce((a, b) => (b.dist < a.dist ? b : a), swLog[0]);
         const far = swLog.reduce((a, b) => (b.dist > a.dist ? b : a), swLog[0]);
