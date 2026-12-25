@@ -3805,12 +3805,12 @@ try {
     // PBI-26c（PBI-73c3b で既定値の検査に）: 着弾の止め・火花・反動が、飛んだ距離と溜めで BOW_FX の near〜far（min〜max）を補間した値になる。ノックバックは上限以内
     const X = TUNING.BOW_FX.impact;
     const Rc = TUNING.BOW_FX.recoil;
-    for (const [x, name] of [[on, '遠い'], [onNear, '近い']]) {
+    for (const [x, name, pushMin] of [[on, '遠い', 0.8], [onNear, '近い', 0.4]]) {
       const k = Math.min(1, Math.max(0, (x.flew - X.nearDist) / (X.farDist - X.nearDist)));
       const at = (a, b, r) => a + (b - a) * r;
       const top = at(Rc.distanceMin, Rc.distanceMax, x.shot.ratio); // 記録は放った次の tick からなので、戻り 1 tick 分だけ小さい
       const want = { stops: Math.round(at(X.stopNear, X.stopFar, k)), sparks: Math.round(at(X.sparkNear, X.sparkFar, k)), push: at(X.pushDistNear, X.pushDistFar * X.pushFarMul, k) };
-      if (x.stops !== want.stops || x.sparks !== want.sparks || !(x.recoilPeak <= top + 1e-3 && x.recoilPeak >= top * (1 - 1 / 60 / Rc.returnTime) - 1e-3) || !(x.pushed <= want.push + 1e-3 && x.pushed > want.push * 0.4))
+      if (x.stops !== want.stops || x.sparks !== want.sparks || !(x.recoilPeak <= top + 1e-3 && x.recoilPeak >= top * (1 - 1 / 60 / Rc.returnTime) - 1e-3) || !(x.pushed <= want.push + 1e-3 && x.pushed > want.push * pushMin))
         errors.push(`PBI-26c ${name}着弾・反動が既定の補間と違う want ${JSON.stringify({ ...want, recoil: top })} ${fmt(x)} flew=${x.flew}`);
     }
   });
