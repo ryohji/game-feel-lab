@@ -4459,7 +4459,7 @@ try {
     if (lay.scroll) {
       const endFade = await hp.evaluate(async () => {
         const l = document.querySelector('[data-panel="layers"]'); l.scrollTop = l.scrollHeight;
-        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+        for (let i = 0; i < 50 && l.dataset.fade !== 'top'; i++) await new Promise((res) => setTimeout(res, 20)); // tick 送りのページでは rAF が来ない
         return l.dataset.fade;
       });
       if (endFade !== 'top') errors.push(`層列を下端まで送ってもフェードが top にならない fade=${endFade}`);
@@ -5184,7 +5184,8 @@ try {
       const avoid = { 段差: area(-1.6, 1.6, 0.9, -7.4, -4.6), プレイヤー: area(px - 0.4, px + 0.4, 1.8, pz - 0.4, pz + 0.4), 武器: rect(document.querySelector('[data-option="weaponSwitch"]')), ジャンプ: rect(document.querySelector('[data-option="jumpButton"]')) };
       return {
         col: [Math.min(...btns.map((r) => r.l)), Math.max(...btns.map((r) => r.r)), Math.max(...btns.map((r) => r.b))].map(Math.round), stepLeft: Math.round(avoid.段差.l),
-        over: Object.entries(avoid).filter(([, a]) => btns.some((r) => r.l < a.r && a.l < r.r && r.t < a.b && a.t < r.b)).map(([k]) => k), out: btns.some((r) => r.l < 0 || r.b > innerHeight),
+        over: Object.entries(avoid).filter(([, a]) => btns.some((r) => r.l < a.r && a.l < r.r && r.t < a.b && a.t < r.b)).map(([k]) => k), // 列は中で送れるので、画面からのはみ出しは列の枠で見る（全部のボタンに届くかは PBI-71 が見る）
+        out: btns.some((r) => r.l < 0) || rect(document.querySelector(`[data-panel="${panel}"]`)).b > innerHeight,
       };
     }, panel);
     await openPanel(p);
@@ -8383,7 +8384,7 @@ try {
         const box = (e) => { const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { id: e.dataset.switch || e.dataset.option, ok: top === e && r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, bottom: r.bottom }; };
         return { other: [...document.querySelectorAll('[data-panel] button:not([data-switch])')].map((e) => e.dataset.option).join(), sw: [...document.querySelectorAll('button[data-switch], button[data-option="enemyAI"]')].filter(shown).map(box) };
       });
-      if (seen.other !== 'enemyAI,shareUrl,record,replay,recordExport,recordImport,compare' || seen.sw.length > 10 || seen.sw.length !== info.list.length + 1 || seen.sw.some((s) => !s.ok)) bad(`${w}x${h} で大スイッチが押せない`, seen);
+      if (seen.other !== 'enemyAI,shareUrl,record,replay,compare,recordExport,recordImport' || seen.sw.length > 10 || seen.sw.length !== info.list.length + 1 || seen.sw.some((s) => !s.ok)) bad(`${w}x${h} で大スイッチが押せない`, seen);
       fits.push(`${w}x${h} 下端 ${Math.max(...seen.sw.map((s) => s.bottom))}px`);
       await p.screenshot({ path: resolve(root, `screenshots/smoke-big-switch-${w}.png`) });
       for (const s of info.list) {

@@ -473,9 +473,10 @@ if (cmpOn) {
 }
 // PBI-09a2 比較モード（決定的な再生）: 録画開始と再生は読み込み直して同じ初期状態から。再生中はライブ入力を止め、tick ごとに録画の入力を流す
 const replay = new InputReplay(input, renderer.domElement, inPanel, (id) => { pickOverride = id; });
-const recordPanel = createRecordPanel(tape, replay, layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!,
-  () => tick, urlQuery);
-cmp.mountButtons(layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!, layerPanelBox, urlQuery, layerEditor);
+const switchList = layerPanelBox.querySelector<HTMLElement>('[data-panel="layers"]')!;
+const recordPanel = createRecordPanel(tape, replay, switchList, () => tick, urlQuery);
+cmp.mountButtons(switchList, layerPanelBox, urlQuery, layerEditor);
+switchList.appendChild(recordPanel.io);
 // 録画・再生・比較の読み込み直しでは見た目のばらつき（ダメージ数字・火花）も同じ種から
 if (recordPanel.mode || cmp.active || isCompareB) { damageNumbers.seed(INPUT_TAPE.seed); sparks.seed(INPUT_TAPE.seed); }
 /** 録画中・再生中の tick ごとの状態（その tick の入力を流す直前 = 前の tick の結果）。smoke が録画と再生の一致を見る */

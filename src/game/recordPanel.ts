@@ -14,12 +14,12 @@ const style = (el: HTMLElement): void => {
 };
 
 /**
- * list: 切替の列（[data-panel="layers"]）。ボタンと書き出し/読み込みの欄を足す。
+ * list: 切替の列（[data-panel="layers"]）。録画・再生のボタンを足す。
  * tick / query: 録画開始時の tick と URL クエリ（層・武器・調整値）。
- * 戻り値 mode: 読み込み直しの理由（録画開始 / 再生 / なし）。paint: 再生ボタンの表示を書き直す
+ * 戻り値 mode: 読み込み直しの理由（録画開始 / 再生 / なし）。paint: 再生ボタンの表示を書き直す / io: 書き出し/読み込みの欄（列の一番下に呼び出し側が置く）
  */
 export function createRecordPanel(tape: InputTape, replay: InputReplay, list: HTMLElement, tick: () => number, query: () => string):
-  { mode: string | null; paint: () => void } {
+  { mode: string | null; paint: () => void; io: HTMLElement } {
   /** 今の層・武器・調整値で読み込み直す（rec を付けると再生用に URL へ載せる） */
   const reloadAs = (mode: string, rec: Recording | null) => {
     const cur = new URLSearchParams(window.location.search);
@@ -117,7 +117,6 @@ export function createRecordPanel(tape: InputTape, replay: InputReplay, list: HT
     paintAll();
   });
   box.append(title, field, row, status);
-  list.appendChild(box);
 
   // 読み込み時: URL に録画があればメモリへ
   const fromUrl = new URLSearchParams(window.location.search).get(R.urlKey);
@@ -139,5 +138,5 @@ export function createRecordPanel(tape: InputTape, replay: InputReplay, list: HT
   if (mode && btn.offsetParent === null) list.ownerDocument.querySelector<HTMLElement>('[data-option="layersToggle"]')?.click();
   setStatus();
   paintAll();
-  return { mode, paint: paintPlay };
+  return { mode, io: box, paint: paintPlay };
 }
