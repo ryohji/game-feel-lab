@@ -3305,7 +3305,9 @@ export const INPUT_TAPE = {
   /** 層パネルの録画ボタンの表示（idle の n = 最後の録画の tick 数） */
   labels: { idle: '● 録画', recording: '■ 停止', last: (n: number) => `● 録画（前回 ${n} tick）` },
   /** 切替の列の書き出し/読み込み */
-  ioTitle: '入力の録画',
+  ioLabels: { closed: '録画の書き出し/読み込み ▼', open: '録画の書き出し/読み込み ▲' },
+  /** 書き出し/読み込みの欄を開いて始めるか（既定は畳む。PBI-73c2: 390x700 で開いた列がタップ攻撃を遮っていた） */
+  ioDefaultOpen: false,
   exportLabel: '書き出し',
   importLabel: '読み込み',
   /** 書き出し欄の行数 */

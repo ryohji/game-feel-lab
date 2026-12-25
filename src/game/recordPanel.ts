@@ -76,9 +76,22 @@ export function createRecordPanel(tape: InputTape, replay: InputReplay, list: HT
   // 見出し・欄・書き出し/読み込み・状態
   const box = document.createElement('div');
   box.dataset.record = 'io';
-  Object.assign(box.style, { ...P.sheet, display: 'flex', flexDirection: 'column', gap: P.gap });
-  const title = document.createElement('span');
-  title.textContent = R.ioTitle;
+  // PBI-73c2: 欄は見出しのボタンで開閉し、既定は畳む（狭い画面で右下のタップ攻撃を遮らないように）
+  Object.assign(box.style, { display: 'flex', flexDirection: 'column', gap: P.gap, alignItems: 'flex-end', flexShrink: '0', maxWidth: '100%' });
+  const title = document.createElement('button');
+  title.type = 'button';
+  title.dataset.option = 'recordIo';
+  style(title);
+  Object.assign(title.style, { color: P.colorOff, background: P.bgOff });
+  const body = document.createElement('div');
+  Object.assign(body.style, { ...P.sheet, flexDirection: 'column', gap: P.gap });
+  const openIo = (open: boolean) => {
+    body.style.display = open ? 'flex' : 'none';
+    title.textContent = open ? R.ioLabels.open : R.ioLabels.closed;
+    title.setAttribute('aria-expanded', String(open));
+    list.dispatchEvent(new Event('scroll')); // 列の端のフェードを塗り直す
+  };
+  title.addEventListener('click', () => { openIo(body.style.display === 'none'); title.blur(); });
   const field = document.createElement('textarea');
   field.dataset.record = 'text';
   field.rows = R.textRows;
@@ -116,7 +129,9 @@ export function createRecordPanel(tape: InputTape, replay: InputReplay, list: HT
     setStatus();
     paintAll();
   });
-  box.append(title, field, row, status);
+  body.append(field, row, status);
+  box.append(title, body);
+  openIo(R.ioDefaultOpen);
 
   // 読み込み時: URL に録画があればメモリへ
   const fromUrl = new URLSearchParams(window.location.search).get(R.urlKey);
