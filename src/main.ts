@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, INPUT_TAPE, WEAPON, FLOOR, LAYER_DEFAULT, LAYER_SWITCH, LIGHT, LOOP, PLAYER, PLAYER_HURT, RENDER, SMOKE_RUN, SMOKE_TICKS, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
+import { CAMERA, CAMERA_VIEW, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, INPUT_TAPE, WEAPON, FLOOR, LAYER_DEFAULT, LAYER_SWITCH, LIGHT, LOOP, PLAYER, PLAYER_HURT, RENDER, HIT_STOP, KNOCKBACK, CAMERA_SHAKE, SMOKE_RUN, SMOKE_TICKS, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
 import { CompareSim, configName, isCompareB, type CompareB } from './engine/compareSim'; // PBI-09b1: 先に評価（main が DOM を足す前の HTML を控える）
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
@@ -438,6 +438,11 @@ const layerPanelBox = createLayerPanel(app, [{
 }], [{ id: WEAPON.urlKey, value: () => currentWeapon().id, onClick: () => { cycleWeapon(); } },
   { id: CAMERA_VIEW.urlKey, value: () => view.mode, onClick: () => view.toggle() }]);
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
+// PBI-73c2: 武器切替で変わる手応えの値（読むだけ。smoke が各武器の既定になっているかを見る）
+Object.assign(window, { __weaponFeel: () => ({
+  hitStopFirst: HIT_STOP.firstHitSteps, hitStopMax: HIT_STOP.maxStepsPerSwing, shakeTrauma: CAMERA_SHAKE.traumaPerHit,
+  knockbackSpeed: KNOCKBACK.speed, knockbackForward: KNOCKBACK.forwardBias,
+}) });
 (window as unknown as { __layers: typeof layers }).__layers = layers;
 Object.assign(window, { __switches: { list: switches, of: LAYER_SWITCH, except: Object.keys(LAYER_DEFAULT.except) } }); // PBI-73b1: smoke が区分の漏れ・重複を見る
 (window as unknown as { __hitFeedbackParts: typeof hitFeedbackParts }).__hitFeedbackParts = hitFeedbackParts;
