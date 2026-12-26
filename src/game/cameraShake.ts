@@ -21,7 +21,7 @@ function valueNoise(t: number, seed: number): number {
 
 export class CameraShake {
   trauma = 0;
-  /** 発射反動の細かい揺れ（PBI-18b。層 magicRecoil が kick で足す。cameraShake 層とは別に効く。上限・減衰は呼ぶ側の値） */
+  /** 発射反動の細かい揺れ（PBI-18b。魔法の MagicFx が kick で足す。cameraShake 層とは別に効く。上限・減衰は呼ぶ側の値） */
   kickTrauma = 0;
   private kickDecay = 0;
   /** 直近フレームの揺れ量（オフセット長 + 回転角の絶対値）。0 なら基準どおり */

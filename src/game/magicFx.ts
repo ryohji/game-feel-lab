@@ -1,7 +1,7 @@
-// 魔法連射の見た目（PBI-18b）: 18a（MagicRapid。判定・弾数）の上に重ねる 3 層。どれも判定・弾数・hits は変えない（着弾のヒットストップは止める時間だけ）。
-// - magicMotes: 溜めの割合 r を MAGIC_FX.motes.stages 段に分け、段ごとに杖の先を回る光の粒が増える（溜め切りは色と大きさが変わる）
-// - magicRecoil: 1 発ごとに杖を手元へ押し戻し（setThrust の負方向）、画面を細かく揺らす（CameraShake.kick）
-// - magicImpact: 着弾ごとに小ヒットストップ（1 回の連射で上限あり）と着弾点の火花
+// 魔法連射の見た目（PBI-18b）: 18a（MagicRapid。判定・弾数）の上に重ねる 3 つの演出（層 swWeapon でまとめて ON/OFF）。どれも判定・弾数・hits は変えない（着弾のヒットストップは止める時間だけ）。
+// - 溜めの光の粒: 溜めの割合 r を MAGIC_FX.motes.stages 段に分け、段ごとに杖の先を回る光の粒が増える（溜め切りは色と大きさが変わる）
+// - 発射反動: 1 発ごとに杖を手元へ押し戻し（setThrust の負方向）、画面を細かく揺らす（CameraShake.kick）
+// - 着弾の手応え: 着弾ごとに小ヒットストップ（1 回の連射で上限あり）と着弾点の火花
 // 値はすべて tuning.ts の MAGIC_FX（毎回読む）。
 import * as THREE from 'three';
 import { HIT_SPARK, MAGIC, MAGIC_FX as F } from '../tuning';
@@ -11,6 +11,7 @@ import type { MagicRapid } from './magicRapid';
 import type { Player } from './player';
 import type { CameraShake } from './cameraShake';
 
+const LAYER = 'swWeapon';
 const TAU = Math.PI * 2;
 
 export class MagicFx {
@@ -48,10 +49,10 @@ export class MagicFx {
     magic.onFire = () => this.fire();
     magic.onImpact = (x, y, z) => this.impact(x, y, z);
     layers.subscribe((id, on) => {
-      if (on) return;
-      if (id === 'magicMotes') this.hideMotes();
-      if (id === 'magicRecoil') this.clearRecoil();
-      if (id === 'magicImpact') this.sparks.clear();
+      if (on || id !== LAYER) return;
+      this.hideMotes();
+      this.clearRecoil();
+      this.sparks.clear();
     });
   }
 
@@ -80,7 +81,7 @@ export class MagicFx {
 
   private fire(): void {
     this.newBurst();
-    if (!layers.isOn('magicRecoil')) return;
+    if (!layers.isOn(LAYER)) return;
     const r = F.recoil;
     this.recoil = r.distance;
     this.recoilPeak = Math.max(this.recoilPeak, this.recoil);
@@ -90,7 +91,7 @@ export class MagicFx {
 
   private impact(x: number, y: number, z: number): void {
     this.newBurst();
-    if (!layers.isOn('magicImpact')) return;
+    if (!layers.isOn(LAYER)) return;
     const f = F.impact;
     const add = Math.min(f.hitStopSteps, f.maxStopPerBurst - this.burstStops);
     if (add > 0) {
@@ -141,7 +142,7 @@ export class MagicFx {
   }
 
   private updateMotes(dt: number): void {
-    const charging = layers.isOn('magicMotes') && this.magic.isCharging && this.player.weaponModel === MAGIC;
+    const charging = layers.isOn(LAYER) && this.magic.isCharging && this.player.weaponModel === MAGIC;
     if (!charging) {
       if (this.motes > 0) this.hideMotes();
       return;

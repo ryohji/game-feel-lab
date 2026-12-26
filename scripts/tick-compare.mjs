@@ -6,6 +6,7 @@
 // 新しい層 enemyTuned は、1 戦だけ ON で回してから OFF に戻した後の値で比べる（層のない古いビルドでは何もしない）。
 // PBI-73a: 続けて、プレイヤー操作の台本（play-input.mjs）を base=off の全武器 × 3 構成（既定 / 敵 AI・防御・ジャンプ ON / 全層 ON）× 3600 tick で比べる
 // PBI-73c1: さらに既定（全 ON）の全武器と、途中で武器を切り替える構成（base=off / 既定）も比べる。調整値つき URL の 2 構成は、URL の調整値を無視するようにした 73c3c で外した。引数 2 に play を付けると操作の台本だけ
+// PBI-73d1b1: 引数 2 に switch を付けると、全部 ON と swWeapon=0 の全武器・武器の切替だけ（細かい層を大スイッチに置き換えた時の確認。base=off は対象外の時に使う）
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -13,6 +14,7 @@ import { play, WEAPONS } from './play-input.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 if (!process.argv[2]) { console.error('使い方: node scripts/tick-compare.mjs <前の版の dist/index.html>'); process.exit(1); }
+const MODE = process.argv[3]; // なし / play / switch
 const builds = [resolve(process.argv[2]), resolve(import.meta.dirname, '../dist/index.html')];
 const BATTLE = ['enemyAI', 'enemyBody', 'enemyWeapon', 'enemyBattle'];
 const CONFIGS = [
@@ -59,7 +61,7 @@ const trace = async (file, { layers, timing }) => {
   return out;
 };
 try {
-  for (const c of process.argv[3] === 'play' ? [] : CONFIGS) {
+  for (const c of MODE ? [] : CONFIGS) {
     const [a, b] = [await trace(builds[0], c), await trace(builds[1], c)];
     const bad = b.filter((x, i) => x !== a[i]);
     const name = `${c.layers.join('+')}${c.timing ? ` linkGrace=${c.timing.linkGrace}` : ''}`;
@@ -78,7 +80,7 @@ try {
     return { ...out, ids };
   };
   const { ids } = await playTrace(builds[0], '');
-  for (const [name, q] of [['既定', ''], ['敵 AI・防御・ジャンプ ON', '&enemyAI=1&playerHurt=1&defense=1&jump=1&hitFeedback=1'], ['全層 ON（enemyBattle 以外）', `&enemyAI=1&${ids.filter((i) => i !== 'enemyBattle').map((i) => `${i}=1`).join('&')}`]]) for (const w of WEAPONS) {
+  if (MODE !== 'switch') for (const [name, q] of [['既定', ''], ['敵 AI・防御・ジャンプ ON', '&enemyAI=1&playerHurt=1&defense=1&jump=1&hitFeedback=1'], ['全層 ON（enemyBattle 以外）', `&enemyAI=1&${ids.filter((i) => i !== 'enemyBattle').map((i) => `${i}=1`).join('&')}`]]) for (const w of WEAPONS) {
     const [a, b] = [await playTrace(builds[0], `weapon=${w}${q}`), await playTrace(builds[1], `weapon=${w}${q}`)];
     const same = a.marks.join() === b.marks.join();
     if (!same) errors.push(`操作 ${name} ${w}: 不一致`);
@@ -87,7 +89,9 @@ try {
   const SWAP = 300; // 9 武器を一周以上（3600 / 300 = 12 回）
   for (const [name, q, base, swap] of [
     ...WEAPONS.map((w) => [`全部 ON ${w}`, `weapon=${w}`, '', 0]),
-    ['base=off 武器を切替', 'enemyAI=1&hitFeedback=1&hitReaction=1', 'base=off&', SWAP], ['全部 ON 武器を切替', '', '', SWAP],
+    ...(MODE === 'switch' ? [...WEAPONS.map((w) => [`swWeapon OFF ${w}`, `weapon=${w}&swWeapon=0`, '', 0]), ['swWeapon OFF 武器を切替', 'swWeapon=0', '', SWAP]]
+      : [['base=off 武器を切替', 'enemyAI=1&hitFeedback=1&hitReaction=1', 'base=off&', SWAP]]),
+    ['全部 ON 武器を切替', '', '', SWAP],
   ]) {
     const [a, b] = [await playTrace(builds[0], q, base, swap), await playTrace(builds[1], q, base, swap)];
     const same = a.marks.join() === b.marks.join();

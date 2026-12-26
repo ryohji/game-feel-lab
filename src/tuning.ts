@@ -540,7 +540,7 @@ export const MAGIC = {
 };
 
 /**
- * 魔法連射（PBI-18a。新武器の判定・動き。層 magicCharge）: 押し続けで溜め（chargeTime 秒で溜め切り）、離すと小魔弾を撃ち続ける。
+ * 魔法連射（PBI-18a。新武器の判定・動き。層 swWeapon）: 押し続けで溜め（chargeTime 秒で溜め切り）、離すと小魔弾を撃ち続ける。
  * 溜めの割合 r（0..1）→ 弾数 = round(minBolts + (maxBolts − minBolts) × r)、連射時間（1 発目から最後の発まで）= minBurst + (maxBurst − minBurst) × r、
  * 間隔 = 連射時間 / (弾数 − 1)。弾は撃った瞬間の向き（player.facing）へ speed m/s で range m まで飛び、最初に hitRadius 以内に入った敵 1 体に当たって消える。
  * 着弾ごとにヒット数・hit イベント（hitStreak・コンボ）に数える。層 OFF = 1 押し 1 発（offBolts 発・溜めなし）。
@@ -584,8 +584,8 @@ export const MAGIC_RAPID = {
    * ノックバック初速を小さくする（剣の 0.35 / 既定のまま だと連射で画面が揺れ続け、敵が射程外へ押し出される）
    */
   layerDefaults: { shakeTrauma: 0.06, knockbackSpeed: 2 } satisfies WeaponFeel,
-  /** 魔法を持っている時の層の既定: 溜め連射（magicCharge）と見た目の 3 層（PBI-18b）は既定 ON */
-  layerOn: { magicCharge: true, magicMotes: true, magicRecoil: true, magicImpact: true } as Partial<Record<LayerId, boolean>>,
+  /** 魔法を持っている時の層の既定: 溜め連射と見た目（PBI-18b）は層 swWeapon で既定 ON */
+  layerOn: { swWeapon: true } as Partial<Record<LayerId, boolean>>,
 };
 
 /**
@@ -879,11 +879,11 @@ export const BOW_FX = {
 };
 
 /**
- * 魔法連射の見た目（PBI-18b。game/magicFx.ts）。層ごとに ON/OFF（OFF = 18a の素の挙動。判定・弾数・hits は変わらない）。
- * - 層 magicMotes（溜め段階の光の粒）: 溜めの割合 r を stages 段に分け、段 s（0..stages）で baseMotes + s × motesPerStage 個の粒が杖の先を回る。
+ * 魔法連射の見た目（PBI-18b。game/magicFx.ts）。層 swWeapon で溜め連射とまとめて ON/OFF（OFF = 1 押し 1 発で見た目なし。判定・弾数・hits は変えない）。
+ * - motes（溜め段階の光の粒）: 溜めの割合 r を stages 段に分け、段 s（0..stages）で baseMotes + s × motesPerStage 個の粒が杖の先を回る。
  *   溜め切り（s = stages）は粒の色が fullColor・大きさ fullScale 倍。
- * - 層 magicRecoil（発射反動）: 1 発ごとに杖を手元へ distance m 押し戻し（returnTime 秒で戻る）、画面を細かく揺らす（CameraShake.kick。cameraShake 層とは別）。
- * - 層 magicImpact（着弾の手応え）: 着弾ごとに hitStopSteps step 止め（1 回の連射で maxStopPerBurst step まで）、着弾点に sparkCount 個の火花（sparkColor）。
+ * - recoil（発射反動）: 1 発ごとに杖を手元へ distance m 押し戻し（returnTime 秒で戻る）、画面を細かく揺らす（CameraShake.kick。cameraShake 層とは別）。
+ * - impact（着弾の手応え）: 着弾ごとに hitStopSteps step 止め（1 回の連射で maxStopPerBurst step まで）、着弾点に sparkCount 個の火花（sparkColor）。
  * 値は S031 のまま
  */
 export const MAGIC_FX = {
@@ -1385,17 +1385,9 @@ export const LAYERS = [
   { id: 'guardFx', label: '受けの手応え', defaultOn: false },
   /**
    * 武器の技と演出（PBI-73d1a）: 大スイッチと同じ id の層。細かい層を消した技はこれ 1 つで ON/OFF する。OFF = 各武器の最初の挙動（技なし）。
-   * 残っている細かい層（魔法・弓など）は LAYER_SWITCH でこの大スイッチに属し、パネル・URL の swWeapon で一緒に切り替わる。base=off では layerOn に書いた武器だけ ON
+   * 残っている細かい層（弓・レーザーなど）は LAYER_SWITCH でこの大スイッチに属し、パネル・URL の swWeapon で一緒に切り替わる。base=off では layerOn に書いた武器だけ ON
    */
   { id: 'swWeapon', label: '武器の技と演出', defaultOn: false },
-  /** 魔法の溜め連射（PBI-18a）: 押し続けで溜め、離すと溜め量に応じた弾数・連射時間で小魔弾を撃ち続ける（MAGIC_RAPID）。魔法だけ。全体の既定は OFF、魔法に切り替えると ON。OFF = 1 押し 1 発 */
-  { id: 'magicCharge', label: '魔法 溜め連射', defaultOn: false },
-  /** 魔法の溜め段階の光の粒（PBI-18b。MAGIC_FX.motes）: 溜め段階ごとに杖の先を回る粒が増える。魔法だけ。魔法に切り替えると ON。OFF = 18a（玉の色・大きさだけ） */
-  { id: 'magicMotes', label: '魔法 溜めの光粒', defaultOn: false },
-  /** 魔法の発射反動（PBI-18b。MAGIC_FX.recoil）: 1 発ごとに杖が手元へ小さく下がり、画面が細かく揺れる。魔法だけ。OFF = 18a */
-  { id: 'magicRecoil', label: '魔法 発射反動', defaultOn: false },
-  /** 魔法の着弾の手応え（PBI-18b。MAGIC_FX.impact）: 着弾ごとに小ヒットストップと火花。魔法だけ。OFF = 18a */
-  { id: 'magicImpact', label: '魔法 着弾の手応え', defaultOn: false },
   /** 弓の引き絞り（PBI-26a。BOW_SHOT）: 押し続けで引き絞り、溜めで矢の届く距離・速さ・ダメージが伸びる。弓だけ。全体の既定は OFF、弓に切り替えると ON。OFF = 溜めなしの即射 */
   { id: 'bowDraw', label: '弓 引き絞り', defaultOn: false },
   /** 弓の溜め段階（PBI-26b。BOW_FX.stage）: 弓の形と弦の張り・照準線の収束・段ごとの色。弓だけ。弓に切り替えると ON。OFF = 26a（仮の棒のまま） */
@@ -1869,8 +1861,7 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   moveAccel: 'swAssist',
   // 武器の技と演出（swWeapon = 大スイッチと同じ id の層。消した細かい層の判定はこれ）
   swWeapon: 'swWeapon',
-  magicCharge: 'swWeapon', magicMotes: 'swWeapon',
-  magicRecoil: 'swWeapon', magicImpact: 'swWeapon', bowDraw: 'swWeapon', bowStage: 'swWeapon', bowRecoil: 'swWeapon',
+  bowDraw: 'swWeapon', bowStage: 'swWeapon', bowRecoil: 'swWeapon',
   bowImpact: 'swWeapon', blast: 'swWeapon', blastWave: 'swWeapon', blastTelegraph: 'swWeapon', blastVisual: 'swWeapon',
   laserSweep: 'swWeapon', laserImpact: 'swWeapon', laserPulse: 'swWeapon', laserScorch: 'swWeapon',
   // 防御

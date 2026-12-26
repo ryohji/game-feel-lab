@@ -1,4 +1,4 @@
-// 魔法連射（PBI-18a。層 magicCharge）: 押し続けで溜め、離すと溜め量に応じた弾数・連射時間で小魔弾を撃ち続ける。
+// 魔法連射（PBI-18a。層 swWeapon）: 押し続けで溜め、離すと溜め量に応じた弾数・連射時間で小魔弾を撃ち続ける。
 // 溜めの割合 r = 押した秒数 / chargeTime（0..1）→ 弾数・連射時間（MAGIC_RAPID の min〜max を r で補間）、間隔 = 連射時間 / (弾数 − 1)。
 // 1 発目は離した step で撃ち、以降は間隔ごと（step の端数は持ち越すので、フレームが粗くても弾数・連射時間は変わらない）。
 // 弾は撃った瞬間の向き（player.facing）へまっすぐ飛び、通り道（前 step の位置からの線分）が hitRadius 以内を通った最初の敵 1 体に当たって消える。
@@ -12,7 +12,7 @@ import { bodyReach, type Enemy } from './enemies';
 import type { Flight } from './blastFx';
 import { angleDiff } from './softAim';
 
-const LAYER = 'magicCharge';
+const LAYER = 'swWeapon';
 
 interface Bolt {
   mesh: THREE.Mesh;

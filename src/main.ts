@@ -116,7 +116,7 @@ const player = new Player();
 scene.add(player.root);
 const enemies = spawnEnemies(scene, player.position);
 const combat = new Combat(player, enemies);
-// 魔法連射（PBI-18a。層 magicCharge）: 押し続けで溜め、離すと小魔弾を撃ち続ける。着弾は combat のヒット数・hit イベントに数える
+// 魔法連射（PBI-18a。層 swWeapon）: 押し続けで溜め、離すと小魔弾を撃ち続ける。着弾は combat のヒット数・hit イベントに数える
 const magic = new MagicRapid(scene, player, enemies);
 combat.attachMagic(magic);
 Object.assign(window, { __magic: magic });
@@ -327,7 +327,7 @@ Object.assign(window, { __propRoll: propRoll });
 // --- 層3a: カメラシェイク（cameraShake 層が ON のときだけ反応） ---
 const shake = new CameraShake(camera);
 (window as unknown as { __shake: typeof shake }).__shake = shake;
-// 魔法連射の見た目（PBI-18b。層 magicMotes / magicRecoil / magicImpact）: 溜め段階の光の粒・発射反動・着弾の小ヒットストップと火花
+// 魔法連射の見た目（PBI-18b。層 swWeapon）: 溜め段階の光の粒・発射反動・着弾の小ヒットストップと火花
 const magicFx = new MagicFx(scene, magic, player, shake, (steps) => hitStop.add(steps));
 Object.assign(window, { __magicFx: magicFx });
 // 弓の見た目と手応え（PBI-26b。層 bowStage / bowRecoil / bowImpact）: 弦の張りと照準の収束・反動・距離で大きくなる着弾
