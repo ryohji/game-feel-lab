@@ -1,4 +1,4 @@
-// 層 hitStreak（PBI-40b）: 連続ヒットで振りが強化される。
+// 層 swWeapon（PBI-40b）: 連続ヒットで振りが強化される。
 // プレイヤーのヒットを HIT_STREAK.graceSec（ゲーム時間）内に重ねた数 count から段階（0 通常 / 1 強化 / 2 締め技）を決め、
 // 振り始め（swing イベント）にその段階を振り全体へ固定する（swingStage）。締め技の振りを始めたら count は 0 から数え直す。
 // 倍率は Combat.damageScale / rangeScale・HitReaction.knockbackScale・SwordTrail の style へ渡す。層 OFF では常に段階 0・倍率 1。
@@ -6,7 +6,7 @@ import { HIT_STREAK as H } from '../tuning';
 import { layers } from '../engine/layers';
 import { onHit, onSwing } from '../engine/events';
 
-const LAYER = 'hitStreak';
+const LAYER = 'swWeapon';
 
 export class HitStreak {
   /** 猶予内に重ねたヒット数（途切れたら 0） */

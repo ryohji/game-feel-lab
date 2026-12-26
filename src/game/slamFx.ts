@@ -9,14 +9,14 @@
 // slamSideCam（既定 OFF）: 振り下ろし中だけカメラを右方向へ sideCamOffset 寄せ、向きを肩へ向け直す（プレイヤーは画面の同じ位置）。
 //   removeCamera / applyCamera で前フレームの分を外してから掛け直す（衝撃波の沈み込みと同じ作法）。
 // 値はすべて tuning.ts の HAMMER_SLAM_FX。部品 OFF・層 OFF で即消す。
-// PBI-53c: 大剣の短押し=縦斬り（層 holdMoves の slam）にも同じ軌跡・影・予兆円を付ける。大剣を持っている間の層は GREATSWORD_SLAM_FX.layer（holdMoves）、
+// PBI-53c: 大剣の短押し=縦斬り（層 swWeapon の slam）にも同じ軌跡・影・予兆円を付ける。
 //   寸法（軌跡の幅・横の帯・外への伸び・ずらし・持ち上げ・影の半径）は GREATSWORD_SLAM_FX で上書き、強さ・寿命・色・不透明度はハンマーと共用。横寄りカメラはハンマーだけ。
 import * as THREE from 'three';
-import { GREATSWORD_SLAM_FX as G, HAMMER_SLAM_FX as F, HAMMER_SLAM_FX_PARTS, type HammerSlamFxPart, type LayerId } from '../tuning';
+import { GREATSWORD_SLAM_FX as G, HAMMER_SLAM_FX as F, HAMMER_SLAM_FX_PARTS, type HammerSlamFxPart } from '../tuning';
 import { layers } from '../engine/layers';
 import type { WeaponModel } from '../weapons/types';
 
-const LAYER: LayerId = 'swWeapon';
+const LAYER = 'swWeapon';
 
 /** 武器ごとに上書きする寸法（PBI-53c） */
 type Dims = Pick<typeof F, 'trailWidth' | 'trailSideWidth' | 'trailOuterExtend' | 'trailSideShift' | 'trailLift' | 'shadowRadius' | 'ringWidth'>;
@@ -125,7 +125,7 @@ export class SlamFx {
     this.shadow = flat(new THREE.CircleGeometry(1, F.segments), F.shadowColor);
     this.fill = flat(new THREE.CircleGeometry(1, F.segments), F.ringColor);
     this.ring = flat(new THREE.RingGeometry(1, 1, F.segments), F.ringColor);
-    layers.subscribe((id, on) => { if (id === this.layer() && !on) this.clear(); });
+    layers.subscribe((id, on) => { if (id === LAYER && !on) this.clear(); });
   }
 
   ids(): HammerSlamFxPart[] { return [...this.parts.keys()]; }
@@ -133,14 +133,12 @@ export class SlamFx {
   partOn(p: HammerSlamFxPart): boolean { return this.parts.get(p) ?? false; }
   /** 大剣を持っているか（PBI-53c） */
   private get great(): boolean { return this.weaponId() === G.weaponId; }
-  /** 今の武器で見せ方を決める層（ハンマー swWeapon、大剣 holdMoves） */
-  private layer(): LayerId { return this.great ? G.layer : LAYER; }
   /** 今の武器の寸法（大剣は GREATSWORD_SLAM_FX で上書き） */
   private dims(): Dims { return this.great ? G : F; }
   /** 実効 ON（今の武器の層 ON かつ部品 ON。横寄りカメラはハンマーだけ） */
   isOn(p: HammerSlamFxPart): boolean {
     if (p === 'slamSideCam' && this.great) return false;
-    return layers.isOn(this.layer()) && this.partOn(p);
+    return layers.isOn(LAYER) && this.partOn(p);
   }
   toggle(p: HammerSlamFxPart): void {
     this.parts.set(p, !this.partOn(p));

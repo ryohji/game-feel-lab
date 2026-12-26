@@ -264,7 +264,7 @@ export const GREATSWING = {
   windupBackDeg: 30,
   easeIn: 2,
   /** 大剣を持っている時の層の既定（PBI-16c と同じ仕組み）。振り始めの重さと連続コンボ（PBI-54）は大剣では既定 ON（剣は comboChain OFF のまま） */
-  layerOn: { swWeapon: true, comboChain: true } as Partial<Record<LayerId, boolean>>,
+  layerOn: { swWeapon: true } as Partial<Record<LayerId, boolean>>,
   /** 切替時に適用する手応えの値（WeaponFeel）。重い手応え寄り */
   layerDefaults: { hitStopFirst: 6, knockbackSpeed: 10, shakeTrauma: 0.55 } satisfies WeaponFeel,
 };
@@ -301,7 +301,7 @@ export const HAMMER_SWING = {
   damage: 3,
   /** 振り終わり後の硬直（秒） */
   recovery: 0.25,
-  /** 短押し技（層 holdMoves。PBI-37）: 溜めなしの速い一撃の振りの時間（秒）。強さは minPower */
+  /** 短押し技（層 swWeapon。PBI-37）: 溜めなしの速い一撃の振りの時間（秒）。強さは minPower */
   tapDuration: 0.5,
   /** 切替時に適用する調整値（仮値）。大剣（hitStopFirst 6）より重い手応え */
   layerDefaults: { hitStopFirst: 10, hitStopMax: 12, knockbackSpeed: 14, shakeTrauma: 0.8 } satisfies WeaponFeel,
@@ -383,13 +383,12 @@ export const HAMMER_SLAM_FX = {
 };
 
 /**
- * 大剣の縦斬りの見せ方（PBI-53c）。層 holdMoves の大剣 短押し=縦斬り（slam）に HAMMER_SLAM_FX の軌跡・影・予兆円を付ける。
- * 大剣を持っている間は層 swWeapon の代わりに layer（holdMoves）で ON/OFF。部品の切替（slamTrail / slamShadow）・強さ・寿命・色・不透明度はハンマーと共用。
+ * 大剣の縦斬りの見せ方（PBI-53c）。層 swWeapon の大剣 短押し=縦斬り（slam）に HAMMER_SLAM_FX の軌跡・影・予兆円を付ける。
+ * 部品の切替（slamTrail / slamShadow）・強さ・寿命・色・不透明度はハンマーと共用。
  * ここは大剣の寸法だけ（意味は HAMMER_SLAM_FX の同名の値）。刀身が長く細いので、縦の帯は長く・横の帯は細く・影は小さく。横寄りカメラはハンマーだけ
  */
-export const GREATSWORD_SLAM_FX: { weaponId: string; layer: LayerId; trailWidth: number; trailSideWidth: number; trailOuterExtend: number; trailSideShift: number; trailLift: number; shadowRadius: number; ringWidth: number } = {
+export const GREATSWORD_SLAM_FX: { weaponId: string; trailWidth: number; trailSideWidth: number; trailOuterExtend: number; trailSideShift: number; trailLift: number; shadowRadius: number; ringWidth: number } = {
   weaponId: 'greatsword',
-  layer: 'holdMoves',
   trailWidth: 1.2,
   trailSideWidth: 0.3,
   trailOuterExtend: 0.3,
@@ -486,7 +485,7 @@ export const SPEAR_MOVES = {
    */
   layerDefaults: { hitStopFirst: 2, hitStopMax: 3, knockbackForward: 0.7 } satisfies WeaponFeel,
   /** 切替時に ON/OFF する層（PBI-37c）: 槍は短押し=突き/長押し=払いを既定 ON。URL/トグルで OFF にすると S013 の突き→払い連携 */
-  layerOn: { holdMoves: true, softAim: true } as Partial<Record<LayerId, boolean>>,
+  layerOn: { swWeapon: true, softAim: true } as Partial<Record<LayerId, boolean>>,
 };
 
 /** 鞭（PBI-17a1）の見た目（仮。見せ方は後続 PBI）: 細く長い */
@@ -525,7 +524,7 @@ export const WHIP_SWING = {
   /** 切替時に適用する調整値（PBI-17a2 の仮値）: 軽く速い鞭。ヒットストップは短く、シェイクは軽く、ノックバックは弱め（先端で弾く程度） */
   layerDefaults: { hitStopFirst: 2, hitStopMax: 3, shakeTrauma: 0.15, knockbackSpeed: 4 } satisfies WeaponFeel,
   /** 鞭を持っている時の層の既定（PBI-16c と同じ仕組み）: しなりの見た目（PBI-17a2）は鞭では既定 ON。PBI-17b1: 短押し=払い/長押し=拘束（holdMoves）も既定 ON */
-  layerOn: { whipVisual: true, holdMoves: true, whipHold: true } as Partial<Record<LayerId, boolean>>,
+  layerOn: { swWeapon: true } as Partial<Record<LayerId, boolean>>,
 };
 
 /** 魔法の杖（PBI-18a）の見た目（仮。見せ方・既定値は PBI-18b）: 細い柄 + 先端の玉。溜めで玉が光る */
@@ -922,7 +921,7 @@ export const MAGIC_FX = {
 };
 
 /**
- * 鞭の拘束・引き寄せ（PBI-17b1。層 holdMoves の鞭の長押し。短押し = WHIP_SWING の払い。しきい値は HOLD_MOVES.threshold と共用）。
+ * 鞭の拘束・引き寄せ（PBI-17b1。層 swWeapon の鞭の長押し。短押し = WHIP_SWING の払い。しきい値は HOLD_MOVES.threshold と共用）。
  * 向きへまっすぐ打ち出す細い線（hitShape 'line'）で、範囲に入った敵のうち一番近い 1 体だけを絡め取り、
  * pullDuration 秒でプレイヤーの方へ pullDistance m 引き寄せる（stopDistance より近くへは引かない）。引き寄せ中はノックバックで押し返さない。
  */
@@ -944,9 +943,9 @@ export const WHIP_BIND = {
 };
 
 /**
- * 鞭の拘束・固定（PBI-17b2。層 whipHold。鞭では既定 ON）: 拘束（WHIP_BIND）で絡め取った敵を、引き寄せの間と引き寄せが終わってから duration 秒、
+ * 鞭の拘束・固定（PBI-17b2。層 swWeapon。鞭では既定 ON）: 拘束（WHIP_BIND）で絡め取った敵を、引き寄せの間と引き寄せが終わってから duration 秒、
  * その場に固定する（敵 AI・ノックバックで動かない。攻撃の予兆・攻撃も止まる）。別の敵を拘束する・武器を替える・層 OFF で解放。OFF = S029/17b3（引き寄せのみ）。
- * 伝え方（層 whipVisual の絡む線 WhipTether の上）: 拘束中は線を張ったまま輪が締め付けるように脈打ち、残り warnTime 秒で脈が速くなる。
+ * 伝え方（層 swWeapon の絡む線 WhipTether の上）: 拘束中は線を張ったまま輪が締め付けるように脈打ち、残り warnTime 秒で脈が速くなる。
  * 解放の瞬間に線が消え、輪が releaseScale 倍へ広がりながら releaseTime 秒で消える（ほどける）
  */
 export const WHIP_HOLD = {
@@ -961,7 +960,7 @@ export const WHIP_HOLD = {
   releaseScale: 1.8,
   releaseTime: 0.2,
   /**
-   * 拘束の印（PBI-17b4。層 whipHold の部品。whipVisual OFF でも出る）: 拘束中の敵の足元に平らな輪を敷く。
+   * 拘束の印（PBI-17b4。層 swWeapon の部品。）: 拘束中の敵の足元に平らな輪を敷く。
    * markAlpha = 不透明度（0 = 部品 OFF）。輪の内径・外径は敵の半径の倍率、markLift = 床からの高さ(m)。
    * 脈は線の輪と同じ（pulseHz / warnHz / pulseAmount）
    */
@@ -974,7 +973,7 @@ export const WHIP_HOLD = {
 };
 
 /**
- * 鞭の見せ方（PBI-17a2。層 whipVisual が ON の時だけ。OFF = S028 の仮の見た目 = 中ほどの角度に置いたまっすぐな箱）。
+ * 鞭の見せ方（PBI-17a2。層 swWeapon が ON の時だけ。OFF = S028 の仮の見た目 = 中ほどの角度に置いたまっすぐな箱）。
  * 根元（柄の距離 WHIP.handleOffset）から先端（判定の半径 whipRadius）までを segments 本の節でつなぎ、
  * 各節の角度は判定と同じ遅れ（combat.whipPose）で決める（whipLag = 0 ならまっすぐ）。先端だけ光り、短い残像を引く。
  * 汎用の斬撃の軌跡（層1 trail）は鞭の見た目 ON の間は出さない（先端の残像だけにする）
@@ -1006,7 +1005,7 @@ export const WHIP_FX = {
 };
 
 /**
- * 鞭の曲がりの見た目（PBI-17b3。層 whipVisual の中だけ）: 根元の角度からの遅れを見た目だけ curveVisualMul 倍する。
+ * 鞭の曲がりの見た目（PBI-17b3。層 swWeapon の中だけ）: 根元の角度からの遅れを見た目だけ curveVisualMul 倍する。
  * 1.0 = S029 の曲がり（判定と同じ遅れ）。判定・WHIP_SWING.lag・先端の届く距離は変えない
  * PBI-17b4: 絡む線の太さ（m。断面の幅と厚みの両方。17b3 は 0.05 で 390px だと細すぎた）。
  * hideBodyWhileTethered = 線を張っている間（引き寄せ〜拘束の終わり）は鞭本体（仮の直線メッシュ・しなりの節）を隠して線と重ねない
@@ -1018,7 +1017,7 @@ export const WHIP_VISUAL = {
 };
 
 /**
- * 鞭の絡む線（PBI-17b3。層 whipVisual）: 手元（武器の回転軸）から絡め取った敵まで張った線と、敵に巻き付いた輪。
+ * 鞭の絡む線（PBI-17b3。層 swWeapon）: 手元（武器の回転軸）から絡め取った敵まで張った線と、敵に巻き付いた輪。
  * 引き寄せ中（combat.bindTarget）に出す。17b2 の拘束中も同じ部品に対象を渡して使う（WhipTether.update の target）。
  */
 export const WHIP_TETHER = {
@@ -1098,11 +1097,11 @@ export const TWIN_MOVES = {
    */
   layerDefaults: { hitStopFirst: 1, hitStopMax: 1, shakeTrauma: 0.08, knockbackSpeed: 1.5 } satisfies WeaponFeel,
   /** 切替時に ON/OFF する層（PBI-16c）: 剣舞コンボはオーナー好評につき二刀では既定 ON。ユーザーが URL/トグルで触った層は保つ */
-  layerOn: { twinCombo: true } as Partial<Record<LayerId, boolean>>,
+  layerOn: { swWeapon: true } as Partial<Record<LayerId, boolean>>,
 };
 
 /**
- * 二刀の剣舞コンボ（PBI-16b）。LAYERS の 'twinCombo' が ON の時だけ（OFF = 16a と同じ 1 入力 1 回の多段）。
+ * 二刀の剣舞コンボ（PBI-16b）。LAYERS の 'swWeapon' が ON の時だけ（OFF = 16a と同じ 1 入力 1 回の多段）。
  * 連打で 3 段がつながる。段 i の拍の数 = beats（16c: 3/3/6）、拍の間隔 = hitInterval × intervalScale、
  * 半径 = radius × radiusScale。3 段目は締め（拍が多く、少し広く速い・硬直長め）。最後の段の後は 1 段目に戻る。
  */
@@ -1125,7 +1124,7 @@ export const TWIN_COMBO = {
 };
 
 /**
- * 剣・大剣の連続入力コンボ（PBI-40a）。LAYERS の 'comboChain' が ON の時だけ（OFF = S013 の 1 入力 1 回転）。
+ * 剣・大剣の連続入力コンボ（PBI-40a）。LAYERS の 'swWeapon' が ON の時だけ（OFF = S013 の 1 入力 1 回転）。
  * 段・猶予・先行入力の仕組みは二刀の剣舞（TWIN_COMBO）と共通（src/weapons/combo.ts）。猶予・先行入力・キャンセル猶予は剣・大剣で共用。
  * 段の値: arcDeg = 掃く角度（度。負 = 逆向き＝返し）、startOffsetDeg = 向きからの開始角（度。-arc/2 で向きを中心に掃く）、
  * duration = 振りの秒数、recovery = 硬直（秒）、radiusScale / damageScale = 武器の半径・ダメージの倍率、
@@ -1229,8 +1228,8 @@ export const ENEMY_WEAPON = {
  * 武器定義の chain の値をそのまま使い、ここには敵だけの値（どこまで・どれだけ遅れて次を出すか）を置く。仮値（調整は PBI-69h）
  */
 export const ENEMY_CHAIN = {
-  /** 段を引く時に、プレイヤー側の ON/OFF に関係なく ON として読む連携の層（剣は comboChain が ON の時だけ段を持つ） */
-  layerOn: { comboChain: true, twinCombo: true } as Partial<Record<LayerId, boolean>>,
+  /** 段を引く時に、プレイヤー側の ON/OFF に関係なく ON として読む連携の層（剣・二刀は swWeapon が ON の時だけ段を持つ） */
+  layerOn: { swWeapon: true } as Partial<Record<LayerId, boolean>>,
   /**
    * 体格ごと: maxSteps = 出す段数の上限（武器の段数より多くは出ない。1 = 連撃しない）、
    * inputDelay = 振り終わりから次の段を入力するまでの遅れ（秒。硬直中なら先行入力として硬直明けに出る。硬直 + linkWindow を超えると続かない）。
@@ -1360,14 +1359,8 @@ export const LAYERS = [
   { id: 'cameraAngle', label: '層4 カメラアングル', defaultOn: false },
   /** 体の透かし（PBI-73f）: プレイヤーの体が敵・プロップの陰になった部分を単色で重ねて描く。OFF = 隠れたまま */
   { id: 'playerSilhouette', label: '体の透かし', defaultOn: false },
-  /** 二刀の剣舞コンボ（PBI-16b）: 連打で 3 段につながる。OFF = 16a と同じ 1 入力 1 回の多段。他武器には効かない。全体の既定は OFF、二刀に切り替えると ON（TWIN_MOVES.layerOn。PBI-16c） */
-  { id: 'twinCombo', label: '二刀 剣舞コンボ', defaultOn: false },
-  /** 剣・大剣の連続入力コンボ（PBI-40a）: 連打で段ごとに motion が変わる（剣 横→返し→回転、大剣 横→重い回転）。OFF = S013 の 1 入力 1 回転。二刀は twinCombo、槍・ハンマーには効かない */
-  { id: 'comboChain', label: '剣・大剣 連続コンボ', defaultOn: false },
   /** 攻撃の向き固定（PBI-36）: 攻撃開始時の向きを、振り・連携の段・硬直・連携猶予のあいだ使い続ける（移動入力では回らない）。OFF = 段ごとに player.facing を読み直す（S013）。全武器 */
   { id: 'attackFacingLock', label: '攻撃の向き固定', defaultOn: true },
-  /** 短押し/長押しで技を変える（PBI-37）: 槍 短押し=突き/長押し=払い（連携の自動の払いはなし）、ハンマー 短押し=溜めなしの速い一撃/長押し=溜め振り（しきい値は chargeMin と共用）。PBI-37b: 剣 横薙ぎ/溜め回転斬り、大剣 縦斬り/溜め横薙ぎ、二刀 剣舞/突進斬り（HOLD_MOVES_WEAPONS）。PBI-17b1: 鞭 払い/拘束・引き寄せ（WHIP_BIND）。OFF = S013。holdMoves を持つ武器だけ */
-  { id: 'holdMoves', label: '短押し/長押しの技', defaultOn: false },
   /** 敵タップで攻撃（PBI-39b）: スマホは敵をタップ、PC は敵をクリックすると、その敵の方向へ向き直って振る（攻撃の向き固定の開始値）。敵以外のタップ/クリックは従来どおり。OFF = S013（マウスは無視、タップは左右の領域どおり）。全武器 */
   { id: 'tapAttack', label: '敵タップで攻撃', defaultOn: true },
   /** 間合い詰め（PBI-39c）: 敵タップで狙った敵が武器の間合い（判定の半径/長さ）の外なら、振る前にその敵へ踏み込む。距離・速さ・上限は武器ごと（LUNGE）。OFF = 39b（その場で振る）。全武器（ハンマーは既定で詰めない） */
@@ -1386,16 +1379,10 @@ export const LAYERS = [
   { id: 'guardBounce', label: '受けて弾く', defaultOn: false },
   /** いなして逆襲（PBI-43）: 敵の攻撃が当たる瞬間（PARRY の窓）に防御入力でパリィ → 被弾せず敵がよろめき、ヒットストップ + スロー、反撃猶予中の攻撃は敵へ吸着・必ず当たり・ダメージ倍率。層 defense ON の時だけ効く。guardBounce と両方 ON で窓内ならパリィ優先。OFF = 41b のガード（+ guardBounce）のみ */
   { id: 'parry', label: 'いなして逆襲', defaultOn: false },
-  /** 溜めて返す（PBI-45）: 押し続け溜め（swWeapon。holdMoves の長押し溜め込み）の最中に敵の攻撃を受けると、のけぞらず吸収（スーパーアーマー）して溜め段階が一気に進み、離すと返し技（判定の範囲・威力増、受けた敵へ吸着・必中）。OFF = 37 の溜めのみ（溜め中の被弾は 41a どおり） */
+  /** 溜めて返す（PBI-45）: 押し続け溜め（swWeapon。長押し溜め込み）の最中に敵の攻撃を受けると、のけぞらず吸収（スーパーアーマー）して溜め段階が一気に進み、離すと返し技（判定の範囲・威力増、受けた敵へ吸着・必中）。OFF = 37 の溜めのみ（溜め中の被弾は 41a どおり） */
   { id: 'chargeCounter', label: '溜めて返す', defaultOn: false },
-  /** 連続ヒットで強化（PBI-40b）: 猶予内に重ねたプレイヤーのヒット数で振りが段階強化（HIT_STREAK。boostHits で軌跡が太く・ノックバック増、finisherHits で次の振りが締め技: さらに太い色付き軌跡・ノックバック/ダメージ/範囲増、撃つと数え直し）。途切れると段階 0。OFF = S013 */
-  { id: 'hitStreak', label: '連続ヒットで強化', defaultOn: false },
   /** 受けの手応え（PBI-51）: 弾き・ジャスト回避・パリィ・吸収に火花/閃光（GUARD_FX）と効果音（SFX.guard。sfx 層も ON の時だけ鳴る）、実被弾にヒットストップ。OFF = S019 */
   { id: 'guardFx', label: '受けの手応え', defaultOn: false },
-  /** 鞭のしなりの見た目（PBI-17a2）: 根元から先端へ節が遅れて追う曲線 + 先端の光と短い残像（WHIP_FX）。鞭だけ。全体の既定は OFF、鞭に切り替えると ON（WHIP_SWING.layerOn）。OFF = S028 の仮の見た目 */
-  { id: 'whipVisual', label: '鞭 しなりの見た目', defaultOn: false },
-  /** 鞭の拘束・固定（PBI-17b2）: 拘束で絡め取った敵を引き寄せ後も WHIP_HOLD.duration 秒その場に固定（敵 AI・ノックバックで動かない）。拘束中は輪が脈打ち、解放で輪がほどける（whipVisual の線の上）。鞭だけ。全体の既定は OFF、鞭に切り替えると ON。OFF = S029/17b3 */
-  { id: 'whipHold', label: '鞭 拘束・固定', defaultOn: false },
   /**
    * 武器の技と演出（PBI-73d1a）: 大スイッチと同じ id の層。細かい層を消した技はこれ 1 つで ON/OFF する。OFF = 各武器の最初の挙動（技なし）。
    * 残っている細かい層（魔法・弓など）は LAYER_SWITCH でこの大スイッチに属し、パネル・URL の swWeapon で一緒に切り替わる。base=off では layerOn に書いた武器だけ ON
@@ -1641,7 +1628,7 @@ export const SPEAR_CHARGE = {
   centerSide: 1,
   /** 1 体弾くごとのヒットストップ (step。層1 のヒットストップ部品 ON の時だけ) */
   hitStopSteps: 2,
-  /** 1 体弾くごとのダメージ（PBI-58。ヒット数・hitStreak に 1 回数える） */
+  /** 1 体弾くごとのダメージ（PBI-58。ヒット数・連続ヒットに 1 回数える） */
   knockDamage: 2,
   /** スマホ: 右半分のうち下からこの割合は攻撃域（従来どおり攻撃）。それより上が地面（突撃の長押し） */
   touchAttackZoneFrac: 0.4,
@@ -1745,7 +1732,7 @@ export const GREATSWORD_CHARGE = {
   launchHitStopSteps: 8,
   /** PBI-47b 部品 gcLaunchLift ON の時の打ち上げの最高点 (m。敵の足元の高さ)。初速は離散積分（LOOP.fixedDt）で最高点がこの値になるよう求める。OFF = launchUp（S027） */
   launchHeight: 2.2,
-  /** PBI-58: 串刺し（敵 1 体につき 1 回）・切り上げ（1 体につき 1 回）のダメージ。どちらもヒット数・hitStreak に数える */
+  /** PBI-58: 串刺し（敵 1 体につき 1 回）・切り上げ（1 体につき 1 回）のダメージ。どちらもヒット数・連続ヒットに数える */
   skewerDamage: 2,
   launchDamage: 3,
   touchAttackZoneFrac: 0.4,
@@ -1814,7 +1801,7 @@ export const HOLD_MOVES = {
 };
 
 /**
- * 短押し/長押しの技の他武器への割り当て（PBI-37b。層 holdMoves ON の時だけ。仮値。しきい値は HOLD_MOVES.threshold と共用）。
+ * 短押し/長押しの技の他武器への割り当て（PBI-37b。層 swWeapon ON の時だけ。仮値。しきい値は HOLD_MOVES.threshold と共用）。
  * 剣・大剣の段は COMBO_CHAIN の段と同じ形（arcDeg / startOffsetDeg / duration / recovery / radiusScale / damageScale / windup / windupBackDeg / easeIn）。
  * 長押しの windup は「しきい値まで押した後の溜め」（見た目は後ろへ引く）。OFF = S013（各武器の従来の振り・連携）
  */
@@ -1829,7 +1816,7 @@ export const HOLD_MOVES_WEAPONS = {
     tap: { duration: 0.35, recovery: 0.15, raiseDeg: 100, landDeg: -15, easeIn: 1.8, forward: 2.2, radius: 1.2, damageScale: 1.3 },
     hold: { arcDeg: 200, startOffsetDeg: -100, duration: 0.45, recovery: 0.3, radiusScale: 1.1, damageScale: 2, windup: 0.3, windupBackDeg: 50, easeIn: 2.2 },
   },
-  /** 小剣二刀: 短押し=剣舞（層 twinCombo の段を連打で進める。OFF なら従来の 1 段）、長押し=突進斬り（前へ dashDistance m を dashDuration 秒で進みながら扇） */
+  /** 小剣二刀: 短押し=剣舞（層 swWeapon の段を連打で進める。OFF なら従来の 1 段）、長押し=突進斬り（前へ dashDistance m を dashDuration 秒で進みながら扇） */
   twin: {
     hold: { arcDeg: 120, startOffsetDeg: -60, duration: 0.3, recovery: 0.2, radiusScale: 1.1, damageScale: 2, dashDistance: 3, dashDuration: 0.25 },
   },
@@ -1882,8 +1869,7 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   moveAccel: 'swAssist',
   // 武器の技と演出（swWeapon = 大スイッチと同じ id の層。消した細かい層の判定はこれ）
   swWeapon: 'swWeapon',
-  twinCombo: 'swWeapon', comboChain: 'swWeapon', holdMoves: 'swWeapon', hitStreak: 'swWeapon', 
-  whipVisual: 'swWeapon', whipHold: 'swWeapon', magicCharge: 'swWeapon', magicMotes: 'swWeapon',
+  magicCharge: 'swWeapon', magicMotes: 'swWeapon',
   magicRecoil: 'swWeapon', magicImpact: 'swWeapon', bowDraw: 'swWeapon', bowStage: 'swWeapon', bowRecoil: 'swWeapon',
   bowImpact: 'swWeapon', blast: 'swWeapon', blastWave: 'swWeapon', blastTelegraph: 'swWeapon', blastVisual: 'swWeapon',
   laserSweep: 'swWeapon', laserImpact: 'swWeapon', laserPulse: 'swWeapon', laserScorch: 'swWeapon',
@@ -2942,7 +2928,7 @@ export const CHARGE_COUNTER = {
 };
 
 /**
- * 連続ヒットで強化（PBI-40b。層 hitStreak）。プレイヤーのヒットを graceSec（ゲーム時間。ヒットストップ中は止まる）内に重ねた数で段階を決め、
+ * 連続ヒットで強化（PBI-40b。層 swWeapon）。プレイヤーのヒットを graceSec（ゲーム時間。ヒットストップ中は止まる）内に重ねた数で段階を決め、
  * 振り始めにその段階を振り全体へ固定する。段階 0 = 通常、1 = 強化（boostHits 以上）、2 = 締め技（finisherHits 以上。撃つと数え直し）。
  * 倍率は [段階0, 段階1, 段階2] の順。段階 0 は必ず 1（層 OFF と同じ）。
  */

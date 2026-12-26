@@ -156,13 +156,13 @@ const twinTrail = new SwordTrail(scene, player.swordPivot, () => player.weaponMo
 // ハンマー縦叩きつけの見せ方（PBI-53。層 swWeapon の部品: 縦の軌跡・影/予兆円）
 const slamFx = new SlamFx(scene, player.swordPivot, () => player.weaponModel, () => combat.slamPreview, () => combat.weaponId);
 (window as unknown as { __slamFx: typeof slamFx }).__slamFx = slamFx;
-// 鞭のしなりの見た目（PBI-17a2。層 whipVisual）: 節が判定と同じ遅れで追う曲線 + 先端の光・短い残像
+// 鞭のしなりの見た目（PBI-17a2。層 swWeapon）: 節が判定と同じ遅れで追う曲線 + 先端の光・短い残像
 const whipFx = new WhipFx(scene, player.swordPivot, () => player.sword, () => combat.whipPose);
 (window as unknown as { __whipFx: typeof whipFx }).__whipFx = whipFx;
-// 鞭の絡む線と巻き付いた輪（PBI-17b3。層 whipVisual）: 手元（武器の回転軸）から引き寄せ中の敵まで。17b2 の拘束も target に渡して流用する
+// 鞭の絡む線と巻き付いた輪（PBI-17b3。層 swWeapon）: 手元（武器の回転軸）から引き寄せ中の敵まで。17b2 の拘束も target に渡して流用する
 const whipTether = new WhipTether(scene, (out) => player.swordPivot.getWorldPosition(out));
 Object.assign(window, { __whipTether: whipTether });
-// 拘束の印（PBI-17b4。層 whipHold の部品）: 拘束中の敵の足元の輪。whipVisual OFF でも出る
+// 拘束の印（PBI-17b4。層 swWeapon の部品）: 拘束中の敵の足元の輪。
 const whipHoldMark = new WhipHoldMark(scene);
 Object.assign(window, { __whipHoldMark: whipHoldMark });
 (window as unknown as { __camera: THREE.PerspectiveCamera }).__camera = camera; // PBI-53b smoke: 軌跡・影・予兆円の画面上の位置を出す
@@ -276,7 +276,7 @@ const parry = new Parry(scene, () => player.position, () => defense.lastPressTic
 const chargeCounter = new ChargeCounter(combat, () => player.position, (steps) => hitStop.add(steps), () => playerHitFlash.trigger(),
   (id) => ai.threats().some((t) => t.enemyId === id && t.phase === 'attack'));
 Object.assign(window, { __chargeCounter: chargeCounter });
-// 層 hitStreak（PBI-40b）: 猶予内のヒット数で振りが段階強化（軌跡の太さ・ノックバック、締め技はダメージ・範囲も）。OFF = 倍率 1
+// 層 swWeapon（PBI-40b）: 猶予内のヒット数で振りが段階強化（軌跡の太さ・ノックバック、締め技はダメージ・範囲も）。OFF = 倍率 1
 const hitStreak = new HitStreak(player.id, () => combat.isSwinging);
 Object.assign(window, { __hitStreak: hitStreak, __trail: trail });
 combat.damageScale = (id) => parry.damageScale(id) * chargeCounter.damageScale() * hitStreak.damageMul;
@@ -284,7 +284,7 @@ combat.forceHit = (id) => parry.forceHit(id) || chargeCounter.forceHit(id);
 combat.rangeScale = () => chargeCounter.rangeScale() * hitStreak.rangeMul;
 combat.swingMotion = (weaponId, step) => hitStreak.finisherMotion(weaponId, step);
 reaction.knockbackScale = (id) => (id === player.id ? hitStreak.knockbackMul : 1);
-reaction.pinned = (id) => combat.isPinned(id); // PBI-17b2: 鞭の拘束・固定中はノックバックで動かさない（層 whipHold OFF なら常に false）
+reaction.pinned = (id) => combat.isPinned(id); // PBI-17b2: 鞭の拘束・固定中はノックバックで動かさない（層 swWeapon OFF なら常に false）
 trail.style = twinTrail.style = () => ({ widthMul: hitStreak.trailWidthMul, color: hitStreak.trailColor });
 combat.swingAim = () => chargeCounter.swingAim();
 onHit((h) => { if (h.attackerId === player.id) { debug.lastHitDamage = h.damage; debug.lastHitBase = combat.baseDamage; debug.lastHitTarget = h.targetId; } });

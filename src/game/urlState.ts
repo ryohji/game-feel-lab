@@ -28,7 +28,7 @@ export function captureDefaults(options: ShareableOption[]): Defaults {
 /** 現在の設定のうち既定値と違うものをクエリ文字列（先頭 ? なし）にする */
 export function encodeState(options: ShareableOption[], defaults: Defaults): string {
   const q = new URLSearchParams();
-  // 武器が層の既定を持つ時（二刀の twinCombo。PBI-16c）はその既定と比べる（URL の武器で既定が復元されるので）
+  // 武器が層の既定を持つ時（ハンマーの swWeapon。PBI-16c）はその既定と比べる（URL の武器で既定が復元されるので）
   const changed = (id: LayerId): boolean => layers.isOn(id)
     !== (currentWeapon().layerOn?.[id] !== undefined ? weaponLayerDefault(currentWeapon(), id) : defaults.layers.get(id));
   // PBI-73b1: 大スイッチ 1 つで表せる変化はその id で書く（以前の既定 base=off では層ごとのまま）

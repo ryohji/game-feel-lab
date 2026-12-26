@@ -41,7 +41,7 @@ export class SwordTrail {
   private readonly tint = new THREE.Color();
   private lastAngle = 0;
   private wasVisible = false;
-  /** 帯の太さの倍率と色の上書き（層 hitStreak。PBI-40b）。既定 = 倍率 1・上書きなし */
+  /** 帯の太さの倍率と色の上書き（層 swWeapon。PBI-40b）。既定 = 倍率 1・上書きなし */
   style: () => { widthMul: number; color?: number } = () => ({ widthMul: 1 });
   /** 最後に描いた帯の幅 (m)（スモーク確認用） */
   bandWidth = 0;

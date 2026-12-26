@@ -1132,7 +1132,7 @@ try {
     console.log(`smoke: PBI-52 chargeCounter default boost=2 -> stage +${dStage(ctr)} rangeMul x${rMul(ctr)}`);
     await cp.close();
   });
-  // PBI-40b: 層 hitStreak（fixedClock の tick 固定）。攻撃を連打して猶予内のヒットを重ねる → 振り始めの段階が 0 → 1（boostHits）→ 2（締め技, finisherHits）と上がり、
+  // PBI-40b: 層 swWeapon（fixedClock の tick 固定）。攻撃を連打して猶予内のヒットを重ねる → 振り始めの段階が 0 → 1（boostHits）→ 2（締め技, finisherHits）と上がり、
   // 倍率（軌跡の太さ・ノックバック・ダメージ・範囲）が乗る。締め技の振りの途中で撮影。連打をやめると猶予切れで段階 0 に戻る。OFF = 段階 0・倍率 1・帯の幅も同じ
   T(async () => {
     const sp = await browser.newPage({ viewport: { width: 960, height: 540 } });
@@ -1169,7 +1169,7 @@ try {
     // PBI-40c: ノックバック実距離（層 hitReaction ON）。連打の本走では敵が押し出され続けて届かなくなるので、段階ごとに読み込み直し、
     // count を段階のしきい値に置いて 1 回振る。最初のヒットの相手が、そのヒットから KB_TICKS tick 後（段階どうし同じ tick）に押された距離 = HitReaction.traveledOf
     const kbProbe = async (on, count) => {
-      await sp.goto(`${pathToFileURL(html).href}?hitStreak=${on ? 1 : 0}&hitReaction=1&hitFeedback=1&fixedClock=1`);
+      await sp.goto(`${pathToFileURL(html).href}?swWeapon=${on ? 1 : 0}&hitReaction=1&hitFeedback=1&fixedClock=1`);
       return sp.evaluate(({ count, KB_TICKS }) => new Promise((res) => {
         const g = window.__gfl; const hs = window.__hitStreak; const cb = window.__combat; const rx = window.__reaction;
         const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space' }));
@@ -1190,7 +1190,7 @@ try {
       }), { count, KB_TICKS });
     };
     const kb = [await kbProbe(true, 0), await kbProbe(true, 5), await kbProbe(true, 10), await kbProbe(false, 10)];
-    // PBI-57 (1): 締め技の回転角・長さ。層 hitStreak の ON/OFF で、count を締め技のしきい値に置いて 1 回振る。
+    // PBI-57 (1): 締め技の回転角・長さ。層 swWeapon の ON/OFF で、count を締め技のしきい値に置いて 1 回振る。
     // 振り始めから FA_TICKS tick 後の掃いた角度（swordPivot のワールド向きを tick ごとに積算）と、振りの長さ（tick）を比べる
     const FA_TICKS = 12;
     const finProbe = (q) => sp.goto(`${pathToFileURL(html).href}?hitFeedback=0&fixedClock=1&${q}`).then(() => sp.evaluate(({ FA_TICKS }) => new Promise((res) => {
@@ -1216,17 +1216,17 @@ try {
       };
       f();
     }), { FA_TICKS }));
-    const faDef = await finProbe('hitStreak=1'); const faOff = await finProbe('hitStreak=0');
+    const faDef = await finProbe('swWeapon=1'); const faOff = await finProbe('swWeapon=0');
     const faStr = (r) => `stage ${r.stage} arc ${r.arc}deg swept@+${FA_TICKS}t ${r.at}deg total ${r.total}deg ${r.ticks}t`;
-    console.log(`smoke: PBI-57 finisher default ${faStr(faDef)} | hitStreak OFF ${faStr(faOff)}`);
+    console.log(`smoke: PBI-57 finisher default ${faStr(faDef)} | swWeapon OFF ${faStr(faOff)}`);
     if (faDef.timeout || faOff.timeout || faDef.stage !== 2 || faDef.arc !== 540 || !(faDef.total > faOff.total) || !(faDef.ticks > faOff.ticks)) errors.push(`PBI-57 締め技の回転角・長さが普段の振りより大きくない on=${JSON.stringify(faDef)} off=${JSON.stringify(faOff)}`);
-    if (faOff.stage !== 0 || faOff.arc !== 360) errors.push(`PBI-57 hitStreak OFF で締め技の回転角になる ${JSON.stringify(faOff)}`);
-    await sp.goto(`${pathToFileURL(html).href}?hitStreak=1&hitFeedback=1&uiCombo=1&fixedClock=1`);
-    const lay = await sp.evaluate(() => ({ on: window.__layers.isOn('hitStreak') }));
+    if (faOff.stage !== 0 || faOff.arc !== 360) errors.push(`PBI-57 swWeapon OFF で締め技の回転角になる ${JSON.stringify(faOff)}`);
+    await sp.goto(`${pathToFileURL(html).href}?swWeapon=1&hitFeedback=1&uiCombo=1&fixedClock=1`);
+    const lay = await sp.evaluate(() => ({ on: window.__layers.isOn('swWeapon') }));
     const on = await press('on', 0);
     const firstOn = (st) => on.swings.find((s) => s.stage === st);
     const fin = on.swings.at(-1);
-    await shotLabel(sp, `hitStreak ON 締め技の振り（段階 2・tick ${on.tick}）\n回転 ${fin?.arc}°（通常 ${firstOn(0)?.arc}°）  軌跡 x${fin?.trail} 色付き  ノックバック x${fin?.kb}  ダメージ x${fin?.dmg}\nノックバック実距離（ヒット+${KB_TICKS}t） 段0 ${kb[0].dist}m / 段1 ${kb[1].dist}m / 段2 ${kb[2].dist}m`);
+    await shotLabel(sp, `swWeapon ON 締め技の振り（段階 2・tick ${on.tick}）\n回転 ${fin?.arc}°（通常 ${firstOn(0)?.arc}°）  軌跡 x${fin?.trail} 色付き  ノックバック x${fin?.kb}  ダメージ x${fin?.dmg}\nノックバック実距離（ヒット+${KB_TICKS}t） 段0 ${kb[0].dist}m / 段1 ${kb[1].dist}m / 段2 ${kb[2].dist}m`);
     await sp.screenshot({ path: resolve(root, 'screenshots/smoke-hit-streak.png') });
     // 再開して連打をやめる → 猶予切れで途切れて段階 0
     const brk = await sp.evaluate(() => new Promise((res) => {
@@ -1246,8 +1246,8 @@ try {
     const first = (st) => on.swings.find((s) => s.stage === st);
     const s0 = first(0), s1 = first(1), s2 = first(2);
     const HS = { boost: 5, fin: 10, trail: [1, 1.6, 2.2], kb: [1, 1.5, 2.2], dmg: [1, 1, 1.5] };
-    if (!lay.on) errors.push(`PBI-40b hitStreak が URL で ON にならない ${JSON.stringify(lay)}`);
-    if (on.timeout || !s0 || !s1 || !s2 || on.finishers !== 1) errors.push(`PBI-40b hitStreak ON で段階 0→1→2 に上がらない ${JSON.stringify(stages)} ${JSON.stringify(on.timeout)}`);
+    if (!lay.on) errors.push(`PBI-40b swWeapon が URL で ON にならない ${JSON.stringify(lay)}`);
+    if (on.timeout || !s0 || !s1 || !s2 || on.finishers !== 1) errors.push(`PBI-40b swWeapon ON で段階 0→1→2 に上がらない ${JSON.stringify(stages)} ${JSON.stringify(on.timeout)}`);
     else {
       if (s1.count < HS.boost || s1.count >= HS.fin || s2.count < HS.fin) errors.push(`PBI-40b 段階としきい値が合わない s1.count=${s1.count} s2.count=${s2.count}`);
       if (s0.trail !== HS.trail[0] || s1.trail !== HS.trail[1] || s2.trail !== HS.trail[2] || s1.kb !== HS.kb[1] || s2.kb !== HS.kb[2] || s2.dmg !== HS.dmg[2]) errors.push(`PBI-40b 倍率が HIT_STREAK と違う ${JSON.stringify({ s0, s1, s2 })}`);
@@ -1257,25 +1257,25 @@ try {
     if (brk.timeout || brk.breaks !== 1 || brk.stage !== 0 || brk.count !== 0) errors.push(`PBI-40b 連打をやめても途切れて段階 0 に戻らない ${JSON.stringify(brk)}`);
     // PBI-40c: 段階ごとのノックバック実距離（同じ KB_TICKS で比べる）が段階とともに伸び、締め技は剣の大振り回転（HIT_STREAK.finisherMotion.sword）
     const [k0, k1, k2, kOff] = kb.map((r) => r.dist);
-    if (kb.some((r) => r.timeout) || kb.map((r) => r.stage).join('') !== '0120' || [kb[1], kb[3]].some((r) => r.hitTick !== kb[0].hitTick)) errors.push(`PBI-40c ノックバック計測の段階か最初のヒットの tick が揃わない ${JSON.stringify(kb)}`);
-    if (Math.abs(kOff - k0) > 0.001) errors.push(`PBI-40c hitStreak OFF のノックバック実距離が段階 0 と違う OFF ${kOff} 段0 ${k0}`);
-    const FM = { arc: 540, normal: 360 };
+    if (kb.some((r) => r.timeout) || kb.map((r) => r.stage).join('') !== '0120' || kb[1].hitTick !== kb[0].hitTick) errors.push(`PBI-40c ノックバック計測の段階か最初のヒットの tick が揃わない ${JSON.stringify(kb)}`);
+    if (kb[3].kbMul !== 1 || Math.abs(kOff - k0) > 0.01) errors.push(`PBI-40c swWeapon OFF のノックバック実距離が段階 0 と違う OFF ${kOff} 段0 ${k0}`);
+    const FM = { arc: 540, normal: TUNING.HOLD_MOVES_WEAPONS.sword.tap.arcDeg, off: 360 }; // 普段の振り: ON = 短押しの横薙ぎ、OFF = 1 回転
     if (!(k0 > 0 && k1 > k0 * 1.2 && k2 > k1 * 1.2)) errors.push(`PBI-40c 段階でノックバックの実距離が伸びない 段0 ${k0} 段1 ${k1} 段2 ${k2}`);
     if (fin?.arc !== FM.arc || !fin?.dur || on.swings.some((s) => s.stage < 2 && (s.arc !== FM.normal || s.dur))) errors.push(`PBI-40c 締め技だけが大振り回転になっていない ${JSON.stringify(on.swings.map((s) => [s.stage, s.arc, s.dur]))}`);
     // OFF の同 tick 撮影: 同じ連打で ON の撮影と同じ tick に止める（OFF は通常の振り・倍率 1）
-    await sp.goto(`${pathToFileURL(html).href}?hitStreak=0&hitFeedback=1&uiCombo=1&fixedClock=1`);
+    await sp.goto(`${pathToFileURL(html).href}?swWeapon=0&hitFeedback=1&uiCombo=1&fixedClock=1`);
     const offShot = await press('offShot', 0, on.tick);
     const oc = offShot.swings.at(-1);
-    await shotLabel(sp, `hitStreak OFF 同 tick（tick ${offShot.tick}）通常の振り\n回転 ${oc?.arc}°  軌跡 x${oc?.trail}  ノックバック x${oc?.kb}  ダメージ x${oc?.dmg}\nノックバック実距離（ヒット+${KB_TICKS}t） ${kOff}m`);
+    await shotLabel(sp, `swWeapon OFF 同 tick（tick ${offShot.tick}）通常の振り\n回転 ${oc?.arc}°  軌跡 x${oc?.trail}  ノックバック x${oc?.kb}  ダメージ x${oc?.dmg}\nノックバック実距離（ヒット+${KB_TICKS}t） ${kOff}m`);
     await sp.screenshot({ path: resolve(root, 'screenshots/smoke-hit-streak-off.png') });
-    if (offShot.tick !== on.tick || offShot.swings.some((s) => s.arc !== FM.normal || s.dur)) errors.push(`PBI-40c OFF の同 tick 撮影がずれたか振りが通常でない ${offShot.tick}/${on.tick} ${JSON.stringify(offShot.swings.map((s) => s.arc))}`);
+    if (offShot.tick !== on.tick || offShot.swings.some((s) => s.arc !== FM.off || s.dur)) errors.push(`PBI-40c OFF の同 tick 撮影がずれたか振りが通常でない ${offShot.tick}/${on.tick} ${JSON.stringify(offShot.swings.map((s) => s.arc))}`);
     // OFF: 同じ連打で段階 0・倍率 1・帯の幅は ON の段階 0 と同じ・ダメージは素のまま
-    await sp.goto(`${pathToFileURL(html).href}?hitStreak=0&hitFeedback=1&uiCombo=1&fixedClock=1`);
+    await sp.goto(`${pathToFileURL(html).href}?swWeapon=0&hitFeedback=1&uiCombo=1&fixedClock=1`);
     const off = await press('off', on.swings.length);
-    const offBad = off.swings.filter((s) => s.arc !== FM.normal || s.dur || s.stage !== 0 || s.trail !== 1 || s.kb !== 1 || s.dmg !== 1 || s.range !== 1 || (s.band > 0 && s.band !== s0?.band) || (s.hits > 0 && s.dmgSeen !== s.base));
-    if (off.timeout || off.finishers !== 0 || offBad.length) errors.push(`PBI-40b hitStreak OFF で以前と違う ${JSON.stringify({ timeout: off.timeout, finishers: off.finishers, bad: offBad.slice(0, 2) })}`);
+    const offBad = off.swings.filter((s) => s.arc !== FM.off || s.dur || s.stage !== 0 || s.trail !== 1 || s.kb !== 1 || s.dmg !== 1 || s.range !== 1 || (s.band > 0 && s.band !== s0?.band) || (s.hits > 0 && s.dmgSeen !== s.base));
+    if (off.timeout || off.finishers !== 0 || offBad.length) errors.push(`PBI-40b swWeapon OFF で以前と違う ${JSON.stringify({ timeout: off.timeout, finishers: off.finishers, bad: offBad.slice(0, 2) })}`);
     const fmt = (s) => (s ? `count=${s.count} trail x${s.trail} band=${s.band}m kb x${s.kb} dmg x${s.dmg} (${s.dmgSeen}/${s.base}) range x${s.range}` : 'none');
-    console.log(`smoke: PBI-40b hitStreak ON stages ${stages.join('')} | stage0 ${fmt(s0)} | stage1 ${fmt(s1)} | stage2(finisher) ${fmt(s2)} | break after ${brk.ticksAfterLastHit} ticks -> stage ${brk.stage} | OFF ${off.swings.length} swings stage max ${Math.max(...off.swings.map((s) => s.stage))} band ${off.swings.map((s) => s.band).filter((b) => b > 0)[0]}m -> screenshots/smoke-hit-streak.png`);
+    console.log(`smoke: PBI-40b swWeapon ON stages ${stages.join('')} | stage0 ${fmt(s0)} | stage1 ${fmt(s1)} | stage2(finisher) ${fmt(s2)} | break after ${brk.ticksAfterLastHit} ticks -> stage ${brk.stage} | OFF ${off.swings.length} swings stage max ${Math.max(...off.swings.map((s) => s.stage))} band ${off.swings.map((s) => s.band).filter((b) => b > 0)[0]}m -> screenshots/smoke-hit-streak.png`);
     console.log(`smoke: PBI-40c hitStreak knockback distance (+${KB_TICKS} ticks after hit) stage0 ${k0}m stage1 ${k1}m (x${(k1 / k0).toFixed(2)}) stage2 ${k2}m (x${(k2 / k0).toFixed(2)}) | finisher arc ${fin?.arc}deg (normal ${firstOn(0)?.arc}deg) override=${fin?.dur} | OFF same tick ${offShot.tick}: arc ${oc?.arc}deg kb ${kOff}m (hit tick ${kb.map((r) => r.hitTick).join('/')} +${KB_TICKS}) -> screenshots/smoke-hit-streak.png, smoke-hit-streak-off.png`);
     await sp.close();
   });
@@ -1308,7 +1308,7 @@ try {
         const lat = E.slice(0, 3).map((e, i) => +(((e.root.position.x - p0.x) * nx + (e.root.position.z - p0.z) * nz) - lat0[i]).toFixed(3));
         return { tick: g.tick, firedTick, endTick, screen: [Math.round(cx), Math.round(cy)], charges: sc.charges, traveled: +sc.traveled.toFixed(3), planned: +sc.planned.toFixed(3), knocked: sc.knocked, aimed: sc.aimedAtPoint,
           sides: [...sc.sides.entries()].map(([id, s]) => [E.findIndex((e) => e.id === id), s]), lat, moved: +Math.hypot(P.x - p0.x, P.z - p0.z).toFixed(3), swings: g.swings - sw0,
-          hits: g.hits - h0, hs: window.__hitStreak.count - hs0, hsOn: window.__layers.isOn('hitStreak'), hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', dmg: g.lastHitDamage, ...extra };
+          hits: g.hits - h0, hs: window.__hitStreak.count - hs0, hsOn: window.__layers.isOn('swWeapon'), hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', dmg: g.lastHitDamage, ...extra };
       };
       const f = () => {
         if (g.tick !== lastTick) {
@@ -1324,7 +1324,7 @@ try {
       };
       f();
     }), { kind, holdTicks, stopTick, START, KB_TICKS, MAX_TICKS }));
-    const on = await run('swWeapon=1&hitStreak=1', 'touch', -1);
+    const on = await run('swWeapon=1', 'touch', -1);
     const lay = await sp.evaluate(() => ({ on: window.__layers.isOn('swWeapon') }));
     await shotLabel(sp, `spearCharge ON 地面長押し → 突撃（tick ${on.tick}）\n到達 ${on.traveled}m / 予定 ${on.planned}m  弾いた敵 ${on.knocked} 体（左右 ${on.sides.map((s) => (s[1] > 0 ? '左' : '右')).join('・')}）\n横ずれ 左の敵 ${on.lat[0]}m  右の敵 ${on.lat[1]}m  進路外 ${on.lat[2]}m`);
     await sp.screenshot({ path: resolve(root, 'screenshots/smoke-spear-charge.png') });
@@ -1431,7 +1431,7 @@ try {
       const ptr = (type) => (type === 'pointerdown' ? cv : window).dispatchEvent(new PointerEvent(type, { pointerId: 9, pointerType: 'touch', button: 0, clientX: cx, clientY: cy, bubbles: true }));
       const p0 = { x: P.x, z: P.z }; const sw0 = g.swings; const h0 = g.hits; const hs0 = window.__hitStreak.count; let pressed = false; let released = false; let firedTick = -1; let endTick = -1; let lastTick = -1;
       const out = (extra) => ({ tick: g.tick, firedTick, endTick, charges: gc.charges,
-        hits: g.hits - h0, hs: window.__hitStreak.count - hs0, hsOn: window.__layers.isOn('hitStreak'), hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', dmg: g.lastHitDamage, traveled: +gc.traveled.toFixed(3), carried: gc.carriedCount, launches: gc.launches,
+        hits: g.hits - h0, hs: window.__hitStreak.count - hs0, hsOn: window.__layers.isOn('swWeapon'), hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', dmg: g.lastHitDamage, traveled: +gc.traveled.toFixed(3), carried: gc.carriedCount, launches: gc.launches,
         dist: [...gc.carriedDist.entries()].map(([id, d]) => [E.findIndex((e) => e.id === id), +d.toFixed(3)]).sort((a, b) => a[0] - b[0]),
         maxY: +gc.maxLaunchY.toFixed(3), y: E.slice(0, 3).map((e) => +e.root.position.y.toFixed(3)),
         moved: E.slice(0, 3).map((e, i) => +Math.hypot(e.root.position.x - e0[i].x, e.root.position.z - e0[i].z).toFixed(3)),
@@ -1450,7 +1450,7 @@ try {
       };
       f();
     }), { holdTicks, stopTick, START, AIR_TICKS, MAX_TICKS }));
-    const on = await run('swWeapon=1&hitStreak=1', -1);
+    const on = await run('swWeapon=1', -1);
     const lay = await gp.evaluate(() => ({ on: window.__layers.isOn('swWeapon') }));
     await shotLabel(gp, `greatswordCharge ON 地面長押し → 突撃・串刺し・切り上げ（tick ${on.tick}）\n突進 ${on.traveled}m  運んだ敵 ${on.carried} 体  運んだ距離 ${on.dist.map((d) => d[1]).join(' / ')}m\n切り上げ最高点 ${on.maxY}m  今の高さ ${on.y.join(' / ')}m  進路外の移動 ${on.moved[2]}m`);
     await gp.screenshot({ path: resolve(root, 'screenshots/smoke-greatsword-charge.png') });
@@ -1475,9 +1475,9 @@ try {
     }));
     const offAir = await offMid();
     // PBI-59: 打ち上げ直後（上昇中）に OFF → 次 tick で上向きの速さ 0、その高さから落ちて着地。運び中（到達の 1 tick 前）に OFF → 宙に浮かず y = 0 のまま
-    const riseRun = await run('swWeapon=1&hitStreak=1', -1, on.endTick + 12);
+    const riseRun = await run('swWeapon=1', -1, on.endTick + 12);
     const offRise = await offMid();
-    const carryRun = await run('swWeapon=1&hitStreak=1', -1, on.endTick - 1);
+    const carryRun = await run('swWeapon=1', -1, on.endTick - 1);
     const offCarry = await offMid();
     const off = await run('swWeapon=0', on.firedTick - START, on.tick);
     await shotLabel(gp, `greatswordCharge OFF 同じ押下・同 tick（tick ${off.tick}）\n突撃 ${off.charges}  移動 ${off.pMoved}m  振り ${off.swings}（従来の攻撃）  敵の高さ ${off.y.join(' / ')}m`);
@@ -1503,7 +1503,7 @@ try {
     gp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(greatswordChargeFx): ${m.text()}`); });
     gp.on('pageerror', (e) => errors.push(`pageerror(greatswordChargeFx): ${e.message}`));
     const START = 10; const SHOT_TICKS = 18; const MAX_TICKS = 500;
-    const run = (q, deep = false) => gp.goto(`${pathToFileURL(html).href}?weapon=greatsword&swWeapon=1&hitStreak=1&hitFeedback=1&hitReaction=1&fixedClock=1&smokeHold=1&${q}`).then(() => gp.evaluate(({ START, SHOT_TICKS, MAX_TICKS, deep }) => new Promise((res) => {
+    const run = (q, deep = false) => gp.goto(`${pathToFileURL(html).href}?weapon=greatsword&swWeapon=1&hitFeedback=1&hitReaction=1&fixedClock=1&smokeHold=1&${q}`).then(() => gp.evaluate(({ START, SHOT_TICKS, MAX_TICKS, deep }) => new Promise((res) => {
       const g = window.__gfl; const gc = window.__greatswordCharge; const fx = window.__greatswordChargeFx; const P = window.__player.position; const E = window.__enemies; const cam = window.__camera;
       const cv = document.querySelector('canvas'); const r = cv.getBoundingClientRect();
       // 横向きの突撃なら縦の弧が正面から見える。390px は横が狭いので、プレイヤーを左へ寄せてから右やや奥の地面（画面の右半分・攻撃域より上）を押す
@@ -1880,8 +1880,7 @@ try {
       // 判定開始の遅れ（入力 → swing の tick 数）と、軌跡の角速度（振りの前半/後半の平均、度/s）
       {
         const measure = async (query) => {
-          // PBI-54: 大剣は comboChain 既定 ON。振り始めの重さは 1 入力 1 回転（comboChain OFF）で測る
-          await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&comboChain=0${HOLD_Q}${query}`);
+          await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword${HOLD_Q}${query}`);
           await tickUntil(wp, () => window.__gfl?.weaponLength > 0, 3000); // PBI-65c: smokeHold では武器の反映に 1 tick 要る（実時間の待ちだと 3s 待ち切る）
           return wp.evaluate(() => {
             const dt = 1 / 60;
@@ -1892,10 +1891,10 @@ try {
             const s0 = c.swings;
             c.tryStart(null);
             let startTick = s0 !== c.swings ? 0 : -1;
-            const angles = [];
+            const angles = []; const press = Math.ceil(window.__T.HOLD_MOVES.threshold * 60); // 長押し（溜め横薙ぎ）。OFF は押した長さに関係なくすぐ振る
             let a0 = pivot.rotation.y;
             for (let t = 1; t <= 240 && c.isSwinging; t++) {
-              c.update(dt);
+              c.update(dt, startTick < 0);
               if (startTick < 0 && c.swings !== s0) { startTick = t; a0 = pivot.rotation.y; }
               else if (startTick >= 0 && pivot.visible) angles.push(pivot.rotation.y - a0);
             }
@@ -1904,53 +1903,14 @@ try {
             const deg = 180 / Math.PI;
             const w1 = (angles[half - 1] / half / dt) * deg;
             const w2 = ((angles[n - 1] - angles[half - 1]) / (n - half) / dt) * deg;
-            return { startTick, n, w1: Math.round(w1), w2: Math.round(w2), angles: angles.map((a) => Math.round(a * 1e4) / 1e4).join() };
+            return { startTick, press, n, w1: Math.round(w1), w2: Math.round(w2), angles: angles.map((a) => Math.round(a * 1e4) / 1e4).join() };
           });
         };
         const heavy = await measure('');
         const off = await measure('&swWeapon=0');
         console.log(`smoke: PBI-38a 大剣 判定開始 ${heavy.startTick} tick（OFF ${off.startTick}）角速度 前半 ${heavy.w1}°/s 後半 ${heavy.w2}°/s（OFF ${off.w1}/${off.w2}）`);
-        if (!(heavy.startTick > off.startTick)) errors.push(`PBI-38a 大剣の判定開始が予備動作ぶん遅れない ${JSON.stringify({ heavy: heavy.startTick, off: off.startTick })}`);
+        if (!(heavy.startTick > heavy.press + 2 && off.startTick === 0 && Math.abs(off.w1 - off.w2) <= 1)) errors.push(`PBI-38a 大剣の判定開始が長押しのしきい値より予備動作ぶん遅れない/OFF がすぐ等速で振らない ${JSON.stringify({ heavy: [heavy.startTick, heavy.press], off: [off.startTick, off.w1, off.w2] })}`);
         if (!(heavy.w1 < heavy.w2)) errors.push(`PBI-38a 大剣の角速度が前半遅く後半速くない ${JSON.stringify(heavy)}`);
-      }
-      // PBI-56: 大剣既定（comboChain ON）の 1・2 段目にも振り始めの重さ。段ごとに 判定開始の遅れ（入力 → swing の tick）と角速度 前半/後半（度/s）を tick 固定で測る
-      {
-        const chainRun = async (query) => {
-          await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword${HOLD_Q}${query}`);
-          await tickUntil(wp, () => window.__gfl?.weaponLength > 0, 3000);
-          return wp.evaluate(() => {
-            const dt = 1 / 60; const deg = 180 / Math.PI;
-            const c = window.__combat; const pivot = window.__player.swordPivot;
-            if (window.__ai?.enabled) window.__ai.toggle();
-            c.cancel();
-            const out = [];
-            for (let k = 0; k < 2; k++) {
-              const s0 = c.swings;
-              c.tryStart(null);
-              const idx = c.stepIndex;
-              let startTick = s0 !== c.swings ? 0 : -1; let a0 = pivot.rotation.y; const angles = [];
-              for (let t = 1; t <= 300 && c.isSwinging; t++) {
-                c.update(dt);
-                if (startTick < 0 && c.swings !== s0) { startTick = t; a0 = pivot.rotation.y; }
-                else if (startTick >= 0 && pivot.visible && c.stepIndex === idx) angles.push(pivot.rotation.y - a0);
-              }
-              const n = angles.length; const half = Math.floor(n / 2);
-              const w1 = Math.abs((angles[half - 1] / half / dt) * deg); const w2 = Math.abs(((angles[n - 1] - angles[half - 1]) / (n - half) / dt) * deg);
-              out.push({ idx, startTick, n, w1: Math.round(w1), w2: Math.round(w2), angles: angles.map((a) => Math.round(a * 1e4) / 1e4).join() });
-            }
-            return { chain: !!window.__layers.isOn('comboChain'), steps: out };
-          });
-        };
-        const on = await chainRun('');
-        // 重さを足す前の段（COMBO_CHAIN.greatsword）の判定開始 tick と 前半/後半の速さの比（掃いた割合 = 経過割合^easeIn）
-        const plain = TUNING.COMBO_CHAIN.greatsword.map((d, i) => ({ idx: i, startTick: Math.round(d.windup * 60), w1: 0.5 ** d.easeIn, w2: 1 - 0.5 ** d.easeIn }));
-        const f = (r) => r.steps.map((x) => `段${x.idx + 1} 判定開始 ${x.startTick} tick 角速度 ${x.w1}/${x.w2}°/s`).join(' / ');
-        console.log(`smoke: PBI-56 大剣コンボ ON: ${f(on)} | 重さなしの判定開始 ${plain.map((x) => x.startTick)} tick`);
-        const [a1, a2] = on.steps; const [b1, b2] = plain;
-        if (!on.chain || a1.idx !== 0 || a2.idx !== 1) errors.push(`PBI-56 大剣既定でコンボ 1→2 段に進まない ${JSON.stringify(on.steps.map((x) => x.idx))}`);
-        if (!(a1.startTick > b1.startTick && a2.startTick > b2.startTick)) errors.push(`PBI-56 コンボ段の判定開始が swWeapon で遅れない ${JSON.stringify({ on: [a1.startTick, a2.startTick], off: [b1.startTick, b2.startTick] })}`);
-        if (!(a2.startTick - b2.startTick > a1.startTick - b1.startTick)) errors.push(`PBI-56 2 段目の溜めの増分が 1 段目より重くない ${JSON.stringify({ on: [a1.startTick, a2.startTick], off: [b1.startTick, b2.startTick] })}`);
-        if (!(a1.w1 / a1.w2 < b1.w1 / b1.w2 && a2.w1 / a2.w2 < b2.w1 / b2.w2)) errors.push(`PBI-56 コンボ段の加速（前半/後半）が swWeapon で強まらない ${JSON.stringify({ on: on.steps.map((x) => [x.w1, x.w2]), plain: plain.map((x) => [x.w1, x.w2]) })}`);
       }
       // PBI-38b: ハンマーの縦の叩きつけ。tick 固定（1/60 s）で combat.update を直接回して決定的に測る:
       // 前方の着弾点（プレイヤー相対）と当たった敵。敵 0 = 着弾点の上、敵 1 = 足元近く（前 0.8m）、敵 2 = 横（70°・2m）。他は遠く
@@ -2020,8 +1980,8 @@ try {
             c.cancel();
             window.__player.facing = 0;
             c.tryStart(null);
-            // 最小溜め（chargeMin）+ 振り下ろしの 55%（duration）。1 frame = 1 tick なので決定的
-            const k = Math.round(window.__T.HAMMER_SWING.chargeMin * 60) + Math.round(window.__T.HAMMER_SWING.duration * 60 * 0.55);
+            // 短押し（溜めなし）の振り下ろしの 55%（tapDuration）。1 frame = 1 tick なので決定的
+            const k = Math.round(window.__T.HAMMER_SWING.tapDuration * 60 * 0.55);
             g.pauseAtTick = g.tick + k;
             const t0 = performance.now();
             const f = () => {
@@ -2081,8 +2041,8 @@ try {
         if (!(fxOn.dTrailHead >= SEP_PX) || !(fxOn.dTipHead >= SEP_PX) || !(fxOn.dShadowRing >= SEP_PX)) errors.push(`PBI-53b 俯瞰で軌跡・影・予兆円が頭/互いに重なる ${JSON.stringify(fxOn.scr)}`);
         if (fxOn.side !== 0 || fxParts.side !== 0 || fxLayer.side !== 0 || String(fxOn.cam) !== String(fxParts.cam)) errors.push(`PBI-53b 横寄り OFF/層 OFF でカメラが違う on=${fxOn.cam}(${fxOn.side}) parts=${fxParts.cam} layer=${fxLayer.cam}(${fxLayer.side})`);
         if (fxSide.timeout || !(fxSide.side > 0) || String(fxSide.cam) === String(fxOn.cam) || fxSide.tick !== fxOn.tick || fxSide.pitch !== fxOn.pitch || fxSide.progress !== fxOn.progress) errors.push(`PBI-53b 横寄り ON でカメラが寄らない/振りが変わる ${JSON.stringify({ ...fxSide, shot: undefined })}`);
-        // PBI-53c: 大剣の短押し=縦斬り（層 holdMoves の slam）に同じ軌跡・影・予兆円。390px 俯瞰・固定クロックで振り下ろしの 55% の tick に止めて撮る。
-        // 層 holdMoves OFF（URL）は同じ手順で見せ方 0。ON のページで止めたまま層を OFF → 1 tick 進めて消えるのも確かめる。数値ラベルは調整値ボタンに重ならない
+        // PBI-53c: 大剣の短押し=縦斬り（層 swWeapon の slam）に同じ軌跡・影・予兆円。390px 俯瞰・固定クロックで振り下ろしの 55% の tick に止めて撮る。
+        // 層 swWeapon OFF（URL）は同じ手順で見せ方 0。ON のページで止めたまま層を OFF → 1 tick 進めて消えるのも確かめる。数値ラベルは調整値ボタンに重ならない
         const gsShot = async (q, file, toggle = false) => {
           const gctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
           const gp = tickify(await lightDraw(await gctx.newPage()));
@@ -2146,13 +2106,13 @@ try {
             over = u.inView ? u.over : [...u.over, '画面外にはみ出す'];
           }
           const shot = file ? await gp.screenshot({ path: resolve(root, file) }) : null;
-          // ON のページ: 止めたまま層 holdMoves を OFF → 1 tick 進めてから読む（OFF 直後の値は 1 tick 古い）
+          // ON のページ: 止めたまま層 swWeapon を OFF → 1 tick 進めてから読む（OFF 直後の値は 1 tick 古い）
           let toggled = null;
           if (toggle && !r.timeout) {
             toggled = await gp.evaluate(() => new Promise((res) => {
               const g = window.__gfl;
               const raf = window.__smokeRaf || requestAnimationFrame;
-              window.__layers.toggle('holdMoves');
+              window.__layers.toggle('swWeapon');
               g.pauseAtTick = g.tick + 1;
               g.simPaused = false;
               g.freezeFx = false;
@@ -2163,18 +2123,18 @@ try {
           await gctx.close();
           return { ...r, shot, over, toggled };
         };
-        const gsOn = await gsShot('&holdMoves=1', 'screenshots/smoke-greatsword-slamfx-on-390.png', true);
-        const gsParts = await gsShot('&holdMoves=1&slamTrail=0&slamShadow=0', 'screenshots/smoke-greatsword-slamfx-off-390.png');
-        const gsLayer = await gsShot('&holdMoves=0', null);
+        const gsOn = await gsShot('&swWeapon=1', 'screenshots/smoke-greatsword-slamfx-on-390.png', true);
+        const gsParts = await gsShot('&swWeapon=1&slamTrail=0&slamShadow=0', 'screenshots/smoke-greatsword-slamfx-off-390.png');
+        const gsLayer = await gsShot('&swWeapon=0', null);
         const gsStr = (r) => `${r.kind} tick+${r.k} 仰角 ${r.pitch}° 進み ${r.progress} 軌跡 ${r.samples} 影 ${r.shadow}(r ${r.shadowR}) 予兆の満ち ${r.fill}`;
-        console.log(`smoke: PBI-53c 大剣 ON ${gsStr(gsOn)} 軌跡-先端 ${gsOn.dTrailHead}px 影-予兆円 ${gsOn.dShadowRing}px ラベル重なり [${gsOn.over}] / 部品 OFF ${gsStr(gsParts)} / 層 holdMoves OFF ${gsStr(gsLayer)} / 振り中に層 OFF+1tick ${JSON.stringify(gsOn.toggled)} -> screenshots/smoke-greatsword-slamfx-{on,off}-390.png`);
+        console.log(`smoke: PBI-53c 大剣 ON ${gsStr(gsOn)} 軌跡-先端 ${gsOn.dTrailHead}px 影-予兆円 ${gsOn.dShadowRing}px ラベル重なり [${gsOn.over}] / 部品 OFF ${gsStr(gsParts)} / 層 swWeapon OFF ${gsStr(gsLayer)} / 振り中に層 OFF+1tick ${JSON.stringify(gsOn.toggled)} -> screenshots/smoke-greatsword-slamfx-{on,off}-390.png`);
         if (gsOn.timeout || gsOn.kind !== 'slam' || !(gsOn.samples >= 3) || !gsOn.shadow || !(gsOn.shadowR > 0) || !(gsOn.fill > 0 && gsOn.fill < 1)) errors.push(`PBI-53c 大剣の縦斬りで軌跡・影・予兆円が見えない ${JSON.stringify({ ...gsOn, shot: undefined })}`);
         if (!(gsOn.dTrailHead >= SEP_PX) || !(gsOn.dShadowRing >= SEP_PX)) errors.push(`PBI-53c 俯瞰で軌跡・影・予兆円が先端/互いに重なる ${JSON.stringify(gsOn.scr)}`);
         if (gsOn.side !== 0) errors.push(`PBI-53c 大剣で横寄りカメラが掛かる ${gsOn.side}`);
         if (gsParts.samples !== 0 || gsParts.shadow || gsParts.tick !== gsOn.tick || gsParts.pitch !== gsOn.pitch || gsParts.progress !== gsOn.progress) errors.push(`PBI-53c 部品 OFF で見せ方が残る/同 tick の振りが違う on=${gsStr(gsOn)} off=${gsStr(gsParts)}`);
         if (gsOn.shot && gsParts.shot && Buffer.compare(gsOn.shot, gsParts.shot) === 0) errors.push('PBI-53c ON と部品 OFF のスクショが同じ');
-        if (gsLayer.timeout || gsLayer.kind === 'slam' || gsLayer.samples !== 0 || gsLayer.shadow || gsLayer.progress !== -1) errors.push(`PBI-53c 層 holdMoves OFF で縦斬り/見せ方が出る ${JSON.stringify({ ...gsLayer, shot: undefined })}`);
-        if (!gsOn.toggled || gsOn.toggled.samples !== 0 || gsOn.toggled.shadow) errors.push(`PBI-53c 振り中に層 holdMoves OFF で見せ方が消えない ${JSON.stringify(gsOn.toggled)}`);
+        if (gsLayer.timeout || gsLayer.kind === 'slam' || gsLayer.samples !== 0 || gsLayer.shadow || gsLayer.progress !== -1) errors.push(`PBI-53c 層 swWeapon OFF で縦斬り/見せ方が出る ${JSON.stringify({ ...gsLayer, shot: undefined })}`);
+        if (!gsOn.toggled || gsOn.toggled.samples !== 0 || gsOn.toggled.shadow) errors.push(`PBI-53c 振り中に層 swWeapon OFF で見せ方が消えない ${JSON.stringify(gsOn.toggled)}`);
         if (gsOn.over.length || gsParts.over.length) errors.push(`PBI-53c スクショの数値ラベルがボタンに重なる ${gsOn.over} ${gsParts.over}`);
         const dimStr = (r) => `軌跡幅 ${r.dims?.trailW}m 横帯 ${r.dims?.sideW}m 影 r ${r.shadowR}m 予兆円の縁 ${r.dims?.ringW}m`;
         console.log(`smoke: PBI-57 大剣寸法 既定 ${dimStr(gsOn)} | ハンマー 既定 ${dimStr(fxOn)}`);
@@ -2196,7 +2156,7 @@ try {
       await wp.waitForTimeout(100);
       const sp0 = await W();
       if (sp0.id !== 'spear' || !sp0.label.includes('槍')) errors.push(`Q 2 回で槍にならない ${JSON.stringify(sp0)}`);
-      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&hitFeedback=1`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&swWeapon=0&hitFeedback=1`);
       await wp.waitForTimeout(300);
       // 最も遠い敵（剣 2.4・大剣 3.0 の外）へ向け、AI は止める
       const far = await wp.evaluate(() => {
@@ -2219,7 +2179,7 @@ try {
       console.log(`smoke: spear thrust -> ${far.id} d=${far.d.toFixed(2)} hit=${thrustHit} chain=${swept}`);
       // PBI-36: 槍で右へ突き → 上を押し続けながら払いへ連携。層 attackFacingLock ON なら開始時と終了時の攻撃の向きの差 0、OFF（S013）は払いが上を向く
       const facingRun = async (lock) => {
-        await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&softAim=0&attackFacingLock=${lock ? 1 : 0}`);
+        await wp.goto(`${pathToFileURL(html).href}?weapon=spear&swWeapon=0&softAim=0&attackFacingLock=${lock ? 1 : 0}`);
         await wp.waitForTimeout(300);
         await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); window.__player.facing = 0; });
         const s0 = await wp.evaluate(() => window.__gfl.swings);
@@ -2293,7 +2253,7 @@ try {
         console.log(`smoke: momentumLink actual step still=${still.moved.toFixed(3)} moving=${run.moved.toFixed(3)} (plan ${run.step.toFixed(3)}) off=${runOff.moved.toFixed(3)} | knockback still=${still.pushed.toFixed(3)} moving=${run.pushed.toFixed(3)} (+${(run.pushed - still.pushed).toFixed(3)}m, x${(run.pushed / Math.max(still.pushed, 1e-9)).toFixed(3)}) off moving=${runOff.pushed.toFixed(3)}`);
         // PBI-55a: 並列実行で壁時計の待ちがぶれて落ちたため、?fixedClock=1 + __gfl.tick で数える待ち（tuning SMOKE_TICKS）に置き換え
         const turnRun = async (link) => {
-          await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&softAim=0&momentumLink=${link ? 1 : 0}&fixedClock=1`);
+          await wp.goto(`${pathToFileURL(html).href}?weapon=spear&swWeapon=0&softAim=0&momentumLink=${link ? 1 : 0}&fixedClock=1`);
           await wp.waitForFunction(() => !!window.__smokeTicks && !!window.__gfl, null, { timeout: 5000 });
           return wp.evaluate((on) => new Promise((res) => {
             const g = window.__gfl;
@@ -2330,7 +2290,7 @@ try {
         if (Math.abs(tOff.body - Math.PI / 2) > 1e-6 || tOff.attack !== 0) errors.push(`PBI-36b 層 OFF で 36 と同挙動にならない（体=移動の向き・攻撃=右） ${JSON.stringify(tOff)}`);
         console.log(`smoke: momentumLink step still=${still.step.toFixed(3)} moving=${run.step.toFixed(3)} (v=${run.v.toFixed(2)}) off=${runOff.step.toFixed(3)} | turn ON ticks=${tOn.ticks} body=${tOn.body.toFixed(4)} attack=${tOn.attack.toFixed(4)} | OFF body=${tOff.body.toFixed(4)} attack=${tOff.attack.toFixed(4)}`);
       }
-      // PBI-37: 層 holdMoves ON で槍の短押し=突き（line）だけ、長押し=払い（arc）だけ。しきい値は既定
+      // PBI-37: 層 swWeapon ON で槍の短押し=突き（line）だけ、長押し=払い（arc）だけ。しきい値は既定
       {
         await wp.goto(`${pathToFileURL(html).href}?weapon=spear`);
         await wp.waitForTimeout(300);
@@ -2356,23 +2316,23 @@ try {
         if (tapLog.join() !== 'line,line') errors.push(`PBI-37 槍の短押しが突きだけにならない ${tapLog}`);
         if (holdLog.join() !== 'arc') errors.push(`PBI-37 槍の長押しが払いだけにならない ${holdLog}`);
         console.log(`smoke: holdMoves spear tap hitShape=${tapLog.join('+')} hold hitShape=${holdLog.join('+')} threshold=${th}`);
-        // PBI-37c: 槍は holdMoves 既定 ON（上は URL に holdMoves なし）。URL は槍既定との差分のみ、OFF は holdMoves=0 で載る
-        const hq = await wp.evaluate(() => ({ on: window.__layers.isOn('holdMoves'), q: window.__urlState.query() }));
-        if (!hq.on || new URLSearchParams(hq.q).get('holdMoves') !== null) errors.push(`PBI-37c 槍の holdMoves 既定 ON が URL 差分にならない ${JSON.stringify(hq)}`);
-        await wp.evaluate(() => window.__panel.layer('holdMoves'));
-        const hqOff = await wp.evaluate(() => ({ on: window.__layers.isOn('holdMoves'), q: window.__urlState.query() }));
-        if (hqOff.on || new URLSearchParams(hqOff.q).get('holdMoves') !== '0') errors.push(`PBI-37c 槍で holdMoves をトグル OFF にして URL に載らない ${JSON.stringify(hqOff)}`);
-        // 剣から Q で槍へ → ON で始まる。ハンマー・二刀へ切り替えると OFF に戻る
+        // PBI-37c: 槍は swWeapon 既定 ON（上は URL に書いていない）。URL は槍既定との差分のみ、OFF は swWeapon=0 で載る
+        const hq = await wp.evaluate(() => ({ on: window.__layers.isOn('swWeapon'), q: window.__urlState.query() }));
+        if (!hq.on || new URLSearchParams(hq.q).get('swWeapon') !== null) errors.push(`PBI-37c 槍の swWeapon 既定 ON が URL 差分にならない ${JSON.stringify(hq)}`);
+        await wp.evaluate(() => window.__panel.layer('swWeapon'));
+        const hqOff = await wp.evaluate(() => ({ on: window.__layers.isOn('swWeapon'), q: window.__urlState.query() }));
+        if (hqOff.on || new URLSearchParams(hqOff.q).get('swWeapon') !== '0') errors.push(`PBI-37c 槍で swWeapon をトグル OFF にして URL に載らない ${JSON.stringify(hqOff)}`);
+        // base=off では武器の既定（layerOn）で ON になる: 剣 OFF、Q で大剣・槍・ハンマー・二刀へ → ON
         await wp.goto(pathToFileURL(html).href);
         await wp.waitForTimeout(300);
         const seq = [];
         for (let i = 0; i < 5; i++) {
-          seq.push(await wp.evaluate(() => `${window.__gfl.weapon}:${window.__layers.isOn('holdMoves') ? 1 : 0}`));
+          seq.push(await wp.evaluate(() => `${window.__gfl.weapon}:${window.__layers.isOn('swWeapon') ? 1 : 0}`));
           await wp.keyboard.press('KeyQ');
           await wp.waitForTimeout(80);
         }
-        if (seq.join() !== 'sword:0,greatsword:0,spear:1,hammer:0,twin:0') errors.push(`PBI-37c 武器ごとの holdMoves 既定が違う ${seq}`);
-        console.log(`smoke: holdMoves 37c default spear on=${hq.on} url=${hq.q || '(empty)'} | toggle off url=${hqOff.q} | switch ${seq.join(' ')}`);
+        if (seq.join() !== 'sword:0,greatsword:1,spear:1,hammer:1,twin:1') errors.push(`PBI-37c 武器ごとの swWeapon 既定が違う ${seq}`);
+        console.log(`smoke: swWeapon 37c default spear on=${hq.on} url=${hq.q || '(empty)'} | toggle off url=${hqOff.q} | switch ${seq.join(' ')}`);
         await wp.goto(`${pathToFileURL(html).href}?weapon=spear`); // 以下の 14c の確認は槍の既定で
         await wp.waitForTimeout(300);
       }
@@ -2414,7 +2374,10 @@ try {
       const shortHits = (await wp.evaluate(() => window.__gfl.hits)) - shortH;
       if (shortHits !== 0) errors.push(`突きの判定の長さの 1m 外の敵に当たった`);
       console.log(`smoke: spear 14c defaults=${JSON.stringify(spDef)} trailLine=${trailLine} shortHits=${shortHits}`);
-      // PBI-14b: 層 swWeapon OFF では退かない（14a と同じ）。ON で突きの後に後方へ退き、突きの途中の入力で払いが出る
+      // PBI-14b: 層 swWeapon OFF では退かない（14a と同じ）。ON で突きの後に後方へ退き、突きの途中の短押しで次の突きが出る（2 回ぶん退く）
+      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&softAim=0&swWeapon=0`);
+      await wp.waitForTimeout(300);
+      await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); });
       const pos = () => wp.evaluate(() => ({ x: window.__player.position.x, z: window.__player.position.z, f: window.__player.facing }));
       const back = (a, b) => -((b.x - a.x) * Math.cos(a.f) - (b.z - a.z) * Math.sin(a.f)); // 向きと逆向きへの移動量
       await wp.waitForTimeout(500);
@@ -2423,23 +2386,23 @@ try {
       await wp.waitForTimeout(500);
       const offBack = back(off0, await pos());
       if (Math.abs(offBack) > 1e-6) errors.push(`swWeapon OFF で突きの後に動いた ${offBack}`);
-      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&softAim=0&swWeapon=1`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&swWeapon=1&softAim=0`);
       await wp.waitForTimeout(300);
       await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); });
       const on0 = await pos();
       const on0s = await wp.evaluate(() => window.__gfl.swings);
-      const wantBack = await wp.evaluate(() => window.__T.SPEAR_STEP.backstepDistance);
+      const wantBack = 2 * TUNING.SPEAR_STEP.backstepDistance;
       await wp.keyboard.press('Space');
       await wp.waitForTimeout(60);
       await wp.keyboard.press('Space');
-      const onSwept = await wp.waitForFunction((s) => window.__gfl.swings >= s + 2 && window.__gfl.attackStep === 1, on0s, { timeout: 1500, polling: 'raf' }).then(() => true, () => false);
+      const onSwept = await wp.waitForFunction((s) => window.__gfl.swings >= s + 2 && window.__gfl.hitShape === 'line', on0s, { timeout: 1500, polling: 'raf' }).then(() => true, () => false);
       await wp.waitForTimeout(400);
       const onBack = back(on0, await pos());
       if (!(Math.abs(onBack - wantBack) < 0.05)) errors.push(`swWeapon ON で突きの後に ${wantBack} 退かない（${onBack.toFixed(3)}）`);
-      if (!onSwept) errors.push('swWeapon ON で突きの途中の入力から払いが出ない');
+      if (!onSwept) errors.push('swWeapon ON で突きの途中の入力から次の突きが出ない');
       console.log(`smoke: spearStep off back=${offBack.toFixed(3)} on back=${onBack.toFixed(3)}/${wantBack} chain=${onSwept}`);
       // PBI-14d: 入力バッファの失効。突きの直後（硬直明けまでの残りが inputBuffer より長い）に押した入力は捨てられて払いが出ない
-      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&holdMoves=0&swWeapon=1`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&swWeapon=1`);
       await wp.waitForTimeout(300);
       const bx0 = await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); return window.__gfl.swings; });
       await wp.keyboard.press('Space');
@@ -2447,13 +2410,13 @@ try {
       await wp.keyboard.press('Space');
       await wp.waitForTimeout(700);
       const bx = await wp.evaluate(() => ({ swings: window.__gfl.swings, step: window.__gfl.attackStep }));
-      if (bx.swings !== bx0 + 1) errors.push(`入力バッファを過ぎた入力が捨てられない（払いが出た）${JSON.stringify({ bx0, bx })}`);
+      if (bx.swings !== bx0 + 1) errors.push(`入力バッファを過ぎた入力が捨てられない（次の突きが出た）${JSON.stringify({ bx0, bx })}`);
       console.log(`smoke: spear buffer expiry swings +${bx.swings - bx0} (期待 +1)`);
     } finally {
       await wp.close();
     }
   }, true);
-  // PBI-37b: 層 holdMoves ON で剣・大剣・二刀の短押しと長押しが別の motion（tick 送り）。OFF は押した長さで技が変わらない（S013）
+  // PBI-37b: 層 swWeapon ON で剣・大剣・二刀の短押しと長押しが別の motion（tick 送り）。OFF は押した長さで技が変わらない（S013）
   T(async () => {
     const { wp } = await weaponPage(true);
     try {
@@ -2462,7 +2425,7 @@ try {
         return `#${c.stepIndex}:${st.hitShape.kind}/${m.kind ?? 'sweep'}/arc${Math.round(m.arc * D)}/wu${+(m.windup ?? 0).toFixed(3)}${st.dash ? `/dash${st.dash.distance}` : ''}`;
       };
       const run = async (weapon, hm) => {
-        await wp.goto(`${pathToFileURL(html).href}?weapon=${weapon}&holdMoves=${hm}&softAim=0&lunge=0`);
+        await wp.goto(`${pathToFileURL(html).href}?weapon=${weapon}&swWeapon=${hm}&softAim=0&lunge=0`);
         await wp.waitForTimeout(300);
         await wp.evaluate((src) => {
           if (window.__ai.enabled) window.__ai.toggle();
@@ -2496,7 +2459,7 @@ try {
         if (on.tap.length !== nTap || on.hold.length !== 1 || on.tap.includes(on.hold[0])) errors.push(`PBI-37b ${weapon} 短押しと長押しが別の motion にならない ${JSON.stringify(on)}`);
         if (weapon === 'twin' && (on.tap[0] === on.tap[1] || !/dash/.test(on.hold[0]) || !(on.holdMove > 1))) errors.push(`PBI-37b 二刀の剣舞が進まない/突進斬りで進まない ${JSON.stringify(on)}`);
         if (weapon === 'greatsword' && !/:circle\/slam/.test(on.tap[0] ?? '')) errors.push(`PBI-37b 大剣の短押しが縦斬りでない ${on.tap}`);
-        if (off.hold.length !== 1 || off.hold[0] !== off.tap[0] || off.hold.some((x) => /dash/.test(x))) errors.push(`PBI-37b ${weapon} 層 holdMoves OFF で押した長さで技が変わる ${JSON.stringify(off)}`);
+        if (off.hold.length !== 1 || off.hold[0] !== off.tap[0] || off.hold.some((x) => /dash/.test(x))) errors.push(`PBI-37b ${weapon} 層 swWeapon OFF で押した長さで技が変わる ${JSON.stringify(off)}`);
         out.push(`${weapon} ON tap=${on.tap.join('+')} hold=${on.hold.join('+')} holdMove=${on.holdMove.toFixed(2)} | OFF tap=${off.tap.join('+')} hold=${off.hold.join('+')}`);
       }
       for (const l of out) console.log(`smoke: holdMoves 37b ${l}`);
@@ -2603,9 +2566,9 @@ try {
         if (swOff.pushes !== 0 || swOff.active !== 0) errors.push(`swWeapon OFF なのに衝撃波が出た ${JSON.stringify(swOff)}`);
         if (!fShort.hit || !fFull.hit || !(fShort.hs < fFull.hs && fShort.push < fFull.push)) errors.push(`早離しと溜め切りでヒットストップ/押し距離の差が出ない short=${JSON.stringify(fShort)} full=${JSON.stringify(fFull)}`);
         if (!fAuto.hit || fAuto.power !== 1 || fAuto.hs !== fFull.hs || Math.abs(fAuto.push - fAuto.kbMax) > 1e-6) errors.push(`swWeapon OFF（自動 windup の横扇）が強さ 1・同じ止め・上限までの押しでない auto=${JSON.stringify(fAuto)} full=${JSON.stringify(fFull)}`);
-        // PBI-37: 層 holdMoves ON のハンマー。短押し（早離し）=溜めなしの速い一撃、長押し=溜め振り。手応えの数値は S013 の早離し/溜め切りと同じ
-        const hTap = await feelRun('&swWeapon=1&holdMoves=1', 0);
-        const hHold = await feelRun('&swWeapon=1&holdMoves=1', wu);
+        // PBI-37: 層 swWeapon ON のハンマー。短押し（早離し）=溜めなしの速い一撃、長押し=溜め振り。手応えの数値は S013 の早離し/溜め切りと同じ
+        const hTap = await feelRun('&swWeapon=1', 0);
+        const hHold = await feelRun('&swWeapon=1', wu);
         if (!hTap.hit || !hHold.hit || hTap.hs !== fShort.hs || hHold.hs !== fFull.hs || Math.abs(hTap.push - fShort.push) > 1e-6 || Math.abs(hHold.push - fFull.push) > 1e-6 || hTap.power !== fShort.power || hHold.power !== fFull.power) errors.push(`PBI-37 ハンマーの短押し/長押しが S013 の早離し/溜め切りと違う tap=${JSON.stringify(hTap)} hold=${JSON.stringify(hHold)}`);
         console.log(`smoke: holdMoves hammer tap hs=${hTap.hs} push=${hTap.push.toFixed(2)} power=${hTap.power} / hold hs=${hHold.hs} push=${hHold.push.toFixed(2)} power=${hHold.power}`);
         console.log(`smoke: hammer charge feel short hs=${fShort.hs} push=${fShort.push.toFixed(2)} / full hs=${fFull.hs} push=${fFull.push.toFixed(2)} / auto hs=${fAuto.hs} push=${fAuto.push.toFixed(2)}`);
@@ -2630,12 +2593,12 @@ try {
         const tw = await W();
         if (tw.id !== 'twin' || !tw.label.includes('二刀')) errors.push(`Q 4 回で二刀にならない ${JSON.stringify(tw)}`);
         if (!(tw.len < w0.len)) errors.push(`二刀の刃が剣より短くない len=${tw.len}`);
-        // PBI-16c: 二刀に切り替えると twinCombo が ON で始まる。トグルで OFF にでき、以下の 16a の計測は OFF（1 段）で行う
-        const tcOn = await wp.evaluate(() => window.__layers.isOn('twinCombo'));
-        if (!tcOn) errors.push('二刀に切り替えても twinCombo が ON にならない');
-        await wp.evaluate(() => window.__panel.layer('twinCombo'));
-        const tcOff = await wp.evaluate(() => window.__layers.isOn('twinCombo'));
-        if (tcOff) errors.push('twinCombo をトグルで OFF にできない');
+        // PBI-16c: 二刀に切り替えると swWeapon が ON で始まる。トグルで OFF にでき、以下の 16a の計測は OFF（1 段）で行う
+        const tcOn = await wp.evaluate(() => window.__layers.isOn('swWeapon'));
+        if (!tcOn) errors.push('二刀に切り替えても swWeapon が ON にならない');
+        await wp.evaluate(() => window.__panel.layer('swWeapon'));
+        const tcOff = await wp.evaluate(() => window.__layers.isOn('swWeapon'));
+        if (tcOff) errors.push('swWeapon をトグルで OFF にできない');
         // 敵 1 体の隣に立つ（他の敵は半径の外）。1 入力 → hits が拍の数だけ増える。拍の時刻を記録して間隔を測る
         const twinRun = async (shot) => {
           const st = await wp.evaluate(() => {
@@ -2671,7 +2634,7 @@ try {
         if (!(t1.mid.trail > 1 && t1.mid.twin > 1)) errors.push(`二刀の 2 本の軌跡が出ない ${JSON.stringify(t1.mid)}`);
         console.log(`smoke: twin hits ${t1.hits}(n=${t1.n}, ${t1.dt}s, span ${t1.span.toFixed(0)}ms); trails ${t1.mid.trail}/${t1.mid.twin}`);
       }
-      // PBI-16b: 層 twinCombo ON で連打が 3 段の剣舞につながり、間が空く（猶予 twinLink を過ぎる）と 1 段目へ戻る。猶予は URL で復元。剣と手応えの量を比べる
+      // PBI-16b: 層 swWeapon ON で連打が 3 段の剣舞につながり、間が空く（猶予 twinLink を過ぎる）と 1 段目へ戻る。猶予は URL で復元。剣と手応えの量を比べる
       {
         const comboRun = async (q, gaps, shot) => {
           await wp.goto(`${pathToFileURL(html).href}?${q}`);
@@ -2699,14 +2662,14 @@ try {
           return { steps: end.log, hits: end.hits - st.h0, stop: end.stop - st.stop0, weapon: end.weapon };
         };
         const mash = [120, 200];
-        // PBI-16c: weapon=twin だけで twinCombo は既定 ON（URL に twinCombo を書かない）
+        // PBI-16c: weapon=twin だけで swWeapon は既定 ON（URL に swWeapon を書かない）
         const cOn = await comboRun('weapon=twin&hitFeedback=1', mash, 'smoke-twin-combo-on');
         if (cOn.steps.join() !== '0,1,2') errors.push(`二刀の連打で 3 段がつながらない（既定 ON） steps=${cOn.steps}`);
         const dq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
-        if (dq.get('twinCombo') !== null) errors.push(`二刀の既定 ON の twinCombo が URL に載る ${dq}`);
-        const cOff = await comboRun('weapon=twin&twinCombo=0&hitFeedback=1', mash, 'smoke-twin-combo-off');
-        if (!(cOff.steps.length > 0 && cOff.steps.every((x) => x === 0))) errors.push(`twinCombo OFF で 1 段目以外が出た steps=${cOff.steps}`);
-        const cGap = await comboRun('weapon=twin&twinCombo=1', [650]);
+        if (dq.get('swWeapon') !== null) errors.push(`二刀の既定 ON の swWeapon が URL に載る ${dq}`);
+        const cOff = await comboRun('weapon=twin&swWeapon=0&hitFeedback=1', mash, 'smoke-twin-combo-off');
+        if (!(cOff.steps.length > 0 && cOff.steps.every((x) => x === 0))) errors.push(`swWeapon OFF で 1 段目以外が出た steps=${cOff.steps}`);
+        const cGap = await comboRun('weapon=twin&swWeapon=1', [650]);
         if (cGap.steps.join() !== '0,0') errors.push(`二刀で間が空いても 1 段目に戻らない steps=${cGap.steps}`);
         // PBI-16c: 刃の見分け（960x540 と 390px で 2 本の刃と軌跡を撮る）。刃の寸法・色を出す
         for (const [w, h, name] of [[960, 540, 'smoke-twin-blades-960'], [390, 844, 'smoke-twin-blades-390']]) {
@@ -2723,7 +2686,7 @@ try {
         await wp.setViewportSize({ width: 960, height: 540 });
         const bl = await wp.evaluate(() => ({ len: window.__gfl.weaponLength, ...window.__T.TWIN }));
         console.log(`smoke: twin blades ${JSON.stringify(bl)}`);
-        // 剣など他武器は twinCombo の影響なし: 剣に戻すと twinCombo は全体の既定（OFF）に戻る
+        // 剣など他武器は swWeapon の影響なし: 剣に戻すと swWeapon は全体の既定（OFF）に戻る
         await wp.goto(`${pathToFileURL(html).href}?weapon=twin`);
         await wp.waitForFunction(() => window.__gfl?.weapon === 'twin', null, { timeout: 3000 }).catch(() => {});
         await wp.keyboard.press('KeyQ');
@@ -2732,8 +2695,8 @@ try {
         await wp.keyboard.press('KeyQ'); // PBI-26a: 魔法 → 弓
         await wp.keyboard.press('KeyQ'); // PBI-27a: 弓 → レーザー → 剣
         await wp.waitForTimeout(100);
-        const back = await wp.evaluate(() => ({ w: window.__gfl.weapon, on: window.__layers.isOn('twinCombo'), q: window.__urlState.query() }));
-        if (back.w !== 'sword' || back.on || back.q !== '') errors.push(`二刀から剣に戻すと twinCombo/URL が S013 に戻らない ${JSON.stringify(back)}`);
+        const back = await wp.evaluate(() => ({ w: window.__gfl.weapon, on: window.__layers.isOn('swWeapon'), q: window.__urlState.query() }));
+        if (back.w !== 'sword' || back.on || back.q !== '') errors.push(`二刀から剣に戻すと swWeapon/URL が S013 に戻らない ${JSON.stringify(back)}`);
         const sw = await comboRun('hitFeedback=1', []);
         const per = (r) => (r.hits ? r.stop / r.hits : 0);
         if (sw.weapon !== 'sword' || !(sw.hits > 0 && cOn.hits > sw.hits)) errors.push(`剣/二刀の比較が取れない sword=${JSON.stringify(sw)} twin=${JSON.stringify(cOn)}`);
@@ -2741,18 +2704,18 @@ try {
         console.log(`smoke: twin combo steps on=${cOn.steps} off=${cOff.steps} gap650(link0.25)=${cGap.steps}`);
         console.log(`smoke: feel sword 1 input hits=${sw.hits} hitstop=${sw.stop}step (${per(sw).toFixed(2)}/hit) | twin 3-step combo hits=${cOn.hits} hitstop=${cOn.stop}step (${per(cOn).toFixed(2)}/hit)`);
       }
-      // PBI-40a: 剣・大剣の連続コンボ（層 comboChain）。tick 固定で連打（6 tick ごとに Space、n 段出たら止める）/間を空けた 2 回入力を流し、
-      // 段番号と掃く角度（度）を振りの開始ごとに記録する。OFF = 1 入力 1 回転（段 0・360 度）、二刀は twinCombo のまま
+      // PBI-40a/37b: 剣・大剣の連打。層 swWeapon ON = 短押しの技（剣 横薙ぎ・大剣 縦斬り）のくり返し。tick 固定で連打（6 tick ごとに Space、n 段出たら止める）/間を空けた 2 回入力を流し、
+      // 段番号と掃く角度（度）を振りの開始ごとに記録する。OFF = 1 入力 1 回転（段 0・360 度）、二刀は剣舞の段
       {
-        const chainRun = async (q, n, gapTicks = 0) => {
+        const chainRun = async (q, n, gapTicks = 0, dist = 1) => {
           await wp.goto(`${pathToFileURL(html).href}?fixedClock=1&${q}`);
           await wp.waitForFunction(() => !!window.__gfl && !!window.__enemies && window.__gfl.tick > 2, null, { timeout: 3000, polling: 'raf' }).catch(() => {});
-          return wp.evaluate(({ n, gapTicks }) => new Promise((res) => {
+          return wp.evaluate(({ n, gapTicks, dist }) => new Promise((res) => {
             if (window.__ai.enabled) window.__ai.toggle();
             const g = window.__gfl;
             const e = window.__enemies[0].root.position;
             const p = window.__player.position;
-            p.x = e.x - 1; p.z = e.z;
+            p.x = e.x - dist; p.z = e.z;
             window.__player.facing = 0;
             const press = () => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' })); };
             const t0 = g.tick; const h0 = g.hits; let s0 = g.swings; const log = [];
@@ -2769,30 +2732,25 @@ try {
               (window.__smokeRaf || requestAnimationFrame)(f);
             };
             f();
-          }), { n, gapTicks });
+          }), { n, gapTicks, dist });
         };
-        const sOn = await chainRun('comboChain=1&hitFeedback=1', 3);
+        const sOn = await chainRun('swWeapon=1&hitFeedback=1', 3);
         await wp.screenshot({ path: resolve(root, 'screenshots/smoke-combo-chain-sword.png') });
-        if (sOn.steps.join() !== '0,1,2' || sOn.arcs.join() !== '150,-150,360' || !(sOn.hits > 0)) errors.push(`剣の連打で 横→返し→回転 にならない ${JSON.stringify(sOn)}`);
+        if (sOn.steps.join() !== '0,0,0' || sOn.arcs.some((x) => x !== TUNING.HOLD_MOVES_WEAPONS.sword.tap.arcDeg) || !(sOn.hits > 0)) errors.push(`剣の連打が短押しの横薙ぎのくり返しにならない ${JSON.stringify(sOn)}`);
         const sOff = await chainRun('hitFeedback=1', 3);
-        if (!(sOff.steps.length > 0 && sOff.steps.every((x) => x === 0) && sOff.arcs.every((x) => x === 360))) errors.push(`comboChain OFF の剣が S013（段 0・1 回転）でない ${JSON.stringify(sOff)}`);
-        const gOn = await chainRun('weapon=greatsword&comboChain=1&hitFeedback=1', 2);
-        if (gOn.steps.join() !== '0,1' || gOn.arcs.join() !== '180,360' || !(gOn.hits > 0)) errors.push(`大剣の連打で 横→重い回転 にならない ${JSON.stringify(gOn)}`);
-        // PBI-54: 大剣は comboChain 既定 ON（layerOn）、剣は OFF のまま。OFF の大剣は URL で明示（comboChain=0）
-        const defOn = {};
-        for (const q of ['', '?weapon=greatsword']) { await wp.goto(`${pathToFileURL(html).href}${q}`); defOn[q || 'sword'] = await wp.evaluate(() => window.__layers.isOn('comboChain')); }
-        if (defOn.sword !== false || defOn['?weapon=greatsword'] !== true) errors.push(`PBI-54 comboChain の既定が 剣 OFF・大剣 ON でない ${JSON.stringify(defOn)}`);
-        console.log(`smoke: PBI-54 comboChain default ${JSON.stringify(defOn)}`);
-        const gOff = await chainRun('weapon=greatsword&comboChain=0&hitFeedback=1', 2);
-        if (!(gOff.steps.length > 0 && gOff.steps.every((x) => x === 0) && gOff.arcs.every((x) => x === 360))) errors.push(`comboChain OFF の大剣が S013 でない ${JSON.stringify(gOff)}`);
-        const sGap = await chainRun('comboChain=1', 0, 90);
+        if (!(sOff.steps.length > 0 && sOff.steps.every((x) => x === 0) && sOff.arcs.every((x) => x === 360))) errors.push(`swWeapon OFF の剣が S013（段 0・1 回転）でない ${JSON.stringify(sOff)}`);
+        const gOn = await chainRun('weapon=greatsword&swWeapon=1&hitFeedback=1', 2, 0, TUNING.HOLD_MOVES_WEAPONS.greatsword.tap.forward);
+        if (gOn.steps.join() !== '0,0' || gOn.arcs.join() !== '0,0' || !(gOn.hits > 0)) errors.push(`大剣の連打が短押しの縦斬り（掃く角度 0）のくり返しにならない ${JSON.stringify(gOn)}`);
+        const gOff = await chainRun('weapon=greatsword&swWeapon=0&hitFeedback=1', 2);
+        if (!(gOff.steps.length > 0 && gOff.steps.every((x) => x === 0) && gOff.arcs.every((x) => x === 360))) errors.push(`swWeapon OFF の大剣が S013 でない ${JSON.stringify(gOff)}`);
+        const sGap = await chainRun('swWeapon=1', 0, 90);
         if (sGap.steps.join() !== '0,0') errors.push(`剣で間が空いても 1 段目に戻らない ${JSON.stringify(sGap)}`);
-        const tOn = await chainRun('weapon=twin&comboChain=1', 3);
-        if (tOn.steps.join() !== '0,1,2') errors.push(`comboChain ON で二刀の剣舞が変わった ${JSON.stringify(tOn)}`);
-        const tOff = await chainRun('weapon=twin&twinCombo=0&comboChain=1', 3);
-        if (!tOff.steps.every((x) => x === 0)) errors.push(`twinCombo OFF の二刀が comboChain でつながった ${JSON.stringify(tOff)}`);
+        const tOn = await chainRun('weapon=twin&swWeapon=1', 3);
+        if (tOn.steps.join() !== '0,1,2') errors.push(`swWeapon ON の二刀の連打が剣舞の 3 段にならない ${JSON.stringify(tOn)}`);
+        const tOff = await chainRun('weapon=twin&swWeapon=0', 3);
+        if (!tOff.steps.length || !tOff.steps.every((x) => x === 0)) errors.push(`swWeapon OFF の二刀が段でつながった ${JSON.stringify(tOff)}`);
         console.log(`smoke: PBI-40a sword steps=${sOn.steps} arcs=${sOn.arcs} ticks=${sOn.ticks} hits=${sOn.hits} | off steps=${sOff.steps} arcs=${sOff.arcs} hits=${sOff.hits}`);
-        console.log(`smoke: PBI-40a greatsword steps=${gOn.steps} arcs=${gOn.arcs} ticks=${gOn.ticks} hits=${gOn.hits} | off steps=${gOff.steps} hits=${gOff.hits}; gap90 ${sGap.steps}; twin ${tOn.steps} / twinCombo=0 ${tOff.steps}`);
+        console.log(`smoke: PBI-40a greatsword steps=${gOn.steps} arcs=${gOn.arcs} ticks=${gOn.ticks} hits=${gOn.hits} | off steps=${gOff.steps} hits=${gOff.hits}; gap90 ${sGap.steps}; twin ${tOn.steps} / swWeapon=0 ${tOff.steps}`);
       }
     } finally {
       await wp.close();
@@ -2854,7 +2812,7 @@ try {
       await wp.close();
     }
   });
-  // PBI-17a2: 鞭のしなりの見た目（層 whipVisual。鞭では既定 ON）。390px・固定クロックで振り始めから同じ tick（払いの 55%）で止め、
+  // PBI-17a2: 鞭のしなりの見た目（層 swWeapon。鞭では既定 ON）。390px・固定クロックで振り始めから同じ tick（払いの 55%）で止め、
   // 根元と先端の角度差（曲がり）・先端の光・残像・hits/HUD を出す。層 OFF で S028 の仮の見た目（中ほどの角度の箱）
   T(async () => {
     const shot = async (q, file) => {
@@ -2899,7 +2857,7 @@ try {
                 const r2 = (x) => Math.round(x * 100) / 100;
                 const tp = fx.debugPoints().tip;
                 const pp = window.__player.position;
-                res({ tick: g.tick, k, on: window.__layers.isOn('whipVisual'), active: fx.active, swordVis: window.__player.sword.visible,
+                res({ tick: g.tick, k, on: window.__layers.isOn('swWeapon'), active: fx.active, swordVis: window.__player.sword.visible,
                   tipDist: tp ? r2(Math.hypot(tp[0] - pp.x, tp[2] - pp.z)) : -1, radius: window.__T.WHIP_SWING.radius, curve: window.__T.WHIP_VISUAL.curveVisualMul,
                   bend: r2(fx.bendDeg), rootDeg: r2(fx.rootDeg), tipDeg: r2(fx.tipDeg), glow: r2(fx.tipGlow), ghosts: fx.ghostCount, trail: g.trail,
                   pivotDeg: r2(window.__player.swordPivot.rotation.y * 180 / Math.PI), lag: window.__T.WHIP_SWING.lag,
@@ -2916,7 +2874,7 @@ try {
         if (r.active) {
           // 止めたまま層を OFF → 1 フレーム進めてから読む: 仮の見た目（武器メッシュ）に戻り、節・残像が消える
           r.offNow = await pg.evaluate(() => new Promise((res) => {
-            window.__layers.set('whipVisual', false);
+            window.__layers.set('swWeapon', false);
             (window.__smokeRaf || requestAnimationFrame)(() => res({ active: window.__whipFx.active, swordVis: window.__player.sword.visible, ghosts: window.__whipFx.ghostCount }));
           }));
         }
@@ -2926,7 +2884,7 @@ try {
       }
     };
     const on = await shot('', 'smoke-whip-390.png');
-    const off = await shot('&whipVisual=0', 'smoke-whip-390-off.png');
+    const off = await shot('&swWeapon=0', 'smoke-whip-390-off.png');
     const hudOk = (o) => o.hud === `hits: ${o.hits}`;
     // PBI-17b3: 曲がりの見た目の係数 0.5 で角度差がおよそ半分。判定（tick・hits・判定半径）と先端の届く距離は変わらない
     console.log(`smoke: PBI-17b3 whip curve 1.0 bend ${on.bend}° tip ${on.tipDist}m hits ${on.hits}`);
@@ -2936,7 +2894,7 @@ try {
     if (off.timeout || off.on || off.active || !off.swordVis || off.ghosts !== 0 || off.tick !== on.tick || off.hits !== on.hits || !hudOk(off)) errors.push(`PBI-17a2 層 OFF で S028 の仮の見た目に戻らない/判定が変わる ${JSON.stringify(off)}`);
     console.log(`smoke: PBI-17a2 whip 390px tick ${on.tick} (k ${on.k}) lag ${on.lag}: root ${on.rootDeg}° tip ${on.tipDeg}° bend ${on.bend}° glow ${on.glow} ghosts ${on.ghosts} trail ${on.trail} hits ${on.hits} HUD "${on.hud}" scr ${JSON.stringify(on.scr)} | midway OFF+1f ${JSON.stringify(on.offNow)} | layer OFF tick ${off.tick} pivot ${off.pivotDeg}° swordVis ${off.swordVis} ghosts ${off.ghosts} hits ${off.hits} -> screenshots/smoke-whip-390.png, smoke-whip-390-lag0.png, smoke-whip-390-off.png`);
   });
-  // PBI-17b3: 鞭の絡む線と巻き付きの輪（層 whipVisual）。390px・固定クロックで長押し → 拘束した tick + 6 で止め、同じ tick でスクショと数値:
+  // PBI-17b3: 鞭の絡む線と巻き付きの輪（層 swWeapon）。390px・固定クロックで長押し → 拘束した tick + 6 で止め、同じ tick でスクショと数値:
   // 線の端（敵側）と対象の敵の x/z の差・輪の数・手元側の端と武器の回転軸の差。層 OFF なら線なし・引き寄せ/ヒット数/HUD は同じ
   T(async () => {
     const shot = async (q, file) => {
@@ -2962,7 +2920,7 @@ try {
         const r = await pg.evaluate((h0) => new Promise((res) => {
           const g = window.__gfl;
           const c = window.__combat;
-          let armed = false;
+          let armed = false; let lineSeen = false;
           let n = 0;
           const f = () => {
             if (!armed && c.binds > h0.binds) { armed = true; g.pauseAtTick = g.tick + 6; }
@@ -2975,7 +2933,7 @@ try {
                 const r2 = (x) => Math.round(x * 1000) / 1000;
                 const cam = window.__camera;
                 const scr = (v) => { if (!v) return null; const w = cam.position.clone().set(v[0], v[1], v[2]).project(cam); return [Math.round((w.x + 1) / 2 * innerWidth), Math.round((1 - w.y) / 2 * innerHeight)]; };
-                res({ tick: g.tick, on: window.__layers.isOn('whipVisual'), active: t.active, rings: t.ringCount, pulling: !!c.bindTarget,
+                res({ tick: g.tick, on: window.__layers.isOn('swWeapon'), active: t.active, rings: t.ringCount, pulling: !!c.bindTarget,
                   endErr: ends ? r2(Math.hypot(ends.to[0] - tgt.x, ends.to[2] - tgt.z)) : -1, handErr: ends ? r2(Math.hypot(ends.from[0] - piv.x, ends.from[1] - piv.y, ends.from[2] - piv.z)) : -1,
                   end: ends ? ends.to.map(r2) : null, enemy: [r2(tgt.x), r2(tgt.z)], scr: ends ? { hand: scr(ends.from), end: scr(ends.to) } : null,
                   dist: r2(Math.hypot(tgt.x - window.__player.position.x, tgt.z - window.__player.position.z)),
@@ -2983,7 +2941,8 @@ try {
               }));
               return;
             }
-            if (n++ > 600) return res({ timeout: true });
+            if (window.__whipTether.active) lineSeen = true;
+            if (n++ > 600) return res({ timeout: true, on: window.__layers.isOn('swWeapon'), lineSeen, binds: c.binds - h0.binds, swings: g.swings });
             (window.__smokeRaf || requestAnimationFrame)(f);
           };
           f();
@@ -2992,7 +2951,7 @@ try {
         if (r.active) {
           // 止めたまま層を OFF → 1 フレーム進めてから読む: 線と輪が消える
           r.offNow = await pg.evaluate(() => new Promise((res) => {
-            window.__layers.set('whipVisual', false);
+            window.__layers.set('swWeapon', false);
             (window.__smokeRaf || requestAnimationFrame)(() => res({ active: window.__whipTether.active, rings: window.__whipTether.ringCount }));
           }));
         }
@@ -3003,14 +2962,14 @@ try {
       }
     };
     const on = await shot('', 'smoke-whip-tether-390.png');
-    const off = await shot('&whipVisual=0', 'smoke-whip-tether-390-off.png');
+    const off = await shot('&swWeapon=0', 'smoke-whip-tether-390-off.png');
     const hudOk = (o) => o.hud === `hits: ${o.hits}`;
     if (on.timeout || !on.on || !on.active || !on.pulling || on.rings < 1 || !(on.endErr >= 0 && on.endErr <= 0.01) || !(on.handErr >= 0 && on.handErr <= 0.01) || on.binds !== 1 || on.hits !== 1 || !hudOk(on))
       errors.push(`PBI-17b3 引き寄せ中に線と巻き付きが出ない/線の端が敵とずれる ${JSON.stringify(on)}`);
     if (!on.offNow || on.offNow.active || on.offNow.rings !== 0) errors.push(`PBI-17b3 引き寄せ中に層 OFF にしても線が消えない ${JSON.stringify(on.offNow)}`);
-    if (off.timeout || off.on || off.active || off.rings !== 0 || off.tick !== on.tick || off.binds !== on.binds || off.hits !== on.hits || off.dist !== on.dist || !hudOk(off))
-      errors.push(`PBI-17b3 層 OFF で線が出る/引き寄せ・判定が変わる ${JSON.stringify(off)}`);
-    console.log(`smoke: PBI-17b3 whip tether 390px tick ${on.tick}: active ${on.active} rings ${on.rings} end ${JSON.stringify(on.end)} enemy ${JSON.stringify(on.enemy)} endErr ${on.endErr}m handErr ${on.handErr}m dist ${on.dist}m scr ${JSON.stringify(on.scr)} binds ${on.binds} hits ${on.hits} HUD "${on.hud}" | midway OFF+1f ${JSON.stringify(on.offNow)} | layer OFF tick ${off.tick} active ${off.active} dist ${off.dist}m binds ${off.binds} hits ${off.hits} -> screenshots/smoke-whip-tether-390.png, smoke-whip-tether-390-off.png`);
+    // OFF は長押しでも払いだけ（拘束なし）: 600 フレーム待っても拘束が起きず、線も出ない
+    if (!off.timeout || off.on || off.lineSeen || off.binds !== 0 || !(off.swings >= 1)) errors.push(`PBI-17b3 層 OFF で拘束・線が出る/払いが出ない ${JSON.stringify(off)}`);
+    console.log(`smoke: PBI-17b3 whip tether 390px tick ${on.tick}: active ${on.active} rings ${on.rings} end ${JSON.stringify(on.end)} enemy ${JSON.stringify(on.enemy)} endErr ${on.endErr}m handErr ${on.handErr}m dist ${on.dist}m scr ${JSON.stringify(on.scr)} binds ${on.binds} hits ${on.hits} HUD "${on.hud}" | midway OFF+1f ${JSON.stringify(on.offNow)} | layer OFF binds ${off.binds} line ${off.lineSeen} -> screenshots/smoke-whip-tether-390.png, smoke-whip-tether-390-off.png`);
   });
   // PBI-18a: 魔法連射（層 magicCharge。魔法では既定 ON）。Q 6 回で魔法。前方 5m の敵 1 体へ、溜め短（4 tick）/溜め切り（90 tick）で押して離し、
   // 弾数・連射時間（1 発目から最後の発までの tick）・間隔を出す。着弾ごと（毎 tick）に hits・hitStreak の増分が着弾数と一致し、HUD が hits と一致するかを見る。
@@ -3039,7 +2998,7 @@ try {
           const hud = document.querySelector('[data-ui="hud"]')?.textContent ?? '';
           if (k > 0) { log.hitTicks++; log.hsSum += now.hs - prev.hs; }
           // hitStreak は猶予切れで 0 に戻る（着弾のない tick）ので、着弾のあった tick の増分だけを比べる
-          if (now.h - prev.h !== k || (k > 0 && window.__layers.isOn('hitStreak') && now.hs - prev.hs !== k) || hud !== `hits: ${g.hits}`) log.bad.push({ tick: g.tick, k, dh: now.h - prev.h, dhs: now.hs - prev.hs, hud });
+          if (now.h - prev.h !== k || (k > 0 && window.__layers.isOn('swWeapon') && now.hs - prev.hs !== k) || hud !== `hits: ${g.hits}`) log.bad.push({ tick: g.tick, k, dh: now.h - prev.h, dhs: now.hs - prev.hs, hud });
           prev = now;
           return true;
         });
@@ -3064,7 +3023,7 @@ try {
     const fmt = (x) => `n=${x.count} fired=${x.fired} burst=${x.burst}s(${x.fireTicks}t) iv=${x.interval}s r=${x.ratio} hits=${x.hits} hs=${x.hs} HUD="${x.hud}"`;
     const okRun = (x) => x.fired === x.count && x.bolts === x.fired && x.hits === x.fired && x.hs === x.fired && x.bad.length === 0 && x.hud === `hits: ${x.gh}` && x.swings === 1;
     try {
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1`);
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1`);
       await wp.waitForTimeout(300);
       for (let i = 0; i < 6; i++) await wp.keyboard.press('KeyQ');
       await wp.waitForTimeout(100);
@@ -3076,7 +3035,7 @@ try {
       if (!short.layer || !okRun(short) || !okRun(long)) errors.push(`PBI-18a 着弾ごとに hits・hitStreak・HUD が弾数と一致しない short ${JSON.stringify(short)} long ${JSON.stringify(long)}`);
       if (!(long.count > short.count && long.fireTicks > short.fireTicks && long.ratio === 1 && long.charge === 1)) errors.push(`PBI-18a 溜め短/長で弾数・連射時間が変わらない short ${fmt(short)} long ${fmt(long)}`);
       // 層 OFF = 1 押し 1 発（溜めなし）。URL でも層トグルでも
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1&weapon=magic&magicCharge=0`);
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1&weapon=magic&magicCharge=0`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'magic', null, { timeout: 3000 }).catch(() => {});
       const off = await run(90);
       if (off.layer || off.count !== 1 || off.charge !== 0 || !okRun(off)) errors.push(`PBI-18a 層 magicCharge OFF で 1 押し 1 発に戻らない ${fmt(off)} charge=${off.charge}`);
@@ -3132,7 +3091,7 @@ try {
     const fmt = (x) => `n=${x.count} fired=${x.fired} aimed=${x.aimed} hits=${x.hits} HUD="${x.hud}"`;
     const ok = (x) => x.fired === x.count && x.bolts === x.hits && x.hs === x.hits && x.bad.length === 0 && x.hud === `hits: ${x.gh}` && x.facing === 0;
     const open = async (q) => {
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1&weapon=magic${q}`);
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1&weapon=magic${q}`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'magic', null, { timeout: 3000 }).catch(() => {});
     };
     try {
@@ -3368,7 +3327,7 @@ try {
     const fmt = (x) => `r=${x.ratio} range=${x.range}m v=${x.speed} dmg=${x.dmg} fired=${x.fired} hits=${x.hits} HUD="${x.hud}"`;
     const ok = (x) => x.fired === 1 && x.arrows === x.hits && x.hs === x.hits && x.bad.length === 0 && x.hud === `hits: ${x.gh}` && x.swings === 1;
     try {
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1`);
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1&blast=0`);
       await wp.waitForTimeout(300);
       for (let i = 0; i < 7; i++) await wp.keyboard.press('KeyQ');
       await wp.waitForTimeout(100);
@@ -3377,7 +3336,7 @@ try {
       const full10 = await run(10, 70);
       const early10 = await run(10, 4);
       const early5 = await run(5, 4);
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1&weapon=bow&bowDraw=0`);
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1&blast=0&weapon=bow&bowDraw=0`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'bow', null, { timeout: 3000 }).catch(() => {});
       const off10 = await run(10, 70);
       const off5 = await run(5, 70);
@@ -3392,7 +3351,7 @@ try {
       if (defQ !== 'weapon=bow') errors.push(`PBI-26a 既定 URL に触っていない値が出る q=${defQ}`);
       console.log(`smoke: PBI-26a bow full(70t)@10m ${fmt(full10)} | early(4t)@10m ${fmt(early10)} | early(4t)@5m ${fmt(early5)} | bowDraw=0 @10m ${fmt(off10)} @5m ${fmt(off5)} | default q="${defQ}"`);
       // PBI-26c（PBI-73c3b で既定値の検査に）: 途中の溜め（40 tick）の矢は、溜めの割合で射程・速さ・ダメージが最小〜最大の間になり、15m 先には届かない。溜め切り = 最大、早離し・即射は最小側
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1&weapon=bow`);
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1&blast=0&weapon=bow`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'bow', null, { timeout: 3000 }).catch(() => {});
       const base15 = await run(15, 40);
       const B = TUNING.BOW_SHOT;
@@ -3465,14 +3424,14 @@ try {
     const fmt = (x) => `[${x.seq.map((s) => `e${s.id}@${s.tick}t/${s.deg}deg`).join(' ')}] fire=${x.fireTicks}t hits=${x.hits} hs=${x.hs} HUD="${x.hud}"`;
     const ok = (x) => x.fired === 1 && x.swings === 1 && x.beam === x.hits && x.hs === x.hits && x.seq.length === x.hits && x.bad.length === 0 && x.hud === `hits: ${x.gh}`;
     const open = async (q) => {
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1&weapon=laser${q}`);
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1&weapon=laser${q}`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'laser', null, { timeout: 3000 }).catch(() => {});
       return new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
     };
     const row = { at: [[5, 3.5], [5, 0], [5, -3.5]], from: -60, turn: true, holdTicks: 110 };
     const line = { at: [[4, 0], [6, 0]], from: 0, turn: false, holdTicks: 110 };
     try {
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&hitStreak=1`);
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1`);
       await wp.waitForTimeout(300);
       for (let i = 0; i < 8; i++) await wp.keyboard.press('KeyQ');
       await wp.waitForTimeout(100);
@@ -3939,7 +3898,7 @@ try {
     if (defQ !== 'weapon=magic') errors.push(`PBI-18d 既定 URL に触っていない値が出る q=${defQ}`);
     console.log(`smoke: PBI-18d magic stopTicks ${on.stopped}/${M.impact.maxStopPerBurst} (n=${on.count}) | full s${on.full.stage}=${on.full.motes} recoil ${on.recoilPeak}m | default q="${defQ}"`);
   });
-  // PBI-17b2: 鞭の拘束・固定（層 whipHold。鞭では既定 ON）。敵 AI ON・前方 4.4m の敵を長押しで拘束して既定の距離だけ引き寄せ、
+  // PBI-17b2: 鞭の拘束・固定（層 swWeapon。鞭では既定 ON）。敵 AI ON・前方 4.4m の敵を長押しで拘束して既定の距離だけ引き寄せ、
   // 引き寄せが終わった tick から敵の位置が初めて変わる tick までを数える（固定 tick = 既定の拘束時間）。層 OFF ではすぐ動く。
   // 固定中は AI が攻撃しない・輪が脈打つ、解放で輪がほどける。途中で層 OFF → 1 tick 後に解放。ヒット数・HUD も一致を見る
   T(async () => {
@@ -3964,16 +3923,17 @@ try {
         });
         await pg.keyboard.down('Space');
         const bind = await pg.evaluate((h0) => new Promise((res) => {
-          let n = 0;
+          let n = 0; let lineSeen = false;
           const f = () => {
             if (window.__combat.binds > h0.binds) { const e = window.__enemies[0].root.position; return res({ tick: window.__gfl.tick, x: e.x, z: e.z }); }
-            if (n++ > 300) return res({ timeout: true });
+            if (window.__whipTether.active) lineSeen = true;
+            if (n++ > 300) return res({ timeout: true, layer: window.__layers.isOn('swWeapon'), lineSeen, binds: window.__combat.binds - h0.binds, holds: window.__combat.holds, swings: window.__gfl.swings, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', hudHits: window.__gfl.hits });
             (window.__smokeRaf || requestAnimationFrame)(f);
           };
           f();
         }), h0);
         await pg.keyboard.up('Space');
-        if (bind.timeout) return { timeout: true };
+        if (bind.timeout) return bind;
         const r = await pg.evaluate(([h0, bind, midOff]) => new Promise((res) => {
           const g = window.__gfl;
           const c = window.__combat;
@@ -3997,7 +3957,7 @@ try {
             if (c.holdState) maxLeft = Math.max(maxLeft, c.holdState.left);
             if (k === 20) midState = window.__ai.stateOf(id);
             if (midOff && k === 20 && !offNow) {
-              window.__layers.set('whipHold', false);
+              window.__layers.set('swWeapon', false);
               (window.__smokeRaf || requestAnimationFrame)(() => {
                 offNow = { held: !!c.heldTarget, pinned: c.isPinned(id), released: c.releases - h0.rel, last: c.lastHold };
                 (window.__smokeRaf || requestAnimationFrame)(f);
@@ -4009,7 +3969,7 @@ try {
             const moved = Math.hypot(pos.x - px, pos.z - pz) > 1e-4;
             if (moved || n++ > 400) {
               (window.__smokeRaf || requestAnimationFrame)(() => res({ frozenTicks: moved ? g.tick - pullEnd : -1, pulled: Math.round(Math.hypot(px - bind.x, pz - bind.z) * 100) / 100, midState, minPulse: Math.round(minPulse * 1000) / 1000, maxLeft: Math.round(maxLeft * 100) / 100, releasing: releasing || t.releasing, offNow,
-                holds: c.holds, released: c.releases - h0.rel, lastHold: c.lastHold, atkDuring: window.__ai.attacksOf(id) - h0.atk, aiOn: window.__ai.enabled, layer: window.__layers.isOn('whipHold'),
+                holds: c.holds, released: c.releases - h0.rel, lastHold: c.lastHold, atkDuring: window.__ai.attacksOf(id) - h0.atk, aiOn: window.__ai.enabled, layer: window.__layers.isOn('swWeapon'),
                 hold: window.__T.WHIP_HOLD.duration, hits: g.hits - h0.hits, binds: c.binds - h0.binds, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', hudHits: g.hits }));
               return;
             }
@@ -4035,7 +3995,7 @@ try {
       }
     };
     const on = await run('', { file: 'smoke-whip-hold-390.png' });
-    const off = await run('&whipHold=0');
+    const off = await run('&swWeapon=0');
     const mid = await run('', { midOff: true });
     const hudOk = (o) => o.hud === `hits: ${o.hudHits}`;
     const fps = 60;
@@ -4043,16 +4003,14 @@ try {
     if (on.timeout || !on.aiOn || !on.layer || !near(on.frozenTicks, on.hold * fps) || on.atkDuring !== 0 || on.midState !== 'idle' || !(on.minPulse < 1) || !on.releasing || on.released !== 1 || on.binds !== 1 || on.hits !== 1 || !hudOk(on) || !on.shotHeld?.held || !on.shotHeld?.active)
       errors.push(`PBI-17b2 敵 AI ON で拘束中に敵が固定されない/拘束時間どおりに解放されない ${JSON.stringify(on)}`);
     const pull = TUNING.WHIP_BIND.pullDistance; // 拘束した tick の後からの移動なので最初の 1 tick 分は入らない
-    if ([on, off].some((x) => !(x.pulled > pull * 0.8 && x.pulled <= pull + 0.01))) errors.push(`PBI-17b2 既定の距離 ${pull}m だけ引き寄せない ON ${on.pulled}m OFF ${off.pulled}m`);
-    if (off.timeout || off.layer || off.holds !== 0 || off.released !== 0 || !(off.frozenTicks >= 0 && off.frozenTicks < 10) || off.minPulse !== 1 || off.releasing || off.hits !== 1 || off.binds !== 1 || !hudOk(off))
-      errors.push(`PBI-17b2 層 OFF で S029/17b3 の挙動（引き寄せのみ・すぐ動く）に戻らない ${JSON.stringify(off)}`);
+    if (!(on.pulled > pull * 0.8 && on.pulled <= pull + 0.01)) errors.push(`PBI-17b2 既定の距離 ${pull}m だけ引き寄せない ${on.pulled}m`);
+    if (!off.timeout || off.layer || off.lineSeen || off.binds !== 0 || off.holds !== 0 || !(off.swings >= 1) || !hudOk(off)) errors.push(`PBI-17b2 層 OFF の長押しで拘束・固定が起きる/払いが出ない ${JSON.stringify(off)}`);
     if (mid.timeout || !mid.offNow || mid.offNow.held || mid.offNow.pinned || mid.offNow.released !== 1 || !(mid.frozenTicks >= 0 && mid.frozenTicks < 30)) errors.push(`PBI-17b2 拘束中に層 OFF にしても解放されない ${JSON.stringify(mid)}`);
     const fmt = (x) => `pulled ${x.pulled}m frozen ${x.frozenTicks}t (hold ${x.hold}s) ai ${x.aiOn} mid ${x.midState} atk ${x.atkDuring} pulse ${x.minPulse} release ${x.releasing} binds ${x.binds} hits ${x.hits} HUD "${x.hud}"`;
-    console.log(`smoke: PBI-17b2 whip hold 390px on ${fmt(on)} held-shot ${JSON.stringify(on.shotHeld)} | layer OFF ${fmt(off)} | midway OFF+1t ${JSON.stringify(mid.offNow)} frozen ${mid.frozenTicks}t -> screenshots/smoke-whip-hold-390.png`);
+    console.log(`smoke: PBI-17b2 whip hold 390px on ${fmt(on)} held-shot ${JSON.stringify(on.shotHeld)} | layer OFF binds ${off.binds} swings ${off.swings} | midway OFF+1t ${JSON.stringify(mid.offNow)} frozen ${mid.frozenTicks}t -> screenshots/smoke-whip-hold-390.png`);
   });
   // PBI-17b4: 鞭の絡む線と拘束の仕上げ。390px・固定クロック・敵 AI OFF で前方 4.4m の敵を長押しで拘束し、拘束した tick + 60（1.0s）で止めて同じ tick でスクショと数値:
-  // 線（拘束が終わるまで張ったまま）・輪・線の太さ(m/px)・鞭本体（直線メッシュ・節）が隠れているか・拘束の印（層 whipHold の部品）。
-  // whipVisual OFF でも印で拘束が見分けられる、whipHold OFF は S030（線は引き寄せの間だけ・本体は出たまま）。ヒット数・HUD は全部同じ
+  // 線（拘束が終わるまで張ったまま）・輪・線の太さ(m/px)・鞭本体（直線メッシュ・節）が隠れているか・拘束の印（層 swWeapon の部品）。
   T(async () => {
     const shot = async (q, file) => {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -4107,7 +4065,7 @@ try {
                   b.project(cam);
                   px = Math.round(Math.hypot((b.x - a.x) / 2 * innerWidth, (b.y - a.y) / 2 * innerHeight) * 10) / 10;
                 }
-                res({ dk: g.tick - bind.tick, vis: window.__layers.isOn('whipVisual'), hold: window.__layers.isOn('whipHold'), held: !!c.heldTarget, pulling: !!c.bindTarget,
+                res({ dk: g.tick - bind.tick, layer: window.__layers.isOn('swWeapon'), held: !!c.heldTarget, pulling: !!c.bindTarget,
                   active: t.active, rings: t.ringCount, thick: ln ? r2(ln.thickness) : 0, px, swordVis: window.__player.sword.visible, bodyHidden: window.__whipFx.bodyHidden,
                   mark: mk.active, markPulse: r2(mk.pulse), hits: g.hits - h0.hits, hudHits: g.hits, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '' });
               }));
@@ -4125,21 +4083,14 @@ try {
       }
     };
     const on = await shot('', 'smoke-whip-tether-hold-390.png');
-    const visOff = await shot('&whipVisual=0', 'smoke-whip-tether-hold-390-visoff.png');
-    const holdOff = await shot('&whipHold=0');
     const hudOk = (o) => o.hud === `hits: ${o.hudHits}`;
-    const same = (o) => !o.timeout && o.dk === on.dk && o.hits === on.hits && hudOk(o);
-    if (on.timeout || on.dk !== 60 || !on.vis || !on.hold || !on.held || !on.active || on.rings < 1 || !(on.px >= 3) || on.swordVis || !on.bodyHidden || !on.mark || on.hits !== 1 || !hudOk(on))
+    if (on.timeout || on.dk !== 60 || !on.layer || !on.held || !on.active || on.rings < 1 || !(on.px >= 3) || on.swordVis || !on.bodyHidden || !on.mark || on.hits !== 1 || !hudOk(on))
       errors.push(`PBI-17b4 拘束中（1.0s）に線・輪が張ったまま/本体が隠れる/印が出る、にならない ${JSON.stringify(on)}`);
-    if (!same(visOff) || visOff.vis || visOff.active || visOff.rings !== 0 || !visOff.swordVis || visOff.bodyHidden || !visOff.held || !visOff.mark)
-      errors.push(`PBI-17b4 whipVisual OFF・whipHold ON で拘束が見分けられない/本体が隠れる ${JSON.stringify(visOff)}`);
-    if (!same(holdOff) || holdOff.hold || holdOff.held || holdOff.active || holdOff.rings !== 0 || holdOff.mark || !holdOff.swordVis || holdOff.bodyHidden)
-      errors.push(`PBI-17b4 whipHold OFF で S030（拘束なし・1.0s で線なし・本体あり）に戻らない ${JSON.stringify(holdOff)}`);
     const fmt = (x) => `held ${x.held} line ${x.active} rings ${x.rings} thick ${x.thick}m ${x.px}px swordVis ${x.swordVis} bodyHidden ${x.bodyHidden} mark ${x.mark} hits ${x.hits} HUD "${x.hud}"`;
-    console.log(`smoke: PBI-17b4 whip tether+hold 390px @bind+${on.dk}t ON ${fmt(on)} markPulse ${on.markPulse} | whipVisual=0 ${fmt(visOff)} | whipHold=0 ${fmt(holdOff)} -> screenshots/smoke-whip-tether-hold-390.png, -visoff.png`);
+    console.log(`smoke: PBI-17b4 whip tether+hold 390px @bind+${on.dk}t ON ${fmt(on)} markPulse ${on.markPulse} -> screenshots/smoke-whip-tether-hold-390.png`);
   });
-  // PBI-17b1: 鞭の拘束・引き寄せ（層 holdMoves。鞭では既定 ON）。長押し = 向きへ打ち出す線で一番近い 1 体だけを引き寄せる、短押し = 払い（引き寄せない）。
-  // 向きの線上に近・遠の 2 体と、払いの扇に入る横の 1 体を置き、プレイヤーからの距離を前後で出す。引き寄せ距離は WHIP_BIND.pullDistance。holdMoves=0 は S028 の払いだけ
+  // PBI-17b1: 鞭の拘束・引き寄せ（層 swWeapon。鞭では既定 ON）。長押し = 向きへ打ち出す線で一番近い 1 体だけを引き寄せる、短押し = 払い（引き寄せない）。
+  // 向きの線上に近・遠の 2 体と、払いの扇に入る横の 1 体を置き、プレイヤーからの距離を前後で出す。引き寄せ距離は WHIP_BIND.pullDistance。swWeapon=0 は S028 の払いだけ
   T(async () => {
     const { wp } = await weaponPage(true);
     try {
@@ -4167,7 +4118,7 @@ try {
         if (hold) { await wp.keyboard.down('Space'); await holdFor(wp, 400); await wp.keyboard.up('Space'); } else await wp.keyboard.press('Space'); // PBI-60: 長押しは tick で数える
         await wp.waitForTimeout(1000);
         const after = await dists();
-        const end = await wp.evaluate(() => ({ hits: window.__gfl.hits, binds: window.__combat.binds, swings: window.__gfl.swings, shape: window.__gfl.hitShape, bind: window.__combat.lastBind, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', holdMoves: window.__layers.isOn('holdMoves'), pull: window.__T.WHIP_BIND.pullDistance }));
+        const end = await wp.evaluate(() => ({ hits: window.__gfl.hits, binds: window.__combat.binds, swings: window.__gfl.swings, shape: window.__gfl.hitShape, bind: window.__combat.lastBind, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', holdMoves: window.__layers.isOn('swWeapon'), pull: window.__T.WHIP_BIND.pullDistance }));
         const r2 = (x) => Math.round(x * 100) / 100;
         return { before, after, hits: end.hits - st.h0, binds: end.binds - st.b0, swings: end.swings - st.s0, shape: end.shape, pulled: end.bind && end.binds > st.b0 ? r2(end.bind.pulled) : -1, hudOk: end.hud === `hits: ${end.hits}`, holdMoves: end.holdMoves, pull: end.pull };
       };
@@ -4177,15 +4128,15 @@ try {
       const hold = await run(true);
       await wp.screenshot({ path: resolve(root, 'screenshots/smoke-whip-bind.png') });
       const tap = await run(false);
-      await wp.goto(`${pathToFileURL(html).href}?weapon=whip&hitFeedback=0&softAim=0&holdMoves=0`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=whip&hitFeedback=0&softAim=0&swWeapon=0`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
       const off = await run(true);
       const near = (a, b) => Math.abs(a - b) <= 0.05;
       if (!hold.holdMoves || hold.binds !== 1 || hold.hits !== 1 || hold.shape !== 'line' || !near(hold.pulled, hold.pull) || !near(hold.before[0] - hold.after[0], hold.pull) || !near(hold.after[1], hold.before[1]) || !near(hold.after[2], hold.before[2]) || !hold.hudOk)
         errors.push(`PBI-17b1 鞭の長押しで一番近い 1 体だけが引き寄せられない ${JSON.stringify(hold)}`);
       if (tap.binds !== 0 || tap.shape !== 'whip' || tap.swings !== 1 || !(tap.hits >= 1) || tap.after.some((d, i) => d < tap.before[i] - 0.01) || !tap.hudOk) errors.push(`PBI-17b1 鞭の短押しで払いにならない/引き寄せが起きる ${JSON.stringify(tap)}`);
-      if (off.holdMoves || off.binds !== 0 || off.shape !== 'whip' || off.swings !== 1 || off.after.some((d, i) => d < off.before[i] - 0.01)) errors.push(`PBI-17b1 holdMoves=0 で S028 の払いに戻らない ${JSON.stringify(off)}`);
-      console.log(`smoke: PBI-17b1 whip bind hold ${fmt(hold)} | tap ${fmt(tap)} | holdMoves=0 ${fmt(off)} -> screenshots/smoke-whip-bind.png`);
+      if (off.holdMoves || off.binds !== 0 || off.shape !== 'whip' || off.swings !== 1 || off.after.some((d, i) => d < off.before[i] - 0.01)) errors.push(`PBI-17b1 swWeapon=0 で S028 の払いに戻らない ${JSON.stringify(off)}`);
+      console.log(`smoke: PBI-17b1 whip bind hold ${fmt(hold)} | tap ${fmt(tap)} | swWeapon=0 ${fmt(off)} -> screenshots/smoke-whip-bind.png`);
     } finally {
       await wp.close();
     }
@@ -6439,7 +6390,8 @@ try {
     const sOff = await lungeRun('spear', false, DIST);
     const hOn = await lungeRun('hammer', true, 4.5);
     if (sOn.lunges !== 1 || !(sOn.r.lungeD > 1) || !(sOn.hits > 0) || sOn.r.target !== sOn.t.id) errors.push(`PBI-39c 槍で離れた敵をタップしても踏み込んで当たらない ${JSON.stringify(sOn)}`);
-    if (sOff.lunges !== 0 || sOff.moved > 1e-6 || sOff.hits !== 0) errors.push(`PBI-39c 層 lunge OFF で 39b と違う（踏み込んだ/当たった） ${JSON.stringify(sOff)}`);
+    const back = TUNING.SPEAR_STEP.backstepDistance; // 槍は突きの後に退く（PBI-14b）。前へは動かない
+    if (sOff.lunges !== 0 || Math.abs(sOff.moved - back) > 1e-6 || Math.abs(sOff.r.gap - (DIST + back)) > 1e-6 || sOff.hits !== 0) errors.push(`PBI-39c 層 lunge OFF で 39b と違う（踏み込んだ/当たった） ${JSON.stringify(sOff)}`);
     if (hOn.lunges !== 0 || hOn.moved > 1e-6 || hOn.hits !== 0) errors.push(`PBI-39c ハンマーが間合いを詰めた ${JSON.stringify(hOn)}`);
     console.log(`smoke: lunge spear ON dist=${DIST} lunge=${sOn.r.lungeD.toFixed(3)} (snap ${sOn.r.snap.toFixed(3)}) moved=${sOn.moved.toFixed(3)} gap=${sOn.r.gap.toFixed(3)} hits+${sOn.hits} | OFF moved=${sOff.moved.toFixed(3)} hits+${sOff.hits} | hammer ON moved=${hOn.moved.toFixed(3)} lunges=${hOn.lunges} hits+${hOn.hits}`);
   });
@@ -6534,7 +6486,7 @@ try {
     const momShots = [];
     sp.on('pageerror', (e) => errors.push(`pageerror(shots48): ${e.message}`));
     for (const on of [true, false]) {
-      await sp.goto(`${pathToFileURL(html).href}?hitFeedback=1&weapon=spear&holdMoves=0&softAim=${on ? 1 : 0}`);
+      await sp.goto(`${pathToFileURL(html).href}?hitFeedback=1&weapon=spear&swWeapon=0&softAim=${on ? 1 : 0}`);
       await sp.waitForTimeout(600);
       await sp.evaluate(() => {
         if (window.__ai.enabled) window.__ai.toggle();

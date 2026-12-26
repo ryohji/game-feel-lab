@@ -5,11 +5,11 @@
 // motion.charge のある武器（ハンマー）は押している間だけ溜まり（上限 windup）、離すと振る。最小溜め未満で離したら最小溜めまで待つ。
 // 強さ（power）= minPower〜1 をダメージに掛け、hit イベントに載せる。層 swWeapon が OFF なら自動 windup（強さ 1・hit に載せない）。
 // 層 attackFacingLock（PBI-36）ON なら攻撃の向きは 1 段目の開始時に固定し、連携の段もその向き（移動入力では回らない）。
-// 剣・大剣は層 comboChain ON の時だけ chain を持つ（PBI-40a。weapons/combo.ts）。
+// 剣・大剣は層 swWeapon ON の時だけ chain を持つ（PBI-40a。weapons/combo.ts）。
 // chain を持たない武器（剣・大剣・ハンマー）は従来どおり 1 段・硬直 0・振りの途中の入力は無視。
 // chain.step の層が ON（槍の 'swWeapon'）なら: 先行入力は inputBuffer 秒で失効、硬直の残りが cancelWindow 以下で
 // 先行入力があれば硬直を切り上げて次の段へ、backstep の段は振り終わりに後方へ退く。層 OFF なら 14a と同じ。
-// 層 holdMoves（PBI-37）ON で WeaponDef.holdMoves を持つ武器（槍・ハンマー。PBI-37b で剣・大剣・二刀も）: 押した瞬間は技を決めず、threshold 秒未満で離せば tap、
+// 層 swWeapon（PBI-37）ON で WeaponDef.holdMoves を持つ武器（槍・ハンマー。PBI-37b で剣・大剣・二刀も）: 押した瞬間は技を決めず、threshold 秒未満で離せば tap、
 // 押し続けて threshold に達したら hold の段を出す（連携の自動の次段はなし。振りの途中の入力は先行入力として次の押下になる）。
 // hold が押し続け溜め（ハンマー）なら押していた時間を溜めに数える。step.power のある段（ハンマーの短押し）はその強さで hit に載せる。
 // 敵タップで攻撃（PBI-39b。層 tapAttack）: tryStart(target) に敵を渡すと、その敵の方向へ体を向け直し、攻撃の向き固定（lockedFacing）の開始値にする。
@@ -102,7 +102,7 @@ export class Combat {
   beat = 0;
   /** 振り始めの武器（振りの途中で切り替わっても最後まで同じ武器で振る） */
   private weapon: WeaponDef = currentWeapon();
-  /** 短押し/長押しの判定待ち（層 holdMoves）と、押している秒数 */
+  /** 短押し/長押しの判定待ち（層 swWeapon）と、押している秒数 */
   private pressing = false;
   private pressT = 0;
   /** PBI-37b（HoldMoves.tapChain）: この押下が短押しなら出す連携の段と、直前に短押しで出した連携の段（-1 = なし） */
@@ -154,7 +154,7 @@ export class Combat {
   /** 拘束した回数と直前の拘束（smoke 用）: 敵・当てた時と今のプレイヤーからの距離(m)・引き寄せた距離(m) */
   binds = 0;
   lastBind: { id: string; before: number; after: number; pulled: number } | null = null;
-  /** 拘束・固定（PBI-17b2。層 whipHold）: 引き寄せ後に固定している敵・残り時間(秒)・経過(秒)・拘束した武器。
+  /** 拘束・固定（PBI-17b2。層 swWeapon）: 引き寄せ後に固定している敵・残り時間(秒)・経過(秒)・拘束した武器。
    *  位置は書き戻さない（敵 AI の isBusy とノックバックの pinned が isPinned を見て動かさない。smoke の配置し直しと競合しない） */
   private holdEnemy: Enemy | null = null;
   private holdLeft = 0;
@@ -177,7 +177,7 @@ export class Combat {
   forceHit: (enemyId: string) => boolean = () => false;
   /** 溜めて返す（PBI-45。層 chargeCounter）: 判定範囲の倍率（今の振りに掛ける）と、振り始めに向き直る敵。既定 = 1・なし */
   rangeScale: () => number = () => 1;
-  /** 連続ヒットの締め技（PBI-40c。層 hitStreak）: 振り始めに段の掃く角度（度）・長さの倍率を置き換えるか。既定 = null（置き換えない） */
+  /** 連続ヒットの締め技（PBI-40c。層 swWeapon）: 振り始めに段の掃く角度（度）・長さの倍率を置き換えるか。既定 = null（置き換えない） */
   swingMotion: (weaponId: string, step: AttackStep) => { arcDeg: number; durationMul: number } | null = () => null;
   /** 今（または直前）の振りが専用モーションに置き換わったか（smoke 用。PBI-40c） */
   motionOverridden = false;
@@ -282,9 +282,9 @@ export class Combat {
     return this.holdEnemy ? { left: this.holdLeft, age: this.holdAge } : null;
   }
 
-  /** その敵がその場に固定されているか（層 whipHold ON の時だけ。引き寄せ中も含む）。敵 AI・ノックバックが動かさない */
+  /** その敵がその場に固定されているか（層 swWeapon ON の時だけ。引き寄せ中も含む）。敵 AI・ノックバックが動かさない */
   isPinned(id: string): boolean {
-    return layers.isOn('whipHold') && (this.pullEnemy?.id === id || this.holdEnemy?.id === id);
+    return layers.isOn('swWeapon') && (this.pullEnemy?.id === id || this.holdEnemy?.id === id);
   }
 
   /** 突き（line）の振りの途中なら、判定の今の長さ（伸び込み）と幅。それ以外は null（軌跡用。14c） */
@@ -445,9 +445,9 @@ export class Combat {
     this.lockedFacing = a;
   }
 
-  /** 層 holdMoves ON でその武器が短押し/長押しの技を持つなら、その定義 */
+  /** 層 swWeapon ON でその武器が短押し/長押しの技を持つなら、その定義 */
   private holdOf(w: WeaponDef): HoldMoves | null {
-    return layers.isOn('holdMoves') ? (w.holdMoves ?? null) : null;
+    return layers.isOn('swWeapon') ? (w.holdMoves ?? null) : null;
   }
 
   /** 先行入力の段: 狙いを持っていればその敵へ向き直る（なければ前の攻撃の狙いを引き継ぐ） */
@@ -766,7 +766,7 @@ export class Combat {
   /** 退き・キャンセルの設定（層が ON の時だけ） */
   private feel(): ChainStepFeel | null {
     const f = this.weapon.chain?.step;
-    return f && layers.isOn(f.layer) ? f : null;
+    return f && layers.isOn('swWeapon') ? f : null;
   }
 
   /** キャンセル猶予内で先行入力があるか（層 OFF なら常に false） */
@@ -1020,7 +1020,7 @@ export class Combat {
     }
     if (m <= 0 || this.pullLeft <= Number.EPSILON) {
       this.pullEnemy = null;
-      if (layers.isOn('whipHold')) this.startHold(e);
+      if (layers.isOn('swWeapon')) this.startHold(e);
     }
   }
 
@@ -1037,7 +1037,7 @@ export class Combat {
   private updateHold(dt: number): void {
     const e = this.holdEnemy;
     if (!e) return;
-    if (!layers.isOn('whipHold') || currentWeapon() !== this.holdWeapon) { this.release(); return; }
+    if (!layers.isOn('swWeapon') || currentWeapon() !== this.holdWeapon) { this.release(); return; }
     if (this.holdLeft <= 0) { this.release(); return; }
     this.holdAge += dt;
     this.holdLeft -= dt;

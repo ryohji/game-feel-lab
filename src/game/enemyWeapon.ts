@@ -36,9 +36,9 @@ export class EnemySwing {
   private elapsed = 0;
   private beat = 0;
 
-  /** chained = 層 enemyChain: 連携の段（剣は comboChain の段）で振る。tuned = 層 enemyTuned の値（null = 武器と共通の値のまま） */
+  /** chained = 層 enemyChain: 連携の段（剣は連続コンボの段）で振る。tuned = 層 enemyTuned の値（null = 武器と共通の値のまま） */
   constructor(readonly weapon: WeaponDef, readonly chained = false, readonly stepIndex = 0, readonly tuned: EnemyTunedSpec | null = null) {
-    const step = stepsHeldByOther(weapon, chained ? ENEMY_CHAIN.layerOn : undefined)[stepIndex];
+    const step = stepsHeldByOther(weapon, chained)[stepIndex];
     this.step = step.motion.windup && tuned?.windup !== undefined ? { ...step, motion: { ...step.motion, windup: tuned.windup } } : step;
     this.model = weapon.model;
   }
@@ -143,7 +143,7 @@ export class EnemyLink {
   /** prev の次の段の受付。連携がない・上限の段まで出したなら null */
   static after(prev: EnemySwing, enemy: Enemy): EnemyLink | null {
     if (!prev.chained) return null;
-    const chain = chainHeldByOther(prev.weapon, ENEMY_CHAIN.layerOn);
+    const chain = chainHeldByOther(prev.weapon);
     const { maxSteps, inputDelay } = { ...ENEMY_CHAIN.bySize[bodySizeOf(enemy)], ...(prev.tuned && { inputDelay: prev.tuned.inputDelay }) };
     const index = prev.stepIndex + 1;
     if (!chain || index >= Math.min(maxSteps, chain.steps.length)) return null;

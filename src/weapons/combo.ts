@@ -1,8 +1,7 @@
 // 連続入力コンボの共通部品（PBI-40a）: 段の列・連携の猶予・先行入力・キャンセル猶予を 1 つの WeaponChain にまとめる。
-// 二刀の剣舞（層 twinCombo）と剣・大剣の連続コンボ（層 comboChain）が使う。段の進め方そのものは combat.ts（chain）が共通で持つ。
-// 層が OFF なら undefined（= 武器の motion/hitShape/damage の 1 段だけ。以前の挙動）。
+// 二刀の剣舞と剣・大剣の連続コンボが使う。段の進め方そのものは combat.ts（chain）が共通で持つ。
+// 層 swWeapon が OFF なら undefined（= 武器の motion/hitShape/damage の 1 段だけ。以前の挙動）。
 import { layers } from '../engine/layers';
-import type { LayerId } from '../tuning';
 import type { AttackStep, WeaponChain, WeaponHitShape } from './types';
 
 const DEG = Math.PI / 180;
@@ -21,11 +20,11 @@ export function cutsRecovery(feel: { cancelWindow: number } | null | undefined, 
   return !!feel && left <= feel.cancelWindow;
 }
 
-/** 層 layer が ON なら steps() の段で連携を作る */
-export function comboChain(layer: LayerId, timing: ComboTiming, steps: () => AttackStep[]): WeaponChain | undefined {
-  if (!layers.isOn(layer)) return undefined;
+/** 層 swWeapon が ON なら steps() の段で連携を作る */
+export function comboChain(timing: ComboTiming, steps: () => AttackStep[]): WeaponChain | undefined {
+  if (!layers.isOn('swWeapon')) return undefined;
   const { linkWindow, inputBuffer, cancelWindow, backstepDistance, backstepDuration } = timing;
-  return { steps: steps(), linkWindow, step: { layer, inputBuffer, cancelWindow, backstepDistance, backstepDuration } };
+  return { steps: steps(), linkWindow, step: { inputBuffer, cancelWindow, backstepDistance, backstepDuration } };
 }
 
 /** 剣・大剣の段の値（COMBO_CHAIN.sword / greatsword の要素） */

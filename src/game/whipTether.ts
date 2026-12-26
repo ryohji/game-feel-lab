@@ -1,14 +1,14 @@
-// 鞭の絡む演出（PBI-17b3。層 whipVisual）: 手元から対象の敵まで張った線 + 敵に巻き付いた輪。
+// 鞭の絡む演出（PBI-17b3。層 swWeapon）: 手元から対象の敵まで張った線 + 敵に巻き付いた輪。
 // 対象は呼び出し側が渡す（今は引き寄せ中の敵 = combat.bindTarget。17b2 の拘束中の敵も同じく target に渡せば出る）。
 // 線の敵側の端は対象の足元の真上（x/z が一致）・一番下の輪の高さ。層 OFF・対象なしでは何も出さない。
-// PBI-17b2（層 whipHold）: 固定中（hold を渡す）は輪が脈打ち（残りわずかで速く）、固定が解けた瞬間に線が消えて輪が広がりながら消える（ほどける）。
+// PBI-17b2（層 swWeapon）: 固定中（hold を渡す）は輪が脈打ち（残りわずかで速く）、固定が解けた瞬間に線が消えて輪が広がりながら消える（ほどける）。
 // PBI-17b4: 線は引き寄せの後も拘束が終わるまで張ったまま（main が bindTarget ?? heldTarget を渡す）。太さは WHIP_VISUAL.tetherThickness。
 // 値はすべて tuning.ts の WHIP_TETHER / WHIP_HOLD / WHIP_VISUAL / ENEMIES（毎回読む）。
 import * as THREE from 'three';
 import { ENEMIES, WHIP_HOLD as H, WHIP_TETHER as T, WHIP_VISUAL as V } from '../tuning';
 import { layers } from '../engine/layers';
 
-const LAYER = 'whipVisual';
+const LAYER = 'swWeapon';
 
 export class WhipTether {
   private readonly line: THREE.Mesh;
@@ -52,7 +52,7 @@ export class WhipTether {
   private body: { radius: number; length: number } = ENEMIES;
 
   /** 描画フレームごと（実時間 dt）。target = 絡め取っている敵の root（なければ null） */
-  /** hold = 固定中なら残り(秒)・経過(秒)（PBI-17b2。層 whipHold OFF なら常に null） */
+  /** hold = 固定中なら残り(秒)・経過(秒)（PBI-17b2。層 swWeapon OFF なら常に null） */
   update(dt: number, target: THREE.Object3D | null, freeze = false, hold: { left: number; age: number } | null = null, body: { radius: number; length: number } = ENEMIES): void {
     if (target) this.body = body; // ほどける間は最後の敵の体格
     const t = layers.isOn(LAYER) ? target : null;

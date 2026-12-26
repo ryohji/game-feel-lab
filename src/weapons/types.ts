@@ -95,7 +95,7 @@ export interface AttackStep {
   bind?: { distance: number; duration: number; stop: number };
 }
 
-/** 短押し/長押しの技（PBI-37）。層 holdMoves ON の時だけ: 押した時間が threshold 秒未満で離せば tap、threshold に達したら hold */
+/** 短押し/長押しの技（PBI-37）。層 swWeapon ON の時だけ: 押した時間が threshold 秒未満で離せば tap、threshold に達したら hold */
 export interface HoldMoves {
   tap: AttackStep;
   hold: AttackStep;
@@ -105,9 +105,8 @@ export interface HoldMoves {
   tapChain?: boolean;
 }
 
-/** 退き・キャンセル猶予・入力バッファ。layer が ON の時だけ効く（OFF なら連携は従来どおり） */
+/** 退き・キャンセル猶予・入力バッファ。層 swWeapon が ON の時だけ効く（OFF なら連携は従来どおり） */
 export interface ChainStepFeel {
-  layer: LayerId;
   backstepDistance: number;
   backstepDuration: number;
   cancelWindow: number;

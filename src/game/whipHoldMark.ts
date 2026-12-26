@@ -1,11 +1,11 @@
-// 拘束の印（PBI-17b4。層 whipHold の部品）: 拘束中の敵の足元に平らな輪を敷き、線の輪と同じ速さで脈打たせる（残りわずかで速く）。
-// whipVisual（絡む線と輪）とは独立: whipVisual OFF でも拘束中の敵が見分けられる。WHIP_HOLD.markAlpha = 0 で部品 OFF。
+// 拘束の印（PBI-17b4。層 swWeapon の部品）: 拘束中の敵の足元に平らな輪を敷き、線の輪と同じ速さで脈打たせる（残りわずかで速く）。
+// 絡む線と輪（whipTether.ts）とは別に出すので、線が重なっても拘束中の敵が見分けられる。WHIP_HOLD.markAlpha = 0 で部品 OFF。
 // 値はすべて tuning.ts の WHIP_HOLD / ENEMIES。
 import * as THREE from 'three';
 import { ENEMIES, WHIP_HOLD as H } from '../tuning';
 import { layers } from '../engine/layers';
 
-const LAYER = 'whipHold';
+const LAYER = 'swWeapon';
 
 export class WhipHoldMark {
   private readonly mesh: THREE.Mesh;

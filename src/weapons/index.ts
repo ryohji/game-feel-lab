@@ -1,5 +1,5 @@
 // 武器の登録簿。切替 UI（12b）は setWeapon / cycleWeapon / onWeaponChange を使う。
-import { CAMERA_SHAKE, HIT_STOP, KNOCKBACK, WEAPON, type LayerId, type WeaponFeel } from '../tuning';
+import { CAMERA_SHAKE, ENEMY_CHAIN, HIT_STOP, KNOCKBACK, WEAPON, type LayerId, type WeaponFeel } from '../tuning';
 import { layerDefault, layers } from '../engine/layers';
 import { sword } from './sword';
 import { greatsword } from './greatsword';
@@ -75,21 +75,22 @@ export function stepsOf(w: WeaponDef): AttackStep[] {
 /**
  * プレイヤー以外（敵。PBI-69b）が武器 w を持った時の段の並び。w の layerOn（ハンマーの縦の叩きつけ・二刀の剣舞）を、
  * プレイヤーが今持つ武器に関係なく効かせて読む。ユーザーが URL/トグルで触った層はその値のまま。
- * force = 触られていても必ずこの値で読む層（敵の連撃。PBI-69c）
+ * chained = 敵の連撃（PBI-69c）: 連携のある武器は、プレイヤー側の ON/OFF に関係なく連携の段
  */
-export function stepsHeldByOther(w: WeaponDef, force?: Partial<Record<LayerId, boolean>>): AttackStep[] {
-  return heldByOther(w, force, () => stepsOf(w));
+export function stepsHeldByOther(w: WeaponDef, chained = false): AttackStep[] {
+  const chain = chained ? chainHeldByOther(w) : undefined;
+  return chain?.steps ?? heldByOther(w, () => stepsOf(w));
 }
 
-/** プレイヤー以外が武器 w を持った時の連携（PBI-69c）。層の読み方は stepsHeldByOther と同じ */
-export function chainHeldByOther(w: WeaponDef, force?: Partial<Record<LayerId, boolean>>): WeaponChain | undefined {
-  return heldByOther(w, force, () => w.chain);
+/** プレイヤー以外が武器 w を持った時の連携（PBI-69c）。触られていても ENEMY_CHAIN.layerOn の層は ON として読む */
+export function chainHeldByOther(w: WeaponDef): WeaponChain | undefined {
+  return layers.withOverrides(ENEMY_CHAIN.layerOn, () => w.chain);
 }
 
-function heldByOther<R>(w: WeaponDef, force: Partial<Record<LayerId, boolean>> | undefined, read: () => R): R {
+function heldByOther<R>(w: WeaponDef, read: () => R): R {
   const over: Partial<Record<LayerId, boolean>> = {};
   for (const id of Object.keys(w.layerOn ?? {}) as LayerId[]) if (!touchedLayers.has(id)) over[id] = w.layerOn![id];
-  return layers.withOverrides({ ...over, ...force }, read);
+  return layers.withOverrides(over, read);
 }
 
 /** 武器を切り替える。未知の id は無視して false。同じ武器なら何もしない（true） */

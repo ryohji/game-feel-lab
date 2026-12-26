@@ -1,5 +1,5 @@
 // ハンマー（PBI-15a/15c）: 押し続けで溜め・離して振る → 遅い振り（向きを中心にした扇）→ 重いヒットストップ（layerDefaults）。
-// PBI-37: 層 holdMoves ON なら短押し=溜めなしの速い一撃（強さ minPower）、長押し=溜め振り（しきい値 = chargeMin）。
+// PBI-37: 層 swWeapon ON なら短押し=溜めなしの速い一撃（強さ minPower）、長押し=溜め振り（しきい値 = chargeMin）。
 // PBI-38b: 層 swWeapon ON なら縦の叩きつけ（motion 種別 slam: 頭上→前方へ振り下ろし、判定は前方の着弾点の円）。OFF = S013 の横扇。
 // 値はすべて tuning.ts の HAMMER / HAMMER_SWING / HAMMER_SLAM を参照する。
 import { HAMMER, HAMMER_SLAM as SL, HAMMER_SWING as H, LUNGE } from '../tuning';
@@ -52,7 +52,7 @@ export const hammer: WeaponDef = {
   layerDefaults: H.layerDefaults,
   layerOn: H.layerOn,
   groundImpact: true,
-  /** PBI-37（層 holdMoves）: 短押し=溜めなしの速い一撃、長押し=従来の溜め振り。しきい値は最小溜め chargeMin と共用（押した時間は溜めに数える） */
+  /** PBI-37（層 swWeapon）: 短押し=溜めなしの速い一撃、長押し=従来の溜め振り。しきい値は最小溜め chargeMin と共用（押した時間は溜めに数える） */
   get holdMoves() {
     return { tap: tap(), hold: { motion: chargeMotion(), hitShape: hitShape(), damage: H.damage }, threshold: H.chargeMin };
   },
