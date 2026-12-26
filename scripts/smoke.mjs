@@ -3365,9 +3365,9 @@ try {
       await wp.close();
     }
   });
-  // PBI-27a: レーザー（層 laserSweep。レーザーでは既定 ON）。Q 8 回でレーザー。横並び 3 体（前方 5m、横 ±3.5m = 向き -35°/0°/+35°）を、
+  // PBI-27a: レーザー（層 swWeapon。レーザーでは既定 ON）。Q 8 回でレーザー。横並び 3 体（前方 5m、横 ±3.5m = 向き -35°/0°/+35°）を、
   // 向き -60° で照射を始めてから上キーを 2 tick 押して +90° へ 1.5s（90 tick）で薙ぎ、敵ごとの当たり tick・角度を出す（毎 tick で hits・hitStreak の増分と HUD が一致するか）。
-  // 向きを変えなければ 1 体にヒット間隔ごと、早離し（24 tick）で照射が止まる、薙ぐ速さは既定の旋回速度（LASER_SWEEP.turnSpeedDeg）どおり、層 OFF = 単発の直線弾（手前の 1 体だけ）。既定 URL は weapon=laser のみ
+  // 向きを変えなければ 1 体にヒット間隔ごと、早離し（24 tick）で照射が止まる、薙ぐ速さは既定の旋回速度（LASER_SWEEP.turnSpeedDeg）どおり、層 OFF = 単発の直線弾（手前の 1 体だけ。hitStreak の段も同じ層なので 0）。既定 URL は weapon=laser のみ
   T(async () => {
     const { wp, W } = await weaponPage(true);
     const run = async ({ at, from, turn, holdTicks, shot }) => {
@@ -3392,7 +3392,7 @@ try {
           const hud = document.querySelector('[data-ui="hud"]')?.textContent ?? '';
           if (l.isFiring) log.fire++;
           if (k > 0) log.hsSum += now.hs - prev.hs;
-          if (now.h - prev.h !== k || (k > 0 && now.hs - prev.hs !== k) || hud !== `hits: ${g.hits}`) log.bad.push({ tick: g.tick, k, dh: now.h - prev.h, hud });
+          if (now.h - prev.h !== k || (k > 0 && now.hs - prev.hs !== (window.__layers.isOn('swWeapon') ? k : 0)) || hud !== `hits: ${g.hits}`) log.bad.push({ tick: g.tick, k, dh: now.h - prev.h, hud });
           prev = now;
           return true;
         });
@@ -3417,14 +3417,14 @@ try {
         const g = window.__gfl;
         const log = window.__laserLog;
         window.__laserLog = null;
-        return { layer: window.__layers.isOn('laserSweep'), fired: l.fired - st.f0, beam: l.hits - st.lh0, hits: g.hits - st.h0, hs: log.hsSum, swings: g.swings - st.s0, fireTicks: log.fire, seq: log.seq, ids: log.seq.map((s) => s.id).join(),
+        return { layer: window.__layers.isOn('swWeapon'), fired: l.fired - st.f0, beam: l.hits - st.lh0, hits: g.hits - st.h0, hs: log.hsSum, swings: g.swings - st.s0, fireTicks: log.fire, seq: log.seq, ids: log.seq.map((s) => s.id).join(),
           bad: log.bad.slice(0, 3), hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', gh: g.hits };
       }, st);
     };
     const fmt = (x) => `[${x.seq.map((s) => `e${s.id}@${s.tick}t/${s.deg}deg`).join(' ')}] fire=${x.fireTicks}t hits=${x.hits} hs=${x.hs} HUD="${x.hud}"`;
-    const ok = (x) => x.fired === 1 && x.swings === 1 && x.beam === x.hits && x.hs === x.hits && x.seq.length === x.hits && x.bad.length === 0 && x.hud === `hits: ${x.gh}`;
+    const ok = (x) => x.fired === 1 && x.swings === 1 && x.beam === x.hits && x.hs === (x.layer ? x.hits : 0) && x.seq.length === x.hits && x.bad.length === 0 && x.hud === `hits: ${x.gh}`;
     const open = async (q) => {
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1&weapon=laser${q}`);
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&weapon=laser${q}`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'laser', null, { timeout: 3000 }).catch(() => {});
       return new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
     };
@@ -3440,7 +3440,7 @@ try {
       const sweep = await run({ ...row, shot: 40 });
       const dwell = await run({ ...line, at: [[4, 0]] });
       const early = await run({ ...line, at: [[4, 0]], holdTicks: 24 });
-      await open('&laserSweep=0');
+      await open('&swWeapon=0');
       const off = await run(line);
       const offRow = await run(row);
       await wp.goto(`${pathToFileURL(html).href}?weapon=laser`);
@@ -3454,16 +3454,16 @@ try {
       const swept = last ? last.deg - first.deg : 0;
       const wantDeg = last ? ((last.tick - first.tick) / 60) * TUNING.LASER_SWEEP.turnSpeedDeg : 0;
       if (!(swept > 0 && Math.abs(swept - wantDeg) <= 1.5)) errors.push(`PBI-27a 薙ぐ速さが旋回速度 ${TUNING.LASER_SWEEP.turnSpeedDeg}°/s と違う 角度 ${swept} want ${wantDeg.toFixed(1)} ${fmt(sweep)}`); // 角度は 1° に丸めた値の差
-      if (!(!off.layer && off.ids === '0' && off.fireTicks === 0 && offRow.hits === 0)) errors.push(`PBI-27a 層 laserSweep OFF で単発の直線弾にならない line ${fmt(off)} row ${fmt(offRow)}`);
+      if (!(!off.layer && off.ids === '0' && off.fireTicks === 0 && offRow.hits === 0)) errors.push(`PBI-27a 層 swWeapon OFF で単発の直線弾にならない line ${fmt(off)} row ${fmt(offRow)}`);
       if (defQ !== 'weapon=laser') errors.push(`PBI-27a 既定 URL に触っていない値が出る q=${defQ}`);
-      console.log(`smoke: PBI-27a laser sweep 3 in a row ${fmt(sweep)} | no turn ${fmt(dwell)} | early(24t) ${fmt(early)} | 1〜3 体目 ${swept}°（want ${wantDeg.toFixed(1)}°） | laserSweep=0 line(4m,6m) ${fmt(off)} row ${fmt(offRow)} | default q="${defQ}" -> screenshots/smoke-laser.png`);
+      console.log(`smoke: PBI-27a laser sweep 3 in a row ${fmt(sweep)} | no turn ${fmt(dwell)} | early(24t) ${fmt(early)} | 1〜3 体目 ${swept}°（want ${wantDeg.toFixed(1)}°） | swWeapon=0 line(4m,6m) ${fmt(off)} row ${fmt(offRow)} | default q="${defQ}" -> screenshots/smoke-laser.png`);
     } finally {
       await wp.close();
     }
   });
-  // PBI-27b: レーザーの当たりの手応え（層 laserImpact。レーザーでは既定 ON）。390px・tick 送り。向き 40° から上（90°）へ薙ぎ、60°・90° の敵 2 体に当たり、130° の敵には当たらない。
-  // 当たりごとの止め step（当たった tick から stoppedSteps が増えた分）・1 照射の合計と上限・火花を出し、層 OFF で 0、当たりの順・止めを除いた tick・角度が ON と一致するか。
-  // laserSweep=1 を URL で明示して照射中に Q で切り替え → その後 60 tick 押し続けても hits が増えず、照射が止まるか（切り替えない時は増える）
+  // PBI-27b: レーザーの当たりの手応え（層 swWeapon。レーザーでは既定 ON）。390px・tick 送り。向き 40° から上（90°）へ薙ぎ、60°・90° の敵 2 体に当たり、130° の敵には当たらない。
+  // 当たりごとの止め step（当たった tick から stoppedSteps が増えた分）・1 照射の合計と上限・火花を出し、手応えの処理をページの中で外した時（plain）と当たりの順・止めを除いた tick・角度が一致するか。層 OFF（直線弾）は当たっても止め・火花が 0 か。
+  // swWeapon=1 を URL で明示して照射中に Q で切り替え → その後 60 tick 押し続けても hits が増えず、照射が止まるか（切り替えない時は増える）
   T(async () => {
     const withPage = async (q, fn) => {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -3479,7 +3479,7 @@ try {
       }
     };
     /** 敵を [向き(度), 距離(m)] に置き、当たりの記録を始める */
-    const setup = (pg, from, at) => pg.evaluate(({ from, at }) => {
+    const setup = (pg, from, at, plain = false) => pg.evaluate(({ from, at, plain }) => {
       if (window.__ai?.enabled) window.__ai.toggle();
       const p = window.__player.position;
       const rad = Math.PI / 180;
@@ -3494,12 +3494,12 @@ try {
       window.__laser27b = log;
       const fx = l.onImpact; // LaserFx の処理の後ろに記録を足す
       l.onImpact = (h) => {
-        fx(h);
+        if (!plain) fx(h);
         log.seq.push({ id: h.enemy.id.replace('enemy-', ''), tick: g.tick - log.t0, sim: g.tick - log.t0 - (g.stoppedSteps - log.s0), deg: Math.round(l.angle / rad), s0: g.stoppedSteps });
       };
-    }, { from, at });
-    const run = (q, file) => withPage(q, async (pg) => {
-      await setup(pg, 40, [[60, 4], [90, 5], [130, 4]]);
+    }, { from, at, plain });
+    const run = (q, { file = null, plain = false, at = [[60, 4], [90, 5], [130, 4]] } = {}) => withPage(q, async (pg) => {
+      await setup(pg, 40, at, plain);
       await pg.keyboard.down('Space');
       await pg.waitTicks(2);
       await pg.keyboard.down('KeyW');
@@ -3527,27 +3527,28 @@ try {
         const fx = window.__laserFx;
         const log = window.__laser27b;
         const seq = log.seq.map((s, i) => ({ ...s, stop: (log.seq[i + 1]?.s0 ?? g.stoppedSteps) - s.s0 }));
-        return { layer: window.__layers.isOn('laserImpact'), impact, seq, total: g.stoppedSteps - log.s0, beamStops: fx.beamStops, sparks: fx.sparksEmitted, hits: g.hits - log.h0, gh: g.hits, busy: window.__laser.busy,
+        return { layer: window.__layers.isOn('swWeapon'), impact, seq, total: g.stoppedSteps - log.s0, beamStops: fx.beamStops, sparks: fx.sparksEmitted, hits: g.hits - log.h0, gh: g.hits, busy: window.__laser.busy,
           max: window.__T.LASER_FX.impact.maxStopPerBeam, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', q: window.__urlState.query() };
       }, impact);
     });
     const fmt = (x) => `[${x.seq.map((s) => `e${s.id}@${s.tick}t/${s.deg}deg+${s.stop}`).join(' ')}] stops=${x.total}/${x.max} sparks=${x.sparks} hits=${x.hits} HUD="${x.hud}"`;
     const simSeq = (x) => x.seq.map((s) => `${s.id}@${s.sim}/${s.deg}`).join();
-    const on = await run('', 'smoke-laser-390-impact.png');
-    const off = await run('&laserImpact=0', 'smoke-laser-390-impact-off.png');
+    const on = await run('', { file: 'smoke-laser-390-impact.png' });
+    const plain = await run('', { plain: true });
+    const off = await run('&swWeapon=0', { file: 'smoke-laser-390-impact-off.png', at: [[40, 4]] });
     const ids = new Set(on.seq.map((s) => s.id));
     if (!(on.layer && on.seq[0]?.stop > 0 && on.total > 0 && on.total <= on.max && on.total === on.beamStops && on.sparks > 0 && on.impact.sparks > 0)) errors.push(`PBI-27b 当たりで小さな止め・火花が出ない/上限を超える ${JSON.stringify(on.impact)} ${fmt(on)}`);
     if (!(ids.has('0') && ids.has('1') && !ids.has('2'))) errors.push(`PBI-27b 薙ぎでなぞった敵だけに当たらない ${fmt(on)}`);
-    if (off.layer || off.total !== 0 || off.sparks !== 0 || off.impact.sparks !== 0) errors.push(`PBI-27b 層 laserImpact OFF で止め・火花が残る ${fmt(off)}`);
-    if (simSeq(on) !== simSeq(off) || on.hits !== off.hits || on.hud !== `hits: ${on.gh}` || on.busy) errors.push(`PBI-27b 層 ON で当たりの順・間隔・hits が OFF と変わる ${fmt(on)} | off ${fmt(off)}`);
+    if (off.layer || off.hits !== 1 || off.total !== 0 || off.sparks !== 0 || off.impact.sparks !== 0) errors.push(`PBI-27b 層 swWeapon OFF で弾が当たらない/止め・火花が残る ${fmt(off)}`);
+    if (plain.total !== 0 || plain.sparks !== 0 || simSeq(on) !== simSeq(plain) || on.hits !== plain.hits || on.hud !== `hits: ${on.gh}` || on.busy) errors.push(`PBI-27b 手応えで当たりの順・間隔・hits が変わる ${fmt(on)} | plain ${fmt(plain)}`);
     // 既定では 6 回 × 2 step = 12 が上限 10 で頭打ちになる（PBI-73c3b）
     const I = TUNING.LASER_FX.impact;
     if (!(on.hits * I.hitStopSteps > I.maxStopPerBeam) || on.total !== I.maxStopPerBeam || on.seq[0]?.stop !== I.hitStopSteps) errors.push(`PBI-27b 止めが当たりごと ${I.hitStopSteps} step・合計 ${I.maxStopPerBeam} step にならない ${fmt(on)}`);
-    const sw = (press) => withPage('&laserSweep=1', async (pg) => {
+    const sw = (press) => withPage('&swWeapon=1', async (pg) => {
       await setup(pg, 90, [[90, 4]]);
       await pg.keyboard.down('Space');
       await pg.waitTicks(40);
-      const read = () => pg.evaluate(() => ({ weapon: window.__gfl.weapon, sweep: window.__layers.isOn('laserSweep'), firing: window.__laser.isFiring, lh: window.__laser.hits, hits: window.__gfl.hits }));
+      const read = () => pg.evaluate(() => ({ weapon: window.__gfl.weapon, sweep: window.__layers.isOn('swWeapon'), firing: window.__laser.isFiring, lh: window.__laser.hits, hits: window.__gfl.hits }));
       const before = await read();
       if (press) await pg.keyboard.press('KeyQ');
       await pg.waitTicks(60);
@@ -3558,14 +3559,14 @@ try {
     const swQ = await sw(true);
     const stay = await sw(false);
     if (!(swQ.before.firing && swQ.after.weapon !== 'laser' && swQ.after.sweep && !swQ.after.firing && swQ.before.lh > 0 && swQ.after.lh === swQ.before.lh && swQ.after.hits === swQ.before.hits && stay.after.lh > stay.before.lh))
-      errors.push(`PBI-27b laserSweep=1 で武器を切り替えても照射が止まらない switch ${JSON.stringify(swQ)} stay ${JSON.stringify(stay)}`);
-    console.log(`smoke: PBI-27b laser impact 390px ON ${fmt(on)} | laserImpact=0 ${fmt(off)} | laserSweep=1 Q mid-beam hits ${swQ.before.lh}->${swQ.after.lh} (${swQ.after.weapon}, sweep layer ${swQ.after.sweep ? 1 : 0}, firing ${swQ.after.firing ? 1 : 0}) / no switch ${stay.before.lh}->${stay.after.lh} -> screenshots/smoke-laser-390-impact.png, -impact-off.png`);
+      errors.push(`PBI-27b swWeapon=1 で武器を切り替えても照射が止まらない switch ${JSON.stringify(swQ)} stay ${JSON.stringify(stay)}`);
+    console.log(`smoke: PBI-27b laser impact 390px ON ${fmt(on)} | plain ${fmt(plain)} | swWeapon=0 ${fmt(off)} | swWeapon=1 Q mid-beam hits ${swQ.before.lh}->${swQ.after.lh} (${swQ.after.weapon}, swWeapon ${swQ.after.sweep ? 1 : 0}, firing ${swQ.after.firing ? 1 : 0}) / no switch ${stay.before.lh}->${stay.after.lh} -> screenshots/smoke-laser-390-impact.png, -impact-off.png`);
   });
-  // PBI-27c: レーザーの照射の見た目（層 laserPulse = 太さの脈動・laserScorch = 地面の焦げ跡。レーザーでは既定 ON）。390px・tick 送り（smokeHold）。27b と同じ並びで 40° から上（90°）へ薙ぐ。
-  // 照射中の見た目の太さの最小/最大・焦げ跡の数（最大と離した時）・消え切るまでの tick・消えた後の数を出し、層ごとに OFF でその値だけが素（太さ = laserWidth・跡 0）に戻り、当たりの tick・角度・hits が全組み合わせで一致するか。
+  // PBI-27c: レーザーの照射の見た目（太さの脈動・地面の焦げ跡。層 swWeapon。レーザーでは既定 ON）。390px・tick 送り（smokeHold）。27b と同じ並びで 40° から上（90°）へ薙ぐ。
+  // 照射中の見た目の太さの最小/最大・焦げ跡の数（最大と離した時）・消え切るまでの tick・消えた後の数を出し、見た目の処理をページの中で外した時（plain。太さ = 判定の太さ・跡 0）と当たりの tick・角度・hits が一致するか。層 OFF（直線弾）はビームも跡も出ないか。
   // 既定の旋回速度で回しながら続けて 2 回照射して跡が上限を超えないか、層を明示したまま照射中に武器を替える / 層を切ると跡がすぐ 0 になるか
   T(async () => {
-    const run = async (q, { file = null, act = null } = {}) => {
+    const run = async (q, { file = null, act = null, plain = false } = {}) => {
       const SPIN = act === 'spin' ? TUNING.LASER_SWEEP.turnSpeedDeg / 60 : 0; // 1 tick に回す角度（度）
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
       const pg = tickify(await ctx.newPage());
@@ -3574,8 +3575,9 @@ try {
       try {
         await pg.goto(`${pathToFileURL(html).href}?weapon=laser&softAim=0&hitFeedback=0&cameraAngle=1&cameraShake=0${q}`);
         await pg.waitForFunction(() => window.__gfl?.weapon === 'laser', null, { timeout: 3000 });
-        await pg.evaluate(() => {
+        await pg.evaluate((plain) => {
           if (window.__ai?.enabled) window.__ai.toggle();
+          if (plain) window.__laserFx.pulse = window.__laserFx.scorch.update = () => {};
           const p = window.__player.position;
           const rad = Math.PI / 180;
           window.__player.facing = 40 * rad;
@@ -3589,7 +3591,7 @@ try {
           window.__laser27c = log;
           const fx = l.onImpact;
           l.onImpact = (h) => { fx(h); log.seq.push(`${h.enemy.id.replace('enemy-', 'e')}@${window.__gfl.tick - log.t0}t/${Math.round(l.angle / rad)}deg`); };
-        });
+        }, plain);
         /** n フレーム送りながら太さと跡の数を記録する。spin = 毎フレーム向きを足す（度） */
         const step = (n, spin = 0) => pg.evaluate(({ n, spin }) => new Promise((res) => {
           const log = window.__laser27c;
@@ -3613,11 +3615,11 @@ try {
         const mid = await pg.evaluate(() => window.__laserFx.scorch.active);
         let cleared = null;
         if (act === 'weapon') await pg.keyboard.press('KeyQ');
-        if (act === 'layer') await pg.evaluate(() => { window.__layers.set('laserPulse', false); window.__layers.set('laserScorch', false); });
+        if (act === 'layer') await pg.evaluate(() => window.__layers.set('swWeapon', false));
         if (act === 'weapon' || act === 'layer') {
           cleared = await pg.evaluate(() => ({ n: window.__laserFx.scorch.active, w: window.__laser.beamWidth }));
           await step(4);
-          Object.assign(cleared, await pg.evaluate(() => ({ later: window.__laserFx.scorch.active, weapon: window.__gfl.weapon, on: window.__layers.isOn('laserScorch') })));
+          Object.assign(cleared, await pg.evaluate(() => ({ later: window.__laserFx.scorch.active, weapon: window.__gfl.weapon, on: window.__layers.isOn('swWeapon'), firing: window.__laser.isFiring })));
         }
         await step(44, SPIN);
         await pg.keyboard.up('Space');
@@ -3634,7 +3636,7 @@ try {
         return await pg.evaluate(({ mid, cleared, atUp }) => {
           const log = window.__laser27c;
           const gone = log.n.findIndex((n, i) => i >= atUp.i && n === 0);
-          return { pulse: window.__layers.isOn('laserPulse'), scorch: window.__layers.isOn('laserScorch'), wMin: Math.min(...log.w), wMax: Math.max(...log.w), beamTicks: log.w.length, cycles: log.w.filter((w, i) => i > 0 && log.w[i - 1] < window.__T.LASER_SWEEP.width && w >= window.__T.LASER_SWEEP.width).length, base: window.__T.LASER_SWEEP.width,
+          return { layer: window.__layers.isOn('swWeapon'), wMin: Math.min(...log.w), wMax: Math.max(...log.w), beamTicks: log.w.length, cycles: log.w.filter((w, i) => i > 0 && log.w[i - 1] < window.__T.LASER_SWEEP.width && w >= window.__T.LASER_SWEEP.width).length, base: window.__T.LASER_SWEEP.width,
             mid, cleared, max: Math.max(...log.n), up: atUp.n, gone: gone < 0 ? null : gone - atUp.i, end: log.n[log.n.length - 1], stamped: window.__laserFx.scorch.stamped, seq: log.seq, hits: window.__gfl.hits - log.h0, q: window.__urlState.query() };
         }, { mid, cleared, atUp });
       } finally {
@@ -3643,27 +3645,23 @@ try {
     };
     const fmt = (x) => `width=${x.wMin.toFixed(3)}..${x.wMax.toFixed(3)}m (base ${x.base}) scorch mid=${x.mid} max=${x.max} up=${x.up} gone@+${x.gone}t end=${x.end} hits=${x.hits}`;
     const on = await run('', { file: 'smoke-laser-390-look.png' });
-    const noPulse = await run('&laserPulse=0');
-    const noScorch = await run('&laserScorch=0');
-    const off = await run('&laserPulse=0&laserScorch=0', { file: 'smoke-laser-390-look-off.png' });
+    const plain = await run('', { plain: true });
+    const off = await run('&swWeapon=0', { file: 'smoke-laser-390-look-off.png' });
     const spin = await run('', { act: 'spin' });
-    const swap = await run('&laserSweep=1&laserPulse=1&laserScorch=1', { act: 'weapon' });
+    const swap = await run('&swWeapon=1', { act: 'weapon' });
     const cut = await run('', { act: 'layer' });
     const near = (a, b) => Math.abs(a - b) < 1e-6;
-    const plain = (x) => near(x.wMin, x.base) && near(x.wMax, x.base);
-    if (!(on.pulse && on.scorch && on.wMin < on.base * 0.8 && on.wMax > on.base * 1.2 && on.max > 5 && on.up > 0 && on.gone > 0 && on.end === 0)) errors.push(`PBI-27c 太さの脈動・焦げ跡が出ない/消えない ${fmt(on)}`);
-    if (noPulse.pulse || !plain(noPulse) || noPulse.max !== on.max || noPulse.end !== 0) errors.push(`PBI-27c laserPulse だけ OFF で太さが素に戻らない/焦げ跡が変わる ${fmt(noPulse)}`);
-    if (noScorch.scorch || noScorch.max !== 0 || noScorch.stamped !== 0 || !near(noScorch.wMin, on.wMin) || !near(noScorch.wMax, on.wMax)) errors.push(`PBI-27c laserScorch だけ OFF で焦げ跡が残る/脈動が変わる ${fmt(noScorch)}`);
-    if (off.pulse || off.scorch || !plain(off) || off.stamped !== 0) errors.push(`PBI-27c 両層 OFF で素の見た目に戻らない ${fmt(off)}`);
-    for (const x of [on, noPulse, noScorch]) if (x.hits !== off.hits || off.hits === 0 || x.seq.join() !== off.seq.join()) errors.push(`PBI-27c 見た目の層で当たりが変わる [${x.seq}] ${x.hits} | off [${off.seq}] ${off.hits}`);
+    if (!(on.layer && on.wMin < on.base * 0.8 && on.wMax > on.base * 1.2 && on.max > 5 && on.up > 0 && on.gone > 0 && on.end === 0)) errors.push(`PBI-27c 太さの脈動・焦げ跡が出ない/消えない ${fmt(on)}`);
+    if (off.layer || off.beamTicks !== 0 || off.stamped !== 0 || off.max !== 0) errors.push(`PBI-27c 層 swWeapon OFF でビーム・焦げ跡が出る ${off.beamTicks}t ${fmt(off)}`);
+    if (!near(plain.wMin, plain.base) || !near(plain.wMax, plain.base) || plain.stamped !== 0 || plain.hits === 0 || on.hits !== plain.hits || on.seq.join() !== plain.seq.join()) errors.push(`PBI-27c 見た目で当たりが変わる [${on.seq}] ${fmt(on)} | plain [${plain.seq}] ${fmt(plain)}`);
     const P = TUNING.LASER_FX.pulse;
     const S = TUNING.LASER_FX.scorch;
     if (Math.abs(on.wMax - on.base * (1 + P.amount)) > 0.02 * on.base || Math.abs(on.wMin - on.base * (1 - P.amount)) > 0.02 * on.base || Math.abs(on.cycles / (on.beamTicks / 60) - P.frequency) > 1 || Math.abs(on.gone - S.life * 60) > 2)
       errors.push(`PBI-27c 脈動の幅・速さか跡の消える時間が既定（±${P.amount}・${P.frequency}Hz・${S.life}s）と違う cycles=${on.cycles}/${on.beamTicks}t ${fmt(on)}`);
     if (!(spin.stamped > spin.max && spin.max === S.max)) errors.push(`PBI-27c 焦げ跡が上限（${S.max}）で止まらない stamped=${spin.stamped} ${fmt(spin)}`);
     if (!(swap.mid > 0 && swap.cleared.n === 0 && swap.cleared.later === 0 && swap.cleared.on && swap.cleared.weapon !== 'laser')) errors.push(`PBI-27c 武器切替で焦げ跡が残る ${swap.mid} ${JSON.stringify(swap.cleared)}`);
-    if (!(cut.mid > 0 && cut.cleared.n === 0 && cut.cleared.later === 0 && near(cut.cleared.w, cut.base))) errors.push(`PBI-27c 照射中に層を切っても見た目が残る ${cut.mid} ${JSON.stringify(cut.cleared)}`);
-    console.log(`smoke: PBI-27c laser look 390px ON ${fmt(on)} [${on.seq.join(' ')}] | laserPulse=0 ${fmt(noPulse)} | laserScorch=0 ${fmt(noScorch)} | both=0 ${fmt(off)} | pulse ${on.cycles}/${on.beamTicks}t | spin stamped=${spin.stamped} max=${spin.max} | Q mid-beam scorch ${swap.mid}->${swap.cleared.n} (${swap.cleared.weapon}) | layers off mid-beam scorch ${cut.mid}->${cut.cleared.n} width ${cut.cleared.w.toFixed(3)} -> screenshots/smoke-laser-390-look.png, -look-off.png`);
+    if (!(cut.mid > 0 && cut.cleared.n === 0 && cut.cleared.later === 0 && !cut.cleared.on && !cut.cleared.firing && near(cut.cleared.w, cut.base))) errors.push(`PBI-27c 照射中に層を切っても見た目が残る ${cut.mid} ${JSON.stringify(cut.cleared)}`);
+    console.log(`smoke: PBI-27c laser look 390px ON ${fmt(on)} [${on.seq.join(' ')}] | plain ${fmt(plain)} | swWeapon=0 beam=${off.beamTicks}t scorch=${off.stamped} | pulse ${on.cycles}/${on.beamTicks}t | spin stamped=${spin.stamped} max=${spin.max} | Q mid-beam scorch ${swap.mid}->${swap.cleared.n} (${swap.cleared.weapon}) | swWeapon off mid-beam scorch ${cut.mid}->${cut.cleared.n} width ${cut.cleared.w.toFixed(3)} -> screenshots/smoke-laser-390-look.png, -look-off.png`);
   });
   // PBI-26b: 弓の見た目と手応え（層 swWeapon。弓では既定 ON）。390px・固定クロック。上向きの敵 1 体へ
   // 溜め 2・30・50・70 tick でスクショ（弦・照準・段の色）→ 離して反動のスクショ → 着弾の 4 tick 後で止めてスクショ。遠く（溜め切り 9.5m）と近く（早離し 3m）で着弾の差を出す。
@@ -8038,18 +8036,18 @@ try {
     await p.gotoNow(url('&cmp=-swCamera')); await ready();
     const minus = await onB();
     if (!same(minus, all.filter((i) => !members('swCamera').includes(i))) || !same(await on(p), all)) bad('cmp=-swCamera', minus);
-    // PBI-73d1a: swWeapon は大スイッチと同じ id の層でもある。所属の層と食い違う構成・消えた層 id 入りの URL・cmp= も、書き出して開き直すと同じ構成になる
-    for (const [q, want] of [['&swWeapon=0&laserSweep=1&blast=1', ['laserSweep', '-swWeapon', '-laserPulse', '-blast']], ['&laserSweep=0&hammerSlam=0', ['swWeapon', '-laserSweep', 'laserPulse']], ['&base=off&weapon=hammer&swWeapon=0&hammerSlam=1', ['-swWeapon']], ['&base=off&swWeapon=1&laserSweep=0', ['swWeapon', 'laserPulse', '-laserSweep']]]) {
+    // PBI-73d1a: 大スイッチと所属の層が食い違う構成・消えた層 id 入りの URL・cmp= も、書き出して開き直すと同じ構成になる
+    for (const [q, want] of [['&swWeapon=0&swProp=0&propSway=1&laserSweep=1', ['propSway', '-swWeapon', '-propRoll', '-laserSweep']], ['&propSway=0&hammerSlam=0', ['swWeapon', '-propSway', 'propRoll']], ['&base=off&weapon=hammer&swWeapon=0&hammerSlam=1', ['-swWeapon']], ['&base=off&swWeapon=1&swProp=1&propSway=0', ['swWeapon', 'propRoll', '-propSway']]]) {
       await p.gotoNow(url(q)); const a = await on(p);
       const back = await p.evaluate(() => window.__urlState.query());
       await p.gotoNow(url(`${/base=off/.test(q) ? '&base=off' : ''}&${back}`)); const b = await on(p);
       if (!same(a, b) || want.some((i) => a.includes(i.replace('-', '')) === i.startsWith('-'))) bad(`URL の往復 ${q}`, back);
     }
-    for (const c of ['swWeapon,-laserSweep,hammerSlam', 'swHit,laserSweep,hammerSlam']) {
+    for (const c of ['swProp,-propSway,hammerSlam', 'swHit,propSway,hammerSlam']) {
       await p.gotoNow(url(`&cmp=${c}`)); await ready(); const a = await onB();
       const back = await p.evaluate(() => new URLSearchParams(window.__cmp.withB('')).get('cmp'));
       await p.gotoNow(url(`&cmp=${back}`)); await ready(); const b = await onB();
-      if (!same(a, b) || a.includes('laserSweep') === c.startsWith('swWeapon') || a.includes('swWeapon') !== c.startsWith('swWeapon')) bad(`cmp= の往復 ${c}`, back);
+      if (!same(a, b) || a.includes('propSway') === c.startsWith('swProp') || a.includes('swWeapon') !== c.startsWith('swProp')) bad(`cmp= の往復 ${c}`, back);
     }
     await p.gotoNow(url('&cmp=-swCamera')); await ready();
     const ab = await p.evaluate(play, { seed: 5, ticks: 120 });

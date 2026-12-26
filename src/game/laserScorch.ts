@@ -1,4 +1,4 @@
-// レーザーの焦げ跡（PBI-27c。層 laserScorch）: 照射中、ビームの真下の地面に細長い跡を gap m おきに残す。熾火の色から焦げ色へ冷め、life 秒で薄れて消える。
+// レーザーの焦げ跡（PBI-27c。層 swWeapon）: 照射中、ビームの真下の地面に細長い跡を gap m おきに残す。熾火の色から焦げ色へ冷め、life 秒で薄れて消える。
 // 跡は max 個まで（超えたら古い順に消す）。全部の跡を 1 つの形状にまとめて描く（描画 1 回）。値はすべて tuning.ts の LASER_FX.scorch / LASER_SWEEP。
 import * as THREE from 'three';
 import { LASER_FX, LASER_SWEEP as L } from '../tuning';
@@ -69,9 +69,8 @@ export class LaserScorch {
     this.mesh.visible = false;
   }
 
-  /** 描画ごと（実時間 dt）。on = 層が ON か */
-  update(dt: number, on: boolean): void {
-    if (!on) return;
+  /** 描画ごと（実時間 dt。層 ON の間だけ LaserFx が呼ぶ） */
+  update(dt: number): void {
     for (const m of this.marks) m.age += dt;
     while (this.marks.length && this.marks[0].age >= S.life) this.marks.shift();
     this.follow();

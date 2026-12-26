@@ -128,7 +128,7 @@ Object.assign(window, { __bow: bow });
 const blast = new Blast(enemies);
 combat.attachBlast(blast);
 Object.assign(window, { __blast: blast });
-// レーザー（PBI-27a。層 laserSweep）: 押し続けで照射し、向きを変えると薙ぐ。当たりは combat のヒット数・hit イベントに数える
+// レーザー（PBI-27a。層 swWeapon）: 押し続けで照射し、向きを変えると薙ぐ。当たりは combat のヒット数・hit イベントに数える
 const laser = new LaserSweep(scene, player, enemies);
 combat.attachLaser(laser);
 Object.assign(window, { __laser: laser });
@@ -345,7 +345,7 @@ const blastFx = new BlastFx(scene, blast, enemies, () => [...magic.flights, ...b
 Object.assign(window, { __blastFx: blastFx });
 // 爆風の外向きの押し（PBI-28a2。層 swWeapon）
 blast.push = (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed * reaction.knockbackScale(player.id), maxDist);
-// レーザーの手応え（PBI-27b。層 laserImpact）: 当たりごとの小ヒットストップ（1 照射で上限あり）と火花。見た目（PBI-27c。層 laserPulse / laserScorch）: 太さの脈動と地面の焦げ跡
+// レーザーの手応え（PBI-27b。層 swWeapon）: 当たりごとの小ヒットストップ（1 照射で上限あり）と火花。見た目（PBI-27c）: 太さの脈動と地面の焦げ跡
 const laserFx = new LaserFx(scene, laser, player.position, (steps) => hitStop.add(steps));
 Object.assign(window, { __laserFx: laserFx });
 // --- 層4: カメラアングル（前半）ヒット時の微ズーム（cameraAngle 層が ON のときだけ） ---

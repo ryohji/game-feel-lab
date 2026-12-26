@@ -210,3 +210,12 @@
 - 2026-12-26 PBI-73d2a1 消した層 blastVisual（爆発 炸裂と輪）→ swWeapon
 - 2026-12-26 PBI-73d2a1 smoke: 「爆風の遅れだけ OFF（全員同時・28a1 の向き）」「blast OFF で blastWave・見た目だけ ON」「剣で blast の ON/OFF が同じ」は、もう起きない組み合わせなので消した（剣は swWeapon ON で炸裂 0 を見る）。押し・見た目を片方だけ外す比較は、層ではなくページの中で関数を差し替えて残した。弓の溜め切りの当たりは、矢のダメージそのままから爆発の減衰込みの値に替えた。遅れなしの輪（ringSpeed）は炸裂を直接出して見る
 - 2026-12-26 PBI-73d2a1 base=off でも魔法・弓は layerOn の swWeapon で爆発が既定 ON になった（以前は OFF。base=off は比較の対象外）
+- 2026-12-27 PBI-73d2a2 消した層 laserSweep（レーザー 薙ぎ払い）→ swWeapon
+- 2026-12-27 PBI-73d2a2 消した層 laserImpact（レーザー 当たりの手応え）→ swWeapon
+- 2026-12-27 PBI-73d2a2 消した層 laserPulse（レーザー 太さの脈動）→ swWeapon
+- 2026-12-27 PBI-73d2a2 消した層 laserScorch（レーザー 地面の焦げ跡）→ swWeapon
+- 2026-12-27 PBI-73d2a2 smoke: 「laserPulse だけ OFF」「laserScorch だけ OFF」で片方の見た目だけ消える検査は、もう起きない組み合わせなので消した
+- 2026-12-27 PBI-73d2a2 smoke: 「薙ぎ払い ON のまま手応え・見た目だけ OFF」は、もう起きない組み合わせなので、ページの中で処理を外した時（plain）と当たりの順・間隔・角度・hits を比べる形に替えた。swWeapon OFF は直線弾 1 発が当たり、止め・火花・ビーム・跡が 0 を見る
+- 2026-12-27 PBI-73d2a2 smoke: 直線弾の当たりで hitStreak が増える検査は、段も swWeapon なのでもう起きない組み合わせ。OFF では 0 を見るように替えた
+- 2026-12-27 PBI-73d2a2 smoke: swWeapon と所属の細かい層が食い違う URL・cmp= は、所属の層がなくなり起きない。食い違いの往復の例は swProp と propSway に替えた（大スイッチと同じ id の層を引く書き方は、73d2b1a で swHit が混ざる時にまた使うのでコードは残した）
+- 2026-12-27 PBI-73d2a2 毎 tick 比較: 切り替える構成にレーザーを足し、switch は 23 構成になった

@@ -721,7 +721,7 @@ export const LASER = {
 };
 
 /**
- * レーザー（PBI-27a。新武器の判定・動き。層 laserSweep。game/laserSweep.ts）: 押し続けの間だけ照射し（最大 duration 秒）、
+ * レーザー（PBI-27a。新武器の判定・動き。層 swWeapon。game/laserSweep.ts）: 押し続けの間だけ照射し（最大 duration 秒）、
  * ビームの向きがプレイヤーの向きを turnSpeedDeg 度/秒で追うので、移動/向きの入力で横に薙ぐ。なぞった敵には触れた瞬間と、触れている間 hitInterval 秒おきに当たる。
  * 当たりはヒット数・hit イベント（hitStreak・コンボ）に数える。層 OFF = 1 押しで単発の直線弾（最初の敵 1 体に当たって消える）。
  */
@@ -732,7 +732,7 @@ export const LASER_SWEEP = {
   turnSpeedDeg: 100,
   /** 同じ敵に続けて当たる間隔（秒） */
   hitInterval: 0.25,
-  /** ビームの太さ（m。見た目と判定で共通（見た目だけ層 laserPulse で脈打つ）。判定は敵の体の半径 ENEMIES.radius を足す） */
+  /** ビームの太さ（m。見た目と判定で共通（見た目だけ LASER_FX.pulse で脈打つ）。判定は敵の体の半径 ENEMIES.radius を足す） */
   width: 0.3,
   /** ビームの長さ（m。根元から。層 OFF の弾の届く距離も同じ） */
   range: 9,
@@ -752,18 +752,18 @@ export const LASER_SWEEP = {
   boltSegments: 8,
   /** ビームと弾の色（仮） */
   color: 0x67e8f9,
-  /** 切替時に適用する手応えの値（WeaponFeel）。なし（手応えは層 laserImpact の LASER_FX） */
+  /** 切替時に適用する手応えの値（WeaponFeel）。なし（手応えは LASER_FX） */
   layerDefaults: {} satisfies WeaponFeel,
-  /** レーザーを持っている時の層の既定: 薙ぎ払い（laserSweep）と当たりの手応え（laserImpact。PBI-27b）・見た目の 2 層（laserPulse / laserScorch。PBI-27c）は既定 ON */
-  layerOn: { laserSweep: true, laserImpact: true, laserPulse: true, laserScorch: true } as Partial<Record<LayerId, boolean>>,
+  /** レーザーを持っている時の層の既定: 薙ぎ払い・当たりの手応え・見た目（swWeapon）は base=off でも ON */
+  layerOn: { swWeapon: true } as Partial<Record<LayerId, boolean>>,
 };
 
 /**
- * レーザーの手応え（PBI-27b）と見た目（PBI-27c。game/laserFx.ts）。OFF = 27a の素の挙動（当たりの数・間隔・薙ぎの角度は変わらない）。値は仮値。
- * - 層 laserImpact（当たりの手応え）: ビームが敵に当たるたびに hitStopSteps step 止め（1 回の照射で maxStopPerBeam step まで）、当たった点に sparkCount 個の火花（sparkColor）。
+ * レーザーの手応え（PBI-27b）と見た目（PBI-27c。game/laserFx.ts。層 swWeapon）。当たりの数・間隔・薙ぎの角度は変えない。値は仮値。
+ * - impact（当たりの手応え）: ビームが敵に当たるたびに hitStopSteps step 止め（1 回の照射で maxStopPerBeam step まで）、当たった点に sparkCount 個の火花（sparkColor）。
  *   止めの上限に達した後も火花は出る。
- * - 層 laserPulse（太さの脈動）: 照射中のビームの見た目の太さを 1 ± amount 倍の間で 1 秒に frequency 回脈打たせる。判定の太さ（LASER_SWEEP.width）は変えない。
- * - 層 laserScorch（地面の焦げ跡）: ビームの先か根元が gap m 動くごとに真下の地面へ跡を 1 本残す。hotColor から coolTime 秒で color に冷め、最後の fadeTime 秒で薄れて life 秒で消える。
+ * - pulse（太さの脈動）: 照射中のビームの見た目の太さを 1 ± amount 倍の間で 1 秒に frequency 回脈打たせる。判定の太さ（LASER_SWEEP.width）は変えない。
+ * - scorch（地面の焦げ跡）: ビームの先か根元が gap m 動くごとに真下の地面へ跡を 1 本残す。hotColor から coolTime 秒で color に冷め、最後の fadeTime 秒で薄れて life 秒で消える。
  */
 export const LASER_FX = {
   impact: {
@@ -1385,16 +1385,9 @@ export const LAYERS = [
   { id: 'guardFx', label: '受けの手応え', defaultOn: false },
   /**
    * 武器の技と演出（PBI-73d1a）: 大スイッチと同じ id の層。細かい層を消した技はこれ 1 つで ON/OFF する。OFF = 各武器の最初の挙動（技なし）。
-   * 残っている細かい層（レーザー）は LAYER_SWITCH でこの大スイッチに属し、パネル・URL の swWeapon で一緒に切り替わる。base=off では layerOn に書いた武器だけ ON
+   * 属する細かい層はもうない（PBI-73d2a2）。base=off では layerOn に書いた武器だけ ON
    */
   { id: 'swWeapon', label: '武器の技と演出', defaultOn: false },
-  /** レーザーの薙ぎ払い（PBI-27a。LASER_SWEEP）: 押し続けで照射し、向きを変えるとビームが遅れて薙ぐ。レーザーだけ。全体の既定は OFF、レーザーに切り替えると ON。OFF = 単発の直線弾 */
-  { id: 'laserSweep', label: 'レーザー 薙ぎ払い', defaultOn: false },
-  /** レーザーの当たりの手応え（PBI-27b。LASER_FX.impact）: 当たりごとに小ヒットストップ（1 照射で上限あり）と火花。レーザーだけ。レーザーに切り替えると ON。OFF = 27a */
-  { id: 'laserImpact', label: 'レーザー 当たりの手応え', defaultOn: false },
-  /** レーザーの見た目（PBI-27c。LASER_FX.pulse / scorch）: 照射中の太さの脈動（判定は変えない）・地面の焦げ跡。レーザーだけ。レーザーに切り替えると ON。OFF = 27a */
-  { id: 'laserPulse', label: 'レーザー 太さの脈動', defaultOn: false },
-  { id: 'laserScorch', label: 'レーザー 地面の焦げ跡', defaultOn: false },
   /** ジャンプ（PBI-10a1。JUMP）: F / ジャンプボタンで跳ぶ。空中は横移動だけで攻撃・防御は始められない。敵の攻撃の当たりは高さを見ない。OFF = 跳ばない */
   { id: 'jump', label: 'ジャンプ', defaultOn: false },
   /** 可変ジャンプ（PBI-10a1。JUMP.shortHeight）: 上昇中に離すと低く終わる（押した長さで高さが変わる）。層 jump も ON の時だけ効く。OFF = 押す長さによらず同じ高さ */
@@ -1846,7 +1839,6 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   moveAccel: 'swAssist',
   // 武器の技と演出（swWeapon = 大スイッチと同じ id の層。消した細かい層の判定はこれ）
   swWeapon: 'swWeapon',
-  laserSweep: 'swWeapon', laserImpact: 'swWeapon', laserPulse: 'swWeapon', laserScorch: 'swWeapon',
   // 防御
   playerHurt: 'swDefense', defense: 'swDefense', justEvade: 'swDefense', guardBounce: 'swDefense', parry: 'swDefense',
   chargeCounter: 'swDefense', guardFx: 'swDefense',
