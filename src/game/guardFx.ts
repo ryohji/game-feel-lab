@@ -1,5 +1,5 @@
 // 受けの手応え（PBI-51。層 guardFx）: 弾き・ジャスト回避・パリィ・溜め返しの吸収の瞬間に火花（層1 の火花片を流用、色・数は GUARD_FX）、
-// 吸収は短い白い閃光、効果音（Sfx.playGuard。sfx 層も ON の時だけ）。実被弾のヒットストップの step 数も返す。
+// 吸収は短い白い閃光、効果音（Sfx.playGuard。層 swHit も ON の時だけ）。実被弾のヒットストップの step 数も返す。
 // 層 OFF では何もしない（S019 と同じ）。OFF にした瞬間に火花・閃光を消す。
 import * as THREE from 'three';
 import { GUARD_FX as G, type GuardFxKind } from '../tuning';

@@ -1,5 +1,5 @@
 // 設定（層・部品・敵 AI・武器の切替）をクエリ文字列に書き出す／URL から復元する。
-// 既定値と違う項目だけを書き出す（例: ?hitFeedback=1&enemyAI=1&weapon=spear）。
+// 既定値と違う項目だけを書き出す（例: ?swHit=1&enemyAI=1&weapon=spear）。
 // 未知のキーや不正な値は黙って無視する。以前の URL に付いていた調整値（knockbackSpeed=12 など）も未知のキーとして無視する（PBI-73c3c）。
 import { LAYERS, LAYER_DEFAULT as D, URL_SHARE as U, type LayerId } from '../tuning';
 import { layerKeys, switches, switchPlan } from '../engine/bigSwitch';

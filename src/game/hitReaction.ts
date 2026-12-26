@@ -1,5 +1,5 @@
 // 層2 被弾リアクション: ノックバック + 白フラッシュ + スクワッシュ&ストレッチ + よろめき。
-// 'hitReaction' 層が ON のときだけ hit を処理する。OFF にすると敵を元の位置・色に戻す。
+// 層 swHit が ON のときだけ hit を処理する。OFF にすると敵を元の位置・色に戻す。
 // 各部品は個別にも切り替えられる（層 ON 中のサブ切替）。OFF でスケール・回転も初期値に戻す。
 import * as THREE from 'three';
 import { CHARGE_FEEL, HIT_FLASH, KNOCKBACK, LOOP, MOMENTUM, SQUASH, STAGGER } from '../tuning';
@@ -8,7 +8,7 @@ import { onHit } from '../engine/events';
 import { layers } from '../engine/layers';
 import { bodyOf, type Enemy } from './enemies';
 
-const LAYER = 'hitReaction';
+const LAYER = 'swHit';
 
 interface ReactState {
   enemy: Enemy;

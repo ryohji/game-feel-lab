@@ -1348,10 +1348,11 @@ export const LAYER_DEFAULT = {
 
 /** フィール層の一覧。defaultOn は URL の base=off の時の既定（ふだんの既定は LAYER_DEFAULT） */
 export const LAYERS = [
-  { id: 'hitFeedback', label: '層1 攻撃フィードバック', defaultOn: false },
-  /** 効果音は層1 から独立した切替（層1 の ON/OFF に左右されない） */
-  { id: 'sfx', label: '効果音', defaultOn: false },
-  { id: 'hitReaction', label: '層2 被弾リアクション', defaultOn: false },
+  /**
+   * 打撃の手応え（PBI-73d2b1a）: 大スイッチと同じ id の層。ヒットストップ・火花・斬撃の軌跡（HIT_FEEDBACK_PARTS）、効果音、敵の被弾リアクション（ノックバック・白フラッシュ・つぶれ・よろめき）を
+   * これ 1 つで ON/OFF する。OFF = どれも出ない。属する細かい層は uiFeedback・uiCombo・padRumble
+   */
+  { id: 'swHit', label: '打撃の手応え', defaultOn: false },
   /**
    * カメラ（PBI-73d2b2）: 大スイッチと同じ id の層。ヒットの揺れ・ヒットの微ズーム・俯瞰/寄りの視点切替・体の透かし（プレイヤーの体が敵・プロップの陰になった部分を単色で重ねる）を
    * これ 1 つで ON/OFF する。OFF = 揺れ・ズームなし、S011 の視点、陰の体は隠れたまま。属する細かい層はない
@@ -1381,7 +1382,7 @@ export const LAYERS = [
   { id: 'parry', label: 'いなして逆襲', defaultOn: false },
   /** 溜めて返す（PBI-45）: 押し続け溜め（swWeapon。長押し溜め込み）の最中に敵の攻撃を受けると、のけぞらず吸収（スーパーアーマー）して溜め段階が一気に進み、離すと返し技（判定の範囲・威力増、受けた敵へ吸着・必中）。OFF = 37 の溜めのみ（溜め中の被弾は 41a どおり） */
   { id: 'chargeCounter', label: '溜めて返す', defaultOn: false },
-  /** 受けの手応え（PBI-51）: 弾き・ジャスト回避・パリィ・吸収に火花/閃光（GUARD_FX）と効果音（SFX.guard。sfx 層も ON の時だけ鳴る）、実被弾にヒットストップ。OFF = S019 */
+  /** 受けの手応え（PBI-51）: 弾き・ジャスト回避・パリィ・吸収に火花/閃光（GUARD_FX）と効果音（SFX.guard。層 swHit も ON の時だけ鳴る）、実被弾にヒットストップ。OFF = S019 */
   { id: 'guardFx', label: '受けの手応え', defaultOn: false },
   /**
    * 武器の技と演出（PBI-73d1a）: 大スイッチと同じ id の層。細かい層を消した技はこれ 1 つで ON/OFF する。OFF = 各武器の最初の挙動（技なし）。
@@ -1829,8 +1830,8 @@ export type BigSwitchId = (typeof BIG_SWITCHES)[number]['id'];
  * キーが LayerId なので、層の書き漏れ・重複・消した層の残りは npm run build（tsc）でエラーになる
  */
 export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
-  // 打撃の手応え
-  hitFeedback: 'swHit', sfx: 'swHit', hitReaction: 'swHit', uiFeedback: 'swHit', uiCombo: 'swHit',
+  // 打撃の手応え（swHit = 大スイッチと同じ id の層）
+  swHit: 'swHit', uiFeedback: 'swHit', uiCombo: 'swHit',
   padRumble: 'swHit',
   // カメラ（swCamera = 大スイッチと同じ id の層）
   swCamera: 'swCamera',
@@ -1855,7 +1856,7 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   enemyBattle: 'swBattle',
 };
 
-/** 層1 の個別切替（層1 ON 中のサブ切替。層1 自体の ON/OFF がマスター）。既定はすべて ON。効果音は LAYERS の独立切替 */
+/** 層1 の個別切替（層 swHit が ON の時のサブ切替）。既定はすべて ON */
 export const HIT_FEEDBACK_PARTS = {
   hitStop: { defaultOn: true },
   sparks: { defaultOn: true },
@@ -1998,7 +1999,7 @@ export const HUD = {
   margin: '8px',
 };
 
-/** 効果音（WebAudio で合成。音声ファイルなし）。層1 とは独立に LAYERS の 'sfx' で ON/OFF */
+/** 効果音（WebAudio で合成。音声ファイルなし）。層 swHit で ON/OFF */
 export const SFX = {
   /** 全体音量（0 で無音） */
   masterVolume: 0.6,
@@ -2030,7 +2031,7 @@ export const SFX = {
     attack: 0.03,
   },
   /**
-   * 受けの音（PBI-51。層 guardFx + sfx）。トーン（type の波形を freqStart→freqEnd へ duration 秒で下降/上昇）+ バンドパスノイズのアタック。
+   * 受けの音（PBI-51。層 guardFx + swHit）。トーン（type の波形を freqStart→freqEnd へ duration 秒で下降/上昇）+ バンドパスノイズのアタック。
    * 弾き = 金属的な高い打音、ジャスト回避 = 空気の抜ける高いノイズ、パリィ = 澄んだ長めの高音、吸収 = 低く鈍い「受け止めた」音
    */
   guard: {
@@ -2909,7 +2910,7 @@ export const HIT_STREAK = {
   trailWidthMul: [1, 1.6, 2.2],
   /** 締め技の軌跡の色（段階 1 は武器の色のまま） */
   finisherTrailColor: 0xffb347,
-  /** ノックバック初速の倍率（層 hitReaction の knockback ON の時だけ効く） */
+  /** ノックバック初速の倍率（層 swHit の knockback ON の時だけ効く） */
   knockbackMul: [1, 1.5, 2.2],
   /** ダメージ・判定範囲の倍率（締め技だけ上げる） */
   damageMul: [1, 1, 1.5],
@@ -2928,7 +2929,7 @@ export const HIT_STREAK = {
 
 /**
  * 受けの手応え（PBI-51。層 guardFx）。弾き・ジャスト回避・パリィ・溜め返しの吸収の瞬間に、層1 の火花片（HIT_SPARK の形・速さ・寿命）を
- * 種類ごとの色・数で出す。吸収は短い白い閃光（プレイヤーを包む球が広がって消える）も出す。音は SFX.guard（sfx 層 ON の時だけ）。
+ * 種類ごとの色・数で出す。吸収は短い白い閃光（プレイヤーを包む球が広がって消える）も出す。音は SFX.guard（層 swHit ON の時だけ）。
  * 実被弾（敵の攻撃がプレイヤーに当たった）にもヒットストップ hurtHitStopSteps を出す（スローとの重なりは JUST_EVADE の規則どおり）。
  */
 export const GUARD_FX = {

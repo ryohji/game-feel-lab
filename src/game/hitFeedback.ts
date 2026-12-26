@@ -1,5 +1,5 @@
 // 層1 攻撃フィードバック（前半）: ヒットストップ + ヒットスパーク。
-// 'hitFeedback' 層が ON のときだけ hit/swing を処理する。OFF にすると状態を即座に破棄する。
+// 層 swHit が ON のときだけ hit/swing を処理する。OFF にすると状態を即座に破棄する。
 import * as THREE from 'three';
 import { CHARGE_FEEL, HIT_SPARK, HIT_STOP, type HitStopMode } from '../tuning';
 import { powerScale } from './chargeFeel';

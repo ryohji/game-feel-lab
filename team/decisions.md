@@ -227,3 +227,8 @@
 - 2026-12-27 PBI-73d2b2 smoke: 「swCamera の一部だけ OFF」の表示と「swCamera=0 に cameraShake=1 を重ねる URL」は、所属の層がなくなり起きない。例を swProp と propSway に替えた（swCamera=0 で swCamera が OFF になることは同じ所で見る）
 - 2026-12-27 PBI-73d2b2 smoke: 体の透かしが swCamera ON で出て OFF で消える検査を、視点の節（PC・スマホ）に足した
 - 2026-12-27 PBI-73d2b2 毎 tick 比較: 揺れの元・視点・視点ボタン・体の透かしの表示と描く順を畳みに足し、swCamera の OFF・途中で切替・寄り・縦長の 10 構成を足した（switch は 33 構成）
+- 2026-12-27 PBI-73d2b1a 消した層 hitFeedback（層1 攻撃フィードバック = 止め・火花・軌跡）→ swHit
+- 2026-12-27 PBI-73d2b1a 消した層 sfx（効果音）→ swHit
+- 2026-12-27 PBI-73d2b1a 消した層 hitReaction（層2 被弾リアクション = ノックバック・光り・つぶれ・よろめき）→ swHit
+- 2026-12-27 PBI-73d2b1a smoke: 「層1 と効果音は独立」「止め・のけぞり・音がそれぞれの層だけで動く」は、もう起きない組み合わせなので、swHit の OFF / ON で全部そろって止まる / 動く検査に替えた。攻撃側だけ・敵側だけを見る節は、部品の切替（knockback=0・hitStop=0 など）で残りを OFF にする
+- 2026-12-27 PBI-73d2b1a 毎 tick 比較: 止め・帯の頂点・敵の拡縮と傾きと光り・効果音の回数を畳みに足し、swHit の OFF・途中で切替の 14 構成を足した（switch は 47 構成）

@@ -13,6 +13,8 @@
 //   切り替える構成にレーザーも足す（照射中・跡が残っている時の OFF、弾が飛んでいる途中の ON を含む）
 // PBI-73d2b2: カメラの位置・向き・画角と揺れ量・ズームは台本（play-input）が毎 tick 畳んでいる。ここでは揺れの元（trauma / kick）・視点・視点ボタン・体の透かし（表示と描く順）を足し、件数を出す。
 //   switch では、swCamera=0・途中で切り替える・寄り（cameraView=close）・縦長の画面も比べる。切り替える構成は V で視点も変え、押した直後（次の更新の前）のカメラも畳む
+// PBI-73d2b1a: 打撃の手応えは、止めの残り・止めた step・帯（斬撃の軌跡など）の頂点・敵 6 体の拡縮と傾きと光り・効果音を鳴らそうとした回数（振り / 当たり / 受け）を毎 tick 畳み、件数を出す。
+//   switch では、swHit=0 の全武器・武器の切替・途中で切り替える構成も比べる（押した直後の値も畳む）
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -83,7 +85,7 @@ try {
     await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&${base}${q}`);
     await page.evaluate(([toggle, beamBase, sw]) => {
       const B = window.__blast; const F = window.__blastFx; const G = window.__gfl;
-      const n = { burst: 0, hit: 0, late: 0, push: 0, mark: 0, ring: 0, cut: 0, beam: 0, laserHit: 0, boltHit: 0, pulse: 0, sweep: 0, scorch: 0, spark: 0, beamCut: 0, boltOn: 0, shake: 0, zoom: 0, close: 0, sil: 0, shakeCut: 0, zoomCut: 0 }; let h1 = 0; let h2 = 0;
+      const n = { burst: 0, hit: 0, late: 0, push: 0, mark: 0, ring: 0, cut: 0, beam: 0, laserHit: 0, boltHit: 0, pulse: 0, sweep: 0, scorch: 0, spark: 0, beamCut: 0, boltOn: 0, shake: 0, zoom: 0, close: 0, sil: 0, shakeCut: 0, zoomCut: 0, stop: 0, trail: 0, flash: 0, bent: 0, sound: 0, stopCut: 0, trailCut: 0, bentCut: 0 }; let h1 = 0; let h2 = 0;
       const eat = (...v) => { const s = v.join(); for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = (Math.imul(h1, 31) + c) | 0; h2 = Math.imul(h2 ^ c, 16777619); } };
       window.__blastSeen = () => ({ n, mark: `${h1} ${h2}` });
       const wrap = (o, k, f) => { const f0 = o[k].bind(o); o[k] = (...a) => { f(...a); return f0(...a); }; };
@@ -96,14 +98,30 @@ try {
       const viewBtn = document.querySelector('button[data-option="cameraView"]');
       const silhouette = () => body.children.find((o) => o.name === 'silhouette');
       const camera = () => eat('c', ...C.position.toArray(), ...C.quaternion.toArray(), C.fov, C.zoom, K.trauma, K.kickTrauma, K.amount, K.deviation(), V.mode, V.settle, viewBtn.style.display, silhouette()?.visible ?? false, body.parent.renderOrder);
+      const H = window.__hitStop; const R = window.__reaction; const A = window.__sfx; const E = window.__enemies;
+      let root = window.__player.root; while (root.parent) root = root.parent;
+      const ribbons = root.children.filter((o) => o.isMesh && o.geometry.getAttribute('color')?.itemSize === 4 && o.geometry.index); // 頂点の色が RGBA の帯（斬撃の軌跡・縦叩きつけの帯・焦げ跡など）
+      const mats = E.map((e) => { const l = []; e.root.traverse((o) => { if (o.material?.emissive) l.push(o.material); }); return l; });
+      const sounds = () => [...Object.values(A.requested), ...Object.values(A.guardRequested)];
+      const hitFeel = () => {
+        eat('H', H.remainingSteps, H.lastSwingSteps, G.stoppedSteps, G.sparks, R.flashing, R.deformed, R.displaced, ...sounds());
+        E.forEach((e, i) => eat(...e.root.position.toArray(), ...e.root.scale.toArray(), ...e.root.rotation.toArray(), ...mats[i].map((m) => `${m.emissive.getHex()} ${m.emissiveIntensity}`)));
+        for (const m of ribbons) { const c = m.visible ? m.geometry.drawRange.count : 0; eat('t', c); if (c) { const v = Math.max(...m.geometry.index.array.slice(0, c)) + 1; eat(...m.geometry.attributes.position.array.slice(0, v * 3), ...m.geometry.attributes.color.array.slice(0, v * 4)); } }
+      };
+      if (!ribbons.length) throw new Error('帯が見つからない');
       const update = F.update.bind(F); let last = -1;
       F.update = (...a) => {
         update(...a);
         eat('f', G.tick, JSON.stringify(F.visible), ...F.active.map((b) => `${b.age} ${b.front} ${b.faded}`), ...F.telegraphs.map((l) => `${l.x} ${l.z} ${l.left} ${l.progress}`));
         if (G.tick !== last) { if (F.visible.marks) n.mark++; if (F.visible.rings) n.ring++; }
         eat('L', L.fired, L.hits, L.isFiring, L.busy, L.angle, L.beamWidth, L.activeBolts, X.impactStops, X.beamStops, X.sparksEmitted, X.sparkActive, S.stamped, ...S.marks.map((m) => `${m.x} ${m.z} ${m.angle} ${m.age}`));
-        camera();
+        camera(); hitFeel();
         if (G.tick !== last) {
+          if (H.active) n.stop++;
+          if (ribbons.some((m) => m.visible)) n.trail++;
+          if (R.flashing) n.flash++;
+          if (R.deformed) n.bent++;
+          n.sound = sounds().reduce((x, y) => x + y, 0);
           if (K.amount) n.shake++;
           if (C.zoom !== 1) n.zoom++;
           if (viewBtn.style.display !== 'none' && V.mode === 'close') n.close++;
@@ -123,13 +141,17 @@ try {
             if (on && B.waves.length) n.cut++;
             if (on && L.isFiring && S.active) n.beamCut++;
             if (!on && L.activeBolts) n.boltOn++;
+          } else if (sw === 'swHit') {
+            if (on && H.active) n.stopCut++;
+            if (on && ribbons.some((m) => m.visible)) n.trailCut++;
+            if (on && R.deformed) n.bentCut++;
           } else {
             if (on && K.amount) n.shakeCut++;
             if (on && C.zoom !== 1) n.zoomCut++;
             if (G.tick % (toggle * 3) === 0) for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyV', bubbles: true }));
           }
           btn.click();
-          camera();
+          camera(); hitFeel();
         }
         last = G.tick;
       };
@@ -141,7 +163,7 @@ try {
     return { ...out, marks: [...out.marks, blast.mark], ids, blast: blast.n };
   };
   const { ids } = await playTrace(builds[0], '');
-  if (MODE !== 'switch') for (const [name, q] of [['既定', ''], ['敵 AI・防御・ジャンプ ON', '&enemyAI=1&playerHurt=1&defense=1&jump=1&hitFeedback=1'], ['全層 ON（enemyBattle 以外）', `&enemyAI=1&${ids.filter((i) => i !== 'enemyBattle').map((i) => `${i}=1`).join('&')}`]]) for (const w of WEAPONS) {
+  if (MODE !== 'switch') for (const [name, q] of [['既定', ''], ['敵 AI・防御・ジャンプ ON', '&enemyAI=1&playerHurt=1&defense=1&jump=1&swHit=1'], ['全層 ON（enemyBattle 以外）', `&enemyAI=1&${ids.filter((i) => i !== 'enemyBattle').map((i) => `${i}=1`).join('&')}`]]) for (const w of WEAPONS) {
     const [a, b] = [await playTrace(builds[0], `weapon=${w}${q}`), await playTrace(builds[1], `weapon=${w}${q}`)];
     const same = a.marks.join() === b.marks.join();
     if (!same) errors.push(`操作 ${name} ${w}: 不一致`);
@@ -151,20 +173,23 @@ try {
   const blastText = (x) => (x.burst ? ` 爆発 ${x.burst} 当たり ${x.hit}（遅れ ${x.late}）押し ${x.push} 予兆 ${x.mark}t 輪 ${x.ring}t${x.cut ? ` 広がる途中の OFF ${x.cut}` : ''}` : '');
   const laserText = (x) => (x.laserHit || x.boltHit ? ` レーザー 照射 ${x.beam}t（薙ぎ ${x.sweep}t）当たり ${x.laserHit} 弾の当たり ${x.boltHit} 脈動 ${x.pulse}t 火花 ${x.spark}t 焦げ跡 ${x.scorch}t${x.beamCut || x.boltOn ? ` 照射中の OFF ${x.beamCut} 弾の途中の ON ${x.boltOn}` : ''}` : '');
   const cameraText = (x) => ` 揺れ ${x.shake}t ズーム ${x.zoom}t 寄り ${x.close}t 透かし ${x.sil}t${x.shakeCut || x.zoomCut ? ` 揺れ中の OFF ${x.shakeCut} ズーム中の OFF ${x.zoomCut}` : ''}`;
+  const hitText = (x) => ` 止め ${x.stop}t 帯 ${x.trail}t 光り ${x.flash}t 傾き ${x.bent}t 音 ${x.sound}${x.stopCut || x.trailCut || x.bentCut ? ` 止め中の OFF ${x.stopCut} 帯の途中 ${x.trailCut} 傾き中 ${x.bentCut}` : ''}`;
   const SWAP = 300; // 9 武器を一周以上（3600 / 300 = 12 回）
   for (const [name, q, base, swap, toggle, sw, viewport] of [
     ...WEAPONS.map((w) => [`全部 ON ${w}`, `weapon=${w}`, '', 0]),
     ...(MODE === 'switch' ? [...WEAPONS.map((w) => [`swWeapon OFF ${w}`, `weapon=${w}&swWeapon=0`, '', 0]), ['swWeapon OFF 武器を切替', 'swWeapon=0', '', SWAP], ...['magic', 'bow', 'laser'].map((w) => [`swWeapon を途中で切替 ${w}`, `weapon=${w}`, '', 0, TOGGLE]),
       ...['sword', 'hammer', 'magic', 'bow'].map((w) => [`swCamera OFF ${w}`, `weapon=${w}&swCamera=0`, '', 0]), ['swCamera OFF 武器を切替', 'swCamera=0', '', SWAP],
       ...['sword', 'twin', 'bow'].map((w) => [`swCamera を途中で切替 ${w}`, `weapon=${w}`, '', 0, TOGGLE, 'swCamera']),
-      ['寄りの視点', 'cameraView=close', '', SWAP], ['縦長・swCamera を途中で切替', 'weapon=sword', '', SWAP, TOGGLE, 'swCamera', { width: 390, height: 844 }]]
-      : [['base=off 武器を切替', 'enemyAI=1&hitFeedback=1&hitReaction=1', 'base=off&', SWAP]]),
+      ['寄りの視点', 'cameraView=close', '', SWAP], ['縦長・swCamera を途中で切替', 'weapon=sword', '', SWAP, TOGGLE, 'swCamera', { width: 390, height: 844 }],
+      ...WEAPONS.map((w) => [`swHit OFF ${w}`, `weapon=${w}&swHit=0`, '', 0]), ['swHit OFF 武器を切替', 'swHit=0', '', SWAP],
+      ...['sword', 'greatsword', 'twin', 'magic'].map((w) => [`swHit を途中で切替 ${w}`, `weapon=${w}`, '', 0, TOGGLE, 'swHit'])]
+      : [['base=off 武器を切替', 'enemyAI=1&swHit=1', 'base=off&', SWAP]]),
     ['全部 ON 武器を切替', '', '', SWAP],
   ]) {
     const [a, b] = [await playTrace(builds[0], q, base, swap, toggle, sw, viewport), await playTrace(builds[1], q, base, swap, toggle, sw, viewport)];
     const same = a.marks.join() === b.marks.join();
     if (!same) errors.push(`操作 ${name}: 不一致`);
-    console.log(`${same ? '一致' : '不一致'}: 操作 ${name} ${a.g.tick} tick 振り ${a.g.swings} 当たり ${a.g.hits} 被弾 ${a.g.playerHits} 最後の武器 ${a.g.weapon}${blastText(a.blast)}${laserText(b.blast)}${cameraText(b.blast)}`);
+    console.log(`${same ? '一致' : '不一致'}: 操作 ${name} ${a.g.tick} tick 振り ${a.g.swings} 当たり ${a.g.hits} 被弾 ${a.g.playerHits} 最後の武器 ${a.g.weapon}${blastText(a.blast)}${laserText(b.blast)}${cameraText(b.blast)}${hitText(b.blast)}`);
   }
 } finally {
   await browser.close();

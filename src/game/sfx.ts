@@ -1,11 +1,11 @@
-// 効果音。WebAudio でその場で合成する。層1 とは独立した切替（LAYERS の 'sfx'）。
+// 効果音。WebAudio でその場で合成する。層 swHit が ON のときだけ鳴らす。
 // AudioContext は最初のユーザー操作で作成/resume する（スマホの自動再生制限）。
 // 非対応環境・音量 0・層 OFF では何もしない（例外を出さない）。
 import { SFX, type GuardFxKind } from '../tuning';
 import { onHit, onSwing } from '../engine/events';
 import { layers } from '../engine/layers';
 
-const LAYER = 'sfx' as const;
+const LAYER = 'swHit';
 
 type AudioCtor = typeof AudioContext;
 
@@ -133,7 +133,7 @@ export class Sfx {
     } catch { /* 無視 */ }
   }
 
-  /** 受けの音（PBI-51）。sfx 層が OFF なら鳴らさない（guardFx 層の判定は呼ぶ側） */
+  /** 受けの音（PBI-51）。層 swHit が OFF なら鳴らさない（guardFx 層の判定は呼ぶ側） */
   playGuard(kind: GuardFxKind): void {
     if (!layers.isOn(LAYER)) return;
     this.guardRequested[kind]++;

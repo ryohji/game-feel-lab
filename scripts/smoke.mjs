@@ -30,6 +30,12 @@ const feelOf = (id) => ({
   hitStopFirst: TUNING.HIT_STOP.firstHitSteps, hitStopMax: TUNING.HIT_STOP.maxStepsPerSwing, shakeTrauma: TUNING.CAMERA_SHAKE.traumaPerHit,
   knockbackSpeed: TUNING.KNOCKBACK.speed, knockbackForward: TUNING.KNOCKBACK.forwardBias, ...WEAPON_FEEL[id]?.layerDefaults,
 });
+// 層 swHit のうち一部だけを見る URL（PBI-73d2b1a）。攻撃側 = 止め・火花・軌跡、敵側 = のけぞり など。残りは部品の切替と所属の層で OFF にする（uiCombo などを足す時は前に書く = 先の値が効く）
+const HIT_REST = 'uiFeedback=0&uiCombo=0&padRumble=0';
+const REACT_OFF = 'knockback=0&hitFlash=0&squash=0&stagger=0';
+const HIT_BOTH = `swHit=1&${HIT_REST}`;
+const HIT_FB = `${HIT_BOTH}&${REACT_OFF}`;
+const HIT_RE = `${HIT_BOTH}&hitStop=0&sparks=0&trail=0`;
 const TOTAL_ENEMIES = 6; // src/tuning.ts ENEMIES.distances の長さ
 /** ハンマー溜め切りの押し時間 (ms)。溜め上限 HAMMER_SWING.windup 0.45s より長く */
 const HAMMER_FEEL_HOLD_MS = 700;
@@ -224,23 +230,14 @@ try {
     if (gfl.hits !== 3) errors.push(`既定（剣・全層 OFF）の当たり数が従来と違う hits=${gfl.hits} (3 を期待)`);
     console.log(`smoke: weapon=${gfl.weapon} swings=${gfl.swings} hits=${gfl.hits}`);
   }
-  // 効果音は層1 から独立: 層1 ON・効果音 OFF では鳴らさず、層1 OFF・効果音 ON では鳴らす
+  // 効果音: 層 swHit が OFF なら鳴らさず、ON なら鳴らす（PBI-73d2b1a）
   {
     const req = () => page.evaluate(() => window.__sfx.requested.swing);
     const r0 = await req();
-    if (r0 !== 0) errors.push(`既定（全層 OFF）で効果音を鳴らそうとした requested=${r0}`);
-    await page.evaluate(() => { window.__layers.set('hitFeedback', true); window.__layers.set('sfx', false); });
-    await page.keyboard.press('Space');
-    await page.waitForTimeout(800);
-    const r1 = await req();
-    if (r1 !== r0) errors.push(`層1 ON・効果音 OFF なのに効果音を鳴らそうとした requested=${r1}`);
-    await page.evaluate(() => { window.__layers.set('hitFeedback', false); window.__layers.set('sfx', true); });
-    await page.keyboard.press('Space');
-    await page.waitForTimeout(800);
-    const r2 = await req();
-    if (r2 !== r1 + 1) errors.push(`層1 OFF・効果音 ON で効果音が鳴らない requested=${r2} (期待 ${r1 + 1})`);
-    await page.evaluate(() => { window.__layers.set('sfx', false); });
-    console.log(`smoke: sfx independent of layer1 (requested ${r0}->${r1}->${r2})`);
+    const swing = async (on) => { await page.evaluate((v) => window.__layers.set('swHit', v), on); await page.keyboard.press('Space'); await page.waitForTimeout(800); return req(); };
+    const r1 = await swing(true); const r2 = await swing(false);
+    if (r0 !== 0 || r1 !== 1 || r2 !== 1) errors.push(`効果音が swHit に従わない requested=${r0}->${r1}->${r2}（期待 0->1->1）`);
+    console.log(`smoke: sfx follows swHit (requested ${r0}->${r1}->${r2})`);
   }
   // 層トグル: 既定 OFF → ボタンクリックで ON → スクショ（層 ON）→ API で OFF に戻す
   const L = () => page.evaluate(() => window.__layers && Object.fromEntries(window.__layers.ids().map((id) => [id, window.__layers.isOn(id)])));
@@ -250,12 +247,8 @@ try {
     // 既定 ON はベースラインの修正として入れた層だけ（PBI-36 attackFacingLock, PBI-39b tapAttack, PBI-39c lunge）
     const defaultOnIds = ['attackFacingLock', 'tapAttack', 'lunge'];
     if (Object.entries(before).some(([id, on]) => on !== defaultOnIds.includes(id))) errors.push(`既定の ON/OFF が想定と違う: ${JSON.stringify(before)}`);
-    await fine(page, 'layer', 'hitFeedback');
-    const after = await L();
-    if (!after.hitFeedback) errors.push('トグルクリックで hitFeedback が ON にならない');
-    await fine(page, 'layer', 'hitReaction');
-    after.hitReaction = (await L()).hitReaction;
-    if (!after.hitReaction) errors.push('トグルクリックで hitReaction が ON にならない');
+    await fine(page, 'layer', 'swHit');
+    if (!(await L()).swHit) errors.push('トグルクリックで swHit が ON にならない');
     await page.evaluate(() => { window.__gfl.freezeFx = true; }); // 撮影遅延で火花が消えないよう凍結
     await page.keyboard.press('Space');
     // ヒット直後の火花を写す: 火花が出た瞬間にスクショ
@@ -291,8 +284,7 @@ try {
     await fine(page, 'option', 'stagger');
     await page.waitForTimeout(600);
     console.log(`smoke: layer ON stoppedSteps=${g2.stoppedSteps} sparks(peak seen)=${sparked} trail(seen)=${trailed}`);
-    await page.evaluate(() => window.__layers.set('hitFeedback', false));
-    await page.evaluate(() => window.__layers.set('hitReaction', false));
+    await page.evaluate(() => window.__layers.set('swHit', false));
     await page.waitForTimeout(100);
     const g3 = await page.evaluate(() => window.__gfl);
     if (g3.displaced !== 0 || g3.flashing !== 0 || g3.deformed !== 0) errors.push(`層2 OFF で元に戻らない ${JSON.stringify(g3)}`);
@@ -400,7 +392,7 @@ try {
     if (!(await page.isVisible('button[data-option="layersToggle"]')) || (await page.isVisible('[data-panel="layers"]'))) errors.push('PC 幅で切替の列が既定で折りたたまれていない');
     const uiLeft = await page.evaluate(() => [...document.querySelectorAll('[data-tuning], input[type="range"], button')].filter((e) => e.tagName !== 'BUTTON' || /調整値/.test(e.textContent) || /^tuning/.test(e.dataset.option ?? '')).length);
     if (uiLeft) errors.push(`PBI-73c1 調整値の画面が ${uiLeft} 個残っている`);
-    console.log(`smoke: layers ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+    console.log(`smoke: layers ${JSON.stringify(before)}`);
   }
   await page.close(); // PBI-55c: 開いたままだと描画が残りの節の CPU を食う
   });
@@ -419,7 +411,7 @@ try {
     else if (!pflash) errors.push('敵の攻撃が当たってもプレイヤーに被弾表示が出ない');
     else await ap.screenshot({ path: resolve(root, 'screenshots/smoke-ai-attack.png') });
     // 中断: 予兆中の敵を斬ってノックバック → その敵の攻撃回数が増えない
-    await fine(ap, 'layer', 'hitReaction');
+    await fine(ap, 'layer', 'swHit');
     await ap.waitForFunction(() => window.__gfl.aiAttack === 0 && window.__gfl.aiTelegraph > 0, null, { timeout: 6000, polling: 'raf' }).catch(() => {});
     const ids = ['enemy-0', 'enemy-1', 'enemy-2', 'enemy-3', 'enemy-4', 'enemy-5'];
     const snap = () => ap.evaluate((ids) => ids.map((id) => ({ id, st: window.__ai.stateOf(id), n: window.__ai.attacksOf(id), kb: window.__reaction.isKnockedBack(id) })), ids);
@@ -1166,10 +1158,10 @@ try {
       };
       f();
     }), { mode, maxSwings, stopTick, PRESS_EVERY, MAX_TICKS, SHOT_AFTER });
-    // PBI-40c: ノックバック実距離（層 hitReaction ON）。連打の本走では敵が押し出され続けて届かなくなるので、段階ごとに読み込み直し、
+    // PBI-40c: ノックバック実距離（層 swHit ON）。連打の本走では敵が押し出され続けて届かなくなるので、段階ごとに読み込み直し、
     // count を段階のしきい値に置いて 1 回振る。最初のヒットの相手が、そのヒットから KB_TICKS tick 後（段階どうし同じ tick）に押された距離 = HitReaction.traveledOf
     const kbProbe = async (on, count) => {
-      await sp.goto(`${pathToFileURL(html).href}?swWeapon=${on ? 1 : 0}&hitReaction=1&hitFeedback=1&fixedClock=1`);
+      await sp.goto(`${pathToFileURL(html).href}?swWeapon=${on ? 1 : 0}&${HIT_BOTH}&fixedClock=1`);
       return sp.evaluate(({ count, KB_TICKS }) => new Promise((res) => {
         const g = window.__gfl; const hs = window.__hitStreak; const cb = window.__combat; const rx = window.__reaction;
         const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space' }));
@@ -1193,7 +1185,7 @@ try {
     // PBI-57 (1): 締め技の回転角・長さ。層 swWeapon の ON/OFF で、count を締め技のしきい値に置いて 1 回振る。
     // 振り始めから FA_TICKS tick 後の掃いた角度（swordPivot のワールド向きを tick ごとに積算）と、振りの長さ（tick）を比べる
     const FA_TICKS = 12;
-    const finProbe = (q) => sp.goto(`${pathToFileURL(html).href}?hitFeedback=0&fixedClock=1&${q}`).then(() => sp.evaluate(({ FA_TICKS }) => new Promise((res) => {
+    const finProbe = (q) => sp.goto(`${pathToFileURL(html).href}?swHit=0&fixedClock=1&${q}`).then(() => sp.evaluate(({ FA_TICKS }) => new Promise((res) => {
       const g = window.__gfl; const hs = window.__hitStreak; const cb = window.__combat; const pv = window.__player.swordPivot;
       if (window.__ai?.enabled) window.__ai.toggle();
       const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space' }));
@@ -1221,7 +1213,7 @@ try {
     console.log(`smoke: PBI-57 finisher default ${faStr(faDef)} | swWeapon OFF ${faStr(faOff)}`);
     if (faDef.timeout || faOff.timeout || faDef.stage !== 2 || faDef.arc !== 540 || !(faDef.total > faOff.total) || !(faDef.ticks > faOff.ticks)) errors.push(`PBI-57 締め技の回転角・長さが普段の振りより大きくない on=${JSON.stringify(faDef)} off=${JSON.stringify(faOff)}`);
     if (faOff.stage !== 0 || faOff.arc !== 360) errors.push(`PBI-57 swWeapon OFF で締め技の回転角になる ${JSON.stringify(faOff)}`);
-    await sp.goto(`${pathToFileURL(html).href}?swWeapon=1&hitFeedback=1&uiCombo=1&fixedClock=1`);
+    await sp.goto(`${pathToFileURL(html).href}?swWeapon=1&uiCombo=1&${HIT_FB}&fixedClock=1`);
     const lay = await sp.evaluate(() => ({ on: window.__layers.isOn('swWeapon') }));
     const on = await press('on', 0);
     const firstOn = (st) => on.swings.find((s) => s.stage === st);
@@ -1263,14 +1255,14 @@ try {
     if (!(k0 > 0 && k1 > k0 * 1.2 && k2 > k1 * 1.2)) errors.push(`PBI-40c 段階でノックバックの実距離が伸びない 段0 ${k0} 段1 ${k1} 段2 ${k2}`);
     if (fin?.arc !== FM.arc || !fin?.dur || on.swings.some((s) => s.stage < 2 && (s.arc !== FM.normal || s.dur))) errors.push(`PBI-40c 締め技だけが大振り回転になっていない ${JSON.stringify(on.swings.map((s) => [s.stage, s.arc, s.dur]))}`);
     // OFF の同 tick 撮影: 同じ連打で ON の撮影と同じ tick に止める（OFF は通常の振り・倍率 1）
-    await sp.goto(`${pathToFileURL(html).href}?swWeapon=0&hitFeedback=1&uiCombo=1&fixedClock=1`);
+    await sp.goto(`${pathToFileURL(html).href}?swWeapon=0&uiCombo=1&${HIT_FB}&fixedClock=1`);
     const offShot = await press('offShot', 0, on.tick);
     const oc = offShot.swings.at(-1);
     await shotLabel(sp, `swWeapon OFF 同 tick（tick ${offShot.tick}）通常の振り\n回転 ${oc?.arc}°  軌跡 x${oc?.trail}  ノックバック x${oc?.kb}  ダメージ x${oc?.dmg}\nノックバック実距離（ヒット+${KB_TICKS}t） ${kOff}m`);
     await sp.screenshot({ path: resolve(root, 'screenshots/smoke-hit-streak-off.png') });
     if (offShot.tick !== on.tick || offShot.swings.some((s) => s.arc !== FM.off || s.dur)) errors.push(`PBI-40c OFF の同 tick 撮影がずれたか振りが通常でない ${offShot.tick}/${on.tick} ${JSON.stringify(offShot.swings.map((s) => s.arc))}`);
     // OFF: 同じ連打で段階 0・倍率 1・帯の幅は ON の段階 0 と同じ・ダメージは素のまま
-    await sp.goto(`${pathToFileURL(html).href}?swWeapon=0&hitFeedback=1&uiCombo=1&fixedClock=1`);
+    await sp.goto(`${pathToFileURL(html).href}?swWeapon=0&uiCombo=1&${HIT_FB}&fixedClock=1`);
     const off = await press('off', on.swings.length);
     const offBad = off.swings.filter((s) => s.arc !== FM.off || s.dur || s.stage !== 0 || s.trail !== 1 || s.kb !== 1 || s.dmg !== 1 || s.range !== 1 || (s.band > 0 && s.band !== s0?.band) || (s.hits > 0 && s.dmgSeen !== s.base));
     if (off.timeout || off.finishers !== 0 || offBad.length) errors.push(`PBI-40b swWeapon OFF で以前と違う ${JSON.stringify({ timeout: off.timeout, finishers: off.finishers, bad: offBad.slice(0, 2) })}`);
@@ -1287,7 +1279,7 @@ try {
     sp.on('pageerror', (e) => errors.push(`pageerror(spearCharge): ${e.message}`));
     const START = 10; const KB_TICKS = 12; const MAX_TICKS = 400;
     // kind: touch / mouse（右ボタン）/ key（K）。holdTicks = 押してから離すまで（-1 = 突撃が出たら離す）。stopTick = その tick で止める（-1 = 突撃の終わり + KB_TICKS）
-    const run = (q, kind, holdTicks, stopTick = -1) => sp.goto(`${pathToFileURL(html).href}?weapon=spear&hitFeedback=1&hitReaction=1&fixedClock=1&smokeHold=1&${q}`).then(() => sp.evaluate(({ kind, holdTicks, stopTick, START, KB_TICKS, MAX_TICKS }) => new Promise((res) => {
+    const run = (q, kind, holdTicks, stopTick = -1) => sp.goto(`${pathToFileURL(html).href}?weapon=spear&${HIT_BOTH}&fixedClock=1&smokeHold=1&${q}`).then(() => sp.evaluate(({ kind, holdTicks, stopTick, START, KB_TICKS, MAX_TICKS }) => new Promise((res) => {
       const g = window.__gfl; const sc = window.__spearCharge; const P = window.__player.position; const E = window.__enemies; const cam = window.__camera;
       const cv = document.querySelector('canvas');
       // 狙う地面の点（画面右上の地面）と進路の敵の配置: 進路の左 0.4m・右 0.4m に 1 体ずつ、進路から 2m 横に 1 体（弾かない）、残りは遠く
@@ -1357,7 +1349,7 @@ try {
     fp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(spearChargeFx): ${m.text()}`); });
     fp.on('pageerror', (e) => errors.push(`pageerror(spearChargeFx): ${e.message}`));
     const START = 10; const FX_TICKS = 8; const MAX_TICKS = 300;
-    const run = (q, gs = false) => fp.goto(`${pathToFileURL(html).href}?hitFeedback=1&hitReaction=1&fixedClock=1&smokeHold=1&${q}`).then(() => fp.evaluate(({ gs, START, FX_TICKS, MAX_TICKS }) => new Promise((res) => {
+    const run = (q, gs = false) => fp.goto(`${pathToFileURL(html).href}?${HIT_BOTH}&fixedClock=1&smokeHold=1&${q}`).then(() => fp.evaluate(({ gs, START, FX_TICKS, MAX_TICKS }) => new Promise((res) => {
       const g = window.__gfl; const sc = gs ? window.__greatswordCharge : window.__spearCharge; const fx = window.__spearChargeFx; const P = window.__player.position; const cam = window.__camera;
       window.__enemies.forEach((e, i) => e.root.position.set(P.x - 30 - i * 4, e.root.position.y, P.z + 30));
       const cv = document.querySelector('canvas'); const r = cv.getBoundingClientRect();
@@ -1416,7 +1408,7 @@ try {
     gp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(greatswordCharge): ${m.text()}`); });
     gp.on('pageerror', (e) => errors.push(`pageerror(greatswordCharge): ${e.message}`));
     const START = 10; const AIR_TICKS = 20; const MAX_TICKS = 500;
-    const run = (q, holdTicks, stopTick = -1) => gp.goto(`${pathToFileURL(html).href}?weapon=greatsword&hitFeedback=1&hitReaction=1&fixedClock=1&smokeHold=1&${q}`).then(() => gp.evaluate(({ holdTicks, stopTick, START, AIR_TICKS, MAX_TICKS }) => new Promise((res) => {
+    const run = (q, holdTicks, stopTick = -1) => gp.goto(`${pathToFileURL(html).href}?weapon=greatsword&${HIT_BOTH}&fixedClock=1&smokeHold=1&${q}`).then(() => gp.evaluate(({ holdTicks, stopTick, START, AIR_TICKS, MAX_TICKS }) => new Promise((res) => {
       const g = window.__gfl; const gc = window.__greatswordCharge; const P = window.__player.position; const E = window.__enemies; const cam = window.__camera;
       const cv = document.querySelector('canvas');
       const tx = P.x + 5; const tz = P.z - 1; const len = Math.hypot(tx - P.x, tz - P.z);
@@ -1503,7 +1495,7 @@ try {
     gp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(greatswordChargeFx): ${m.text()}`); });
     gp.on('pageerror', (e) => errors.push(`pageerror(greatswordChargeFx): ${e.message}`));
     const START = 10; const SHOT_TICKS = 18; const MAX_TICKS = 500;
-    const run = (q, deep = false) => gp.goto(`${pathToFileURL(html).href}?weapon=greatsword&swWeapon=1&hitFeedback=1&hitReaction=1&fixedClock=1&smokeHold=1&${q}`).then(() => gp.evaluate(({ START, SHOT_TICKS, MAX_TICKS, deep }) => new Promise((res) => {
+    const run = (q, deep = false) => gp.goto(`${pathToFileURL(html).href}?weapon=greatsword&swWeapon=1&${HIT_BOTH}&fixedClock=1&smokeHold=1&${q}`).then(() => gp.evaluate(({ START, SHOT_TICKS, MAX_TICKS, deep }) => new Promise((res) => {
       const g = window.__gfl; const gc = window.__greatswordCharge; const fx = window.__greatswordChargeFx; const P = window.__player.position; const E = window.__enemies; const cam = window.__camera;
       const cv = document.querySelector('canvas'); const r = cv.getBoundingClientRect();
       // 横向きの突撃なら縦の弧が正面から見える。390px は横が狭いので、プレイヤーを左へ寄せてから右やや奥の地面（画面の右半分・攻撃域より上）を押す
@@ -1671,13 +1663,13 @@ try {
     const want = { guardBounce: 12, justEvade: 6, parry: 16, chargeCounter: 10 }; // GUARD_FX.sparks[].count
     const parts = [];
     for (const kind of ['guardBounce', 'justEvade', 'parry', 'chargeCounter']) {
-      const on = await fxTry(kind, 'guardFx=1&sfx=1');
+      const on = await fxTry(kind, 'guardFx=1&swHit=1');
       if (kind === 'guardBounce') {
         await shotLabel(fp, `guardFx ON  弾き+${on?.tick - on?.at} tick\n音 ${on?.fx?.[kind]?.soundReq}  火花 ${on?.fx?.[kind]?.sparks}（表示中 ${on?.fx?.activeSparks}）`);
         await fp.screenshot({ path: resolve(root, 'screenshots/smoke-guard-fx-on.png') });
       }
       if (kind === 'chargeCounter') await fp.screenshot({ path: resolve(root, 'screenshots/smoke-guard-fx-absorb.png') });
-      const off = await fxTry(kind, 'guardFx=0&sfx=1');
+      const off = await fxTry(kind, 'guardFx=0&swHit=1');
       if (kind === 'guardBounce') {
         await shotLabel(fp, `guardFx OFF  弾き+${off?.tick - off?.at} tick\n音 ${off?.fx?.[kind]?.soundReq}  火花 ${off?.fx?.[kind]?.sparks}（表示中 ${off?.fx?.activeSparks}）`);
         await fp.screenshot({ path: resolve(root, 'screenshots/smoke-guard-fx-off.png') });
@@ -1687,10 +1679,10 @@ try {
       if (!off || off.timeout || off.n !== 1 || off.hits !== 0 || off.tick - off.at !== FXT || x.events !== 0 || x.soundReq !== 0 || x.sparks !== 0 || off.fx.activeSparks !== 0 || off.fx.flashes !== 0) errors.push(`PBI-51 guardFx OFF で ${kind} が S019 と違う ${JSON.stringify(off)}`);
       parts.push(`${kind} ON sound=${o?.soundReq} (played ${on?.played}) sparks=${o?.sparks} (want ${want[kind]}) visible=${on?.fx?.activeSparks}${kind === 'chargeCounter' ? ` flash=${on?.fx?.flashes}` : ''} @+${on?.tick - on?.at} | OFF sound=${x?.soundReq} sparks=${x?.sparks} visible=${off?.fx?.activeSparks}`);
     }
-    // sfx 層 OFF なら火花だけ（音は鳴らさない）
-    const noSfx = await fxTry('guardBounce', 'guardFx=1&sfx=0');
-    if (!noSfx || noSfx.timeout || noSfx.fx.guardBounce.soundReq !== 0 || noSfx.fx.guardBounce.sparks !== want.guardBounce) errors.push(`PBI-51 sfx OFF で受けの音が鳴った/火花が出ない ${JSON.stringify(noSfx)}`);
-    console.log(`smoke: PBI-51 guardFx ${parts.join(' || ')} | sfx OFF sound=${noSfx?.fx?.guardBounce?.soundReq} sparks=${noSfx?.fx?.guardBounce?.sparks} -> screenshots/smoke-guard-fx-on.png smoke-guard-fx-off.png smoke-guard-fx-absorb.png`);
+    // 層 swHit OFF なら火花だけ（音は鳴らさない）
+    const noSfx = await fxTry('guardBounce', 'guardFx=1&swHit=0');
+    if (!noSfx || noSfx.timeout || noSfx.fx.guardBounce.soundReq !== 0 || noSfx.fx.guardBounce.sparks !== want.guardBounce) errors.push(`PBI-51 swHit OFF で受けの音が鳴った/火花が出ない ${JSON.stringify(noSfx)}`);
+    console.log(`smoke: PBI-51 guardFx ${parts.join(' || ')} | swHit OFF sound=${noSfx?.fx?.guardBounce?.soundReq} sparks=${noSfx?.fx?.guardBounce?.sparks} -> screenshots/smoke-guard-fx-on.png smoke-guard-fx-off.png smoke-guard-fx-absorb.png`);
     // (2) 既定ではジャスト回避のスローが無敵より先に終わる: 躱した敵の攻撃はスロー中に当たらず、スローの step 数は規則どおり
     const hsRun = () => fp.evaluate(() => new Promise((res) => {
       let t = null; let ev = -1; let s0 = 0; let hs0 = 0; let st0 = 0; let h0 = 0; let hitTick = -1; let slowSeen = false; let hitSlowing = false;
@@ -1766,12 +1758,12 @@ try {
     // PBI-73c3c: 以前の URL に付いていた調整値（数・数でない値・空・範囲外）は無視する。値は武器の既定のまま、URL に書き戻さず、武器を替えても既定に追従する。層と武器の指定は効く
     if (await up.evaluate(() => '__tuning' in window)) errors.push('PBI-73c3c window.__tuning が残っている');
     for (const old of ['knockbackSpeed=12&hitStopFirst=3', 'hitStopFirst=abc&knockbackSpeed=', 'hitStopFirst=NaN&knockbackSpeed=1e9']) {
-      await up.goto(`${pathToFileURL(html).href}?${old}&weapon=hammer&hitFeedback=1`);
+      await up.goto(`${pathToFileURL(html).href}?${old}&weapon=hammer&swHit=1`);
       await up.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
       const a = await S();
-      const on = await up.evaluate(() => window.__layers.isOn('hitFeedback'));
+      const on = await up.evaluate(() => window.__layers.isOn('swHit'));
       const q = [...new URLSearchParams(a.q)].map((x) => x.join('=')).sort().join('&');
-      if (a.w !== 'hammer' || !on || q !== 'hitFeedback=1&weapon=hammer' || JSON.stringify(a.v) !== JSON.stringify(feelOf('hammer'))) errors.push(`PBI-73c3c 調整値つきの URL ?${old} が無視されない/層と武器が効かない ${JSON.stringify({ ...a, on })}`);
+      if (a.w !== 'hammer' || !on || q !== 'swHit=1&weapon=hammer' || JSON.stringify(a.v) !== JSON.stringify(feelOf('hammer'))) errors.push(`PBI-73c3c 調整値つきの URL ?${old} が無視されない/層と武器が効かない ${JSON.stringify({ ...a, on })}`);
       await up.keyboard.press('KeyQ');
       await up.waitForFunction(() => window.__gfl?.weapon !== 'hammer', null, { timeout: 3000 }).catch(() => {});
       const b = await S();
@@ -1843,11 +1835,11 @@ try {
       const w7 = await W();
       if (w7.id !== 'spear' || w7.kb !== w0.kb || w7.hs !== 2) errors.push(`次の武器の既定に追従しない ${JSON.stringify({ w7, want: w0.kb })}`);
       // PBI-12c: 大剣の斬撃軌跡が大剣の先端（handleOffset + length）に沿う。剣より外へ出る
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=1`);
+      await wp.goto(`${pathToFileURL(html).href}?${HIT_FB}`);
       await wp.waitForTimeout(300);
       const trSword = await wp.evaluate(() => window.__gfl.trailOuter);
       // PBI-52 (2): 壁時計の待ち（450ms）ではなく、振り始め（予備動作 greatswordWindup の後）から TRAIL_TICKS tick で止めて測る（固定クロック）
-      await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&hitFeedback=1&fixedClock=1&smokeHold=1`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=greatsword&${HIT_FB}&fixedClock=1&smokeHold=1`);
       const TRAIL_TICKS = 24;
       const tr = await wp.evaluate((n) => new Promise((res) => {
         const g = window.__gfl; const t0 = performance.now();
@@ -2156,7 +2148,7 @@ try {
       await wp.waitForTimeout(100);
       const sp0 = await W();
       if (sp0.id !== 'spear' || !sp0.label.includes('槍')) errors.push(`Q 2 回で槍にならない ${JSON.stringify(sp0)}`);
-      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&swWeapon=0&hitFeedback=1`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&swWeapon=0&${HIT_FB}`);
       await wp.waitForTimeout(300);
       // 最も遠い敵（剣 2.4・大剣 3.0 の外）へ向け、AI は止める
       const far = await wp.evaluate(() => {
@@ -2222,7 +2214,7 @@ try {
       // PBI-36b: 層 momentumLink。右へ動きながら右へ振ると踏み込みが上乗せされる（静止時 0）。槍の連携で上移動中に右の払いへ移ると体が数 tick で右へ向き直る
       {
         const surge = async (link, moving) => {
-          await wp.goto(`${pathToFileURL(html).href}?hitReaction=1&momentumLink=${link ? 1 : 0}`); // hitReaction: ノックバックを測るため
+          await wp.goto(`${pathToFileURL(html).href}?${HIT_RE}&momentumLink=${link ? 1 : 0}`); // swHit: ノックバックを測るため
           await wp.waitForTimeout(300);
           // PBI-48: 敵 0 を右 2.2m（移動 100ms の後に剣が届く距離）に置き、他は左へ寄せる。実際の踏み込み距離とノックバック量を測る
           await wp.evaluate(() => {
@@ -2340,7 +2332,7 @@ try {
       const spDef = await wp.evaluate(() => ({ hs: window.__weaponFeel().hitStopFirst, kf: window.__weaponFeel().knockbackForward }));
       if (spDef.hs !== 2 || spDef.kf !== 0.7) errors.push(`槍の layerDefaults が適用されない ${JSON.stringify(spDef)}`);
       // 突きの軌跡は判定の長さ（spearLength）まで伸びた直線の帯。伸び切ったら撮影用に軌跡を止めて撮る（突き 1 回だけ）
-      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&hitFeedback=1`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=spear&${HIT_FB}`);
       await wp.waitForTimeout(300);
       const wantLen = await wp.evaluate((fid) => {
         if (window.__ai.enabled) window.__ai.toggle();
@@ -2542,7 +2534,7 @@ try {
         console.log(`smoke: hammer shockwave ring=${ringSeen} pushes=${swLog.length} near ${near?.dist.toFixed(2)}@${near?.t.toFixed(3)}s far ${far?.dist.toFixed(2)}@${far?.t.toFixed(3)}s`);
         // PBI-15d: 溜めの強さがヒットストップ・押し距離に効く（早離し < 溜め切り）。swWeapon OFF は自動 windup（押したままでも振る・強さ 1・溜め切りと同じ手応え）
         const feelRun = async (q, holdMs) => {
-          await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&hitFeedback=1&hitReaction=1${q}`);
+          await wp.goto(`${pathToFileURL(html).href}?weapon=hammer&${HIT_BOTH}${q}`);
           await wp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
           const b = await wp.evaluate(() => {
             if (window.__ai.enabled) window.__ai.toggle();
@@ -2586,7 +2578,7 @@ try {
     try {
       // PBI-16a: 二刀は Q 4 回（剣 → 大剣 → 槍 → ハンマー → 二刀）。1 入力で多段（twinHitCount 拍 × 半径内の敵）
       {
-        await wp.goto(`${pathToFileURL(html).href}?hitFeedback=1`);
+        await wp.goto(`${pathToFileURL(html).href}?${HIT_FB}`);
         await wp.waitForTimeout(300);
         for (let i = 0; i < 4; i++) await wp.keyboard.press('KeyQ');
         await wp.waitForTimeout(100);
@@ -2663,11 +2655,11 @@ try {
         };
         const mash = [120, 200];
         // PBI-16c: weapon=twin だけで swWeapon は既定 ON（URL に swWeapon を書かない）
-        const cOn = await comboRun('weapon=twin&hitFeedback=1', mash, 'smoke-twin-combo-on');
+        const cOn = await comboRun('weapon=twin&' + HIT_FB, mash, 'smoke-twin-combo-on');
         if (cOn.steps.join() !== '0,1,2') errors.push(`二刀の連打で 3 段がつながらない（既定 ON） steps=${cOn.steps}`);
         const dq = new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
         if (dq.get('swWeapon') !== null) errors.push(`二刀の既定 ON の swWeapon が URL に載る ${dq}`);
-        const cOff = await comboRun('weapon=twin&swWeapon=0&hitFeedback=1', mash, 'smoke-twin-combo-off');
+        const cOff = await comboRun('weapon=twin&swWeapon=0&' + HIT_FB, mash, 'smoke-twin-combo-off');
         if (!(cOff.steps.length > 0 && cOff.steps.every((x) => x === 0))) errors.push(`swWeapon OFF で 1 段目以外が出た steps=${cOff.steps}`);
         const cGap = await comboRun('weapon=twin&swWeapon=1', [650]);
         if (cGap.steps.join() !== '0,0') errors.push(`二刀で間が空いても 1 段目に戻らない steps=${cGap.steps}`);
@@ -2675,7 +2667,7 @@ try {
         for (const [w, h, name] of [[960, 540, 'smoke-twin-blades-960'], [390, 844, 'smoke-twin-blades-390']]) {
           await wp.setViewportSize({ width: w, height: h });
           // 1 段目の振りの途中で撮る
-          await wp.goto(`${pathToFileURL(html).href}?weapon=twin&hitFeedback=1`);
+          await wp.goto(`${pathToFileURL(html).href}?weapon=twin&${HIT_FB}`);
           await wp.waitForFunction(() => !!window.__gfl && !!window.__enemies, null, { timeout: 3000 }).catch(() => {});
           await wp.waitForTimeout(200);
           await wp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); });
@@ -2697,7 +2689,7 @@ try {
         await wp.waitForTimeout(100);
         const back = await wp.evaluate(() => ({ w: window.__gfl.weapon, on: window.__layers.isOn('swWeapon'), q: window.__urlState.query() }));
         if (back.w !== 'sword' || back.on || back.q !== '') errors.push(`二刀から剣に戻すと swWeapon/URL が S013 に戻らない ${JSON.stringify(back)}`);
-        const sw = await comboRun('hitFeedback=1', []);
+        const sw = await comboRun(HIT_FB, []);
         const per = (r) => (r.hits ? r.stop / r.hits : 0);
         if (sw.weapon !== 'sword' || !(sw.hits > 0 && cOn.hits > sw.hits)) errors.push(`剣/二刀の比較が取れない sword=${JSON.stringify(sw)} twin=${JSON.stringify(cOn)}`);
         if (!(per(cOn) < per(sw))) errors.push(`二刀の 1 ヒットあたりのヒットストップが剣より短くない ${per(cOn)} vs ${per(sw)}`);
@@ -2734,14 +2726,14 @@ try {
             f();
           }), { n, gapTicks, dist });
         };
-        const sOn = await chainRun('swWeapon=1&hitFeedback=1', 3);
+        const sOn = await chainRun('swWeapon=1&' + HIT_FB, 3);
         await wp.screenshot({ path: resolve(root, 'screenshots/smoke-combo-chain-sword.png') });
         if (sOn.steps.join() !== '0,0,0' || sOn.arcs.some((x) => x !== TUNING.HOLD_MOVES_WEAPONS.sword.tap.arcDeg) || !(sOn.hits > 0)) errors.push(`剣の連打が短押しの横薙ぎのくり返しにならない ${JSON.stringify(sOn)}`);
-        const sOff = await chainRun('hitFeedback=1', 3);
+        const sOff = await chainRun(HIT_FB, 3);
         if (!(sOff.steps.length > 0 && sOff.steps.every((x) => x === 0) && sOff.arcs.every((x) => x === 360))) errors.push(`swWeapon OFF の剣が S013（段 0・1 回転）でない ${JSON.stringify(sOff)}`);
-        const gOn = await chainRun('weapon=greatsword&swWeapon=1&hitFeedback=1', 2, 0, TUNING.HOLD_MOVES_WEAPONS.greatsword.tap.forward);
+        const gOn = await chainRun('weapon=greatsword&swWeapon=1&' + HIT_FB, 2, 0, TUNING.HOLD_MOVES_WEAPONS.greatsword.tap.forward);
         if (gOn.steps.join() !== '0,0' || gOn.arcs.join() !== '0,0' || !(gOn.hits > 0)) errors.push(`大剣の連打が短押しの縦斬り（掃く角度 0）のくり返しにならない ${JSON.stringify(gOn)}`);
-        const gOff = await chainRun('weapon=greatsword&swWeapon=0&hitFeedback=1', 2);
+        const gOff = await chainRun('weapon=greatsword&swWeapon=0&' + HIT_FB, 2);
         if (!(gOff.steps.length > 0 && gOff.steps.every((x) => x === 0) && gOff.arcs.every((x) => x === 360))) errors.push(`swWeapon OFF の大剣が S013 でない ${JSON.stringify(gOff)}`);
         const sGap = await chainRun('swWeapon=1', 0, 90);
         if (sGap.steps.join() !== '0,0') errors.push(`剣で間が空いても 1 段目に戻らない ${JSON.stringify(sGap)}`);
@@ -2757,11 +2749,11 @@ try {
     }
   }, true);
   // PBI-17a1: 鞭は Q 5 回（剣 → 大剣 → 槍 → ハンマー → 二刀 → 鞭）。しなって遅れて届く広い払い: 同じ向きの近・中・遠の敵に、遠いほど遅れて当たる。
-  // 計測は hitFeedback OFF（ヒットストップで時刻がずれない）
+  // 計測は swHit OFF（ヒットストップで時刻がずれない）
   T(async () => {
     const { wp, W } = await weaponPage(true);
     try {
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0`);
+      await wp.goto(`${pathToFileURL(html).href}?swHit=0`);
       await wp.waitForTimeout(300);
       for (let i = 0; i < 5; i++) await wp.keyboard.press('KeyQ');
       await wp.waitForTimeout(100);
@@ -3023,7 +3015,7 @@ try {
     const fmt = (x) => `n=${x.count} fired=${x.fired} burst=${x.burst}s(${x.fireTicks}t) iv=${x.interval}s r=${x.ratio} hits=${x.hits} hs=${x.hs} HUD="${x.hud}"`;
     const okRun = (x) => x.fired === x.count && x.bolts === x.fired && x.hits === x.fired && x.hs === (x.layer ? x.fired : 0) && x.bad.length === 0 && x.hud === `hits: ${x.gh}` && x.swings === 1;
     try {
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1`);
+      await wp.goto(`${pathToFileURL(html).href}?swHit=0&softAim=0&swWeapon=1`);
       await wp.waitForTimeout(300);
       for (let i = 0; i < 6; i++) await wp.keyboard.press('KeyQ');
       await wp.waitForTimeout(100);
@@ -3035,7 +3027,7 @@ try {
       if (!short.layer || !okRun(short) || !okRun(long)) errors.push(`PBI-18a 着弾ごとに hits・hitStreak・HUD が弾数と一致しない short ${JSON.stringify(short)} long ${JSON.stringify(long)}`);
       if (!(long.count > short.count && long.fireTicks > short.fireTicks && long.ratio === 1 && long.charge === 1)) errors.push(`PBI-18a 溜め短/長で弾数・連射時間が変わらない short ${fmt(short)} long ${fmt(long)}`);
       // 層 OFF = 1 押し 1 発（溜めなし）。URL でも層トグルでも
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=0&weapon=magic`);
+      await wp.goto(`${pathToFileURL(html).href}?swHit=0&softAim=0&swWeapon=0&weapon=magic`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'magic', null, { timeout: 3000 }).catch(() => {});
       const off = await run(90);
       if (off.layer || off.count !== 1 || off.charge !== 0 || !okRun(off)) errors.push(`PBI-18a 層 swWeapon OFF で 1 押し 1 発に戻らない ${fmt(off)} charge=${off.charge}`);
@@ -3091,7 +3083,7 @@ try {
     const fmt = (x) => `n=${x.count} fired=${x.fired} aimed=${x.aimed} hits=${x.hits} HUD="${x.hud}"`;
     const ok = (x) => x.fired === x.count && x.bolts === x.hits && x.hs === x.hits && x.bad.length === 0 && x.hud === `hits: ${x.gh}` && x.facing === 0;
     const open = async (q) => {
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1&weapon=magic${q}`);
+      await wp.goto(`${pathToFileURL(html).href}?swHit=0&softAim=0&swWeapon=1&weapon=magic${q}`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'magic', null, { timeout: 3000 }).catch(() => {});
     };
     try {
@@ -3124,7 +3116,7 @@ try {
     // 魔法の連射を 1 発目で打ち切る（1 発の炸裂だけを見る）
     await wp.addInitScript(() => { window.__one = () => { const m = window.__magic; const fire = m.onFire; m.onFire = () => { fire(); m.cancel(); }; }; });
     const run = async (q, holdTicks, mid = '', dist = 4) => {
-      await wp.goto(`${pathToFileURL(html).href}?softAim=0&hitReaction=1${q}`);
+      await wp.goto(`${pathToFileURL(html).href}?softAim=0&${HIT_RE}${q}`);
       await wp.evaluate(([sword, mid, dist]) => {
         if (window.__ai.enabled) window.__ai.toggle();
         const p = window.__player.position;
@@ -3245,7 +3237,7 @@ try {
       const fxf = (x, off) => `same=${x.sig === off.sig} marks=${x.fx.filter((f) => f.mark).length}t bursts=${x.fx.filter((f) => f.front !== undefined).length}t front=[${x.fx.filter((f) => f.front > 0).slice(0, 4).map((f) => f.front.toFixed(2)).join()}..] left=${Object.values(x.fxLeft).join('/')}`;
       if (!fxOk(wv, nWave) || !fxOk(wBow, nBow)) errors.push(`PBI-28b 見た目が挙動を変える/予兆が着弾点とずれる/輪が爆風と合わない/消え残る magic ${fxf(wv, nWave)} bow ${fxf(wBow, nBow)}`);
       await wp.setViewportSize({ width: 390, height: 844 });
-      await wp.goto(`${pathToFileURL(html).href}?softAim=0&hitReaction=1&weapon=magic`);
+      await wp.goto(`${pathToFileURL(html).href}?softAim=0&${HIT_RE}&weapon=magic`);
       await wp.evaluate(() => {
         window.__one();
         if (window.__ai.enabled) window.__ai.toggle();
@@ -3324,7 +3316,7 @@ try {
     const fmt = (x) => `r=${x.ratio} range=${x.range}m v=${x.speed} dmg=${x.dmg} fired=${x.fired} hits=${x.hits} HUD="${x.hud}"`;
     const ok = (x) => x.fired === 1 && x.arrows === x.hits && x.hs === (x.layer ? x.hits : 0) && x.bad.length === 0 && x.hud === `hits: ${x.gh}` && x.swings === 1;
     try {
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1`);
+      await wp.goto(`${pathToFileURL(html).href}?swHit=0&softAim=0&swWeapon=1`);
       await wp.waitForTimeout(300);
       for (let i = 0; i < 7; i++) await wp.keyboard.press('KeyQ');
       await wp.waitForTimeout(100);
@@ -3333,7 +3325,7 @@ try {
       const full10 = await run(10, 70);
       const early10 = await run(10, 4);
       const early5 = await run(5, 4);
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=0&weapon=bow`);
+      await wp.goto(`${pathToFileURL(html).href}?swHit=0&softAim=0&swWeapon=0&weapon=bow`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'bow', null, { timeout: 3000 }).catch(() => {});
       const off10 = await run(10, 70);
       const off5 = await run(5, 70);
@@ -3351,7 +3343,7 @@ try {
       if (defQ !== 'weapon=bow') errors.push(`PBI-26a 既定 URL に触っていない値が出る q=${defQ}`);
       console.log(`smoke: PBI-26a bow full(70t)@10m ${fmt(full10)} | early(4t)@10m ${fmt(early10)} | early(4t)@5m ${fmt(early5)} | swWeapon=0 @10m ${fmt(off10)} @5m ${fmt(off5)} | default q="${defQ}"`);
       // PBI-26c（PBI-73c3b で既定値の検査に）: 途中の溜め（40 tick）の矢は、溜めの割合で射程・速さ・ダメージが最小〜最大の間になり、15m 先には届かない。溜め切り = 最大、早離し・即射は最小側
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1&weapon=bow`);
+      await wp.goto(`${pathToFileURL(html).href}?swHit=0&softAim=0&swWeapon=1&weapon=bow`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'bow', null, { timeout: 3000 }).catch(() => {});
       const base15 = await run(15, 40);
       const B = TUNING.BOW_SHOT;
@@ -3424,14 +3416,14 @@ try {
     const fmt = (x) => `[${x.seq.map((s) => `e${s.id}@${s.tick}t/${s.deg}deg`).join(' ')}] fire=${x.fireTicks}t hits=${x.hits} hs=${x.hs} HUD="${x.hud}"`;
     const ok = (x) => x.fired === 1 && x.swings === 1 && x.beam === x.hits && x.hs === (x.layer ? x.hits : 0) && x.seq.length === x.hits && x.bad.length === 0 && x.hud === `hits: ${x.gh}`;
     const open = async (q) => {
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&weapon=laser${q}`);
+      await wp.goto(`${pathToFileURL(html).href}?swHit=0&softAim=0&weapon=laser${q}`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'laser', null, { timeout: 3000 }).catch(() => {});
       return new URLSearchParams(await wp.evaluate(() => window.__urlState.query()));
     };
     const row = { at: [[5, 3.5], [5, 0], [5, -3.5]], from: -60, turn: true, holdTicks: 110 };
     const line = { at: [[4, 0], [6, 0]], from: 0, turn: false, holdTicks: 110 };
     try {
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1`);
+      await wp.goto(`${pathToFileURL(html).href}?swHit=0&softAim=0&swWeapon=1`);
       await wp.waitForTimeout(300);
       for (let i = 0; i < 8; i++) await wp.keyboard.press('KeyQ');
       await wp.waitForTimeout(100);
@@ -3471,7 +3463,7 @@ try {
       pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(laser390${q}): ${m.text()}`); });
       pg.on('pageerror', (e) => errors.push(`pageerror(laser390${q}): ${e.message}`));
       try {
-        await pg.goto(`${pathToFileURL(html).href}?weapon=laser&softAim=0&hitFeedback=0&swCamera=1${q}`);
+        await pg.goto(`${pathToFileURL(html).href}?weapon=laser&softAim=0&swHit=0&swCamera=1${q}`);
         await pg.waitForFunction(() => window.__gfl?.weapon === 'laser', null, { timeout: 3000 });
         return await fn(pg);
       } finally {
@@ -3573,7 +3565,7 @@ try {
       pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(laser27c${q}): ${m.text()}`); });
       pg.on('pageerror', (e) => errors.push(`pageerror(laser27c${q}): ${e.message}`));
       try {
-        await pg.goto(`${pathToFileURL(html).href}?weapon=laser&softAim=0&hitFeedback=0&swCamera=1${q}`);
+        await pg.goto(`${pathToFileURL(html).href}?weapon=laser&softAim=0&swHit=0&swCamera=1${q}`);
         await pg.waitForFunction(() => window.__gfl?.weapon === 'laser', null, { timeout: 3000 });
         await pg.evaluate((plain) => {
           if (window.__ai?.enabled) window.__ai.toggle();
@@ -3899,7 +3891,7 @@ try {
       pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(hold390${q}): ${m.text()}`); });
       pg.on('pageerror', (e) => errors.push(`pageerror(hold390${q}): ${e.message}`));
       try {
-        await pg.goto(`${pathToFileURL(html).href}?weapon=whip&softAim=0&hitFeedback=0&swCamera=1${q}`);
+        await pg.goto(`${pathToFileURL(html).href}?weapon=whip&softAim=0&swHit=0&swCamera=1${q}`);
         await pg.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
         const h0 = await pg.evaluate(() => {
           if (!window.__ai.enabled) window.__ai.toggle();
@@ -4114,12 +4106,12 @@ try {
         return { before, after, hits: end.hits - st.h0, binds: end.binds - st.b0, swings: end.swings - st.s0, shape: end.shape, pulled: end.bind && end.binds > st.b0 ? r2(end.bind.pulled) : -1, hudOk: end.hud === `hits: ${end.hits}`, holdMoves: end.holdMoves, pull: end.pull };
       };
       const fmt = (x) => `${x.shape} binds ${x.binds} hits ${x.hits} pulled ${x.pulled}m dist ${x.before.join('/')} -> ${x.after.join('/')}m`;
-      await wp.goto(`${pathToFileURL(html).href}?weapon=whip&hitFeedback=0&softAim=0`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=whip&swHit=0&softAim=0`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
       const hold = await run(true);
       await wp.screenshot({ path: resolve(root, 'screenshots/smoke-whip-bind.png') });
       const tap = await run(false);
-      await wp.goto(`${pathToFileURL(html).href}?weapon=whip&hitFeedback=0&softAim=0&swWeapon=0`);
+      await wp.goto(`${pathToFileURL(html).href}?weapon=whip&swHit=0&softAim=0&swWeapon=0`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
       const off = await run(true);
       const near = (a, b) => Math.abs(a - b) <= 0.05;
@@ -4166,7 +4158,7 @@ try {
     }
     // ヒットストップつきの多段ヒット（PBI-73c2: 既定の止めと猶予のまま。猶予が止めより長いので実時間/ゲーム時間の切替の差は見ない）
     await hp.evaluate(() => {
-      window.__layers.set('hitFeedback', true); window.__layers.set('uiCombo', true);
+      window.__layers.set('swHit', true); window.__layers.set('uiCombo', true);
       window.__peak = 0; window.__smokeEach(() => { window.__peak = Math.max(window.__peak, window.__gfl.combo); });
     });
     const swingPeak = async () => {
@@ -4552,7 +4544,7 @@ try {
     const offY = await jp.evaluate(() => { window.__layers.set('jump', false); return { y: window.__player.position.y, air: window.__jump.airborne }; });
     if (offY.y !== 0 || offY.air) errors.push(`PBI-10a1 空中で層を OFF にしても足元へ戻らない ${JSON.stringify(offY)}`);
     // 以前と同じ: 移動・攻撃・防御・敵 AI の同じ操作を 400 tick 流し、層 OFF（F も押す）/ ON（跳ばない）の tick ごとの状態が一致
-    const trace = (q, pressF) => jp.goto(url(`defense=1&enemyAI=1&playerHurt=1&hitFeedback=1${q}`)).then(() => jp.evaluate((pressF) => new Promise((res) => {
+    const trace = (q, pressF) => jp.goto(url(`defense=1&enemyAI=1&playerHurt=1&${HIT_FB}${q}`)).then(() => jp.evaluate((pressF) => new Promise((res) => {
       const key = (type, code, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(type, { code, shiftKey }));
       let n = 0; const out = [];
       const f = () => {
@@ -5078,10 +5070,10 @@ try {
       if (!ok(r, want) || !ok(floor, 3) || !ok(step, 3, 0.9)) errors.push(`PBI-19a2 半径 ${radius}m の当たりが違う ${JSON.stringify([r, floor, step])}`);
       radii.push(`${radius}m ${[r, floor, step].map((q) => q.hits[0]?.[1] ?? 0).join('/')}`);
     }
-    // 既存のヒットの層: 敵 1 体で、止め（1 ヒット = 3 step。続けて 2 回目も同じ）・のけぞり・音がそれぞれの層だけで動く
+    // 層 swHit: 敵 1 体で、OFF なら止め・のけぞり・音が全部なし、ON なら全部動く（止めは 1 ヒット = 3 step。続けて 2 回目も同じ）
     const layersOn = [];
-    const one = async (on) => { const r = await run({ atk: 12, around: [1.5], on: { hitFeedback: false, hitReaction: false, sfx: false, ...on } }); if (!ok(r, 1)) errors.push(`PBI-19a2 敵 1 体への当たりが 1 回でない ${JSON.stringify(r)}`); return [r.stop, r.move > 0.1 ? 1 : 0, r.sfx].join(); };
-    for (const [name, on, want] of [['OFF', {}, '0,0,0'], ['止め', { hitFeedback: true }, '3,0,0'], ['止め 2 回目', { hitFeedback: true }, '3,0,0'], ['のけぞり', { hitReaction: true }, '0,1,0'], ['音', { sfx: true }, '0,0,1']]) {
+    const one = async (on) => { const r = await run({ atk: 12, around: [1.5], on: { swHit: false, ...on } }); if (!ok(r, 1)) errors.push(`PBI-19a2 敵 1 体への当たりが 1 回でない ${JSON.stringify(r)}`); return [r.stop, r.move > 0.1 ? 1 : 0, r.sfx].join(); };
+    for (const [name, on, want] of [['OFF', {}, '0,0,0'], ['ON', { swHit: true }, '3,1,1'], ['ON 2 回目', { swHit: true }, '3,1,1']]) {
       const got = await one(on);
       if (got !== want) errors.push(`PBI-19a2 ヒットの層「${name}」の動きが違う ${got}（期待 ${want}）`);
       layersOn.push(`${name} ${got}`);
@@ -5095,14 +5087,14 @@ try {
     const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamStop): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(slamStop): ${e.message}`));
-    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpSlamStop=1&jumpStep=1`);
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpSlamStop=1&jumpStep=1&${REACT_OFF}`);
     await p.waitTicks(1);
     // hold = ジャンプを押す tick 数（省略 = 最高点 1.2m まで。頂点 = 叩き始めの高さ）。far = 敵を遠くへ。shotAt = 着地から何 tick 後に止めて返すか（スクショ用）
     const run = (o) => p.evaluate((o) => new Promise((res) => {
       const P = window.__player.position; const j = window.__jump; const G = window.__gfl; const S = window.__slamStop; const E = window.__enemies.map((e) => e.root.position);
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
       window.__stopHome ??= E.map((e) => e.clone());
-      for (const [k, v] of Object.entries({ hitFeedback: false, jumpSlamStop: true, ...o.on })) window.__layers.set(k, v);
+      for (const [k, v] of Object.entries({ swHit: false, jumpSlamStop: true, ...o.on })) window.__layers.set(k, v);
       P.set(...(o.at || [0, 0, 0])); j.lastX = P.x; j.lastZ = P.z;
       E.forEach((e, i) => { if (o.far) e.set(50 + i, 0, 50); else if (o.at) e.set(P.x + (i < 2 ? 1 - 2 * i : 50 + i), 0, P.z + (i < 2 ? 1.2 : 50)); else e.copy(window.__stopHome[i]); });
       const c = [j.lands, G.stoppedSteps, S.count]; let last = G.hits; let n = 0; const r = { land: 0, hits: [], at: '' };
@@ -5122,7 +5114,7 @@ try {
     const table = []; let prev = 0;
     for (const hold of [1, 5, 9, 13, 60]) {
       const on = await run({ hold }); const off = await run({ hold, on: { jumpSlamStop: false } }); const far = await run({ hold, far: true });
-      const fb = await run({ hold, on: { hitFeedback: true } }); const fbOff = await run({ hold, on: { hitFeedback: true, jumpSlamStop: false } });
+      const fb = await run({ hold, on: { swHit: true } }); const fbOff = await run({ hold, on: { swHit: true, jumpSlamStop: false } });
       if (!same(on, off) || on.hits.length !== 1 || on.hits[0][1] !== 2 || on.hits[0][2] !== 2 || on.stop < prev || on.stop <= 0 || on.added !== 1 || off.stop || off.added || far.stop || far.added || far.hits.length || fb.stop !== fbOff.stop + on.stop) errors.push(`PBI-19b1 ${hold}t 押し の止めが違う ${JSON.stringify({ on, off, far, fb: fb.stop, fbOff: fbOff.stop })}`);
       prev = on.stop;
       table.push(`${hold}t(落差 ${on.drop.toFixed(2)}) ${on.stop}/${fb.stop}vs${fbOff.stop}`);
@@ -5134,7 +5126,7 @@ try {
     for (const [w, h] of [[960, 540], [390, 844]]) {
       await p.setViewportSize({ width: w, height: h });
       for (const on of [true, false]) {
-        const r = await run({ shotAt: 5, on: { hitFeedback: true, jumpSlamStop: on } });
+        const r = await run({ shotAt: 5, on: { swHit: true, jumpSlamStop: on } });
         await shotLabel(p, `jumpSlamStop ${on ? 'ON' : 'OFF'}  1.2m 着地+5 tick 止め ${r.stop} step`);
         await p.screenshot({ path: resolve(root, `screenshots/smoke-jump-slam-stop-${on ? 'on' : 'off'}-${w}.png`) });
       }
@@ -5146,7 +5138,7 @@ try {
     hp.on('pageerror', (e) => errors.push(`pageerror(slamStop hammer): ${e.message}`));
     const ham = [];
     for (const on of [1, 0]) {
-      await hp.goto(`${pathToFileURL(html).href}?enemyAI=0&weapon=hammer&hitFeedback=1&jump=1&jumpSlam=1&jumpSlamStop=${on}`);
+      await hp.goto(`${pathToFileURL(html).href}?enemyAI=0&weapon=hammer&${HIT_FB}&jump=1&jumpSlam=1&jumpSlamStop=${on}`);
       await hp.waitTicks(1);
       ham.push(await hp.evaluate(() => new Promise((res) => {
         const G = window.__gfl; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
@@ -5172,7 +5164,7 @@ try {
       const P = window.__player.position; const j = window.__jump; const G = window.__gfl; const S = window.__slamSink; const E = window.__enemies.map((e) => e.root.position);
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
       window.__sinkHome ??= E.map((e) => e.clone());
-      for (const [k, v] of Object.entries({ hitFeedback: false, jumpSlamSink: true, ...o.on })) window.__layers.set(k, v);
+      for (const [k, v] of Object.entries({ swHit: false, jumpSlamSink: true, ...o.on })) window.__layers.set(k, v);
       P.set(0, 0, 0); j.lastX = P.x; j.lastZ = P.z;
       E.forEach((e, i) => { if (o.far) e.set(50 + i, 0, 50); else e.copy(window.__sinkHome[i]); });
       const c = [j.lands, S.count]; let last = G.hits; let n = 0; let deep = 0; const r = { land: 0, hits: [], at: '' };
@@ -5242,7 +5234,7 @@ try {
       const P = window.__player.position; const j = window.__jump; const G = window.__gfl; const S = window.__slamRing; const E = window.__enemies.map((e) => e.root.position);
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
       window.__ringHome ??= E.map((e) => e.clone());
-      for (const [k, v] of Object.entries({ hitFeedback: false, jumpSlamRing: true, ...o.on })) window.__layers.set(k, v);
+      for (const [k, v] of Object.entries({ swHit: false, jumpSlamRing: true, ...o.on })) window.__layers.set(k, v);
       P.set(...(o.at || [0, 0, 0])); j.lastX = P.x; j.lastZ = P.z;
       E.forEach((e, i) => { if (o.far) e.set(50 + i, 0, 50); else if (o.at) e.set(P.x + (i < 2 ? 1 - 2 * i : 50 + i), 0, P.z + (i < 2 ? 1.2 : 50)); else e.copy(window.__ringHome[i]); });
       const c = [j.lands, S.count]; let last = G.hits; let n = 0; let wide = 0; let seen = 0; const r = { land: 0, hits: [], at: '', ring: '' };
@@ -5345,7 +5337,7 @@ try {
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
       window.__teleHome ??= E.map((e) => e.clone());
       j.reset(); // 前の run の落下（武器切替・被弾の後）を残さない
-      for (const [k, v] of Object.entries({ hitFeedback: false, jumpSlamTelegraph: true, ...o.on })) window.__layers.set(k, v);
+      for (const [k, v] of Object.entries({ swHit: false, jumpSlamTelegraph: true, ...o.on })) window.__layers.set(k, v);
       P.set(...(o.at || [0, 0, 0])); j.lastX = P.x; j.lastZ = P.z;
       E.forEach((e, i) => { if (o.at) e.set(P.x + (i < 2 ? 1 - 2 * i : 50 + i), 0, P.z + (i < 2 ? 1.2 : 50)); else e.copy(window.__teleHome[i]); });
       const c0 = j.lands; let last = G.hits; let n = 0; let first = 0; let lo = Infinity; let hi = 0; let seen = 0; let after = 0; let center = '';
@@ -5457,7 +5449,7 @@ try {
     // 層 ON/OFF: 敵 AI ON・剣で 2 振り。当たり・敵の位置が毎 tick 一致、OFF で草なし
     const tr = [];
     for (const on of [1, 0]) {
-      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&hitFeedback=1&hitReaction=1&propSway=${on}`);
+      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&${HIT_BOTH}&propSway=${on}`);
       await p.waitTicks(1);
       tr.push(await p.evaluate(() => new Promise((res) => {
         const G = window.__gfl; const S = window.__propSway; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
@@ -5610,7 +5602,7 @@ try {
     // 層 ON/OFF: 敵 AI ON・剣で 2 振り。当たり・敵の位置が毎 tick 一致、OFF でランタンなし
     const tr = [];
     for (const on of [1, 0]) {
-      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&hitFeedback=1&hitReaction=1&propHang=${on}`);
+      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&${HIT_BOTH}&propHang=${on}`);
       await p.waitTicks(1);
       tr.push(await p.evaluate(() => new Promise((res) => {
         const G = window.__gfl; const H = window.__propHang; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
@@ -5706,7 +5698,7 @@ try {
     // 層 ON/OFF: 敵 AI ON・剣で 2 振り。当たり・敵とプレイヤーの位置が毎 tick 一致、OFF で樽なし
     const tr = [];
     for (const on of [1, 0]) {
-      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&hitFeedback=1&hitReaction=1&propRoll=${on}`);
+      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&${HIT_BOTH}&propRoll=${on}`);
       await p.waitTicks(1);
       tr.push(await p.evaluate(() => new Promise((res) => {
         const G = window.__gfl; const R = window.__propRoll; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
@@ -5808,7 +5800,7 @@ try {
     // (3) 敵 AI ON で層 ON/OFF（読み込み直して同じ tick でスクショ）
     const tr = []; const TICKS = 300;
     for (const on of [1, 0]) {
-      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&hitFeedback=1&hitReaction=1&playerHurt=1&jumpStep=1&propRoll=${on}`);
+      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&${HIT_BOTH}&playerHurt=1&jumpStep=1&propRoll=${on}`);
       await p.waitTicks(1);
       tr.push(await p.evaluate((TICKS) => new Promise((res) => {
         const G = window.__gfl; const R = window.__propRoll; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
@@ -5907,7 +5899,7 @@ try {
     // (3) 敵 AI ON で層 ON/OFF（既定の耐久 3・剣で 3 振り。振るたびに木箱を元の位置へ戻す）
     const tr = [];
     for (const on of [1, 0]) {
-      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&hitFeedback=1&hitReaction=1&playerHurt=1&propRoll=1&propBreak=${on}`);
+      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&${HIT_BOTH}&playerHurt=1&propRoll=1&propBreak=${on}`);
       await p.waitTicks(1);
       tr.push(await p.evaluate(() => new Promise((res) => {
         const G = window.__gfl; const R = window.__propRoll; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
@@ -5986,7 +5978,7 @@ try {
     // (2) 敵 AI ON で propBreak だけ ON / 全部 OFF（耐久 3・剣で 3 振り・140 tick 目でスクショ）
     const tr = []; const TICKS = 140;
     for (const on of [1, 0]) {
-      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&hitFeedback=1&hitReaction=1&playerHurt=1&jumpStep=1&propRoll=0&propBreak=${on}`);
+      await p.goto(`${pathToFileURL(html).href}?enemyAI=1&${HIT_BOTH}&playerHurt=1&jumpStep=1&propRoll=0&propBreak=${on}`);
       await p.waitTicks(1);
       tr.push(await p.evaluate((TICKS) => new Promise((res) => {
         const G = window.__gfl; const R = window.__propRoll; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
@@ -6480,7 +6472,7 @@ try {
     const momShots = [];
     sp.on('pageerror', (e) => errors.push(`pageerror(shots48): ${e.message}`));
     for (const on of [true, false]) {
-      await sp.goto(`${pathToFileURL(html).href}?hitFeedback=1&weapon=spear&swWeapon=0&softAim=${on ? 1 : 0}`);
+      await sp.goto(`${pathToFileURL(html).href}?${HIT_FB}&weapon=spear&swWeapon=0&softAim=${on ? 1 : 0}`);
       await sp.waitForTimeout(600);
       await sp.evaluate(() => {
         if (window.__ai.enabled) window.__ai.toggle();
@@ -6496,7 +6488,7 @@ try {
       await sp.waitForTimeout(100);
       await sp.screenshot({ path: resolve(root, `screenshots/smoke-softaim-${on ? 'on' : 'off'}-390.png`) });
       // PBI-49 (5): 移動中に振り、振り始めから同じ tick 数でシミュレーションを止めて撮る。踏み込みなしの位置に敵を目印として置き、距離を画面に出す
-      await sp.goto(`${pathToFileURL(html).href}?hitFeedback=1&momentumLink=${on ? 1 : 0}`);
+      await sp.goto(`${pathToFileURL(html).href}?${HIT_FB}&momentumLink=${on ? 1 : 0}`);
       await sp.waitForTimeout(600);
       await sp.evaluate(() => { if (window.__ai.enabled) window.__ai.toggle(); window.__player.facing = 0; window.__enemies.forEach((e, i) => e.root.position.set(-30 - i * 2, 0, -30)); });
       await sp.keyboard.down('ArrowUp');
@@ -6548,12 +6540,12 @@ try {
   // URL 共有: クエリなし = 既定値（空クエリ）。クエリ付き URL を開くと設定が復元され、未知/不正な値は無視される
   const q0 = await mp.evaluate(() => window.__urlState && window.__urlState.query());
   if (q0 !== '') errors.push(`クエリなしで既定値になっていない query=${q0}`);
-  const query = 'hitFeedback=1&swCamera=1&enemyAI=1&sparks=0&hitStopMode=keepMove&bogus=3&hitReaction=maybe&stagger=xyz';
+  const query = 'swHit=1&uiFeedback=0&swCamera=1&enemyAI=1&sparks=0&hitStopMode=keepMove&bogus=3&padRumble=maybe&stagger=xyz';
   // PBI-14d: スマホ（390px）でも突きの帯が見える（伸び切ったら軌跡を止めて撮る）
   {
     const sp2 = tickify(await lightDraw(await ctx.newPage())); // PBI-63: tick 送り
     sp2.on('pageerror', (e) => errors.push(`pageerror(spear-mobile): ${e.message}`));
-    await sp2.goto(`${pathToFileURL(html).href}?weapon=spear&hitFeedback=1`);
+    await sp2.goto(`${pathToFileURL(html).href}?weapon=spear&${HIT_FB}`);
     await sp2.waitForFunction(() => window.__gfl?.weapon === 'spear', null, { timeout: 3000 }).catch(() => {});
     await sp2.waitForTimeout(300);
     // PBI-35: 縦長画面では横向きの突きが右端で切れる。届く敵のうち画面の上方向（-z）に最も近い敵へ向けて撮る
@@ -6621,14 +6613,14 @@ try {
   await up.goto(`${pathToFileURL(html).href}?${query}`);
   await up.waitForTimeout(500);
   const restored = await up.evaluate(() => ({
-    hitFeedback: window.__layers.isOn('hitFeedback'), hitReaction: window.__layers.isOn('hitReaction'), swCamera: window.__layers.isOn('swCamera'),
-    ai: window.__ai.enabled, sparks: window.__hitFeedbackParts.partOn('sparks'), sfx: window.__layers.isOn('sfx'),
+    swHit: window.__layers.isOn('swHit'), uiFeedback: window.__layers.isOn('uiFeedback'), padRumble: window.__layers.isOn('padRumble'), swCamera: window.__layers.isOn('swCamera'),
+    ai: window.__ai.enabled, sparks: window.__hitFeedbackParts.partOn('sparks'),
     mode: window.__hitStop.mode,
     q: window.__urlState.query(),
   }));
-  const expect = { hitFeedback: true, hitReaction: false, swCamera: true, ai: true, sparks: false, sfx: false, mode: 'keepMove' };
+  const expect = { swHit: true, uiFeedback: false, padRumble: true, swCamera: true, ai: true, sparks: false, mode: 'keepMove' };
   for (const [k, v] of Object.entries(expect)) if (restored[k] !== v) errors.push(`URL から ${k} が復元されない ${restored[k]} (期待 ${v})`);
-  const want = new URLSearchParams('hitFeedback=1&swCamera=1&enemyAI=1&sparks=0&hitStopMode=keepMove');
+  const want = new URLSearchParams('swHit=1&uiFeedback=0&swCamera=1&enemyAI=1&sparks=0&hitStopMode=keepMove');
   const got = new URLSearchParams(restored.q);
   if ([...want].some(([k, v]) => got.get(k) !== v) || [...got].length !== [...want].length) errors.push(`復元後の書き出しが元と一致しない ${restored.q}`);
   if (!(await up.locator('button[data-switch="swHit"]').textContent()).endsWith('一部')) errors.push('URL 復元後に層ボタン表示が更新されていない');
@@ -6884,7 +6876,7 @@ try {
       // 止めはヒット（60ms）より長く止まる大剣（6 step。1 振りの上限 5 step まで）で見る。着地は敵を遠くへ置く（着地だけ）
       const kinds = [
         ['ヒット', '&padRumble=1', ATK, 30, false, [0.1, 0.35, 60]],
-        ['止め', '&padRumble=1&hitFeedback=1&weapon=greatsword', ATK, 60, false, [0.3, 0.35, (Math.min(TUNING.GREATSWING.layerDefaults.hitStopFirst, TUNING.HIT_STOP.maxStepsPerSwing) * 1000) / 60]],
+        ['止め', '&padRumble=1&' + HIT_FB + '&weapon=greatsword', ATK, 60, false, [0.3, 0.35, (Math.min(TUNING.GREATSWING.layerDefaults.hitStopFirst, TUNING.HIT_STOP.maxStepsPerSwing) * 1000) / 60]],
         ['着地', '&padRumble=1&jump=1&jumpSlam=1', SLAM, 60, true, [0.5, 0.4, 180]],
       ];
       const close = (a, b) => Math.abs(a - b) < 1e-6;
@@ -7221,11 +7213,11 @@ try {
     const out = [];
     const N = 150;
     const scenes = [
-      { name: '剣', q: 'weapon=sword&enemyAI=1&playerHurt=1&hitFeedback=1&hitReaction=1', flip: 'hitReaction',
+      { name: '剣', q: 'weapon=sword&enemyAI=1&playerHurt=1&' + HIT_BOTH, flip: 'swHit',
         keys: [[5, 1, 'KeyW'], [20, 0, 'KeyW'], [30, 1, 'Space'], [33, 0, 'Space'], [50, 1, 'Space'], [53, 0, 'Space'], [70, 1, 'KeyD'], [72, 1, 'Space'], [75, 0, 'Space'], [95, 0, 'KeyD'], [100, 1, 'Space'], [103, 0, 'Space'], [125, 1, 'Space'], [128, 0, 'Space']] },
-      { name: 'ハンマー', q: 'weapon=hammer&enemyAI=0&hitFeedback=1&hitReaction=1&swWeapon=1', flip: 'swWeapon',
+      { name: 'ハンマー', q: 'weapon=hammer&enemyAI=0&' + HIT_BOTH + '&swWeapon=1', flip: 'swWeapon',
         keys: [[5, 1, 'KeyD'], [5, 1, 'KeyW'], [8, 0, 'KeyD'], [8, 0, 'KeyW'], [20, 1, 'Space'], [24, 0, 'Space'], [110, 1, 'KeyA'], [130, 0, 'KeyA']] },
-      { name: '叩きつけ', q: 'weapon=sword&enemyAI=1&playerHurt=1&hitReaction=1&jump=1&jumpSlam=1&jumpSlamStop=1&jumpSlamSink=1', flip: 'jumpSlamStop',
+      { name: '叩きつけ', q: 'weapon=sword&enemyAI=1&playerHurt=1&' + HIT_BOTH + '&jump=1&jumpSlam=1&jumpSlamStop=1&jumpSlamSink=1', flip: 'jumpSlamStop',
         keys: [[5, 1, 'KeyW'], [20, 0, 'KeyW'], [25, 1, 'KeyF'], [35, 0, 'KeyF'], [40, 1, 'Space'], [43, 0, 'Space'], [90, 1, 'KeyF'], [100, 0, 'KeyF'], [104, 1, 'Space'], [107, 0, 'Space']] },
     ];
     const reload = (p, fn, arg) => Promise.all([p.waitForEvent('load'), p.evaluate(fn, arg)]);
@@ -7293,11 +7285,11 @@ try {
     const out = [];
     const N = 150;
     const scenes = [
-      { name: '剣', q: 'weapon=sword&enemyAI=1&playerHurt=1&hitFeedback=1&hitReaction=1', flip: 'hitReaction',
+      { name: '剣', q: 'weapon=sword&enemyAI=1&playerHurt=1&' + HIT_BOTH, flip: 'swHit',
         keys: [[5, 1, 'KeyW'], [20, 0, 'KeyW'], [30, 1, 'Space'], [33, 0, 'Space'], [50, 1, 'Space'], [53, 0, 'Space'], [70, 1, 'KeyD'], [72, 1, 'Space'], [75, 0, 'Space'], [95, 0, 'KeyD'], [100, 1, 'Space'], [103, 0, 'Space'], [125, 1, 'Space'], [128, 0, 'Space']] },
-      { name: 'ハンマー', q: 'weapon=hammer&enemyAI=0&hitFeedback=1&hitReaction=1&swWeapon=1', flip: 'swWeapon',
+      { name: 'ハンマー', q: 'weapon=hammer&enemyAI=0&' + HIT_BOTH + '&swWeapon=1', flip: 'swWeapon',
         keys: [[5, 1, 'KeyD'], [5, 1, 'KeyW'], [8, 0, 'KeyD'], [8, 0, 'KeyW'], [20, 1, 'Space'], [24, 0, 'Space'], [110, 1, 'KeyA'], [130, 0, 'KeyA']] },
-      { name: '叩きつけ', q: 'weapon=sword&enemyAI=1&playerHurt=1&hitReaction=1&jump=1&jumpSlam=1&jumpSlamStop=1&jumpSlamSink=1', flip: 'jumpSlamStop',
+      { name: '叩きつけ', q: 'weapon=sword&enemyAI=1&playerHurt=1&' + HIT_BOTH + '&jump=1&jumpSlam=1&jumpSlamStop=1&jumpSlamSink=1', flip: 'jumpSlamStop',
         keys: [[5, 1, 'KeyW'], [20, 0, 'KeyW'], [25, 1, 'KeyF'], [35, 0, 'KeyF'], [40, 1, 'Space'], [43, 0, 'Space'], [90, 1, 'KeyF'], [100, 0, 'KeyF'], [104, 1, 'Space'], [107, 0, 'Space']] },
     ];
     const reload = (p, fn, arg) => Promise.all([p.waitForEvent('load'), p.evaluate(fn, arg)]);
@@ -7437,7 +7429,7 @@ try {
       p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(compareEdit ${w}): ${m.text()}`); });
       p.on('pageerror', (e) => errors.push(`pageerror(compareEdit ${w}): ${e.message}`));
       if (pad) await p.addInitScript(() => { window.__fakePads = []; navigator.getGamepads = () => window.__fakePads; });
-      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&hitReaction=1`);
+      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&uiFeedback=1`);
       const offNone = await p.evaluate(() => !document.querySelector('[data-option="compareEdit"]') && !__urlState.query().includes('cmp'));
       await Promise.all([p.waitForEvent('load'), p.evaluate(() => document.querySelector('[data-option="compare"]').click())]);
       const state = () => p.evaluate(async () => {
@@ -7466,21 +7458,21 @@ try {
       const flip = async (id) => { await fine(p, 'layer', id); return true; };
       await openPanel(p);
       const s0 = await state();
-      const okPress = [await press(EDIT), await flip('hitFeedback'), await flip('swCamera')];
+      const okPress = [await press(EDIT), await flip('swHit'), await flip('swCamera')];
       const s1 = await state(); // B だけ 2 層 ON。ボタンは B の層を示す
       const optOff = await p.evaluate(() => document.querySelector('[data-option="enemyAI"]').disabled);
       await p.screenshot({ path: resolve(root, `screenshots/smoke-compare-edit-${w}.png`) });
-      okPress.push(await flip('swCamera'), await press(EDIT), await flip('hitFeedback'), await flip('hitReaction'));
-      const s2 = await state(); // B は hitFeedback だけ、A は hitReaction → hitFeedback
+      okPress.push(await flip('swCamera'), await press(EDIT), await flip('swHit'), await flip('uiFeedback'));
+      const s2 = await state(); // B は swHit だけ、A は uiFeedback → swHit
       await p.reload();
       const s3 = await state();
       await p.goto(`${s2.url}&fixedClock=1&smokeHold=1`);
       const s4 = await state();
-      const aNext = s0.a.split(',').map((id) => (id === 'hitReaction' ? 'hitFeedback' : id)).sort().join(); // 既定 ON の層はそのまま
+      const aNext = s0.a.split(',').map((id) => (id === 'uiFeedback' ? 'swHit' : id)).sort().join(); // 既定 ON の層はそのまま
       const same = (s) => s.a === s2.a && s.b === s2.b && !s.edit && s.shown;
-      const ok = offNone && okPress.every(Boolean) && s0.a.split(',').includes('hitReaction') && s0.b === '' && s0.shown
-        && s1.edit && s1.a === s0.a && s1.b === 'hitFeedback,swCamera' && s1.shown && optOff
-        && !s2.edit && s2.a === aNext && s2.b === 'hitFeedback' && s2.shown && same(s3) && same(s4);
+      const ok = offNone && okPress.every(Boolean) && s0.a.split(',').includes('uiFeedback') && s0.b === '' && s0.shown
+        && s1.edit && s1.a === s0.a && s1.b === 'swCamera,swHit' && s1.shown && optOff
+        && !s2.edit && s2.a === aNext && s2.b === 'swHit' && s2.shown && same(s3) && same(s4);
       if (!ok) errors.push(`PBI-09b3 ${w}x${h} B 側の構成の編集・復元 ${JSON.stringify({ offNone, okPress, optOff, s0, s1, s2, s3, s4 })}`);
       out.push(`${w}x${h}${pad ? ' パッド' : ''} B 編集 A[${s1.a}] B[${s1.b}] → A 編集 A[${s2.a}] B[${s2.b}] 読み込み直し ${same(s3)} 共有 URL ${same(s4)}`);
       await p.close();
@@ -7563,7 +7555,7 @@ try {
       const body = window.__enemyBody(i);
       return { size: body.size, radius: body.radius, seen: e.root.children[0].geometry.parameters.radius, hit: window.__gfl.hits - h0, stagger, moved: e.root.position.distanceTo(from) };
     }, [i, d]);
-    const p = await open('&hitReaction=1&enemyBody=1');
+    const p = await open('&' + HIT_RE + '&enemyBody=1');
     const rows = [];
     for (const i of [0, 2, 1]) {
       const r = await strike(p, i, 1.6);
