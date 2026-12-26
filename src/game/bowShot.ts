@@ -1,4 +1,4 @@
-// 弓（PBI-26a。層 bowDraw）: 押してつがえ、押し続けで引き絞り（溜め 0..1）、離して 1 本放つ。18a（MagicRapid）の押し続け溜め・弾の仕組みを流用。
+// 弓（PBI-26a。層 swWeapon）: 押してつがえ、押し続けで引き絞り（溜め 0..1）、離して 1 本放つ。18a（MagicRapid）の押し続け溜め・弾の仕組みを流用。
 // 溜めの割合 r = 押した秒数 / drawTime（0..1）→ 届く距離・矢の速さ・ダメージ（BOW_SHOT の min〜max を r で補間）。
 // 矢は放った瞬間の向き（player.facing）へまっすぐ飛び、通り道（前 step の位置からの線分）が hitRadius 以内を通った最初の敵 1 体に当たって消える。
 // 層 OFF = 押した瞬間に溜めなしの即射（r = offRatio）。溜め段階・反動・着弾の手応えは game/bowFx.ts（PBI-26b）。値はすべて tuning.ts の BOW_SHOT（毎回読む）。
@@ -9,7 +9,7 @@ import type { Player } from './player';
 import { bodyReach, type Enemy } from './enemies';
 import type { Flight } from './blastFx';
 
-const LAYER = 'bowDraw';
+const LAYER = 'swWeapon';
 
 interface Arrow {
   mesh: THREE.Mesh;

@@ -199,3 +199,8 @@
 - 2026-12-26 PBI-73d1b1 消した層 magicRecoil（魔法 発射反動）→ swWeapon
 - 2026-12-26 PBI-73d1b1 消した層 magicImpact（魔法 着弾の手応え）→ swWeapon
 - 2026-12-26 PBI-73d1b1 smoke: 魔法の見た目 3 層を 1 つずつ OFF にする検査は、もう起きない組み合わせなので消した。swWeapon OFF は 1 押し 1 発になるので「見た目 ON/OFF で弾数が同じ」は「ON は maxBolts 発・OFF は offBolts 発が全部当たる」に替えた。毎 tick 比較は tick-compare.mjs の引数 switch
+- 2026-12-26 PBI-73d1b2 消した層 bowDraw（弓 引き絞り）→ swWeapon
+- 2026-12-26 PBI-73d1b2 消した層 bowStage（弓 溜め段階）→ swWeapon
+- 2026-12-26 PBI-73d1b2 消した層 bowRecoil（弓 発射反動）→ swWeapon
+- 2026-12-26 PBI-73d1b2 消した層 bowImpact（弓 着弾の手応え）→ swWeapon
+- 2026-12-26 PBI-73d1b2 smoke: 弓の見た目 3 層を 1 つずつ OFF にする検査と「見た目だけ OFF でも矢・hits が同じ」は、もう起きない組み合わせなので消した。swWeapon OFF は即射（射程 5m）なので「9.5m に届かず 3m に当たり、見た目・止まり・押しが 0」に替え、hitStreak の段は OFF では 0 を見る。URL・cmp= の往復の例は laserSweep に替えた

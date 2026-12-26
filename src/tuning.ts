@@ -609,7 +609,7 @@ export const BLAST = {
   wave: {
     /** 爆風の広がる速さ（m/s）。直撃した敵は着弾の tick、ほかは距離 / speed 秒後に届く。0 = 遅れなし（全員同時） */
     speed: 12,
-    /** 着弾点から外向きに押す強さ（KNOCKBACK.speed と maxDistance の何倍か）。0 = 外向きに押さない（28a1 の向きと強さのまま）。弓の直撃は層 bowImpact の押しと比べて遠くへ動く方だけが効く（PBI-66。足さない） */
+    /** 着弾点から外向きに押す強さ（KNOCKBACK.speed と maxDistance の何倍か）。0 = 外向きに押さない（28a1 の向きと強さのまま）。弓の直撃は BOW_FX.impact の押しと比べて遠くへ動く方だけが効く（PBI-66。足さない） */
     push: 2,
     /** 着弾点からこの距離（m）以内の敵は外向きが定まらないので、弾の来た向き（プレイヤー → 着弾点）へ押す */
     centerRadius: 0.3,
@@ -656,7 +656,7 @@ export const BLAST = {
   },
 };
 
-/** 弓（PBI-26a）の見た目（仮の棒。層 bowStage ON の間は BOW_FX.stage の弓の形に替わる） */
+/** 弓（PBI-26a）の見た目（仮の棒。層 swWeapon ON の間は BOW_FX.stage の弓の形に替わる） */
 export const BOW = {
   color: 0x8b5a2b,
   length: 1.1,
@@ -668,7 +668,7 @@ export const BOW = {
 };
 
 /**
- * 弓（PBI-26a。新武器の判定・動き。層 bowDraw。18a の溜め・弾の仕組みを流用）: 押してつがえ、押し続けで引き絞り（drawTime 秒で溜め切り）、離して 1 本放つ。
+ * 弓（PBI-26a。新武器の判定・動き。層 swWeapon。18a の溜め・弾の仕組みを流用）: 押してつがえ、押し続けで引き絞り（drawTime 秒で溜め切り）、離して 1 本放つ。
  * 溜めの割合 r（0..1）→ 届く距離 = minRange + (maxRange − minRange) × r、矢の速さ・ダメージも同様に min〜max を r で補間（ダメージは四捨五入）。
  * 矢は放った瞬間の向き（player.facing）へまっすぐ飛び、通り道が hitRadius 以内を通った最初の敵 1 体に当たって消える。着弾はヒット数・hit イベントに数える。
  * 層 OFF = 押した瞬間に溜めなしの即射（r = offRatio）。
@@ -702,12 +702,12 @@ export const BOW_SHOT = {
   arrowThickness: 0.04,
   arrowColor: 0xf5f5f4,
   /**
-   * 切替時に適用する調整値（PBI-26b。仮値）: 汎用の揺れ（cameraShake）は小さめにし、遠い着弾の重さは層 bowImpact の揺れで足す。
-   * ノックバックは層 bowImpact が距離で決めるので、汎用の初速は変えない（層 OFF で 26a と同じ押し方）。着弾は汎用ヒットストップの対象外（hit.charge）
+   * 切替時に適用する調整値（PBI-26b。仮値）: 汎用の揺れ（cameraShake）は小さめにし、遠い着弾の重さは BOW_FX.impact の揺れで足す。
+   * ノックバックは BOW_FX.impact が距離で決めるので、汎用の初速は変えない（層 OFF で 26a と同じ押し方）。着弾は汎用ヒットストップの対象外（hit.charge）
    */
   layerDefaults: { shakeTrauma: 0.2 } satisfies WeaponFeel,
-  /** 弓を持っている時の層の既定: 引き絞り（bowDraw）と見た目の 3 層（PBI-26b）は既定 ON */
-  layerOn: { bowDraw: true, bowStage: true, bowRecoil: true, bowImpact: true } as Partial<Record<LayerId, boolean>>,
+  /** 弓を持っている時の層の既定: 引き絞りと見た目（PBI-26b）は層 swWeapon で既定 ON */
+  layerOn: { swWeapon: true } as Partial<Record<LayerId, boolean>>,
 };
 
 /** レーザーの杖（PBI-27a）の見た目（仮） */
@@ -795,11 +795,11 @@ export const LASER_FX = {
 };
 
 /**
- * 弓の見た目と手応え（PBI-26b。game/bowFx.ts）。層ごとに ON/OFF（OFF = 26a の素の挙動。矢の届く距離・速さ・ダメージ・hits は変わらない）。
- * - 層 bowStage（溜め段階）: 仮の棒を弓の形に替え、溜めの割合 r で弦を引く（弓幹もしなる）。地面の照準線 2 本が spreadDeg から 0 へ収束し、長さは今放った時の届く距離。
+ * 弓の見た目と手応え（PBI-26b。game/bowFx.ts）。層 swWeapon で引き絞りとまとめて ON/OFF（OFF = 溜めなしの即射で見た目なし。矢の届く距離・速さ・ダメージ・hits は変えない）。
+ * - stage（溜め段階）: 仮の棒を弓の形に替え、溜めの割合 r で弦を引く（弓幹もしなる）。地面の照準線 2 本が spreadDeg から 0 へ収束し、長さは今放った時の届く距離。
  *   r を stages 段に分けて色を変える（colors[段]。最後 = 溜め切り。照準は 1 本に重なって太くなる）。
- * - 層 bowRecoil（放った瞬間の反動）: 弓を手元へ押し戻し、画面を揺らす（CameraShake.kick）。どちらも r で min〜max を補間。
- * - 層 bowImpact（着弾の手応え）: 矢が飛んだ距離 nearDist〜farDist を 0..1 にし、ヒットストップ・ノックバック・揺れ・火花・輪を near〜far で補間。
+ * - recoil（放った瞬間の反動）: 弓を手元へ押し戻し、画面を揺らす（CameraShake.kick）。どちらも r で min〜max を補間。
+ * - impact（着弾の手応え）: 矢が飛んだ距離 nearDist〜farDist を 0..1 にし、ヒットストップ・ノックバック・揺れ・火花・輪を near〜far で補間。
  * 補間の端は遠い着弾・溜め切り側の値。値は 26b のまま
  */
 export const BOW_FX = {
@@ -1385,17 +1385,9 @@ export const LAYERS = [
   { id: 'guardFx', label: '受けの手応え', defaultOn: false },
   /**
    * 武器の技と演出（PBI-73d1a）: 大スイッチと同じ id の層。細かい層を消した技はこれ 1 つで ON/OFF する。OFF = 各武器の最初の挙動（技なし）。
-   * 残っている細かい層（弓・レーザーなど）は LAYER_SWITCH でこの大スイッチに属し、パネル・URL の swWeapon で一緒に切り替わる。base=off では layerOn に書いた武器だけ ON
+   * 残っている細かい層（爆発・レーザーなど）は LAYER_SWITCH でこの大スイッチに属し、パネル・URL の swWeapon で一緒に切り替わる。base=off では layerOn に書いた武器だけ ON
    */
   { id: 'swWeapon', label: '武器の技と演出', defaultOn: false },
-  /** 弓の引き絞り（PBI-26a。BOW_SHOT）: 押し続けで引き絞り、溜めで矢の届く距離・速さ・ダメージが伸びる。弓だけ。全体の既定は OFF、弓に切り替えると ON。OFF = 溜めなしの即射 */
-  { id: 'bowDraw', label: '弓 引き絞り', defaultOn: false },
-  /** 弓の溜め段階（PBI-26b。BOW_FX.stage）: 弓の形と弦の張り・照準線の収束・段ごとの色。弓だけ。弓に切り替えると ON。OFF = 26a（仮の棒のまま） */
-  { id: 'bowStage', label: '弓 溜め段階', defaultOn: false },
-  /** 弓の反動（PBI-26b。BOW_FX.recoil）: 放った瞬間に弓が手元へ下がり、画面が揺れる（溜めるほど大きい）。弓だけ。OFF = 26a */
-  { id: 'bowRecoil', label: '弓 発射反動', defaultOn: false },
-  /** 弓の着弾の手応え（PBI-26b。BOW_FX.impact）: 遠くへ当てるほど大きいヒットストップ・ノックバック・揺れ・火花と輪。弓だけ。OFF = 26a */
-  { id: 'bowImpact', label: '弓 着弾の手応え', defaultOn: false },
   /** 爆発の範囲攻撃（PBI-28a1。BLAST）: 魔法・弓の弾の着弾点で炸裂し、半径内の敵全員へ距離で減衰したダメージ。魔法・弓だけ。既定は OFF（どの武器でも）。OFF = 直撃の 1 体だけ */
   { id: 'blast', label: '魔法・弓 爆発', defaultOn: false },
   /** 爆風の伝わり方（PBI-28a2。BLAST.wave）: 爆風が着弾点から広がって遠い敵ほど遅れて届き、着弾点から外向きに押す。層 blast も ON の時だけ効く。既定は OFF（どの武器でも）。OFF = 28a1（同時・プレイヤーから離れる向き） */
@@ -1861,8 +1853,7 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   moveAccel: 'swAssist',
   // 武器の技と演出（swWeapon = 大スイッチと同じ id の層。消した細かい層の判定はこれ）
   swWeapon: 'swWeapon',
-  bowDraw: 'swWeapon', bowStage: 'swWeapon', bowRecoil: 'swWeapon',
-  bowImpact: 'swWeapon', blast: 'swWeapon', blastWave: 'swWeapon', blastTelegraph: 'swWeapon', blastVisual: 'swWeapon',
+  blast: 'swWeapon', blastWave: 'swWeapon', blastTelegraph: 'swWeapon', blastVisual: 'swWeapon',
   laserSweep: 'swWeapon', laserImpact: 'swWeapon', laserPulse: 'swWeapon', laserScorch: 'swWeapon',
   // 防御
   playerHurt: 'swDefense', defense: 'swDefense', justEvade: 'swDefense', guardBounce: 'swDefense', parry: 'swDefense',

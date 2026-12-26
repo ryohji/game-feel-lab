@@ -1,7 +1,7 @@
-// 弓の見た目と手応え（PBI-26b）: 26a（BowShot。判定・矢）の上に重ねる 3 層。矢の届く距離・速さ・ダメージ・hits は変えない。
-// - bowStage: 仮の棒を弓の形に替え、溜めの割合 r で弦を引く。地面の照準線 2 本が収束し（長さ = 今放った時の届く距離）、段ごとに色が変わる
-// - bowRecoil: 放った瞬間に弓を手元へ押し戻し、画面を揺らす（CameraShake.kick）。溜めるほど大きい
-// - bowImpact: 矢が飛んだ距離で大きくなるヒットストップ・ノックバック・揺れ・火花・輪
+// 弓の見た目と手応え（PBI-26b）: 26a（BowShot。判定・矢）の上に重ねる 3 つの演出（層 swWeapon でまとめて ON/OFF）。矢の届く距離・速さ・ダメージ・hits は変えない。
+// - 溜め段階: 仮の棒を弓の形に替え、溜めの割合 r で弦を引く。地面の照準線 2 本が収束し（長さ = 今放った時の届く距離）、段ごとに色が変わる
+// - 発射反動: 放った瞬間に弓を手元へ押し戻し、画面を揺らす（CameraShake.kick）。溜めるほど大きい
+// - 着弾の手応え: 矢が飛んだ距離で大きくなるヒットストップ・ノックバック・揺れ・火花・輪
 // 値はすべて tuning.ts の BOW_FX（毎回読む）。
 import * as THREE from 'three';
 import { BOW, BOW_FX as F, BOW_SHOT, HIT_SPARK } from '../tuning';
@@ -11,6 +11,7 @@ import type { ArrowImpact, BowShot } from './bowShot';
 import type { Player } from './player';
 import type { CameraShake } from './cameraShake';
 
+const LAYER = 'swWeapon';
 const lerp = THREE.MathUtils.lerp;
 
 export class BowFx {
@@ -76,10 +77,10 @@ export class BowFx {
     bow.onFire = () => this.fire();
     bow.onImpact = (hit) => this.impact(hit);
     layers.subscribe((id, on) => {
-      if (on) return;
-      if (id === 'bowStage') this.hideStage();
-      if (id === 'bowRecoil') this.clearRecoil();
-      if (id === 'bowImpact') this.clearImpact();
+      if (on || id !== LAYER) return;
+      this.hideStage();
+      this.clearRecoil();
+      this.clearImpact();
     });
   }
 
@@ -98,7 +99,7 @@ export class BowFx {
   }
 
   private fire(): void {
-    if (!layers.isOn('bowRecoil')) return;
+    if (!layers.isOn(LAYER)) return;
     const c = F.recoil;
     const r = this.bow.lastShot?.ratio ?? 0;
     this.recoil = this.recoilFrom = lerp(c.distanceMin, c.distanceMax, r);
@@ -107,7 +108,7 @@ export class BowFx {
   }
 
   private impact(hit: ArrowImpact): void {
-    if (!layers.isOn('bowImpact')) return;
+    if (!layers.isOn(LAYER)) return;
     const f = F.impact;
     const k = THREE.MathUtils.clamp((hit.traveled - f.nearDist) / Math.max(f.farDist - f.nearDist, Number.EPSILON), 0, 1);
     const steps = Math.round(lerp(f.stopNear, f.stopFar, k));
@@ -174,7 +175,7 @@ export class BowFx {
   }
 
   private updateStage(): void {
-    if (!layers.isOn('bowStage') || !this.holding) {
+    if (!layers.isOn(LAYER) || !this.holding) {
       if (this.shape.visible) this.hideStage();
       return;
     }

@@ -3222,19 +3222,19 @@ try {
       console.log(`smoke: PBI-28a2 blastWave magic ON ${fd(wv)} hits=${wv.gh} HUD="${wv.hud}" | OFF ${fd(mOn)} | bow(80t) ON ${fd(wBow)} | OFF ${fd(bOn)}`);
       console.log(`smoke: PBI-28a2 blastWave blast OFF same=${wOnly.sig === mOff.sig}`);
       console.log(`smoke: PBI-28a2 blastWave mid(+2t) hitStop10 ${fd(stop)} | weapon->${weapon.weapon} ${fd(weapon)} | waveOff ${fd(waveOff)} | blastOff ${fd(blastOff)} | gone ${fd(gone)}`);
-      // PBI-66: 弓の直撃の押しは bowImpact と爆風の遠くへ動く方。近い着弾は周囲の敵以上、遠い着弾は爆風なしと同じ。層 blastWave OFF は bowImpact だけ
+      // PBI-66: 弓の直撃の押しは着弾の押し（BOW_FX.impact）と爆風の遠くへ動く方。近い着弾は周囲の敵以上、遠い着弾は爆風なしと同じ。層 blastWave OFF は着弾の押しだけ、swWeapon OFF は爆風だけ
       const mv = (x, id) => x.dirs.find((v) => v.id === id)?.moved ?? -1;
       const around = (x) => Math.max(...x.dirs.filter((v) => v.id !== 'enemy-2').map((v) => v.moved));
       const bw = '&weapon=bow&blast=1&blastWave=1';
       const bFar = await run(bw, 80, '', 9.5);
       const bFarOff = await run('&weapon=bow&blast=1', 80, '', 9.5);
-      const bNoImpact = await run(`${bw}&bowImpact=0`, 80);
+      const bNoImpact = await run(`${bw}&swWeapon=0`, 80);
       const eq = (a, b) => Math.abs(a - b) < 1e-6;
       const d66 = [wBow, bOn, bFar, bFarOff, bNoImpact].map((x) => [mv(x, 'enemy-2'), around(x)]);
       if (![bFar, bNoImpact].every((x) => hitsOk(x)) || !hitsOk(bFarOff) || d66[0][0] < d66[0][1] - 1e-6 || !(d66[0][0] > d66[1][0] + 0.1) || !(d66[2][0] > d66[0][0]) || !eq(d66[2][0], d66[3][0]) || !eq(d66[4][0], d66[0][0]))
-        errors.push(`PBI-66 弓の直撃の押しが bowImpact と爆風の大きい方にならない/OFF で以前と変わる ${JSON.stringify(d66)} hits ${[wBow, bOn, bFar, bFarOff, bNoImpact].map((x) => x.gh)}`);
+        errors.push(`PBI-66 弓の直撃の押しが着弾の押しと爆風の大きい方にならない/OFF で以前と変わる ${JSON.stringify(d66)} hits ${[wBow, bOn, bFar, bFarOff, bNoImpact].map((x) => x.gh)}`);
       const f66 = (i) => `${d66[i][0].toFixed(3)}/${d66[i][1].toFixed(3)}m`;
-      console.log(`smoke: PBI-66 bow 直撃/周囲の移動 4m ${f66(0)} (blastWave OFF ${f66(1)}, bowImpact OFF ${f66(4)}) | 9.5m ${f66(2)} (blastWave OFF ${f66(3)}) | hits ${[wBow, bOn, bFar, bFarOff, bNoImpact].map((x) => x.gh).join('/')}`);
+      console.log(`smoke: PBI-66 bow 直撃/周囲の移動 4m ${f66(0)} (blastWave OFF ${f66(1)}, swWeapon OFF ${f66(4)}) | 9.5m ${f66(2)} (blastWave OFF ${f66(3)}) | hits ${[wBow, bOn, bFar, bFarOff, bNoImpact].map((x) => x.gh).join('/')}`);
       // PBI-28b
       const fq = '&blastTelegraph=1&blastVisual=1';
       const fWave = await run(`${mq}&blastWave=1${fq}`, 2);
@@ -3277,9 +3277,9 @@ try {
       await wp.close();
     }
   });
-  // PBI-26a: 弓（層 bowDraw。弓では既定 ON）。Q 7 回で弓。前方 dist m の敵 1 体へ、押し続け holdTicks tick → 離して 1 本放ち、
+  // PBI-26a: 弓（層 swWeapon。弓では既定 ON）。Q 7 回で弓。前方 dist m の敵 1 体へ、押し続け holdTicks tick → 離して 1 本放ち、
   // 溜めの割合・届く距離・速さ・ダメージ・着弾数を出す。溜め切りで 10m 先に当たり、早離し（4 tick）は届かない。着弾の tick に hits・hitStreak の増分と HUD が一致するか。
-  // 層 OFF（URL bowDraw=0）= 押した瞬間に溜めなしの即射。既定 URL は weapon=bow のみ
+  // 層 OFF（URL swWeapon=0。連続ヒットの段も数えない）= 押した瞬間に溜めなしの即射。既定 URL は weapon=bow のみ
   T(async () => {
     const { wp, W } = await weaponPage(true);
     const run = async (dist, holdTicks) => {
@@ -3302,7 +3302,7 @@ try {
           const k = now.bh - prev.bh;
           const hud = document.querySelector('[data-ui="hud"]')?.textContent ?? '';
           if (k > 0) log.hsSum += now.hs - prev.hs;
-          if (now.h - prev.h !== k || (k > 0 && now.hs - prev.hs !== k) || hud !== `hits: ${g.hits}`) log.bad.push({ tick: g.tick, k, dh: now.h - prev.h, hud });
+          if (now.h - prev.h !== k || (k > 0 && window.__layers.isOn('swWeapon') && now.hs - prev.hs !== k) || hud !== `hits: ${g.hits}`) log.bad.push({ tick: g.tick, k, dh: now.h - prev.h, hud });
           prev = now;
           return true;
         });
@@ -3312,7 +3312,7 @@ try {
       await wp.waitTicks(holdTicks);
       const charge = await wp.evaluate(() => window.__gfl.charge);
       await wp.keyboard.up('Space');
-      // PBI-26b: 着弾のヒットストップ（層 bowImpact）が終わるまで待つ（止まっている間の押下は明けまで届かず、次の 1 本を数え損ねる）
+      // PBI-26b: 着弾のヒットストップが終わるまで待つ（止まっている間の押下は明けまで届かず、次の 1 本を数え損ねる）
       await wp.waitForFunction(() => !window.__bow.busy && window.__bow.activeBolts === 0 && !window.__hitStop.active, null, { timeout: 6000 }).catch(() => {});
       return wp.evaluate(([st, charge]) => {
         const b = window.__bow;
@@ -3320,12 +3320,12 @@ try {
         const log = window.__bowLog;
         window.__bowLog = null;
         const s = b.lastShot ?? {};
-        return { layer: window.__layers.isOn('bowDraw'), charge: +charge.toFixed(3), ratio: +(s.ratio ?? -1).toFixed(3), range: +(s.range ?? 0).toFixed(2), speed: +(s.speed ?? 0).toFixed(1), dmg: s.damage, lastDmg: g.lastHitDamage,
+        return { layer: window.__layers.isOn('swWeapon'), charge: +charge.toFixed(3), ratio: +(s.ratio ?? -1).toFixed(3), range: +(s.range ?? 0).toFixed(2), speed: +(s.speed ?? 0).toFixed(1), dmg: s.damage, lastDmg: g.lastHitDamage,
           fired: b.fired - st.f0, arrows: b.hits - st.bh0, hits: g.hits - st.h0, hs: log.hsSum, swings: g.swings - st.s0, bad: log.bad.slice(0, 3), hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '', gh: g.hits };
       }, [st, charge]);
     };
     const fmt = (x) => `r=${x.ratio} range=${x.range}m v=${x.speed} dmg=${x.dmg} fired=${x.fired} hits=${x.hits} HUD="${x.hud}"`;
-    const ok = (x) => x.fired === 1 && x.arrows === x.hits && x.hs === x.hits && x.bad.length === 0 && x.hud === `hits: ${x.gh}` && x.swings === 1;
+    const ok = (x) => x.fired === 1 && x.arrows === x.hits && x.hs === (x.layer ? x.hits : 0) && x.bad.length === 0 && x.hud === `hits: ${x.gh}` && x.swings === 1;
     try {
       await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1&blast=0`);
       await wp.waitForTimeout(300);
@@ -3336,7 +3336,7 @@ try {
       const full10 = await run(10, 70);
       const early10 = await run(10, 4);
       const early5 = await run(5, 4);
-      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1&blast=0&weapon=bow&bowDraw=0`);
+      await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=0&weapon=bow`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'bow', null, { timeout: 3000 }).catch(() => {});
       const off10 = await run(10, 70);
       const off5 = await run(5, 70);
@@ -3347,9 +3347,9 @@ try {
       if (!all.every(ok)) errors.push(`PBI-26a 1 押し 1 本・着弾ごとに hits・hitStreak・HUD が一致しない ${JSON.stringify(all)}`);
       if (!(full10.layer && full10.ratio === 1 && full10.charge === 1 && full10.hits === 1 && full10.lastDmg === full10.dmg)) errors.push(`PBI-26a 溜め切りで 10m 先の敵に当たらない ${fmt(full10)} lastDmg=${full10.lastDmg}`);
       if (!(early10.hits === 0 && early10.ratio < 1 && early10.range < full10.range && early10.speed < full10.speed && early10.dmg < full10.dmg && early5.hits === 1)) errors.push(`PBI-26a 早離しが 10m に届く/近くに当たらない/溜めで伸びない early10 ${fmt(early10)} early5 ${fmt(early5)}`);
-      if (!(!off10.layer && off10.ratio === 0 && off10.charge === 0 && off10.hits === 0 && off5.hits === 1)) errors.push(`PBI-26a 層 bowDraw OFF で溜めなしの即射にならない off10 ${fmt(off10)} off5 ${fmt(off5)}`);
+      if (!(!off10.layer && off10.ratio === 0 && off10.charge === 0 && off10.hits === 0 && off5.hits === 1)) errors.push(`PBI-26a 層 swWeapon OFF で溜めなしの即射にならない off10 ${fmt(off10)} off5 ${fmt(off5)}`);
       if (defQ !== 'weapon=bow') errors.push(`PBI-26a 既定 URL に触っていない値が出る q=${defQ}`);
-      console.log(`smoke: PBI-26a bow full(70t)@10m ${fmt(full10)} | early(4t)@10m ${fmt(early10)} | early(4t)@5m ${fmt(early5)} | bowDraw=0 @10m ${fmt(off10)} @5m ${fmt(off5)} | default q="${defQ}"`);
+      console.log(`smoke: PBI-26a bow full(70t)@10m ${fmt(full10)} | early(4t)@10m ${fmt(early10)} | early(4t)@5m ${fmt(early5)} | swWeapon=0 @10m ${fmt(off10)} @5m ${fmt(off5)} | default q="${defQ}"`);
       // PBI-26c（PBI-73c3b で既定値の検査に）: 途中の溜め（40 tick）の矢は、溜めの割合で射程・速さ・ダメージが最小〜最大の間になり、15m 先には届かない。溜め切り = 最大、早離し・即射は最小側
       await wp.goto(`${pathToFileURL(html).href}?hitFeedback=0&softAim=0&swWeapon=1&blast=0&weapon=bow`);
       await wp.waitForFunction(() => window.__gfl?.weapon === 'bow', null, { timeout: 3000 }).catch(() => {});
@@ -3665,9 +3665,9 @@ try {
     if (!(cut.mid > 0 && cut.cleared.n === 0 && cut.cleared.later === 0 && near(cut.cleared.w, cut.base))) errors.push(`PBI-27c 照射中に層を切っても見た目が残る ${cut.mid} ${JSON.stringify(cut.cleared)}`);
     console.log(`smoke: PBI-27c laser look 390px ON ${fmt(on)} [${on.seq.join(' ')}] | laserPulse=0 ${fmt(noPulse)} | laserScorch=0 ${fmt(noScorch)} | both=0 ${fmt(off)} | pulse ${on.cycles}/${on.beamTicks}t | spin stamped=${spin.stamped} max=${spin.max} | Q mid-beam scorch ${swap.mid}->${swap.cleared.n} (${swap.cleared.weapon}) | layers off mid-beam scorch ${cut.mid}->${cut.cleared.n} width ${cut.cleared.w.toFixed(3)} -> screenshots/smoke-laser-390-look.png, -look-off.png`);
   });
-  // PBI-26b: 弓の見た目と手応え（層 bowStage / bowRecoil / bowImpact。弓では既定 ON）。390px・固定クロック。上向きの敵 1 体へ
+  // PBI-26b: 弓の見た目と手応え（層 swWeapon。弓では既定 ON）。390px・固定クロック。上向きの敵 1 体へ
   // 溜め 2・30・50・70 tick でスクショ（弦・照準・段の色）→ 離して反動のスクショ → 着弾の 4 tick 後で止めてスクショ。遠く（溜め切り 9.5m）と近く（早離し 3m）で着弾の差を出す。
-  // 層ごとに OFF でその層の数値だけが 0 になり、全層 OFF で矢・hits・HUD・敵の押され方が汎用の値（26a の素）に戻る
+  // swWeapon OFF は溜めなしの即射で、弓の形・照準・反動・着弾の止まりと火花が 0。矢は射程（minRange）どおり近く（3m）だけに当たり、押さない（base=off なので汎用の押し hitReaction も OFF）
   T(async () => {
     const run = async (q, { dist = 9.5, hold = 70, tag = null } = {}) => {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -3737,7 +3737,7 @@ try {
           const log = window.__bow26b;
           window.__bow26b = null;
           const r3 = (x) => Math.round(x * 1000) / 1000;
-          return { layers: ['bowStage', 'bowRecoil', 'bowImpact'].map((id) => (window.__layers.isOn(id) ? 1 : 0)).join(''), draw, rel: rel.recoil, impact, shot: b.lastShot,
+          return { layer: window.__layers.isOn('swWeapon'), draw, rel: rel.recoil, impact, shot: b.lastShot,
             fired: b.fired - st.f0, arrows: b.hits - st.bh0, hits: g.hits - st.h0, gh: g.hits, hud: document.querySelector('[data-ui="hud"]')?.textContent ?? '',
             stops: fx.impactStops - st.is0, stopped: g.stoppedSteps - st.ss0, flew: r3(fx.lastImpact?.dist ?? 0), pushed: r3(st.z0 - window.__enemies[0].root.position.z), sparks: fx.sparksEmitted - st.sp0,
             kicks: fx.kicks - st.k0, recoilPeak: r3(log.maxRecoil), shake: r3(log.maxShake), endRecoil: fx.recoil, endKick: window.__shake.kickTrauma, ring: fx.ringVisible, shape: fx.shapeVisible, q: window.__urlState.query() };
@@ -3747,29 +3747,25 @@ try {
       }
     };
     const near = { dist: 3, hold: 2 };
-    const off3 = '&bowStage=0&bowRecoil=0&bowImpact=0';
+    const off3 = '&swWeapon=0';
     const on = await run('', { tag: '-on' });
     const onNear = await run('', { ...near, tag: '-on-near' });
     const off = await run(off3, { tag: '-off' });
     const offNear = await run(off3, near);
-    const offS = await run('&bowStage=0');
-    const offR = await run('&bowRecoil=0');
-    const offI = await run('&bowImpact=0');
-    const same = (a, b) => JSON.stringify([a.shot, a.fired, a.arrows, a.hits, a.hud]) === JSON.stringify([b.shot, b.fired, b.arrows, b.hits, b.hud]) && a.hits === 1 && a.hud === `hits: ${a.gh}`;
-    const fmt = (x) => `[${x.layers}] hits=${x.hits} HUD="${x.hud}" draw ${x.draw.map((d) => `${d.t}t:s${d.s}/pull${d.pull}/aim${d.aim}`).join(' ')} recoil=${x.recoilPeak}m kicks=${x.kicks} shake=${x.shake} stops=${x.stops}(sim ${x.stopped}) pushed=${x.pushed}m sparks=${x.sparks}`;
-    if (on.layers !== '111' || off.layers !== '000') errors.push(`PBI-26b 弓で見た目の 3 層が既定 ON にならない/URL で OFF にならない on=${on.layers} off=${off.layers}`);
+    const okHits = (x, ratio, n) => x.shot.ratio === ratio && x.fired === 1 && x.arrows === n && x.hits === n && x.hud === `hits: ${x.gh}`;
+    const fmt = (x) => `hits=${x.hits} HUD="${x.hud}" draw ${x.draw.map((d) => `${d.t}t:s${d.s}/pull${d.pull}/aim${d.aim}`).join(' ')} recoil=${x.recoilPeak}m kicks=${x.kicks} shake=${x.shake} stops=${x.stops}(sim ${x.stopped}) pushed=${x.pushed}m sparks=${x.sparks}`;
+    if (!on.layer || off.layer) errors.push(`PBI-26b 弓で層 swWeapon が既定 ON にならない/URL で OFF にならない on=${on.layer} off=${off.layer}`);
     if (on.draw.length !== 4 || !on.draw.every((d, i) => d.shape && (i === 0 || (d.s > on.draw[i - 1].s && d.pull > on.draw[i - 1].pull && d.aim < on.draw[i - 1].aim))) || on.draw[3].aim !== 0 || on.draw[3].s !== 3)
       errors.push(`PBI-26b 溜め段階で弦が引かれない/照準が収束しない ${JSON.stringify(on.draw)}`);
     if (!(on.kicks === 1 && on.rel > 0 && on.recoilPeak > onNear.recoilPeak && onNear.recoilPeak > 0 && on.endRecoil === 0 && on.endKick === 0)) errors.push(`PBI-26b 反動が出ない/溜めで大きくならない/戻らない far ${fmt(on)} near ${fmt(onNear)} end ${on.endRecoil}/${on.endKick}`);
-    if (on.impact.timeout || !on.impact.ring || !(on.impact.sparks > 0) || on.stopped !== on.stops || !(on.stops > onNear.stops && onNear.stops > 0 && on.pushed > onNear.pushed && on.pushed > off.pushed && on.sparks > onNear.sparks) || on.ring)
+    if (on.impact.timeout || !on.impact.ring || !(on.impact.sparks > 0) || on.stopped !== on.stops || !(on.stops > onNear.stops && onNear.stops > 0 && on.pushed > onNear.pushed && on.pushed > offNear.pushed && on.sparks > onNear.sparks) || on.ring)
       errors.push(`PBI-26b 遠くの着弾が近くより重くならない far ${fmt(on)} | near ${fmt(onNear)} | ${JSON.stringify(on.impact)}`);
-    if (![off, offS, offR, offI].every((x) => same(on, x)) || !same(onNear, offNear)) errors.push(`PBI-26b 層 OFF で矢・hits・HUD が変わる on ${fmt(on)} | off ${fmt(off)} | S ${fmt(offS)} | R ${fmt(offR)} | I ${fmt(offI)}`);
-    const noStage = (x) => !x.shape && x.draw.every((d) => !d.shape && d.s === 0 && d.pull === 0 && d.aim === -1);
-    const noRecoil = (x) => x.kicks === 0 && x.recoilPeak === 0;
-    const noImpact = (x) => x.stops === 0 && x.stopped === 0 && x.sparks === 0 && x.pushed === off.pushed;
-    if (!(noStage(off) && noRecoil(off) && noImpact(off) && off.shake === 0 && noStage(offS) && noRecoil(offR) && noImpact(offI))) errors.push(`PBI-26b OFF の層の見た目・止まりが残る off ${fmt(off)} | S ${fmt(offS)} | R ${fmt(offR)} | I ${fmt(offI)}`);
-    if (noStage(offR) || noImpact(offS) || noRecoil(offI)) errors.push(`PBI-26b 1 層だけ OFF で他の層も消える S ${fmt(offS)} | R ${fmt(offR)} | I ${fmt(offI)}`);
-    console.log(`smoke: PBI-26b bow 390px far(70t@9.5m) ${fmt(on)} flew=${on.flew}m | near(2t@3m) ${fmt(onNear)} flew=${onNear.flew}m | all OFF far ${fmt(off)} near ${fmt(offNear)} | bowStage=0 ${fmt(offS)} | bowRecoil=0 ${fmt(offR)} | bowImpact=0 ${fmt(offI)} -> screenshots/smoke-bow-390-draw-{start,mid,mid2,full}-on.png, -release-on.png, -impact-far-on.png, -impact-near-on-near.png, -draw-*-off.png, -impact-far-off.png`);
+    const B = TUNING.BOW_SHOT;
+    if (!okHits(on, 1, 1) || !okHits(onNear, onNear.shot.ratio, 1) || !(onNear.shot.ratio > 0 && onNear.shot.ratio < 1) || !okHits(off, B.offRatio, 0) || !okHits(offNear, B.offRatio, 1))
+      errors.push(`PBI-26b 矢・hits・HUD が溜めの割合・射程どおりでない on ${fmt(on)} | near ${fmt(onNear)} | off ${fmt(off)} | off near ${fmt(offNear)}`);
+    const plain = (x) => !x.shape && x.draw.length > 0 && x.draw.every((d) => !d.shape && d.s === 0 && d.pull === 0 && d.aim === -1) && x.kicks === 0 && x.recoilPeak === 0 && x.stops === 0 && x.stopped === 0 && x.sparks === 0 && x.shake === 0;
+    if (!plain(off) || !plain(offNear) || offNear.pushed !== 0) errors.push(`PBI-26b 層 OFF で見た目・止まり・押しが残る off ${fmt(off)} | near ${fmt(offNear)}`);
+    console.log(`smoke: PBI-26b bow 390px far(70t@9.5m) ${fmt(on)} flew=${on.flew}m | near(2t@3m) ${fmt(onNear)} flew=${onNear.flew}m | swWeapon=0 far ${fmt(off)} near ${fmt(offNear)} -> screenshots/smoke-bow-390-draw-{start,mid,mid2,full}-on.png, -release-on.png, -impact-far-on.png, -impact-near-on-near.png, -draw-*-off.png`);
     // PBI-26c（PBI-73c3b で既定値の検査に）: 着弾の止め・火花・反動が、飛んだ距離と溜めで BOW_FX の near〜far（min〜max）を補間した値になる。ノックバックは上限以内
     const X = TUNING.BOW_FX.impact;
     const Rc = TUNING.BOW_FX.recoil;
@@ -8043,17 +8039,17 @@ try {
     const minus = await onB();
     if (!same(minus, all.filter((i) => !members('swCamera').includes(i))) || !same(await on(p), all)) bad('cmp=-swCamera', minus);
     // PBI-73d1a: swWeapon は大スイッチと同じ id の層でもある。所属の層と食い違う構成・消えた層 id 入りの URL・cmp= も、書き出して開き直すと同じ構成になる
-    for (const [q, want] of [['&swWeapon=0&bowDraw=1', ['bowDraw', '-swWeapon', '-laserSweep']], ['&bowDraw=0&hammerSlam=0', ['swWeapon', '-bowDraw', 'laserSweep']], ['&base=off&weapon=hammer&swWeapon=0&hammerSlam=1', ['-swWeapon']], ['&base=off&swWeapon=1&bowDraw=0', ['swWeapon', 'laserSweep', '-bowDraw']]]) {
+    for (const [q, want] of [['&swWeapon=0&laserSweep=1', ['laserSweep', '-swWeapon', '-blast']], ['&laserSweep=0&hammerSlam=0', ['swWeapon', '-laserSweep', 'blast']], ['&base=off&weapon=hammer&swWeapon=0&hammerSlam=1', ['-swWeapon']], ['&base=off&swWeapon=1&laserSweep=0', ['swWeapon', 'blast', '-laserSweep']]]) {
       await p.gotoNow(url(q)); const a = await on(p);
       const back = await p.evaluate(() => window.__urlState.query());
       await p.gotoNow(url(`${/base=off/.test(q) ? '&base=off' : ''}&${back}`)); const b = await on(p);
       if (!same(a, b) || want.some((i) => a.includes(i.replace('-', '')) === i.startsWith('-'))) bad(`URL の往復 ${q}`, back);
     }
-    for (const c of ['swWeapon,-bowDraw,hammerSlam', 'swHit,bowDraw,hammerSlam']) {
+    for (const c of ['swWeapon,-laserSweep,hammerSlam', 'swHit,laserSweep,hammerSlam']) {
       await p.gotoNow(url(`&cmp=${c}`)); await ready(); const a = await onB();
       const back = await p.evaluate(() => new URLSearchParams(window.__cmp.withB('')).get('cmp'));
       await p.gotoNow(url(`&cmp=${back}`)); await ready(); const b = await onB();
-      if (!same(a, b) || a.includes('bowDraw') === c.startsWith('swWeapon') || a.includes('swWeapon') !== c.startsWith('swWeapon')) bad(`cmp= の往復 ${c}`, back);
+      if (!same(a, b) || a.includes('laserSweep') === c.startsWith('swWeapon') || a.includes('swWeapon') !== c.startsWith('swWeapon')) bad(`cmp= の往復 ${c}`, back);
     }
     await p.gotoNow(url('&cmp=-swCamera')); await ready();
     const ab = await p.evaluate(play, { seed: 5, ticks: 120 });

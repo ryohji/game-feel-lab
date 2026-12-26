@@ -120,7 +120,7 @@ const combat = new Combat(player, enemies);
 const magic = new MagicRapid(scene, player, enemies);
 combat.attachMagic(magic);
 Object.assign(window, { __magic: magic });
-// 弓（PBI-26a。層 bowDraw）: 押し続けで引き絞り、離して 1 本放つ。着弾は combat のヒット数・hit イベントに数える
+// 弓（PBI-26a。層 swWeapon）: 押し続けで引き絞り、離して 1 本放つ。着弾は combat のヒット数・hit イベントに数える
 const bow = new BowShot(scene, player, enemies);
 combat.attachBow(bow);
 Object.assign(window, { __bow: bow });
@@ -330,7 +330,7 @@ const shake = new CameraShake(camera);
 // 魔法連射の見た目（PBI-18b。層 swWeapon）: 溜め段階の光の粒・発射反動・着弾の小ヒットストップと火花
 const magicFx = new MagicFx(scene, magic, player, shake, (steps) => hitStop.add(steps));
 Object.assign(window, { __magicFx: magicFx });
-// 弓の見た目と手応え（PBI-26b。層 bowStage / bowRecoil / bowImpact）: 弦の張りと照準の収束・反動・距離で大きくなる着弾
+// 弓の見た目と手応え（PBI-26b。層 swWeapon）: 弦の張りと照準の収束・反動・距離で大きくなる着弾
 const bowFx = new BowFx(scene, camera, bow, player, shake, (steps) => hitStop.add(steps),
   (id, dx, dz, speed, maxDist) => {
     // PBI-66: 同じ矢の爆風（層 blastWave）の押しの方が遠くへ動くなら、そちらを残す（足さない。着弾の向きも爆風のまま）

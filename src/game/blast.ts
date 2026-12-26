@@ -56,7 +56,7 @@ interface Wave extends BlastBurst {
 export class Blast {
   /** 爆風が敵に届いた（呼び出し側 = Combat がヒット数・hit イベントに数える）。damage は距離で減衰した値（丸め前）、delayed = 炸裂より後の step に届いた */
   onBlastHit: (e: Enemy, damage: number, distance: number, delayed: boolean) => void = () => {};
-  /** 外向きの押し（PBI-28a2。main で hitReaction.push につなぐ。onBlastHit の直後 = 汎用のノックバックを上書きする。弓の直撃は層 bowImpact の押しの方が遠くへ動く時だけそちらが上書きする。PBI-66） */
+  /** 外向きの押し（PBI-28a2。main で hitReaction.push につなぐ。onBlastHit の直後 = 汎用のノックバックを上書きする。弓の直撃は BowFx の着弾の押しの方が遠くへ動く時だけそちらが上書きする。PBI-66） */
   push: (id: string, dx: number, dz: number, speed: number, maxDist: number) => void = () => {};
   /** 炸裂した瞬間の通知（PBI-28b の見た目用） */
   onBurst: (b: BlastBurst) => void = () => {};
@@ -73,7 +73,7 @@ export class Blast {
     return layers.isOn(LAYER);
   }
 
-  /** 直前の炸裂で直撃の敵へ出した外向きの押し（PBI-66。bowImpact の押しと比べる用）。押していない・層 OFF なら null */
+  /** 直前の炸裂で直撃の敵へ出した外向きの押し（PBI-66。弓の着弾の押しと比べる用）。押していない・層 OFF なら null */
   get directPush(): BlastPush | null {
     return this.active ? this.direct : null;
   }
