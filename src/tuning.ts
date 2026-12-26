@@ -580,7 +580,7 @@ export const MAGIC_RAPID = {
   boltColor: 0xc4b5fd,
   boltSegments: 8,
   /**
-   * 切替時に適用する調整値（PBI-18b。仮値）: 小魔弾は 1 押しで最大 12 発当たるので、1 発ごとの汎用の揺れ（cameraShake の加算）と
+   * 切替時に適用する調整値（PBI-18b。仮値）: 小魔弾は 1 押しで最大 12 発当たるので、1 発ごとの汎用の揺れ（CAMERA_SHAKE.traumaPerHit の加算）と
    * ノックバック初速を小さくする（剣の 0.35 / 既定のまま だと連射で画面が揺れ続け、敵が射程外へ押し出される）
    */
   layerDefaults: { shakeTrauma: 0.06, knockbackSpeed: 2 } satisfies WeaponFeel,
@@ -702,7 +702,7 @@ export const BOW_SHOT = {
   arrowThickness: 0.04,
   arrowColor: 0xf5f5f4,
   /**
-   * 切替時に適用する調整値（PBI-26b。仮値）: 汎用の揺れ（cameraShake）は小さめにし、遠い着弾の重さは BOW_FX.impact の揺れで足す。
+   * 切替時に適用する調整値（PBI-26b。仮値）: 汎用の揺れ（CAMERA_SHAKE）は小さめにし、遠い着弾の重さは BOW_FX.impact の揺れで足す。
    * ノックバックは BOW_FX.impact が距離で決めるので、汎用の初速は変えない（層 OFF で 26a と同じ押し方）。着弾は汎用ヒットストップの対象外（hit.charge）
    */
   layerDefaults: { shakeTrauma: 0.2 } satisfies WeaponFeel,
@@ -882,7 +882,7 @@ export const BOW_FX = {
  * 魔法連射の見た目（PBI-18b。game/magicFx.ts）。層 swWeapon で溜め連射とまとめて ON/OFF（OFF = 1 押し 1 発で見た目なし。判定・弾数・hits は変えない）。
  * - motes（溜め段階の光の粒）: 溜めの割合 r を stages 段に分け、段 s（0..stages）で baseMotes + s × motesPerStage 個の粒が杖の先を回る。
  *   溜め切り（s = stages）は粒の色が fullColor・大きさ fullScale 倍。
- * - recoil（発射反動）: 1 発ごとに杖を手元へ distance m 押し戻し（returnTime 秒で戻る）、画面を細かく揺らす（CameraShake.kick。cameraShake 層とは別）。
+ * - recoil（発射反動）: 1 発ごとに杖を手元へ distance m 押し戻し（returnTime 秒で戻る）、画面を細かく揺らす（CameraShake.kick。層 swCamera が OFF でも揺れる）。
  * - impact（着弾の手応え）: 着弾ごとに hitStopSteps step 止め（1 回の連射で maxStopPerBurst step まで）、着弾点に sparkCount 個の火花（sparkColor）。
  * 値は S031 のまま
  */
@@ -1352,13 +1352,13 @@ export const LAYERS = [
   /** 効果音は層1 から独立した切替（層1 の ON/OFF に左右されない） */
   { id: 'sfx', label: '効果音', defaultOn: false },
   { id: 'hitReaction', label: '層2 被弾リアクション', defaultOn: false },
-  { id: 'cameraShake', label: '層3a カメラシェイク', defaultOn: false },
+  /**
+   * カメラ（PBI-73d2b2）: 大スイッチと同じ id の層。ヒットの揺れ・ヒットの微ズーム・俯瞰/寄りの視点切替・体の透かし（プレイヤーの体が敵・プロップの陰になった部分を単色で重ねる）を
+   * これ 1 つで ON/OFF する。OFF = 揺れ・ズームなし、S011 の視点、陰の体は隠れたまま。属する細かい層はない
+   */
+  { id: 'swCamera', label: 'カメラ', defaultOn: false },
   { id: 'uiFeedback', label: '層3b UI フィードバック', defaultOn: false },
   { id: 'uiCombo', label: '層3b コンボ表示', defaultOn: false },
-  /** 層4 カメラアングル（PBI-07a/07b）: ヒット時の微ズーム + 俯瞰/寄りの視点切替。OFF = ズームなし・S011 の視点 */
-  { id: 'cameraAngle', label: '層4 カメラアングル', defaultOn: false },
-  /** 体の透かし（PBI-73f）: プレイヤーの体が敵・プロップの陰になった部分を単色で重ねて描く。OFF = 隠れたまま */
-  { id: 'playerSilhouette', label: '体の透かし', defaultOn: false },
   /** 攻撃の向き固定（PBI-36）: 攻撃開始時の向きを、振り・連携の段・硬直・連携猶予のあいだ使い続ける（移動入力では回らない）。OFF = 段ごとに player.facing を読み直す（S013）。全武器 */
   { id: 'attackFacingLock', label: '攻撃の向き固定', defaultOn: true },
   /** 敵タップで攻撃（PBI-39b）: スマホは敵をタップ、PC は敵をクリックすると、その敵の方向へ向き直って振る（攻撃の向き固定の開始値）。敵以外のタップ/クリックは従来どおり。OFF = S013（マウスは無視、タップは左右の領域どおり）。全武器 */
@@ -1832,8 +1832,8 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   // 打撃の手応え
   hitFeedback: 'swHit', sfx: 'swHit', hitReaction: 'swHit', uiFeedback: 'swHit', uiCombo: 'swHit',
   padRumble: 'swHit',
-  // カメラ
-  cameraShake: 'swCamera', cameraAngle: 'swCamera', playerSilhouette: 'swCamera',
+  // カメラ（swCamera = 大スイッチと同じ id の層）
+  swCamera: 'swCamera',
   // 操作の補助
   attackFacingLock: 'swAssist', tapAttack: 'swAssist', lunge: 'swAssist', momentumLink: 'swAssist', softAim: 'swAssist',
   moveAccel: 'swAssist',
@@ -2123,7 +2123,7 @@ export const CAMERA_ZOOM = {
 };
 
 /**
- * 層4 カメラアングル（後半, PBI-07b）: 俯瞰と寄りの 2 視点を切り替える（cameraAngle 層が ON のときだけ）。
+ * 層4 カメラアングル（後半, PBI-07b）: 俯瞰と寄りの 2 視点を切り替える（層 swCamera が ON のときだけ）。
  * 視点は「注視点・見下ろし角・距離」で表す（方位はカメラが +Z 側 = S011 と同じ）。OFF = S011 の CAMERA そのまま。
  * 画面が狭い時（スマホ縦）は fitRadius の円が画面に収まるまで自動で距離を伸ばす（縦長は portrait の画角・半径を使う）。
  */
@@ -2342,7 +2342,7 @@ export const PLAYER_HURT = {
   hpDesktop: { left: '96px', bottom: '8px' },
 };
 
-/** 体の透かし（PBI-73f。層 playerSilhouette）: 敵・プロップの陰になった部分だけに重ねる単色。renderOrder = 敵などの後・自分の体と武器の前に描くための順 */
+/** 体の透かし（PBI-73f。層 swCamera）: 敵・プロップの陰になった部分だけに重ねる単色。renderOrder = 敵などの後・自分の体と武器の前に描くための順 */
 export const PLAYER_SILHOUETTE = {
   color: 0x93c5fd,
   opacity: 0.6,

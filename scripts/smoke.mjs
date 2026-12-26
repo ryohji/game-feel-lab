@@ -298,8 +298,8 @@ try {
     if (g3.displaced !== 0 || g3.flashing !== 0 || g3.deformed !== 0) errors.push(`層2 OFF で元に戻らない ${JSON.stringify(g3)}`);
     // 層3a カメラシェイク: ON → ヒットで揺れる → 減衰して 0 → 揺れ中に OFF で即オフセット 0
     if (g3.shake !== 0) errors.push(`層3a OFF なのにカメラが揺れた shake=${g3.shake}`);
-    await fine(page, 'layer', 'cameraShake');
-    if (!(await L()).cameraShake) errors.push('トグルクリックで cameraShake が ON にならない');
+    await fine(page, 'layer', 'swCamera');
+    if (!(await L()).swCamera) errors.push('トグルクリックで swCamera が ON にならない');
     await page.keyboard.press('Space');
     const shook = await page.waitForFunction(() => window.__gfl.shake > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
     if (!shook) errors.push('層3a ON でヒットしてもカメラが揺れない');
@@ -309,12 +309,12 @@ try {
     await page.waitForTimeout(300); // 斬撃完了を待つ
     await page.keyboard.press('Space');
     const shook2 = await page.waitForFunction(() => window.__gfl.shake > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
-    await page.evaluate(() => window.__layers.set('cameraShake', false));
+    await page.evaluate(() => window.__layers.set('swCamera', false));
     await page.waitTicks(smokeTicks.offRead); // PBI-55d: tick 送り中の __gfl の写しは step でだけ更新される。OFF の次の 1 tick で読む
     const off = await page.evaluate(() => ({ shake: window.__gfl.shake, trauma: window.__shake.trauma, dev: window.__shake.deviation() }));
     if (!shook2) errors.push('OFF 確認用のヒットでカメラが揺れない');
     if (off.shake !== 0 || off.trauma !== 0 || off.dev > 1e-6) errors.push(`層3a OFF でカメラが基準に戻らない ${JSON.stringify(off)}`);
-    console.log(`smoke: cameraShake shook=${shook} settled=${settled} offDev=${off.dev}`);
+    console.log(`smoke: swCamera shook=${shook} settled=${settled} offDev=${off.dev}`);
     // 層4 カメラアングル（微ズーム）: OFF ならヒットしても zoom 1 のまま → ON で剣の一回転斬りのヒットで 0 から立ち上がり → 戻って 0 → 寄り中に OFF で即 0
     await page.waitForTimeout(300);
     // PBI-55d: 押した直後（未 step）から n tick 分、1 tick ごとに zoom を採る（旧: 壁時計 900/1000ms の rAF。並列で 1 本目が既に寄っていて落ちた）
@@ -326,8 +326,8 @@ try {
     await page.keyboard.press('Space');
     const zOffVals = await zoomSample(smokeTicks.zoomOffSample);
     if (zOffVals.some((v) => v !== 0)) errors.push(`層4 OFF なのにズームした max=${Math.max(...zOffVals)}`);
-    await fine(page, 'layer', 'cameraAngle');
-    if (!(await L()).cameraAngle) errors.push('トグルクリックで cameraAngle が ON にならない');
+    await fine(page, 'layer', 'swCamera');
+    if (!(await L()).swCamera) errors.push('2 回目のトグルで swCamera が ON にならない');
     const z0 = await page.evaluate(() => ({ zoom: window.__gfl.zoom }));
     await page.keyboard.press('Space');
     const zv = await zoomSample(smokeTicks.zoomOnSample);
@@ -345,11 +345,11 @@ try {
     await page.evaluate(() => { window.__gfl.freezeFx = true; });
     if (zoomed) await page.screenshot({ path: resolve(root, 'screenshots/smoke-camera-zoom.png') });
     await page.evaluate(() => { window.__gfl.freezeFx = false; });
-    await page.evaluate(() => window.__layers.set('cameraAngle', false));
+    await page.evaluate(() => window.__layers.set('swCamera', false));
     await page.waitTicks(smokeTicks.offRead); // PBI-55d: tick 送り中の __gfl の写しは step でだけ更新される。OFF の次の 1 tick で読む
     const zOff = await page.evaluate(() => window.__gfl.zoom);
     if (zOff !== 0) errors.push(`層4 OFF でズームが即 0 に戻らない ${zOff}`);
-    console.log(`smoke: cameraAngle zoom peak=${zPeak.toFixed(3)} at frame ${zPeakIdx}/${zv.length} end=${zEnd} off=${zOff} shot=${zoomed}`);
+    console.log(`smoke: swCamera zoom peak=${zPeak.toFixed(3)} at frame ${zPeakIdx}/${zv.length} end=${zEnd} off=${zOff} shot=${zoomed}`);
     // 層3b UI（ダメージ数字）: ON → ヒットで数字が出る（撮影）→ 寿命で消える → 表示中に OFF で即消える
     await page.waitForTimeout(300);
     await fine(page, 'layer', 'uiFeedback');
@@ -1964,14 +1964,14 @@ try {
         await sp.screenshot({ path: resolve(root, 'screenshots/smoke-hammer-slam-390.png') });
         console.log(`smoke: PBI-38b 390px 振り下ろし途中の仰角 ${mid}° -> screenshots/smoke-hammer-slam-390.png`);
         await sctx.close();
-        // PBI-53: 縦叩きつけの見せ方（層 swWeapon の部品 slamTrail / slamShadow）。390px 俯瞰（cameraAngle=1）・固定クロックで
+        // PBI-53: 縦叩きつけの見せ方（層 swWeapon の部品 slamTrail / slamShadow）。390px 俯瞰（swCamera=1）・固定クロックで
         // 振り始めから同じ tick（振り下ろし途中）で止め、ON / 部品 OFF の 2 枚を保存。層 swWeapon OFF も同 tick で見た目 0 を確かめる
         const fxShot = async (q, file) => {
           const fctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
           const fp = tickify(await lightDraw(await fctx.newPage())); // PBI-55c: smokeHold で開いてから止める tick までを決定的に（並列で ON/部品 OFF の tick がずれない）
           fp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamFx${q}): ${m.text()}`); });
           fp.on('pageerror', (e) => errors.push(`pageerror(slamFx${q}): ${e.message}`));
-          await fp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0&cameraAngle=1&fixedClock=1&smokeHold=1${q}`);
+          await fp.goto(`${pathToFileURL(html).href}?weapon=hammer&softAim=0&swCamera=1&fixedClock=1&smokeHold=1${q}`);
           await fp.waitForFunction(() => window.__gfl?.weapon === 'hammer', null, { timeout: 3000 }).catch(() => {});
           const r = await fp.evaluate(() => new Promise((res) => {
             const g = window.__gfl;
@@ -2048,7 +2048,7 @@ try {
           const gp = tickify(await lightDraw(await gctx.newPage()));
           gp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(gsSlamFx${q}): ${m.text()}`); });
           gp.on('pageerror', (e) => errors.push(`pageerror(gsSlamFx${q}): ${e.message}`));
-          await gp.goto(`${pathToFileURL(html).href}?weapon=greatsword&softAim=0&lunge=0&cameraAngle=1&fixedClock=1&smokeHold=1${q}`);
+          await gp.goto(`${pathToFileURL(html).href}?weapon=greatsword&softAim=0&lunge=0&swCamera=1&fixedClock=1&smokeHold=1${q}`);
           await gp.waitForFunction(() => window.__gfl?.weapon === 'greatsword', null, { timeout: 3000 }).catch(() => {});
           const r = await gp.evaluate(() => new Promise((res) => {
             const g = window.__gfl;
@@ -2821,7 +2821,7 @@ try {
       pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(whip390${q}): ${m.text()}`); });
       pg.on('pageerror', (e) => errors.push(`pageerror(whip390${q}): ${e.message}`));
       try {
-        await pg.goto(`${pathToFileURL(html).href}?weapon=whip&softAim=0&cameraAngle=1${q}`);
+        await pg.goto(`${pathToFileURL(html).href}?weapon=whip&softAim=0&swCamera=1${q}`);
         await pg.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
         const r = await pg.evaluate(() => new Promise((res) => {
           const g = window.__gfl;
@@ -2903,7 +2903,7 @@ try {
       pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(tether390${q}): ${m.text()}`); });
       pg.on('pageerror', (e) => errors.push(`pageerror(tether390${q}): ${e.message}`));
       try {
-        await pg.goto(`${pathToFileURL(html).href}?weapon=whip&softAim=0&cameraAngle=1${q}`);
+        await pg.goto(`${pathToFileURL(html).href}?weapon=whip&softAim=0&swCamera=1${q}`);
         await pg.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
         const h0 = await pg.evaluate(() => {
           if (window.__ai?.enabled) window.__ai.toggle();
@@ -3471,7 +3471,7 @@ try {
       pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(laser390${q}): ${m.text()}`); });
       pg.on('pageerror', (e) => errors.push(`pageerror(laser390${q}): ${e.message}`));
       try {
-        await pg.goto(`${pathToFileURL(html).href}?weapon=laser&softAim=0&hitFeedback=0&cameraAngle=1&cameraShake=0${q}`);
+        await pg.goto(`${pathToFileURL(html).href}?weapon=laser&softAim=0&hitFeedback=0&swCamera=1${q}`);
         await pg.waitForFunction(() => window.__gfl?.weapon === 'laser', null, { timeout: 3000 });
         return await fn(pg);
       } finally {
@@ -3573,7 +3573,7 @@ try {
       pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(laser27c${q}): ${m.text()}`); });
       pg.on('pageerror', (e) => errors.push(`pageerror(laser27c${q}): ${e.message}`));
       try {
-        await pg.goto(`${pathToFileURL(html).href}?weapon=laser&softAim=0&hitFeedback=0&cameraAngle=1&cameraShake=0${q}`);
+        await pg.goto(`${pathToFileURL(html).href}?weapon=laser&softAim=0&hitFeedback=0&swCamera=1${q}`);
         await pg.waitForFunction(() => window.__gfl?.weapon === 'laser', null, { timeout: 3000 });
         await pg.evaluate((plain) => {
           if (window.__ai?.enabled) window.__ai.toggle();
@@ -3674,7 +3674,8 @@ try {
       pg.on('pageerror', (e) => errors.push(`pageerror(bow390${q}): ${e.message}`));
       const shot = (name) => (tag ? pg.screenshot({ path: resolve(root, `screenshots/smoke-bow-390-${name}${tag}.png`) }) : null);
       try {
-        await pg.goto(`${pathToFileURL(html).href}?weapon=bow&softAim=0&cameraAngle=1&cameraShake=0${q}`);
+        await pg.goto(`${pathToFileURL(html).href}?weapon=bow&softAim=0&swCamera=1${q}`);
+        await pg.evaluate(() => Object.defineProperty(window.__shake, 'trauma', { get: () => 0, set() {} })); // 当たりの汎用の揺れを止め、反動の揺れ（kick）だけを測る
         await pg.waitForFunction(() => window.__gfl?.weapon === 'bow', null, { timeout: 3000 }).catch(() => {});
         const st = await pg.evaluate((dist) => {
           if (window.__ai?.enabled) window.__ai.toggle();
@@ -3786,7 +3787,8 @@ try {
       pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(magic390${q}): ${m.text()}`); });
       pg.on('pageerror', (e) => errors.push(`pageerror(magic390${q}): ${e.message}`));
       try {
-        await pg.goto(`${pathToFileURL(html).href}?weapon=magic&softAim=0&cameraAngle=1&cameraShake=0${q}`);
+        await pg.goto(`${pathToFileURL(html).href}?weapon=magic&softAim=0&swCamera=1${q}`);
+        await pg.evaluate(() => Object.defineProperty(window.__shake, 'trauma', { get: () => 0, set() {} })); // 当たりの汎用の揺れを止め、反動の揺れ（kick）だけを測る
         await pg.waitForFunction(() => window.__gfl?.weapon === 'magic', null, { timeout: 3000 }).catch(() => {});
         const st = await pg.evaluate(() => {
           if (window.__ai?.enabled) window.__ai.toggle();
@@ -3897,7 +3899,7 @@ try {
       pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(hold390${q}): ${m.text()}`); });
       pg.on('pageerror', (e) => errors.push(`pageerror(hold390${q}): ${e.message}`));
       try {
-        await pg.goto(`${pathToFileURL(html).href}?weapon=whip&softAim=0&hitFeedback=0&cameraAngle=1${q}`);
+        await pg.goto(`${pathToFileURL(html).href}?weapon=whip&softAim=0&hitFeedback=0&swCamera=1${q}`);
         await pg.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
         const h0 = await pg.evaluate(() => {
           if (!window.__ai.enabled) window.__ai.toggle();
@@ -4007,7 +4009,7 @@ try {
       pg.on('console', (m) => { if (m.type() === 'error') errors.push(`console(tetherHold390${q}): ${m.text()}`); });
       pg.on('pageerror', (e) => errors.push(`pageerror(tetherHold390${q}): ${e.message}`));
       try {
-        await pg.goto(`${pathToFileURL(html).href}?weapon=whip&softAim=0&cameraAngle=1${q}`);
+        await pg.goto(`${pathToFileURL(html).href}?weapon=whip&softAim=0&swCamera=1${q}`);
         await pg.waitForFunction(() => window.__gfl?.weapon === 'whip', null, { timeout: 3000 }).catch(() => {});
         const h0 = await pg.evaluate(() => {
           if (window.__ai?.enabled) window.__ai.toggle();
@@ -4668,7 +4670,7 @@ try {
       const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: width < 960, isMobile: width < 960 });
       const bp = await lightDraw(await ctx.newPage());
       watch(bp, `${width}x${height}`);
-      await bp.goto(url('jump=1&jumpVariable=1&defense=1&enemyAI=1&playerHurt=1&cameraAngle=1&weapon=greatsword'));
+      await bp.goto(url('jump=1&jumpVariable=1&defense=1&enemyAI=1&playerHurt=1&swCamera=1&weapon=greatsword'));
       await bp.evaluate(() => new Promise((res) => window.__smokeRaf(res)));
       const sel = 'button[data-option="jumpButton"]';
       const o = [];
@@ -4732,7 +4734,7 @@ try {
         o.push(`ボタン 短 ${short.peak.toFixed(4)}m 長 ${long.peak.toFixed(4)}m`);
       }
       // 最高点の近くで撮る（影・体の高さ）。PBI-67: 被弾で跳べないことがあるので AI OFF で開き直し、撮影の前後とも空中なのを確かめる
-      await bp.goto(url('jump=1&jumpVariable=1&defense=1&enemyAI=0&playerHurt=1&cameraAngle=1&weapon=greatsword'));
+      await bp.goto(url('jump=1&jumpVariable=1&defense=1&enemyAI=0&playerHurt=1&swCamera=1&weapon=greatsword'));
       await bp.evaluate(() => new Promise((res) => window.__smokeRaf(res)));
       const y = () => bp.evaluate(() => (window.__jump.airborne ? window.__player.position.y : 0));
       await bp.evaluate(() => new Promise((res) => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); let n = 0; const f = () => (++n < 18 ? window.__smokeRaf(f) : res()); window.__smokeRaf(f); }));
@@ -6191,7 +6193,9 @@ try {
     const s011 = await pose();
     const fovS011 = await vp.evaluate(() => window.__cameraView.camera.fov);
     if (await vp.isVisible('button[data-option="cameraView"]')) errors.push(`${tag}: 層4 OFF なのに視点ボタンが見えている`);
-    await vp.evaluate(() => window.__layers.set('cameraAngle', true));
+    await vp.evaluate(() => window.__layers.set('swCamera', true));
+    const sil = () => vp.evaluate(() => window.__player.root.children[0].children.some((o) => o.name === 'silhouette' && o.visible));
+    if (!(await sil())) errors.push(`${tag}: swCamera ON で体の透かしが出ない`);
     const btn = vp.locator('button[data-option="cameraView"]');
     if (!(await btn.isVisible())) errors.push(`${tag}: 層4 ON で視点ボタンが出ない`);
     const box = await btn.boundingBox();
@@ -6233,9 +6237,10 @@ try {
     }
     // 寄りは俯瞰より明らかに近い（縦長でも距離 0.7 倍以下）
     if (!(out.close.dist <= out.overhead.dist * 0.7)) errors.push(`${tag}: 寄りが俯瞰より近くない ${JSON.stringify(out)}`);
-    await vp.evaluate(() => window.__layers.set('cameraAngle', false));
+    await vp.evaluate(() => window.__layers.set('swCamera', false));
     const fovOff = await vp.evaluate(() => window.__cameraView.camera.fov);
     if (fovOff !== fovS011) errors.push(`${tag}: 層4 OFF で画角が S011 に戻らない fov=${fovOff}`);
+    if (await sil()) errors.push(`${tag}: swCamera OFF で体の透かしが残る`);
     const back = await pose();
     if (back.some((v, i) => v !== s011[i])) errors.push(`${tag}: 層4 OFF で S011 の姿勢に戻らない ${JSON.stringify(back)} vs ${JSON.stringify(s011)}`);
     await vp.waitForTimeout(200);
@@ -6250,7 +6255,7 @@ try {
   // URL 往復: 視点と角度・距離がクエリから復元され、同じクエリに書き戻される
   T(async () => {
     // 視点の指定が往復する
-    const uq = 'cameraAngle=1&cameraView=close';
+    const uq = 'swCamera=1&cameraView=close';
     const up2 = await browser.newPage({ viewport: { width: 960, height: 540 } });
     up2.on('pageerror', (e) => errors.push(`pageerror(view url): ${e.message}`));
     await up2.goto(`${pathToFileURL(html).href}?${uq}`);
@@ -6261,7 +6266,7 @@ try {
     console.log(`smoke: view url ${JSON.stringify(r)}`);
     await up2.close();
     // PBI-07c（S013 QA）: 縦長の画角・寄りの距離下限が 390px 縦で効く
-    const pq = 'cameraAngle=1&cameraView=close';
+    const pq = 'swCamera=1&cameraView=close';
     const up3 = tickify(await browser.newPage({ viewport: { width: 390, height: 700 } })); // PBI-63: tick 送り（PBI-62 と同じ）
     up3.on('pageerror', (e) => errors.push(`pageerror(view portrait url): ${e.message}`));
     await up3.goto(`${pathToFileURL(html).href}?${pq}`);
@@ -6543,7 +6548,7 @@ try {
   // URL 共有: クエリなし = 既定値（空クエリ）。クエリ付き URL を開くと設定が復元され、未知/不正な値は無視される
   const q0 = await mp.evaluate(() => window.__urlState && window.__urlState.query());
   if (q0 !== '') errors.push(`クエリなしで既定値になっていない query=${q0}`);
-  const query = 'hitFeedback=1&cameraShake=1&enemyAI=1&sparks=0&hitStopMode=keepMove&bogus=3&hitReaction=maybe&stagger=xyz';
+  const query = 'hitFeedback=1&swCamera=1&enemyAI=1&sparks=0&hitStopMode=keepMove&bogus=3&hitReaction=maybe&stagger=xyz';
   // PBI-14d: スマホ（390px）でも突きの帯が見える（伸び切ったら軌跡を止めて撮る）
   {
     const sp2 = tickify(await lightDraw(await ctx.newPage())); // PBI-63: tick 送り
@@ -6616,14 +6621,14 @@ try {
   await up.goto(`${pathToFileURL(html).href}?${query}`);
   await up.waitForTimeout(500);
   const restored = await up.evaluate(() => ({
-    hitFeedback: window.__layers.isOn('hitFeedback'), hitReaction: window.__layers.isOn('hitReaction'), cameraShake: window.__layers.isOn('cameraShake'),
+    hitFeedback: window.__layers.isOn('hitFeedback'), hitReaction: window.__layers.isOn('hitReaction'), swCamera: window.__layers.isOn('swCamera'),
     ai: window.__ai.enabled, sparks: window.__hitFeedbackParts.partOn('sparks'), sfx: window.__layers.isOn('sfx'),
     mode: window.__hitStop.mode,
     q: window.__urlState.query(),
   }));
-  const expect = { hitFeedback: true, hitReaction: false, cameraShake: true, ai: true, sparks: false, sfx: false, mode: 'keepMove' };
+  const expect = { hitFeedback: true, hitReaction: false, swCamera: true, ai: true, sparks: false, sfx: false, mode: 'keepMove' };
   for (const [k, v] of Object.entries(expect)) if (restored[k] !== v) errors.push(`URL から ${k} が復元されない ${restored[k]} (期待 ${v})`);
-  const want = new URLSearchParams('hitFeedback=1&cameraShake=1&enemyAI=1&sparks=0&hitStopMode=keepMove');
+  const want = new URLSearchParams('hitFeedback=1&swCamera=1&enemyAI=1&sparks=0&hitStopMode=keepMove');
   const got = new URLSearchParams(restored.q);
   if ([...want].some(([k, v]) => got.get(k) !== v) || [...got].length !== [...want].length) errors.push(`復元後の書き出しが元と一致しない ${restored.q}`);
   if (!(await up.locator('button[data-switch="swHit"]').textContent()).endsWith('一部')) errors.push('URL 復元後に層ボタン表示が更新されていない');
@@ -6773,7 +6778,7 @@ try {
           ['ジャンプ', '&jump=1&jumpVariable=1', [[1, 'b', 0, 1], [40, 'b', 0, 0]], [[1, 'k', 1, 'KeyF'], [40, 'k', 0, 'KeyF']], 80],
           ['突撃', '&weapon=spear&swWeapon=1', [[1, 'b', 3, 1], [50, 'b', 3, 0]], [[1, 'k', 1, 'KeyK'], [50, 'k', 0, 'KeyK']], 70],
           ['武器', '', [[1, 'b', 5, 1], [3, 'b', 5, 0]], [[1, 'k', 1, 'KeyQ'], [3, 'k', 0, 'KeyQ']], 5],
-          ['視点', '&cameraAngle=1', [[1, 'b', 4, 1], [3, 'b', 4, 0]], [[1, 'k', 1, 'KeyV'], [3, 'k', 0, 'KeyV']], 5],
+          ['視点', '&swCamera=1', [[1, 'b', 4, 1], [3, 'b', 4, 0]], [[1, 'k', 1, 'KeyV'], [3, 'k', 0, 'KeyV']], 5],
         ];
         const eq = [];
         const pick = (r) => ({ x: r.x, z: r.z, swings: r.swings, evades: r.evades, jumps: r.jumps, peak: +r.peak.toFixed(3), charged: r.charged, weapon: r.weapon, view: r.view });
@@ -7461,11 +7466,11 @@ try {
       const flip = async (id) => { await fine(p, 'layer', id); return true; };
       await openPanel(p);
       const s0 = await state();
-      const okPress = [await press(EDIT), await flip('hitFeedback'), await flip('cameraShake')];
+      const okPress = [await press(EDIT), await flip('hitFeedback'), await flip('swCamera')];
       const s1 = await state(); // B だけ 2 層 ON。ボタンは B の層を示す
       const optOff = await p.evaluate(() => document.querySelector('[data-option="enemyAI"]').disabled);
       await p.screenshot({ path: resolve(root, `screenshots/smoke-compare-edit-${w}.png`) });
-      okPress.push(await flip('cameraShake'), await press(EDIT), await flip('hitFeedback'), await flip('hitReaction'));
+      okPress.push(await flip('swCamera'), await press(EDIT), await flip('hitFeedback'), await flip('hitReaction'));
       const s2 = await state(); // B は hitFeedback だけ、A は hitReaction → hitFeedback
       await p.reload();
       const s3 = await state();
@@ -7474,7 +7479,7 @@ try {
       const aNext = s0.a.split(',').map((id) => (id === 'hitReaction' ? 'hitFeedback' : id)).sort().join(); // 既定 ON の層はそのまま
       const same = (s) => s.a === s2.a && s.b === s2.b && !s.edit && s.shown;
       const ok = offNone && okPress.every(Boolean) && s0.a.split(',').includes('hitReaction') && s0.b === '' && s0.shown
-        && s1.edit && s1.a === s0.a && s1.b === 'cameraShake,hitFeedback' && s1.shown && optOff
+        && s1.edit && s1.a === s0.a && s1.b === 'hitFeedback,swCamera' && s1.shown && optOff
         && !s2.edit && s2.a === aNext && s2.b === 'hitFeedback' && s2.shown && same(s3) && same(s4);
       if (!ok) errors.push(`PBI-09b3 ${w}x${h} B 側の構成の編集・復元 ${JSON.stringify({ offNone, okPress, optOff, s0, s1, s2, s3, s4 })}`);
       out.push(`${w}x${h}${pad ? ' パッド' : ''} B 編集 A[${s1.a}] B[${s1.b}] → A 編集 A[${s2.a}] B[${s2.b}] 読み込み直し ${same(s3)} 共有 URL ${same(s4)}`);
@@ -8008,19 +8013,19 @@ try {
       }
       if (base.some((i) => info.except.includes(i))) bad('例外の層が既定で ON', base);
       // 所属の層を 1 つ OFF にすると大スイッチは「一部」。押すと ON にそろう
-      await fine(p, 'layer', 'cameraShake');
-      const part = await p.evaluate(() => [document.querySelector('[data-switch="swCamera"]').textContent, window.__urlState.query()]);
-      await press('button[data-switch="swCamera"]');
-      if (!part[0].endsWith('一部') || part[1] !== 'cameraShake=0' || !same(await on(p), base)) bad('一部だけ OFF の表示', part);
+      await fine(p, 'layer', 'propSway');
+      const part = await p.evaluate(() => [document.querySelector('[data-switch="swProp"]').textContent, window.__urlState.query()]);
+      await press('button[data-switch="swProp"]');
+      if (!part[0].endsWith('一部') || part[1] !== 'propSway=0' || !same(await on(p), base)) bad('一部だけ OFF の表示', part);
       await ctx.close();
     }
     // URL: 大スイッチの上に層ごとの指定が重なる。OFF は武器を一周しても保つ。操作の台本でエラーなし
     const p = listen(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
-    await p.gotoNow(url('&swCamera=0&cameraShake=1&swWeapon=0'));
+    await p.gotoNow(url('&swCamera=0&swProp=0&propSway=1&swWeapon=0'));
     const weapon = info.list.find((s) => s.id === 'swWeapon').layers;
     const u = await on(p);
     const u2 = await p.evaluate(() => { const b = document.querySelector('button[data-option="weaponSwitch"]'); for (let i = 0; i < 9; i++) b.click(); return [window.__layers.ids().filter((i) => window.__layers.isOn(i)), window.__urlState.query()]; });
-    if (u.includes('cameraAngle') || !u.includes('cameraShake') || u.some((i) => weapon.includes(i)) || !same(u, u2[0]) || new URLSearchParams(u2[1]).get('swWeapon') !== '0') bad('URL の大スイッチ', u2[1]);
+    if (u.includes('swCamera') || u.includes('propRoll') || !u.includes('propSway') || u.some((i) => weapon.includes(i)) || !same(u, u2[0]) || new URLSearchParams(u2[1]).get('swWeapon') !== '0') bad('URL の大スイッチ', u2[1]);
     await p.gotoNow(url(info.list.map((s) => `&${s.id}=0`).join('')));
     const none = await on(p);
     const { g } = await p.evaluate(play, { seed: 5, ticks: 300 });

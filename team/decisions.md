@@ -219,3 +219,11 @@
 - 2026-12-27 PBI-73d2a2 smoke: 直線弾の当たりで hitStreak が増える検査は、段も swWeapon なのでもう起きない組み合わせ。OFF では 0 を見るように替えた
 - 2026-12-27 PBI-73d2a2 smoke: swWeapon と所属の細かい層が食い違う URL・cmp= は、所属の層がなくなり起きない。食い違いの往復の例は swProp と propSway に替えた（大スイッチと同じ id の層を引く書き方は、73d2b1a で swHit が混ざる時にまた使うのでコードは残した）
 - 2026-12-27 PBI-73d2a2 毎 tick 比較: 切り替える構成にレーザーを足し、switch は 23 構成になった
+- 2026-12-27 PBI-73d2b2 消した層 cameraShake（層3a カメラシェイク）→ swCamera
+- 2026-12-27 PBI-73d2b2 消した層 cameraAngle（層4 カメラアングル = 微ズームと視点切替）→ swCamera
+- 2026-12-27 PBI-73d2b2 消した層 playerSilhouette（体の透かし）→ swCamera
+- 2026-12-27 PBI-73d2b2 発射反動の揺れ（kick。魔法・弓）は、以前と同じく swCamera OFF でも揺れる（層 swWeapon に属する）
+- 2026-12-27 PBI-73d2b2 smoke: 「揺れ OFF のまま視点だけ ON」（弓・魔法の反動の揺れの計測）は、もう起きない組み合わせなので、swCamera ON のままページの中で当たりの揺れ（trauma）を 0 に固定して、反動の揺れだけを測る形に替えた。レーザーの 2 節は揺れを見ていないので swCamera=1 だけにした
+- 2026-12-27 PBI-73d2b2 smoke: 「swCamera の一部だけ OFF」の表示と「swCamera=0 に cameraShake=1 を重ねる URL」は、所属の層がなくなり起きない。例を swProp と propSway に替えた（swCamera=0 で swCamera が OFF になることは同じ所で見る）
+- 2026-12-27 PBI-73d2b2 smoke: 体の透かしが swCamera ON で出て OFF で消える検査を、視点の節（PC・スマホ）に足した
+- 2026-12-27 PBI-73d2b2 毎 tick 比較: 揺れの元・視点・視点ボタン・体の透かしの表示と描く順を畳みに足し、swCamera の OFF・途中で切替・寄り・縦長の 10 構成を足した（switch は 33 構成）

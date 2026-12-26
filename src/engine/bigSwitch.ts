@@ -21,7 +21,7 @@ export function switchPlan(s: SwitchDef, on: boolean): [LayerId, boolean][] {
 
 /** 大スイッチ s を on にした後の層 id の値（書かない層は undefined） */
 const planned = (s: SwitchDef, on: boolean, id: LayerId): boolean | undefined => switchPlan(s, on).find(([x]) => x === id)?.[1];
-/** id の属する大スイッチと、それと同じ id の層（PBI-73d1a の swWeapon。まだなければ own なし） */
+/** id の属する大スイッチと、それと同じ id の層（swWeapon・swCamera。まだなければ own なし） */
 const ownerOf = (id: LayerId): { s?: SwitchDef; own?: LayerId } => {
   const s = switches.find((x) => x.layers.includes(id));
   return { s, own: s?.layers.find((x) => x === s.id) };

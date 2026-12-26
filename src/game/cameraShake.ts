@@ -1,9 +1,11 @@
-// 層3a カメラシェイク: トラウマ方式。基準の位置・回転は保持し、毎フレーム基準へ戻してからオフセットを足す。
+// 層3a カメラシェイク（層 swCamera）: トラウマ方式。基準の位置・回転は保持し、毎フレーム基準へ戻してからオフセットを足す。
 import * as THREE from 'three';
 import { CAMERA_SHAKE as S, CHARGE_FEEL } from '../tuning';
 import { powerScale } from './chargeFeel';
 import { layers } from '../engine/layers';
 import { onHit } from '../engine/events';
+
+const LAYER = 'swCamera';
 
 /** 整数格子のハッシュ → [-1, 1] */
 function hash(i: number, seed: number): number {
@@ -21,7 +23,7 @@ function valueNoise(t: number, seed: number): number {
 
 export class CameraShake {
   trauma = 0;
-  /** 発射反動の細かい揺れ（PBI-18b。魔法の MagicFx が kick で足す。cameraShake 層とは別に効く。上限・減衰は呼ぶ側の値） */
+  /** 発射反動の細かい揺れ（PBI-18b。魔法の MagicFx が kick で足す。層 swCamera とは別に効く。上限・減衰は呼ぶ側の値） */
   kickTrauma = 0;
   private kickDecay = 0;
   /** 直近フレームの揺れ量（オフセット長 + 回転角の絶対値）。0 なら基準どおり */
@@ -37,10 +39,10 @@ export class CameraShake {
     this.baseQuat.copy(camera.quaternion);
     onHit(({ power }) => {
       // 溜めの強さでトラウマ加算を縮める（PBI-15d。power なし = 倍率 1）
-      if (layers.isOn('cameraShake')) this.trauma = Math.min(S.maxTrauma, this.trauma + S.traumaPerHit * powerScale(CHARGE_FEEL.shake, power));
+      if (layers.isOn(LAYER)) this.trauma = Math.min(S.maxTrauma, this.trauma + S.traumaPerHit * powerScale(CHARGE_FEEL.shake, power));
     });
     layers.subscribe((id, on) => {
-      if (id === 'cameraShake' && !on) this.reset();
+      if (id === LAYER && !on) this.reset();
     });
   }
 
@@ -66,13 +68,13 @@ export class CameraShake {
   }
 
   update(realDt: number): void {
-    // kickTrauma が 0 の間は S030 と同じ（cameraShake OFF なら基準へ戻す）
-    const base = layers.isOn('cameraShake') ? this.trauma : 0;
+    // kickTrauma が 0 の間は S030 と同じ（層 swCamera が OFF なら基準へ戻す）
+    const base = layers.isOn(LAYER) ? this.trauma : 0;
     if (base <= 0 && this.kickTrauma <= 0) {
       if (this.amount !== 0 || this.trauma !== 0) this.reset();
       return;
     }
-    if (!layers.isOn('cameraShake')) this.trauma = 0;
+    if (!layers.isOn(LAYER)) this.trauma = 0;
     this.time += realDt;
     const k = Math.pow(Math.min(S.maxTrauma, base + this.kickTrauma), S.exponent);
     const t = this.time * S.noiseFrequency;

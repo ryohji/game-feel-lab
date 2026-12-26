@@ -1,4 +1,4 @@
-// 体の透かし（PBI-73f。層 playerSilhouette）: プレイヤーの体が敵・プロップの陰になった部分だけに単色を重ねる。
+// 体の透かし（PBI-73f。層 swCamera）: プレイヤーの体が敵・プロップの陰になった部分だけに単色を重ねる。
 // 奥行きの比べ方を逆（手前に何かある所だけ通す）にした同じ形のメッシュを、敵などの後・自分の体と武器の前に描く。
 // 自分の体と武器はその後に普通に描くので、武器の後ろの体は透けない。層 OFF なら出さず、描く順も元のまま。
 import * as THREE from 'three';
@@ -6,7 +6,7 @@ import { PLAYER_SILHOUETTE as S } from '../tuning';
 import { layers } from '../engine/layers';
 import type { Player } from './player';
 
-const LAYER = 'playerSilhouette';
+const LAYER = 'swCamera';
 
 export class PlayerSilhouette {
   /** 初めて ON になった時に作る（three.js は作るたびに Math.random を使うので、OFF のままなら乱数の列も変えない） */

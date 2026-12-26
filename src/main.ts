@@ -182,7 +182,7 @@ const reaction = new HitReaction(enemies, (id) => (id === player.id ? player.pos
 // 攻撃が当たるとプレイヤーを短く発光させる（体力処理なし。剣は光らせない）
 const playerBody = player.root.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 const playerHitFlash = new PlayerHitFlash([playerBody.material]);
-new PlayerSilhouette(player, playerBody); // PBI-73f: 層 playerSilhouette
+new PlayerSilhouette(player, playerBody); // PBI-73f: 層 swCamera
 // 層 playerHurt（PBI-41a）: ON なら当たった時にのけぞり・点滅・操作不能・HP 表示。無敵中は当たらない。OFF = S016（発光だけ）
 const hurt = new PlayerHurt(player, app, playerBody);
 /** シミュレーション step の通し番号（被弾 tick の記録用） */
@@ -324,7 +324,7 @@ jump.onSlamLand = () => { slamLandHang(); propHang.slamLand(player.position.x, p
 const propRoll = new PropRoll(scene, player, player.position.clone(), () => combat.sweeping, () => combat.weaponId, enemies); // PBI-08b3: 敵・プレイヤーと押し合う（樽だけが動く）
 Object.assign(window, { __propRoll: propRoll });
 
-// --- 層3a: カメラシェイク（cameraShake 層が ON のときだけ反応） ---
+// --- 層3a: カメラシェイク（swCamera 層が ON のときだけ反応） ---
 const shake = new CameraShake(camera);
 (window as unknown as { __shake: typeof shake }).__shake = shake;
 // 魔法連射の見た目（PBI-18b。層 swWeapon）: 溜め段階の光の粒・発射反動・着弾の小ヒットストップと火花
@@ -348,9 +348,9 @@ blast.push = (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed * r
 // レーザーの手応え（PBI-27b。層 swWeapon）: 当たりごとの小ヒットストップ（1 照射で上限あり）と火花。見た目（PBI-27c）: 太さの脈動と地面の焦げ跡
 const laserFx = new LaserFx(scene, laser, player.position, (steps) => hitStop.add(steps));
 Object.assign(window, { __laserFx: laserFx });
-// --- 層4: カメラアングル（前半）ヒット時の微ズーム（cameraAngle 層が ON のときだけ） ---
+// --- 層4: カメラアングル（前半）ヒット時の微ズーム（swCamera 層が ON のときだけ） ---
 const zoom = new CameraZoom(camera);
-// --- 層4: カメラアングル（後半）俯瞰 / 寄りの視点切替（cameraAngle 層が ON のときだけ。OFF で S011 の視点へ即戻す） ---
+// --- 層4: カメラアングル（後半）俯瞰 / 寄りの視点切替（swCamera 層が ON のときだけ。OFF で S011 の視点へ即戻す） ---
 const view = new CameraView(camera, () => player.position, (pos, quat) => shake.setBase(pos, quat));
 Object.assign(window, { __cameraView: view, __swingRadius: SWING.radius });
 

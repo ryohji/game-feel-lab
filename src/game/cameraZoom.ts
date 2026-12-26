@@ -1,9 +1,11 @@
-// 層4 カメラアングル（前半）: 攻撃ヒット時の微ズーム。ヒットで寄り（inTime）→ 保持（hold）→ 戻る（outTime）。
+// 層4 カメラアングル（前半。層 swCamera）: 攻撃ヒット時の微ズーム。ヒットで寄り（inTime）→ 保持（hold）→ 戻る（outTime）。
 // PerspectiveCamera.zoom だけを動かす（位置・回転は触らないのでシェイク・衝撃波の沈みと干渉しない）。OFF = zoom 1（S011 と同じ）。
 import * as THREE from 'three';
 import { CAMERA_ZOOM as Z } from '../tuning';
 import { layers } from '../engine/layers';
 import { onHit } from '../engine/events';
+
+const LAYER = 'swCamera';
 
 const easeOut = (x: number): number => 1 - (1 - x) * (1 - x);
 const easeInOut = (x: number): number => x * x * (3 - 2 * x);
@@ -18,12 +20,12 @@ export class CameraZoom {
 
   constructor(private readonly camera: THREE.PerspectiveCamera) {
     onHit(() => {
-      if (!layers.isOn('cameraAngle')) return;
+      if (!layers.isOn(LAYER)) return;
       this.from = this.amount;
       this.t = 0;
     });
     layers.subscribe((id, on) => {
-      if (id === 'cameraAngle' && !on) this.reset();
+      if (id === LAYER && !on) this.reset();
     });
   }
 
@@ -34,7 +36,7 @@ export class CameraZoom {
   }
 
   update(realDt: number, frozen = false): void {
-    if (!layers.isOn('cameraAngle') || this.t < 0) {
+    if (!layers.isOn(LAYER) || this.t < 0) {
       if (this.amount !== 0 || this.camera.zoom !== 1) this.reset();
       return;
     }

@@ -1,4 +1,4 @@
-// 層4 カメラアングル（後半, PBI-07b）: 俯瞰 / 寄りの 2 視点を切り替える（キー + 画面ボタン）。
+// 層4 カメラアングル（後半, PBI-07b。層 swCamera）: 俯瞰 / 寄りの 2 視点を切り替える（キー + 画面ボタン）。
 // 視点 = 注視点・見下ろし角・距離。現在値を目標へ指数補間で寄せる（切替も追従も滑らか）。
 // 層 OFF の間はカメラに一切触れない。OFF にした瞬間に S011 の CAMERA へ即戻す（位置・回転とも同じ計算）。
 // シェイクは基準位置を持つので、視点を動かすたびに setBase で基準を渡す。
@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { CAMERA, CAMERA_VIEW as V, LAYER_PANEL as P } from '../tuning';
 import { mobileQuery } from '../engine/uiKind';
 import { layers } from '../engine/layers';
+
+const LAYER = 'swCamera';
 
 export type ViewMode = 'overhead' | 'close';
 
@@ -33,7 +35,7 @@ export class CameraView {
     private readonly onBase: (pos: THREE.Vector3, quat: THREE.Quaternion) => void,
   ) {
     layers.subscribe((id, on) => {
-      if (id === 'cameraAngle' && !on) this.restoreS011();
+      if (id === LAYER && !on) this.restoreS011();
     });
   }
 
@@ -54,7 +56,7 @@ export class CameraView {
   }
 
   update(realDt: number): void {
-    if (!layers.isOn('cameraAngle')) return;
+    if (!layers.isOn(LAYER)) return;
     if (!this.active) { this.active = true; this.pose = s011Pose(); }
     this.computeTarget();
     const k = 1 - Math.exp(-V.blendRate * realDt);
@@ -129,15 +131,15 @@ export function createViewSwitcher(parent: HTMLElement, view: CameraView): void 
   const mq = mobileQuery();
   const paint = () => {
     btn.textContent = V.labels[view.mode] + (mq.matches ? '' : V.keyHint);
-    btn.style.display = layers.isOn('cameraAngle') ? '' : 'none';
+    btn.style.display = layers.isOn(LAYER) ? '' : 'none';
   };
   const flip = () => view.toggle();
   view.onChange(paint);
   mq.addEventListener('change', paint);
-  layers.subscribe((id) => { if (id === 'cameraAngle') paint(); });
+  layers.subscribe((id) => { if (id === LAYER) paint(); });
   btn.addEventListener('click', () => { flip(); btn.blur(); });
   window.addEventListener('keydown', (e) => {
-    if (!V.switchKeys.includes(e.code) || e.repeat || !layers.isOn('cameraAngle')) return;
+    if (!V.switchKeys.includes(e.code) || e.repeat || !layers.isOn(LAYER)) return;
     if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
     e.preventDefault();
     flip();
