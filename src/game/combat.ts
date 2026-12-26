@@ -188,7 +188,7 @@ export class Combat {
   bow: BowShot | null = null;
   /** レーザー（PBI-27a）。attachLaser で渡す。なければレーザーの押下は無視 */
   laser: LaserSweep | null = null;
-  /** 爆発（PBI-28a1。層 blast）。attachBlast で渡す。なければ弾は直撃だけ */
+  /** 爆発（PBI-28a1。層 swWeapon）。attachBlast で渡す。なければ弾は直撃だけ */
   blast: Blast | null = null;
 
   constructor(private player: Player, private enemies: Enemy[]) {}
@@ -217,7 +217,7 @@ export class Combat {
     };
   }
 
-  /** 魔法・弓の弾の着弾: 層 blast ON なら着弾点で炸裂（直撃した敵も爆風で数える）、OFF なら直撃の 1 体だけ */
+  /** 魔法・弓の弾の着弾: 層 swWeapon ON なら着弾点で炸裂（直撃した敵も爆風で数える）、OFF なら直撃の 1 体だけ */
   private projectileHit(e: Enemy, damage: number, x: number, z: number): void {
     this.startAngle = this.player.facing;
     const p = this.player.position;

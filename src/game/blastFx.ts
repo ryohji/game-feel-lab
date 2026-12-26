@@ -1,7 +1,7 @@
-// 爆発の見た目（PBI-28b）: 28a1/28a2（Blast。当たり・ダメージ・時刻）の上に重ねる 2 層。どちらも層 blast が ON の時だけ出て、当たり・時刻・位置は変えない（読むだけ）。
-// - blastTelegraph（予兆）: 飛んでいる弾が今の敵の位置で着弾しそうな点の床に、爆風の届く半径の輪と、着弾に向けて縮む輪を出す。当たらない弾には出さない。近い着弾点はまとめる
-// - blastVisual（炸裂と爆風の輪）: 炸裂の瞬間に中心で玉が膨らんで消え、破片が散り、床の輪が広がる。輪の外側の縁は層 blastWave ON なら Blast の front そのもの
-//   （輪が届いた所で敵が動く）、遅れなしの時は BLAST.visual.ringSpeed。玉と輪の時間はシミュレーションの step で進む = ヒットストップ中は当たり側と一緒に止まる
+// 爆発の見た目（PBI-28b）: 28a1/28a2（Blast。当たり・ダメージ・時刻）の上に重ねる 2 つの演出（層 swWeapon で爆発とまとめて ON/OFF）。当たり・時刻・位置は変えない（読むだけ）。
+// - 予兆（telegraph）: 飛んでいる弾が今の敵の位置で着弾しそうな点の床に、爆風の届く半径の輪と、着弾に向けて縮む輪を出す。当たらない弾には出さない。近い着弾点はまとめる
+// - 炸裂と爆風の輪（visual）: 炸裂の瞬間に中心で玉が膨らんで消え、破片が散り、床の輪が広がる。輪の外側の縁は Blast の front そのもの
+//   （輪が届いた所で敵が動く）、遅れなし（BLAST.wave.speed = 0）の時は BLAST.visual.ringSpeed。玉と輪の時間はシミュレーションの step で進む = ヒットストップ中は当たり側と一緒に止まる
 // 玉・輪は BLAST.visual.maxBursts 組のプールを使い回す（足りなければ一番古い組を替える）。新しい炸裂があるほど古い組を薄くして、重なっても真っ白にしない。
 // 値はすべて tuning.ts の BLAST.telegraph / BLAST.visual（毎回読む）。
 import * as THREE from 'three';
@@ -11,8 +11,7 @@ import { HitSparks } from './hitFeedback';
 import type { Blast, BlastBurst } from './blast';
 import { bodyReach, type Enemy } from './enemies';
 
-const MARK_LAYER = 'blastTelegraph';
-const BURST_LAYER = 'blastVisual';
+const LAYER = 'swWeapon';
 const V = BLAST.visual;
 const T = BLAST.telegraph;
 
@@ -109,7 +108,7 @@ export class BlastFx {
     this.sparks = new HitSparks(scene, false);
     blast.onBurst = (b) => this.start(b);
     layers.subscribe((id, on) => {
-      if (!on && (id === BURST_LAYER || id === 'blast')) this.clear();
+      if (!on && id === LAYER) this.clear();
     });
   }
 
@@ -132,7 +131,6 @@ export class BlastFx {
   }
 
   private start(burst: BlastBurst): void {
-    if (!layers.isOn(BURST_LAYER)) return;
     if (this.bursts.length >= V.maxBursts) this.bursts.shift();
     this.bursts.push({ burst, age: 0, front: 0, faded: 0 });
     this.shown++;
@@ -150,7 +148,7 @@ export class BlastFx {
     for (const b of this.bursts) {
       b.age += dt;
       if (b.front >= b.burst.radius) b.faded += dt;
-      // 遅れあり: 広がっている間は当たり側の front、終わった（または途中で残りが一斉に届いた）ら端まで
+      // 遅れあり: 広がっている間は当たり側の front、終わったら端まで
       else if (b.burst.speed > 0) b.front = this.blast.waves.includes(b.burst) ? b.burst.front : b.burst.radius;
       else b.front = Math.min(b.burst.radius, V.ringSpeed * b.age);
     }
@@ -161,7 +159,7 @@ export class BlastFx {
   update(dt: number, freeze: boolean): void {
     this.sparks.update(freeze ? 0 : dt);
     for (let i = 0; i < V.maxBursts; i++) this.paintBurst(i);
-    this.landings = layers.isOn(MARK_LAYER) && this.blast.active ? this.predict() : [];
+    this.landings = this.blast.active ? this.predict() : [];
     this.marks.forEach((m, i) => {
       const l = this.landings[i];
       if (!l) { m.edge.hide(); m.closing.hide(); return; }

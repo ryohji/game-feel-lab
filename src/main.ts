@@ -124,7 +124,7 @@ Object.assign(window, { __magic: magic });
 const bow = new BowShot(scene, player, enemies);
 combat.attachBow(bow);
 Object.assign(window, { __bow: bow });
-// 爆発（PBI-28a1。層 blast）: 魔法・弓の弾の着弾点で炸裂し、半径内の敵全員へ距離で減衰したダメージを与える
+// 爆発（PBI-28a1。層 swWeapon）: 魔法・弓の弾の着弾点で炸裂し、半径内の敵全員へ距離で減衰したダメージを与える
 const blast = new Blast(enemies);
 combat.attachBlast(blast);
 Object.assign(window, { __blast: blast });
@@ -333,17 +333,17 @@ Object.assign(window, { __magicFx: magicFx });
 // 弓の見た目と手応え（PBI-26b。層 swWeapon）: 弦の張りと照準の収束・反動・距離で大きくなる着弾
 const bowFx = new BowFx(scene, camera, bow, player, shake, (steps) => hitStop.add(steps),
   (id, dx, dz, speed, maxDist) => {
-    // PBI-66: 同じ矢の爆風（層 blastWave）の押しの方が遠くへ動くなら、そちらを残す（足さない。着弾の向きも爆風のまま）
+    // PBI-66: 同じ矢の爆風の押しの方が遠くへ動くなら、そちらを残す（足さない。着弾の向きも爆風のまま）
     const scale = reaction.knockbackScale(player.id);
     const b = blast.directPush;
     if (b && HitReaction.pushReach(b.speed * scale, b.maxDist) >= HitReaction.pushReach(speed * scale, maxDist)) return;
     reaction.push(id, dx, dz, speed * scale, maxDist);
   });
 Object.assign(window, { __bowFx: bowFx });
-// 爆発の見た目（PBI-28b。層 blastTelegraph / blastVisual）
+// 爆発の見た目（PBI-28b。層 swWeapon）
 const blastFx = new BlastFx(scene, blast, enemies, () => [...magic.flights, ...bow.flights]);
 Object.assign(window, { __blastFx: blastFx });
-// 爆風の外向きの押し（PBI-28a2。層 blastWave）
+// 爆風の外向きの押し（PBI-28a2。層 swWeapon）
 blast.push = (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed * reaction.knockbackScale(player.id), maxDist);
 // レーザーの手応え（PBI-27b。層 laserImpact）: 当たりごとの小ヒットストップ（1 照射で上限あり）と火花。見た目（PBI-27c。層 laserPulse / laserScorch）: 太さの脈動と地面の焦げ跡
 const laserFx = new LaserFx(scene, laser, player.position, (steps) => hitStop.add(steps));

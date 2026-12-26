@@ -204,3 +204,9 @@
 - 2026-12-26 PBI-73d1b2 消した層 bowRecoil（弓 発射反動）→ swWeapon
 - 2026-12-26 PBI-73d1b2 消した層 bowImpact（弓 着弾の手応え）→ swWeapon
 - 2026-12-26 PBI-73d1b2 smoke: 弓の見た目 3 層を 1 つずつ OFF にする検査と「見た目だけ OFF でも矢・hits が同じ」は、もう起きない組み合わせなので消した。swWeapon OFF は即射（射程 5m）なので「9.5m に届かず 3m に当たり、見た目・止まり・押しが 0」に替え、hitStreak の段は OFF では 0 を見る。URL・cmp= の往復の例は laserSweep に替えた
+- 2026-12-26 PBI-73d2a1 消した層 blast（魔法・弓 爆発）→ swWeapon
+- 2026-12-26 PBI-73d2a1 消した層 blastWave（爆発 爆風の広がり）→ swWeapon
+- 2026-12-26 PBI-73d2a1 消した層 blastTelegraph（爆発 予兆）→ swWeapon
+- 2026-12-26 PBI-73d2a1 消した層 blastVisual（爆発 炸裂と輪）→ swWeapon
+- 2026-12-26 PBI-73d2a1 smoke: 「爆風の遅れだけ OFF（全員同時・28a1 の向き）」「blast OFF で blastWave・見た目だけ ON」「剣で blast の ON/OFF が同じ」は、もう起きない組み合わせなので消した（剣は swWeapon ON で炸裂 0 を見る）。押し・見た目を片方だけ外す比較は、層ではなくページの中で関数を差し替えて残した。弓の溜め切りの当たりは、矢のダメージそのままから爆発の減衰込みの値に替えた。遅れなしの輪（ringSpeed）は炸裂を直接出して見る
+- 2026-12-26 PBI-73d2a1 base=off でも魔法・弓は layerOn の swWeapon で爆発が既定 ON になった（以前は OFF。base=off は比較の対象外）

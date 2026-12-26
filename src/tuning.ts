@@ -589,7 +589,7 @@ export const MAGIC_RAPID = {
 };
 
 /**
- * 爆発の範囲攻撃（PBI-28a1。game/blast.ts。層 blast）: 魔法・弓の弾が敵に着弾した点で炸裂し、radius m 以内の敵全員へ同時に当たる（直撃した敵も含めて 1 体 1 ヒット）。
+ * 爆発の範囲攻撃（PBI-28a1。game/blast.ts。層 swWeapon）: 魔法・弓の弾が敵に着弾した点で炸裂し、radius m 以内の敵全員へ同時に当たる（直撃した敵も含めて 1 体 1 ヒット）。
  * ダメージ = 弾 1 発のダメージ × power × 減衰。減衰 = edgeRatio + (1 − edgeRatio) × (1 − 距離 / radius) ^ curve（中心 1 → 端 edgeRatio、半径外 0）。距離は敵の中心までの水平距離。
  * 層 OFF = 直撃の 1 体だけ。敵に当たらず射程で消えた弾は炸裂しない
  */
@@ -603,7 +603,7 @@ export const BLAST = {
   /** 減衰の曲げ（1 = 直線、大きいほど中心から急に落ちる） */
   curve: 1,
   /**
-   * 爆風の伝わり方（PBI-28a2。層 blastWave。層 blast も ON の時だけ効く）。OFF = 全員同時・プレイヤーから離れる向き（28a1）。
+   * 爆風の伝わり方（PBI-28a2。層 swWeapon）。
    * speed = 0 で向きだけ、push = 0 で遅れだけの効果になる（分けて比べるため）
    */
   wave: {
@@ -614,7 +614,7 @@ export const BLAST = {
     /** 着弾点からこの距離（m）以内の敵は外向きが定まらないので、弾の来た向き（プレイヤー → 着弾点）へ押す */
     centerRadius: 0.3,
   },
-  /** 予兆（PBI-28b。層 blastTelegraph。blast も ON の時だけ）: 飛んでいる弾が着弾しそうな点の床に、爆風の半径の輪 + 着弾に向けて縮む輪。命中は遅らせない */
+  /** 予兆（PBI-28b。層 swWeapon）: 飛んでいる弾が着弾しそうな点の床に、爆風の半径の輪 + 着弾に向けて縮む輪。命中は遅らせない */
   telegraph: {
     /** 敵の攻撃予兆（橙）・爆風の輪（橙〜黄）と見分けるため青系にする */
     color: 0x5eead4,
@@ -627,7 +627,7 @@ export const BLAST = {
     mergeDistance: 0.8,
     maxMarks: 4,
   },
-  /** 炸裂と爆風の輪（PBI-28b。層 blastVisual。blast も ON の時だけ）。時間はシミュレーションの秒（ヒットストップ中は止まる） */
+  /** 炸裂と爆風の輪（PBI-28b。層 swWeapon）。時間はシミュレーションの秒（ヒットストップ中は止まる） */
   visual: {
     /** 炸裂の玉: 膨らみ切った半径（m）・出始めの大きさ（割合）・消えるまで（秒）・色・濃さ・高さ（m）・分割数 */
     coreRadius: 0.9,
@@ -646,7 +646,7 @@ export const BLAST = {
     ringOpacity: 0.9,
     ringHeight: 0.035,
     ringSegments: 48,
-    /** 遅れなし（層 blastWave OFF か blastSpeed = 0）の時に輪が広がる速さ（m/s）。遅れありの時は当たり側の BLAST.wave.speed に合わせ、この値は使わない */
+    /** 遅れなし（wave.speed = 0）の時に輪が広がる速さ（m/s）。遅れありの時は当たり側の BLAST.wave.speed に合わせ、この値は使わない */
     ringSpeed: 18,
     /** 端まで広がった輪が消えるまで（秒） */
     ringFade: 0.12,
@@ -1385,16 +1385,9 @@ export const LAYERS = [
   { id: 'guardFx', label: '受けの手応え', defaultOn: false },
   /**
    * 武器の技と演出（PBI-73d1a）: 大スイッチと同じ id の層。細かい層を消した技はこれ 1 つで ON/OFF する。OFF = 各武器の最初の挙動（技なし）。
-   * 残っている細かい層（爆発・レーザーなど）は LAYER_SWITCH でこの大スイッチに属し、パネル・URL の swWeapon で一緒に切り替わる。base=off では layerOn に書いた武器だけ ON
+   * 残っている細かい層（レーザー）は LAYER_SWITCH でこの大スイッチに属し、パネル・URL の swWeapon で一緒に切り替わる。base=off では layerOn に書いた武器だけ ON
    */
   { id: 'swWeapon', label: '武器の技と演出', defaultOn: false },
-  /** 爆発の範囲攻撃（PBI-28a1。BLAST）: 魔法・弓の弾の着弾点で炸裂し、半径内の敵全員へ距離で減衰したダメージ。魔法・弓だけ。既定は OFF（どの武器でも）。OFF = 直撃の 1 体だけ */
-  { id: 'blast', label: '魔法・弓 爆発', defaultOn: false },
-  /** 爆風の伝わり方（PBI-28a2。BLAST.wave）: 爆風が着弾点から広がって遠い敵ほど遅れて届き、着弾点から外向きに押す。層 blast も ON の時だけ効く。既定は OFF（どの武器でも）。OFF = 28a1（同時・プレイヤーから離れる向き） */
-  { id: 'blastWave', label: '爆発 爆風の広がり', defaultOn: false },
-  /** 爆発の見た目（PBI-28b。BLAST.telegraph / BLAST.visual）: 飛んでいる弾の着弾点の予兆、炸裂の玉と広がる輪。当たり・時刻は変えない。層 blast も ON の時だけ出る。既定は OFF */
-  { id: 'blastTelegraph', label: '爆発 予兆', defaultOn: false },
-  { id: 'blastVisual', label: '爆発 炸裂と輪', defaultOn: false },
   /** レーザーの薙ぎ払い（PBI-27a。LASER_SWEEP）: 押し続けで照射し、向きを変えるとビームが遅れて薙ぐ。レーザーだけ。全体の既定は OFF、レーザーに切り替えると ON。OFF = 単発の直線弾 */
   { id: 'laserSweep', label: 'レーザー 薙ぎ払い', defaultOn: false },
   /** レーザーの当たりの手応え（PBI-27b。LASER_FX.impact）: 当たりごとに小ヒットストップ（1 照射で上限あり）と火花。レーザーだけ。レーザーに切り替えると ON。OFF = 27a */
@@ -1853,7 +1846,6 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   moveAccel: 'swAssist',
   // 武器の技と演出（swWeapon = 大スイッチと同じ id の層。消した細かい層の判定はこれ）
   swWeapon: 'swWeapon',
-  blast: 'swWeapon', blastWave: 'swWeapon', blastTelegraph: 'swWeapon', blastVisual: 'swWeapon',
   laserSweep: 'swWeapon', laserImpact: 'swWeapon', laserPulse: 'swWeapon', laserScorch: 'swWeapon',
   // 防御
   playerHurt: 'swDefense', defense: 'swDefense', justEvade: 'swDefense', guardBounce: 'swDefense', parry: 'swDefense',

@@ -1,18 +1,17 @@
-// 爆発の範囲攻撃（PBI-28a1。層 blast）: 魔法・弓の弾が敵に着弾した点で炸裂し、半径内の敵全員へ中心からの距離で減衰したダメージを与える。
+// 爆発の範囲攻撃（PBI-28a1。層 swWeapon）: 魔法・弓の弾が敵に着弾した点で炸裂し、半径内の敵全員へ中心からの距離で減衰したダメージを与える。
 // 直撃した敵も含めて 1 体 1 ヒット（直撃のダメージを爆発のダメージで置き換える）。弾の動き・着弾の判定は magicRapid / bowShot のまま。
 // 層 OFF = 直撃 1 体だけ（combat 側が従来どおり数える）。見た目は PBI-28b。値はすべて tuning.ts の BLAST（毎回読む）。
 //
-// 爆風の伝わり方（PBI-28a2。層 blastWave。blast も ON の時だけ）: 着弾点から輪が BLAST.wave.speed で広がり、届いた敵から順に当たって外向きに押される。
+// 爆風の伝わり方（PBI-28a2）: 着弾点から輪が BLAST.wave.speed で広がり、届いた敵から順に当たって外向きに押される。
 // - 当たる敵・ダメージ・届くまでの距離は炸裂の瞬間に決める（待ちの間に敵が動いても当たり外れは変わらない）。押す向きは届いた時の位置で決める
 // - 直撃した敵は弾そのものが当たっているので、距離に関係なく炸裂の tick に当たる
 // - 遅れはシミュレーションの step で数える。ヒットストップ中は爆風も止まり、明けてから続きが広がる（敵・弾と同じ。スローでも同じ割合で遅くなる）
-// - 待ちの間の武器切替では消えない（飛んでいる弾と同じ）。層 blastWave OFF → 残りは次の step に全員へ（28a1 の向き）。層 blast OFF → 残りは消える。一覧から消えた敵には当てない
+// - 待ちの間の武器切替では消えない（飛んでいる弾と同じ）。層 OFF → 残りは消える。一覧から消えた敵には当てない
 import { BLAST as B, KNOCKBACK } from '../tuning';
 import { layers } from '../engine/layers';
 import { bodyReach, type Enemy } from './enemies';
 
-const LAYER = 'blast';
-const WAVE_LAYER = 'blastWave';
+const LAYER = 'swWeapon';
 
 /** 爆風が届く敵と、中心からの水平距離（m） */
 export interface BlastTarget {
@@ -106,7 +105,7 @@ export class Blast {
     this.count++;
     this.last = { x, z };
     this.direct = null;
-    const speed = layers.isOn(WAVE_LAYER) ? B.wave.speed : 0;
+    const speed = B.wave.speed;
     const pending = this.targets(x, z).map((t) => ({ ...t, damage: damage * B.power * Blast.falloff(t.distance) }));
     const w: Wave = { x, z, radius: B.radius, speed, age: 0, front: 0, pending, direct, shotX, shotZ, pushSpeed: KNOCKBACK.speed * B.wave.push, pushDist: KNOCKBACK.maxDistance * B.wave.push };
     this.onBurst(w);
@@ -118,13 +117,12 @@ export class Blast {
   updateSim(dt: number): void {
     if (this.spreading.length === 0) return;
     if (!this.active) { this.spreading = []; return; }
-    const flush = !layers.isOn(WAVE_LAYER);
     for (const w of this.spreading) {
       w.age += dt;
       w.front = Math.min(w.radius, w.speed * w.age);
-      this.deliver(w, (t) => flush || t.distance <= w.front, true);
+      this.deliver(w, (t) => t.distance <= w.front, true);
     }
-    this.spreading = flush ? [] : this.spreading.filter((w) => w.front < w.radius);
+    this.spreading = this.spreading.filter((w) => w.front < w.radius);
   }
 
   /** 待っている敵のうち arrived のものへ、遠い順に当てて押す */
@@ -139,9 +137,9 @@ export class Blast {
     }
   }
 
-  /** 着弾点から外向きに押す（層 blastWave ON の時だけ）。押したら true */
+  /** 着弾点から外向きに押す（wave.push = 0 なら押さない）。押したら true */
   private pushOut(w: Wave, e: Enemy): boolean {
-    if (!layers.isOn(WAVE_LAYER) || w.pushSpeed <= 0) return false;
+    if (w.pushSpeed <= 0) return false;
     const dx = e.root.position.x - w.x;
     const dz = e.root.position.z - w.z;
     const center = Math.hypot(dx, dz) <= B.wave.centerRadius;
