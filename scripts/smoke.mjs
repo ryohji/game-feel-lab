@@ -8142,6 +8142,40 @@ try {
     console.log(`smoke: PBI-73c3a 960x540 録画の欄 上端 ${io.top} 下端 ${io.bottom.toFixed(1)} / ${io.h}`);
     await w.close();
   });
+  // PBI-73d2b1a: swCamera OFF のまま当てて（近接 = 剣・ハンマー、発射反動と着弾 = 魔法・弓）、カメラの揺れが 0。同じ操作の swCamera ON では揺れる（空振りの検査にしない）。
+  // カメラの位置のずれも 0。ハンマーだけは衝撃波の沈み込み（層 swWeapon）が別に動かすので、位置は見ない
+  T(async () => {
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(shakeOff): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(shakeOff): ${e.message}`));
+    const out = [];
+    for (const [w, dist, hold] of [['sword', 1.2, 3], ['hammer', 1.6, 3], ['magic', 4, 40], ['bow', 4, 60]]) {
+      const r = [];
+      for (const cam of [1, 0]) {
+        await p.gotoNow(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0&weapon=${w}&swCamera=${cam}`);
+        r.push(await p.evaluate(async ([w, dist, hold]) => {
+          const K = window.__shake; const G = window.__gfl; const q = window.__player.position; const m = { amount: 0, dev: 0, source: 0 };
+          const fx = { magic: window.__magicFx, bow: window.__bowFx }[w];
+          window.__player.facing = 0;
+          window.__enemies.forEach((e, i) => e.root.position.set(q.x + (i ? 30 + i * 3 : dist), 0, q.z));
+          const key = (on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code: 'Space', bubbles: true }));
+          const h0 = G.hits; const k0 = fx?.kicks ?? 0;
+          for (let n = 0; n < hold + 120; n++) {
+            if (n === 0) key(true);
+            if (n === hold) key(false);
+            await new Promise((res) => window.__smokeRaf(res));
+            m.amount = Math.max(m.amount, K.amount); m.dev = Math.max(m.dev, K.deviation()); m.source = Math.max(m.source, K.trauma, K.kickTrauma);
+          }
+          return { ...m, hits: G.hits - h0, kicks: fx ? fx.kicks - k0 : -1 };
+        }, [w, dist, hold]));
+      }
+      const [on, off] = r;
+      if (!(on.hits > 0 && off.hits > 0 && on.kicks && off.kicks && on.amount > 0) || off.amount !== 0 || off.source !== 0 || (w !== 'hammer' && off.dev > 1e-6)) errors.push(`PBI-73d2b1a ${w} swCamera OFF で当ててカメラが揺れる/当たっていない ${JSON.stringify({ on, off })}`);
+      out.push(`${w} 当たり ${off.hits}${off.kicks < 0 ? '' : ` 反動 ${off.kicks}`} 揺れ ON ${on.amount.toFixed(3)} → OFF ${off.amount}`);
+    }
+    await p.close();
+    console.log(`smoke: PBI-73d2b1a swCamera OFF の揺れ ${out.join(' / ')}`);
+  });
   await runTasks();
 } finally {
   await browser.close();

@@ -798,7 +798,7 @@ export const LASER_FX = {
  * 弓の見た目と手応え（PBI-26b。game/bowFx.ts）。層 swWeapon で引き絞りとまとめて ON/OFF（OFF = 溜めなしの即射で見た目なし。矢の届く距離・速さ・ダメージ・hits は変えない）。
  * - stage（溜め段階）: 仮の棒を弓の形に替え、溜めの割合 r で弦を引く（弓幹もしなる）。地面の照準線 2 本が spreadDeg から 0 へ収束し、長さは今放った時の届く距離。
  *   r を stages 段に分けて色を変える（colors[段]。最後 = 溜め切り。照準は 1 本に重なって太くなる）。
- * - recoil（放った瞬間の反動）: 弓を手元へ押し戻し、画面を揺らす（CameraShake.kick）。どちらも r で min〜max を補間。
+ * - recoil（放った瞬間の反動）: 弓を手元へ押し戻し、画面を揺らす（CameraShake.kick。着弾の揺れと同じく層 swCamera が ON の時だけ）。どちらも r で min〜max を補間。
  * - impact（着弾の手応え）: 矢が飛んだ距離 nearDist〜farDist を 0..1 にし、ヒットストップ・ノックバック・揺れ・火花・輪を near〜far で補間。
  * 補間の端は遠い着弾・溜め切り側の値。値は 26b のまま
  */
@@ -882,7 +882,7 @@ export const BOW_FX = {
  * 魔法連射の見た目（PBI-18b。game/magicFx.ts）。層 swWeapon で溜め連射とまとめて ON/OFF（OFF = 1 押し 1 発で見た目なし。判定・弾数・hits は変えない）。
  * - motes（溜め段階の光の粒）: 溜めの割合 r を stages 段に分け、段 s（0..stages）で baseMotes + s × motesPerStage 個の粒が杖の先を回る。
  *   溜め切り（s = stages）は粒の色が fullColor・大きさ fullScale 倍。
- * - recoil（発射反動）: 1 発ごとに杖を手元へ distance m 押し戻し（returnTime 秒で戻る）、画面を細かく揺らす（CameraShake.kick。層 swCamera が OFF でも揺れる）。
+ * - recoil（発射反動）: 1 発ごとに杖を手元へ distance m 押し戻し（returnTime 秒で戻る）、画面を細かく揺らす（CameraShake.kick。層 swCamera が ON の時だけ）。
  * - impact（着弾の手応え）: 着弾ごとに hitStopSteps step 止め（1 回の連射で maxStopPerBurst step まで）、着弾点に sparkCount 個の火花（sparkColor）。
  * 値は S031 のまま
  */

@@ -23,7 +23,7 @@ function valueNoise(t: number, seed: number): number {
 
 export class CameraShake {
   trauma = 0;
-  /** 発射反動の細かい揺れ（PBI-18b。魔法の MagicFx が kick で足す。層 swCamera とは別に効く。上限・減衰は呼ぶ側の値） */
+  /** 発射反動の細かい揺れ（PBI-18b。魔法の MagicFx・弓の BowFx が kick で足す。層 swCamera が ON の時だけ。上限・減衰は呼ぶ側の値） */
   kickTrauma = 0;
   private kickDecay = 0;
   /** 直近フレームの揺れ量（オフセット長 + 回転角の絶対値）。0 なら基準どおり */
@@ -61,22 +61,21 @@ export class CameraShake {
     this.camera.quaternion.copy(this.baseQuat);
   }
 
-  /** 細かい揺れを足す（PBI-18b 発射反動。呼ぶ側が層を判定する）: kickTrauma += amount（max で頭打ち）、decayPerSec で減衰 */
+  /** 細かい揺れを足す（PBI-18b 発射反動・PBI-26b 着弾。層 swCamera が OFF なら足さない = 揺れない。PBI-73d2b1a）: kickTrauma += amount（max で頭打ち）、decayPerSec で減衰 */
   kick(amount: number, max: number, decayPerSec: number): void {
+    if (!layers.isOn(LAYER)) return;
     this.kickTrauma = Math.min(max, this.kickTrauma + amount);
     this.kickDecay = decayPerSec;
   }
 
   update(realDt: number): void {
-    // kickTrauma が 0 の間は S030 と同じ（層 swCamera が OFF なら基準へ戻す）
-    const base = layers.isOn(LAYER) ? this.trauma : 0;
-    if (base <= 0 && this.kickTrauma <= 0) {
+    // 層 swCamera が OFF の間は trauma も kickTrauma も足されない（OFF にした瞬間に reset で 0）
+    if (this.trauma <= 0 && this.kickTrauma <= 0) {
       if (this.amount !== 0 || this.trauma !== 0) this.reset();
       return;
     }
-    if (!layers.isOn(LAYER)) this.trauma = 0;
     this.time += realDt;
-    const k = Math.pow(Math.min(S.maxTrauma, base + this.kickTrauma), S.exponent);
+    const k = Math.pow(Math.min(S.maxTrauma, this.trauma + this.kickTrauma), S.exponent);
     const t = this.time * S.noiseFrequency;
     const ox = valueNoise(t, S.seeds[0]) * S.maxOffset * k;
     const oy = valueNoise(t, S.seeds[1]) * S.maxOffset * k;
