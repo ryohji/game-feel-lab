@@ -1,5 +1,5 @@
 // 叩きつけの沈み（PBI-19b3。層 jumpSlamSink。既定 OFF）: 急降下の着地で、叩き始めた高さ（着地面からの落差。19b1 と同じ jump.slamDrop）に応じてカメラを沈ませる。
-// 当たる敵がいない着地でも沈む。式はハンマーの衝撃波の沈み込み（shockwave.ts の cameraDipOffset）を流用し、層 hammerShockwave とは別に切り替える。
+// 当たる敵がいない着地でも沈む。式はハンマーの衝撃波の沈み込み（shockwave.ts の cameraDipOffset）を流用し、層 swWeapon とは別に切り替える。
 // 時間はシミュレーション時間（updateSim。ヒットストップ中は沈んだまま）。removeCamera / applyCamera で前フレームの分を外してから掛け直す。見た目だけ。
 import type * as THREE from 'three';
 import { JUMP_SLAM_SINK as S } from '../tuning';

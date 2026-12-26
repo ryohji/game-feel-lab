@@ -1,5 +1,5 @@
-// ハンマー縦叩きつけの見せ方（PBI-53 / 53b）。層 hammerSlam の部品（slamTrail / slamShadow / slamSideCam）。
-// 実効 ON = 層 hammerSlam ON かつ部品 ON かつ今の段が slam（combat.slamPreview が null でない）。シミュレーションには触らない（見た目だけ）。
+// ハンマー縦叩きつけの見せ方（PBI-53 / 53b）。層 swWeapon の部品（slamTrail / slamShadow / slamSideCam）。
+// 実効 ON = 層 swWeapon ON かつ部品 ON かつ今の段が slam（combat.slamPreview が null でない）。シミュレーションには触らない（見た目だけ）。
 // slamTrail: 振り下ろしの間、描画フレームごとに柄先のワールド位置をサンプルし、2 枚のリボン（頂点アルファ付き・加算合成）で描く:
 //   縦の帯 = 柄先〜柄の根元側 trailWidth（横から見た弧）、横の帯 = 頭の幅方向に ±trailSideWidth/2（俯瞰で通り道が帯に見える）。
 //   実時間で古いものから消える。新しい振り下ろしで前の残りと繋げない。
@@ -16,7 +16,7 @@ import { GREATSWORD_SLAM_FX as G, HAMMER_SLAM_FX as F, HAMMER_SLAM_FX_PARTS, typ
 import { layers } from '../engine/layers';
 import type { WeaponModel } from '../weapons/types';
 
-const LAYER: LayerId = 'hammerSlam';
+const LAYER: LayerId = 'swWeapon';
 
 /** 武器ごとに上書きする寸法（PBI-53c） */
 type Dims = Pick<typeof F, 'trailWidth' | 'trailSideWidth' | 'trailOuterExtend' | 'trailSideShift' | 'trailLift' | 'shadowRadius' | 'ringWidth'>;
@@ -133,7 +133,7 @@ export class SlamFx {
   partOn(p: HammerSlamFxPart): boolean { return this.parts.get(p) ?? false; }
   /** 大剣を持っているか（PBI-53c） */
   private get great(): boolean { return this.weaponId() === G.weaponId; }
-  /** 今の武器で見せ方を決める層（ハンマー hammerSlam、大剣 holdMoves） */
+  /** 今の武器で見せ方を決める層（ハンマー swWeapon、大剣 holdMoves） */
   private layer(): LayerId { return this.great ? G.layer : LAYER; }
   /** 今の武器の寸法（大剣は GREATSWORD_SLAM_FX で上書き） */
   private dims(): Dims { return this.great ? G : F; }

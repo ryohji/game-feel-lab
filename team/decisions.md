@@ -175,3 +175,13 @@
   - 防御・被弾・敵 AI 31 本: DEFENSE / JUST_EVADE / GUARD_BOUNCE / PARRY / CHARGE_COUNTER / GUARD_FX / PLAYER_HURT / ENEMY_AI
   - ジャンプ・急降下 14 本: JUMP / JUMP_CORNER / JUMP_FALL / JUMP_HANG / JUMP_SLAM / JUMP_SLAM_SINK / JUMP_SLAM_STOP
   - 置物 7 本: PROP_BREAK / PROP_HANG / PROP_ROLL / PROP_SWAY
+- 2026-12-26 PBI-73d1a 大スイッチと同じ id の層 swWeapon を LAYERS に足し、消した細かい層の判定はすべてこれに替えた（後続の削除も同じ形で、最後は層 = 大スイッチになる）。URL・cmp= は所属の層と食い違う時も往復できるように書き出す。消えた id は URL・cmp= で黙って無視する
+- 2026-12-26 PBI-73d1a base=off で武器ごとに一部の層だけ ON だった既定（layerOn）は、その武器を持つ間 swWeapon ON になる（例: ハンマーは縦の叩きつけだけ → 溜め・衝撃波も ON）。ふだんの既定（全 ON）と swWeapon=0 は変わらない
+- 2026-12-26 PBI-73d1a 消した層 spearStep（槍 退き・キャンセル）→ swWeapon
+- 2026-12-26 PBI-73d1a 消した層 hammerShockwave（ハンマー 衝撃波）→ swWeapon
+- 2026-12-26 PBI-73d1a 消した層 hammerCharge（ハンマー 押し続け溜め）→ swWeapon
+- 2026-12-26 PBI-73d1a 消した層 hammerSlam（ハンマー 縦の叩きつけ）→ swWeapon
+- 2026-12-26 PBI-73d1a 消した層 greatswordWeight（大剣 振り始めの重さ）→ swWeapon
+- 2026-12-26 PBI-73d1a 消した層 spearCharge（槍 突撃）→ swWeapon
+- 2026-12-26 PBI-73d1a 消した層 greatswordCharge（大剣 突撃）→ swWeapon
+- 2026-12-26 PBI-73d1a 前半の smoke: 消した検査は「holdMoves ON・hammerCharge OFF」の組み合わせ 1 件。大剣コンボの重さは層 OFF との比較 → tuning の重さなしの段との比較、衝撃波の引き戻しなしは層 OFF → 輪の押しだけ止めた時との比較、ハンマー OFF の押しは溜め切りと同じ → 上限ちょうど（OFF は横扇なので）に替えた

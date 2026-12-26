@@ -4,7 +4,7 @@
 // A の update が tick を進めるたびに、A がその tick に受けた入力（ライブ = InputTape.capture / 再生 = InputReplay.step の戻り値）を渡して 1 tick 進める。
 // 始める時は読み込み直す（INPUT_TAPE と同じく tick 1 から、同じ乱数の種）。表示は A、COMPARE.viewKeys / ボタンで B の iframe を前に出す。
 import { COMPARE as C, INPUT_TAPE as R, LAYERS, LAYER_PANEL as P, URL_SHARE as U } from '../tuning';
-import { parseConfig, switches } from './bigSwitch';
+import { formatConfig, layerKeys, parseConfig, switches } from './bigSwitch';
 import type { InputFrame } from './inputTape';
 
 /** 読み込み時の URL */
@@ -105,11 +105,9 @@ export class CompareSim {
     // B の URL: A の設定から層のキーを除き、B の構成で既定と違う層だけ載せる（単独の読み込みと同じ形）。smoke の固定クロックなどは残す
     const q = new URLSearchParams(query);
     for (const s of switches) q.delete(s.id);
-    for (const l of LAYERS) {
-      q.delete(l.id);
-      const on = this.bLayers.has(l.id);
-      if (on !== layerDefault(l.id)) q.set(l.id, on ? U.on : U.off);
-    }
+    for (const l of LAYERS) q.delete(l.id);
+    const onB = (id: string): boolean => this.bLayers.has(id);
+    for (const id of layerKeys(onB, (l) => onB(l) !== layerDefault(l))) q.set(id, onB(id) ? U.on : U.off);
     for (const k of R.keepUrlKeys) { const v = startQuery.get(k); if (v !== null && k !== C.urlKey) q.set(k, v); }
     q.set(C.roleUrlKey, C.roleB);
     const f = document.createElement('iframe');
@@ -193,7 +191,7 @@ export class CompareSim {
   }
 
   /** B の構成の文字列（LAYERS の順。URL の cmp=） */
-  private cmpValue(): string { return LAYERS.filter((l) => this.bLayers.has(l.id)).map((l) => l.id).join(C.listSep); }
+  private cmpValue(): string { return formatConfig(this.bLayers, C.listSep, C.minus); }
 
   /** PBI-09b3: 比較中に A・B の層を変えたらアドレスバーも合わせる（読み込み直し・録画/再生の読み込み直しで両方の構成が戻る） */
   syncUrl(): void {

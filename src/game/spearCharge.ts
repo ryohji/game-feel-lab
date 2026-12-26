@@ -1,11 +1,10 @@
-// 槍の突撃（PBI-46。層 spearCharge。槍だけ）。地面の長押しでその点へ突進し、進路の敵を左右へ弾く。
+// 槍の突撃（PBI-46。層 swWeapon。槍だけ）。地面の長押しでその点へ突進し、進路の敵を左右へ弾く。
 // 入力: スマホ = 右半分の攻撃域（下 touchAttackZoneFrac）より上の地面を長押し、PC = 右クリック長押し（マウス位置）、
 // キー SPEAR_CHARGE.key 長押し = 向き x 最大距離。地面の短いタップは離した時に通常の攻撃（onTap）。OFF = 何も引き取らない（S013）。
-// PBI-47: mode 'skewer'（層 greatswordCharge・大剣・GREATSWORD_CHARGE）で同じ入力・突進を流用し、進路の敵を串刺しにして到達点まで運び、切り上げて打ち上げる。
+// PBI-47: mode 'skewer'（層 swWeapon・大剣・GREATSWORD_CHARGE）で同じ入力・突進を流用し、進路の敵を串刺しにして到達点まで運び、切り上げて打ち上げる。
 import * as THREE from 'three';
 import { SPEAR_CHARGE, GREATSWORD_CHARGE, LOOP } from '../tuning';
 import { layers } from '../engine/layers';
-import type { LayerId } from '../engine/layers';
 import { currentWeapon } from '../weapons';
 import { bodyReach, type Enemy } from './enemies';
 
@@ -13,9 +12,11 @@ type ChargeCfg = Pick<typeof SPEAR_CHARGE, 'weaponId' | 'holdSec' | 'maxDistance
   | 'touchAttackZoneFrac' | 'mouseButton' | 'key' | 'marker'>;
 
 /** 突撃の種類: knock = 槍（PBI-46。左右へ弾く）、skewer = 大剣（PBI-47。串刺しで運んで切り上げ） */
-export interface ChargeMode { layer: LayerId; cfg: ChargeCfg; mode: 'knock' | 'skewer' }
-const SPEAR_MODE: ChargeMode = { layer: 'spearCharge', cfg: SPEAR_CHARGE, mode: 'knock' };
-export const GREATSWORD_MODE: ChargeMode = { layer: 'greatswordCharge', cfg: GREATSWORD_CHARGE, mode: 'skewer' };
+/** 突撃の層（槍・大剣とも） */
+const LAYER = 'swWeapon';
+export interface ChargeMode { cfg: ChargeCfg; mode: 'knock' | 'skewer' }
+const SPEAR_MODE: ChargeMode = { cfg: SPEAR_CHARGE, mode: 'knock' };
+export const GREATSWORD_MODE: ChargeMode = { cfg: GREATSWORD_CHARGE, mode: 'skewer' };
 const G = GREATSWORD_CHARGE;
 
 interface Carried { e: Enemy; lat: number; from: THREE.Vector3 }
@@ -104,11 +105,11 @@ export class SpearCharge {
     window.addEventListener('pointercancel', this.onUp);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
-    layers.subscribe((id, on) => { if (id === m.layer && !on) { this.stopRise(); this.reset(); } });
+    layers.subscribe((id, on) => { if (id === LAYER && !on) { this.stopRise(); this.reset(); } });
   }
 
   /** 層 ON かつ槍を持っている */
-  get active(): boolean { return layers.isOn(this.m.layer) && currentWeapon().id === this.C.weaponId; }
+  get active(): boolean { return layers.isOn(LAYER) && currentWeapon().id === this.C.weaponId; }
 
   get charging(): boolean { return this.remaining > 0; }
   /** 直近の突撃の向き（数学平面の角度。PBI-46b の見せ方が使う） */

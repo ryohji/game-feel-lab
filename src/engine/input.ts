@@ -77,7 +77,7 @@ export class Input {
   /** 敵の拾い上げを設定する（PBI-39b） */
   setPicker(fn: TargetPicker | null): void { this.picker = fn; }
 
-  /** 地面の押下を引き取る関数を設定する（PBI-46 層 spearCharge。敵の拾い上げより後に判定） */
+  /** 地面の押下を引き取る関数を設定する（PBI-46 層 swWeapon。敵の拾い上げより後に判定） */
   setGroundClaim(fn: ((e: PointerEvent) => boolean) | null): void { this.groundClaim = fn; }
 
   /** 攻撃を 1 回押したことにする（PBI-46: 地面の短いタップを離した時の通常の攻撃） */

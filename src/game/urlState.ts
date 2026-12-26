@@ -2,7 +2,7 @@
 // 既定値と違う項目だけを書き出す（例: ?hitFeedback=1&enemyAI=1&weapon=spear）。
 // 未知のキーや不正な値は黙って無視する。以前の URL に付いていた調整値（knockbackSpeed=12 など）も未知のキーとして無視する（PBI-73c3c）。
 import { LAYERS, LAYER_DEFAULT as D, URL_SHARE as U, type LayerId } from '../tuning';
-import { switches, switchPlan } from '../engine/bigSwitch';
+import { layerKeys, switches, switchPlan } from '../engine/bigSwitch';
 import { baseOff, layers } from '../engine/layers';
 import { currentWeapon, markLayerTouched, weaponLayerDefault } from '../weapons';
 
@@ -40,7 +40,7 @@ export function encodeState(options: ShareableOption[], defaults: Defaults): str
     q.set(s.id, on ? U.on : U.off);
     s.layers.forEach((id) => written.add(id));
   }
-  for (const l of LAYERS) if (changed(l.id) && !written.has(l.id)) q.set(l.id, layers.isOn(l.id) ? U.on : U.off);
+  for (const id of layerKeys(layers.isOn, changed)) if (!written.has(id)) q.set(id, layers.isOn(id) ? U.on : U.off);
   for (const o of options) {
     const v = o.value();
     if (v !== defaults.options.get(o.id)) q.set(o.id, v);
@@ -61,6 +61,7 @@ export function applyState(search: string, options: ShareableOption[]): number {
     applied++;
   }
   for (const l of LAYERS) {
+    if (switches.some((s) => s.id === l.id)) continue; // 大スイッチと同じ id の層は上で反映済み
     const raw = q.get(l.id);
     if (raw === U.on || raw === U.off) { layers.set(l.id, raw === U.on); markLayerTouched(l.id); applied++; }
   }

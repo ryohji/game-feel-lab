@@ -99,7 +99,7 @@ try {
       for (const d of [1.2, 1.6, 2.0, 2.4, 2.8, 3.2]) {
         const r = [];
         for (const on of [0, 1]) {
-          page = await open(file, `weapon=hammer&enemyAI=0&hammerShockwave=${on}`);
+          page = await open(file, `weapon=hammer&enemyAI=0&swWeapon=${on}`);
           await page.evaluate((d) => { const p = window.__player.position; window.__enemies.forEach((e, i) => e.root.position.set(p.x + (i ? 30 + i * 3 : d), 0, p.z)); }, d);
           await key(page, true, 'Space'); await wait(page, hold); await key(page, false, 'Space'); await wait(page, 150);
           r.push(await page.evaluate(() => window.__enemies[0].root.position.distanceTo(window.__player.position)));

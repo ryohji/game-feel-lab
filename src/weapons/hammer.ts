@@ -1,30 +1,28 @@
 // ハンマー（PBI-15a/15c）: 押し続けで溜め・離して振る → 遅い振り（向きを中心にした扇）→ 重いヒットストップ（layerDefaults）。
 // PBI-37: 層 holdMoves ON なら短押し=溜めなしの速い一撃（強さ minPower）、長押し=溜め振り（しきい値 = chargeMin）。
-// PBI-38b: 層 hammerSlam ON なら縦の叩きつけ（motion 種別 slam: 頭上→前方へ振り下ろし、判定は前方の着弾点の円）。OFF = S013 の横扇。
+// PBI-38b: 層 swWeapon ON なら縦の叩きつけ（motion 種別 slam: 頭上→前方へ振り下ろし、判定は前方の着弾点の円）。OFF = S013 の横扇。
 // 値はすべて tuning.ts の HAMMER / HAMMER_SWING / HAMMER_SLAM を参照する。
 import { HAMMER, HAMMER_SLAM as SL, HAMMER_SWING as H, LUNGE } from '../tuning';
 import { layers } from '../engine/layers';
 import type { AttackStep, WeaponDef, WeaponHitShape, WeaponMotion } from './types';
 
 const DEG = Math.PI / 180;
-/** 押し続け溜めの層（OFF = 自動 windup） */
-const CHARGE_LAYER = 'hammerCharge' as const;
-/** 縦の叩きつけの層（OFF = 横扇） */
-const SLAM_LAYER = 'hammerSlam' as const;
+/** 押し続け溜め・縦の叩きつけの層（OFF = 自動 windup の横扇） */
+const LAYER = 'swWeapon' as const;
 
-/** 振りの形（時間・硬直以外）: 層 hammerSlam ON なら縦の振り下ろし、OFF なら向きを中心にした横扇 */
+/** 振りの形（時間・硬直以外）: 層 swWeapon ON なら縦の振り下ろし、OFF なら向きを中心にした横扇 */
 function shapeMotion(): Pick<WeaponMotion, 'arc' | 'startOffset' | 'kind' | 'raise' | 'land' | 'easeIn'> {
-  if (layers.isOn(SLAM_LAYER)) return { arc: 0, kind: 'slam', raise: SL.raiseDeg * DEG, land: SL.landDeg * DEG, easeIn: SL.easeIn };
+  if (layers.isOn(LAYER)) return { arc: 0, kind: 'slam', raise: SL.raiseDeg * DEG, land: SL.landDeg * DEG, easeIn: SL.easeIn };
   const arc = H.arcDeg * DEG;
   return { arc, startOffset: -arc / 2 };
 }
 
 function hitShape(): WeaponHitShape {
-  return layers.isOn(SLAM_LAYER) ? { kind: 'circle', forward: SL.forward, radius: SL.radius } : { kind: 'arc', radius: H.radius };
+  return layers.isOn(LAYER) ? { kind: 'circle', forward: SL.forward, radius: SL.radius } : { kind: 'arc', radius: H.radius };
 }
 
 function chargeMotion(): WeaponMotion {
-  return { duration: H.duration, ...shapeMotion(), recovery: H.recovery, windup: H.windup, windupBack: H.windupBackDeg * DEG, charge: { min: H.chargeMin, minPower: H.minPower, layer: CHARGE_LAYER } };
+  return { duration: H.duration, ...shapeMotion(), recovery: H.recovery, windup: H.windup, windupBack: H.windupBackDeg * DEG, charge: { min: H.chargeMin, minPower: H.minPower } };
 }
 
 /** 短押し技（PBI-37）: 溜めなしで tapDuration 秒の速い一撃。強さは最小溜めと同じ minPower */

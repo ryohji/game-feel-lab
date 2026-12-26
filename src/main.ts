@@ -153,7 +153,7 @@ const trail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel,
 // 二刀（PBI-16a）の 2 本目の刃の軌跡: model.twin の角度だけずらした帯（twin のない武器では出ない）
 const twinTrail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel, () => null,
   THREE.MathUtils.degToRad(TWIN.twin.angleDeg), () => !!player.weaponModel.twin);
-// ハンマー縦叩きつけの見せ方（PBI-53。層 hammerSlam の部品: 縦の軌跡・影/予兆円）
+// ハンマー縦叩きつけの見せ方（PBI-53。層 swWeapon の部品: 縦の軌跡・影/予兆円）
 const slamFx = new SlamFx(scene, player.swordPivot, () => player.weaponModel, () => combat.slamPreview, () => combat.weaponId);
 (window as unknown as { __slamFx: typeof slamFx }).__slamFx = slamFx;
 // 鞭のしなりの見た目（PBI-17a2。層 whipVisual）: 節が判定と同じ遅れで追う曲線 + 先端の光・短い残像
@@ -289,7 +289,7 @@ trail.style = twinTrail.style = () => ({ widthMul: hitStreak.trailWidthMul, colo
 combat.swingAim = () => chargeCounter.swingAim();
 onHit((h) => { if (h.attackerId === player.id) { debug.lastHitDamage = h.damage; debug.lastHitBase = combat.baseDamage; debug.lastHitTarget = h.targetId; } });
 Object.assign(window, { __parry: parry });
-// 層 spearCharge（PBI-46）: 地面の長押し（スマホ: 右半分の攻撃域より上 / PC: 右クリック長押し）でその点へ突進し、進路の敵を左右へ弾く。槍だけ。OFF = S013
+// 層 swWeapon（PBI-46）: 地面の長押し（スマホ: 右半分の攻撃域より上 / PC: 右クリック長押し）でその点へ突進し、進路の敵を左右へ弾く。槍だけ。OFF = S013
 const chargeDeps: ConstructorParameters<typeof SpearCharge>[1] = {
   camera, canvas: renderer.domElement, enemies, playerPos: () => player.position,
   getFacing: () => player.facing, setFacing: (a) => { player.facing = a; },
@@ -300,12 +300,12 @@ const chargeDeps: ConstructorParameters<typeof SpearCharge>[1] = {
   onHit: (e, damage) => combat.registerExternalHit(e, damage),
 };
 const spearCharge = new SpearCharge(scene, chargeDeps);
-// 層 greatswordCharge（PBI-47）: 槍の突撃と同じ入力・突進で、進路の敵を串刺しにして到達点まで運び、切り上げて打ち上げる。大剣だけ。OFF = S013
+// 層 swWeapon（PBI-47）: 槍の突撃と同じ入力・突進で、進路の敵を串刺しにして到達点まで運び、切り上げて打ち上げる。大剣だけ。OFF = S013
 const greatswordCharge = new SpearCharge(scene, chargeDeps, GREATSWORD_MODE);
 input.setGroundClaim((e) => spearCharge.claim(e) || greatswordCharge.claim(e));
-// PBI-46b: 槍の突撃の見せ方（層 spearCharge の部品 chargeStance / chargeDust。大剣の突撃には付けない）
+// PBI-46b: 槍の突撃の見せ方（層 swWeapon の部品 chargeStance / chargeDust。大剣の突撃には付けない）
 const spearChargeFx = new SpearChargeFx(scene, player.root, spearCharge);
-// PBI-47b: 大剣の突撃の見せ方（層 greatswordCharge の部品 gcUpperArc / gcAirMark / gcLaunchLift）
+// PBI-47b: 大剣の突撃の見せ方（層 swWeapon の部品 gcUpperArc / gcAirMark / gcLaunchLift）
 const greatswordChargeFx = new GreatswordChargeFx(scene, greatswordCharge, camera);
 Object.assign(window, { __spearCharge: spearCharge, __greatswordCharge: greatswordCharge, __spearChargeFx: spearChargeFx, __greatswordChargeFx: greatswordChargeFx });
 // テスト用: 槍の突きが遠い敵に届くかを smoke で確かめる（向きと敵位置）
@@ -354,7 +354,7 @@ const zoom = new CameraZoom(camera);
 const view = new CameraView(camera, () => player.position, (pos, quat) => shake.setBase(pos, quat));
 Object.assign(window, { __cameraView: view, __swingRadius: SWING.radius });
 
-// --- ハンマー衝撃波（hammerShockwave 層が ON のときだけ。振り終わりの着弾から輪が広がり、届いた敵を押す） ---
+// --- ハンマー衝撃波（swWeapon 層が ON のときだけ。振り終わりの着弾から輪が広がり、届いた敵を押す） ---
 const shockwave = new Shockwave(scene, enemies, () => player.position, (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist),
   (id, dx, dz, speed, maxDist) => reaction.outruns(id, dx, dz, speed, maxDist));
 (window as unknown as { __shockwave: typeof shockwave }).__shockwave = shockwave;
@@ -540,7 +540,7 @@ const update = (dt: number): void => {
     const state = defense.update(dt, defense.on && pendingAttack ? { ...raw, attackPressed: true, attackTarget: raw.attackPressed ? raw.attackTarget : pendingTarget } : raw);
     if (defense.on) { pendingAttack = false; pendingTarget = null; }
     if (defense.evades !== lastEvades) { lastEvades = defense.evades; debug.evadeTick = tick; if (justEvade.onEvadeStart(ai.threats())) guardFx.trigger('justEvade'); }
-    // PBI-46: 突撃中は移動・新しい攻撃入力を捨てる（層 spearCharge OFF なら charging は常に false）
+    // PBI-46: 突撃中は移動・新しい攻撃入力を捨てる（層 swWeapon OFF なら charging は常に false）
     const charging = spearCharge.charging || greatswordCharge.charging;
     player.update(dt, charging ? { ...state, moveX: 0, moveY: 0 } : state, forcedMove());
     jump.update(dt, state, canJump());

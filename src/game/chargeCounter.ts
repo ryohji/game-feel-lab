@@ -1,4 +1,4 @@
-// 溜めて返す（PBI-45。層 chargeCounter）。押し続け溜め（層 hammerCharge。holdMoves の長押しも溜めに入ってから）に乗せる:
+// 溜めて返す（PBI-45。層 chargeCounter）。押し続け溜め（層 swWeapon。holdMoves の長押しも溜めに入ってから）に乗せる:
 // - 吸収: EnemyAI.canHit（攻撃が当たる tick）で溜め中なら当てさせない（被弾処理なし = のけぞらず溜めも切れない。スーパーアーマー）。
 //   溜めを boostStages 段ぶん足し（Combat.addCharge）、短いヒットストップと発光。受けた敵を覚えて「返し技」を構える。
 // - 返し技: 構えたまま離した振り（溜めの振り）は、振り始めに受けた敵へ向き直り（Combat.swingAim）、範囲 rangeMul 倍（Combat.rangeScale）・

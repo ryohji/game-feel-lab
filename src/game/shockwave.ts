@@ -1,4 +1,4 @@
-// ハンマーの地面衝撃波（PBI-15b）。'hammerShockwave' 層が ON の時だけ 'impact' を処理する。
+// ハンマーの地面衝撃波（PBI-15b）。'swWeapon' 層が ON の時だけ 'impact' を処理する。
 // 着弾点から輪が広がり（シミュレーション時間）、輪が届いた敵を 1 回だけ外へ押す（遠い敵ほど遅れる）。
 // 攻撃した側へ引き戻す向きになる敵（着弾点より手前）と、直撃のノックバックの方が遠くまで動く敵は押さない（PBI-73f。直撃を打ち消さない）。
 // 着弾の瞬間にカメラを下へ沈ませ、減衰振動で戻す（カメラシェイク層とは独立。前フレームの分を外してから足す）。
@@ -9,7 +9,7 @@ import { baseOff, layers } from '../engine/layers';
 import { onImpact } from '../engine/events';
 import { bodyReach, type Enemy } from './enemies';
 
-const LAYER = 'hammerShockwave';
+const LAYER = 'swWeapon';
 
 /** 沈み込みの式（着弾から t 秒、深さ dip m）。叩きつけの沈み（PBI-19b3。jumpSlamSink.ts）も同じ式を使う */
 export function cameraDipOffset(dip: number, t: number, freq: number, decay: number): number {

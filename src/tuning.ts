@@ -254,7 +254,7 @@ export const GREATSWING = {
   radius: 3.0,
   damage: 2,
   /**
-   * 振り始めの重さ（PBI-38a。層 greatswordWeight が ON の時だけ）。
+   * 振り始めの重さ（PBI-38a。層 swWeapon が ON の時だけ）。
    * windup = 入力から振り始めまでの予備動作（秒。判定なし。ハンマーの windup と同じ仕組み）
    * windupBackDeg = 予備動作の間に後ろへ引く角度（度。見た目だけ）
    * easeIn = 振りの加速カーブの指数（掃いた割合 = 経過割合^easeIn。1 = 等速、大きいほど前半遅く後半速い）
@@ -264,7 +264,7 @@ export const GREATSWING = {
   windupBackDeg: 30,
   easeIn: 2,
   /** 大剣を持っている時の層の既定（PBI-16c と同じ仕組み）。振り始めの重さと連続コンボ（PBI-54）は大剣では既定 ON（剣は comboChain OFF のまま） */
-  layerOn: { greatswordWeight: true, comboChain: true } as Partial<Record<LayerId, boolean>>,
+  layerOn: { swWeapon: true, comboChain: true } as Partial<Record<LayerId, boolean>>,
   /** 切替時に適用する手応えの値（WeaponFeel）。重い手応え寄り */
   layerDefaults: { hitStopFirst: 6, knockbackSpeed: 10, shakeTrauma: 0.55 } satisfies WeaponFeel,
 };
@@ -306,13 +306,13 @@ export const HAMMER_SWING = {
   /** 切替時に適用する調整値（仮値）。大剣（hitStopFirst 6）より重い手応え */
   layerDefaults: { hitStopFirst: 10, hitStopMax: 12, knockbackSpeed: 14, shakeTrauma: 0.8 } satisfies WeaponFeel,
   /** ハンマーを持っている時の層の既定（PBI-16c と同じ仕組み）。縦の叩きつけはハンマーでは既定 ON（PBI-38b） */
-  layerOn: { hammerSlam: true } as Partial<Record<LayerId, boolean>>,
+  layerOn: { swWeapon: true } as Partial<Record<LayerId, boolean>>,
 };
 
 /**
- * ハンマーの縦の叩きつけ（PBI-38b。層 hammerSlam が ON の時だけ。motion 種別 slam）。
+ * ハンマーの縦の叩きつけ（PBI-38b。層 swWeapon が ON の時だけ。motion 種別 slam）。
  * 頭上（raiseDeg）から前方の地面（landDeg）へ柄が縦に回って振り下ろす。溜め/予備動作の間は raiseDeg からさらに windupBackDeg だけ後ろへ引く。
- * 判定は着弾の瞬間だけ: 攻撃の向きに forward m 先の着弾点を中心にした半径 radius の円。衝撃波（hammerShockwave）もこの着弾点から広がる。
+ * 判定は着弾の瞬間だけ: 攻撃の向きに forward m 先の着弾点を中心にした半径 radius の円。衝撃波（PBI-15b）もこの着弾点から広がる。
  * 時間・溜め・強さは HAMMER_SWING と共用。OFF = S013 の横扇（arcDeg）
  */
 export const HAMMER_SLAM = {
@@ -329,7 +329,7 @@ export const HAMMER_SLAM = {
 };
 
 /**
- * ハンマー縦叩きつけの見せ方（PBI-53。層 hammerSlam の部品。実効 ON = 層 hammerSlam ON かつ部品 ON かつ今の段が slam）。
+ * ハンマー縦叩きつけの見せ方（PBI-53。層 swWeapon の部品。実効 ON = 層 swWeapon ON かつ部品 ON かつ今の段が slam）。
  * 部品 slamTrail: 振り下ろしの間、頭の通り道（柄先の内端〜外端）を縦の弧のリボンで残す（実時間で消える）。
  * 部品 slamShadow: 溜め〜振り下ろしの間、頭の真下の地面に影（頭が高いほど大きく薄い）と、着弾点に判定の円の予兆円（振り下ろしに合わせて中が満ちる）。
  * strength は両部品の不透明度の倍率（0 = 見えない）
@@ -384,7 +384,7 @@ export const HAMMER_SLAM_FX = {
 
 /**
  * 大剣の縦斬りの見せ方（PBI-53c）。層 holdMoves の大剣 短押し=縦斬り（slam）に HAMMER_SLAM_FX の軌跡・影・予兆円を付ける。
- * 大剣を持っている間は層 hammerSlam の代わりに layer（holdMoves）で ON/OFF。部品の切替（slamTrail / slamShadow）・強さ・寿命・色・不透明度はハンマーと共用。
+ * 大剣を持っている間は層 swWeapon の代わりに layer（holdMoves）で ON/OFF。部品の切替（slamTrail / slamShadow）・強さ・寿命・色・不透明度はハンマーと共用。
  * ここは大剣の寸法だけ（意味は HAMMER_SLAM_FX の同名の値）。刀身が長く細いので、縦の帯は長く・横の帯は細く・影は小さく。横寄りカメラはハンマーだけ
  */
 export const GREATSWORD_SLAM_FX: { weaponId: string; layer: LayerId; trailWidth: number; trailSideWidth: number; trailOuterExtend: number; trailSideShift: number; trailLift: number; shadowRadius: number; ringWidth: number } = {
@@ -400,7 +400,7 @@ export const GREATSWORD_SLAM_FX: { weaponId: string; layer: LayerId; trailWidth:
   ringWidth: 0.12,
 };
 
-/** PBI-53 の部品の切替（層 hammerSlam ON 中のサブ切替。既定 ON） */
+/** PBI-53 の部品の切替（層 swWeapon ON 中のサブ切替。既定 ON） */
 export const HAMMER_SLAM_FX_PARTS = {
   slamTrail: { defaultOn: true },
   slamShadow: { defaultOn: true },
@@ -411,7 +411,7 @@ export const HAMMER_SLAM_FX_PARTS = {
 export type HammerSlamFxPart = keyof typeof HAMMER_SLAM_FX_PARTS;
 
 /**
- * ハンマーの地面衝撃波（PBI-15b）。LAYERS の 'hammerShockwave' が ON の時だけ。
+ * ハンマーの地面衝撃波（PBI-15b）。LAYERS の 'swWeapon' が ON の時だけ。
  * 振り終わりに頭が地面に落ちた点（プレイヤーから HAMMER_SWING.radius 先）から輪が広がり、
  * 輪が届いた（距離 / speed 秒後の）敵を着弾点から外へ押す。シミュレーション時間で進む（ヒットストップ中は止まる）。
  * 溜めの強さ power（minPower..1）で半径・押す強さ・カメラを lerp(powerScaleMin, 1, power) 倍にする。
@@ -1038,7 +1038,7 @@ export const WHIP_TETHER = {
 };
 
 /**
- * 槍の退き・キャンセル（PBI-14b）。LAYERS の 'spearStep' が ON の時だけ効く（OFF = 14a と同じ挙動）。
+ * 槍の退き・キャンセル（PBI-14b）。LAYERS の 'swWeapon' が ON の時だけ効く（OFF = 14a と同じ挙動）。
  * 突きの後に後方へ短く退き、硬直の終わり際（cancelWindow）に先行入力があれば次の段を前倒しで出す。
  */
 export const SPEAR_STEP = {
@@ -1155,7 +1155,7 @@ export const COMBO_CHAIN = {
     { arcDeg: 360, startOffsetDeg: 0, duration: 0.6, recovery: 0.35, radiusScale: 1.15, damageScale: 2, windup: 0.3, windupBackDeg: 45, easeIn: 2.2 },
   ],
   /**
-   * PBI-56: 大剣の段に掛ける振り始めの重さ（層 greatswordWeight が ON の時だけ。OFF = S022 の段の値のまま）。
+   * PBI-56: 大剣の段に掛ける振り始めの重さ（層 swWeapon が ON の時だけ。OFF = S022 の段の値のまま）。
    * 段 i（greatsword[i] と同じ並び）に GREATSWING の windup / windupBackDeg / easeIn を倍率で足す:
    * windup += GREATSWING.windup × windupScale、windupBackDeg += GREATSWING.windupBackDeg × windupScale、easeIn += (GREATSWING.easeIn − 1) × easeInScale。
    * 2 段目を重く（倍率大きめ）。0/0 で S022 と同じ。（PBI-56b、仮値）
@@ -1356,20 +1356,10 @@ export const LAYERS = [
   { id: 'cameraShake', label: '層3a カメラシェイク', defaultOn: false },
   { id: 'uiFeedback', label: '層3b UI フィードバック', defaultOn: false },
   { id: 'uiCombo', label: '層3b コンボ表示', defaultOn: false },
-  /** 槍の退き・キャンセル猶予・入力バッファ（PBI-14b）。剣・大剣には効かない */
-  { id: 'spearStep', label: '槍 退き・キャンセル', defaultOn: false },
-  /** ハンマーの地面衝撃波（PBI-15b）。着弾点から輪が広がり、届いた敵を押す + カメラの沈み込み。剣・大剣・槍には効かない */
-  { id: 'hammerShockwave', label: 'ハンマー 衝撃波', defaultOn: false },
-  /** ハンマーの押し続け溜め・離して振る（PBI-15c/15d）。OFF = 入力から windup 秒で自動で振る（S009）。剣・大剣・槍には効かない */
-  { id: 'hammerCharge', label: 'ハンマー 押し続け溜め', defaultOn: false },
-  /** ハンマーの縦の叩きつけ（PBI-38b）: 頭上から前方へ振り下ろし、前方の着弾点の円に当てる（衝撃波もそこから）。OFF = S013 の横扇。ハンマーだけ。全体の既定は OFF、ハンマーに切り替えると ON（HAMMER_SWING.layerOn） */
-  { id: 'hammerSlam', label: 'ハンマー 縦の叩きつけ', defaultOn: false },
   /** 層4 カメラアングル（PBI-07a/07b）: ヒット時の微ズーム + 俯瞰/寄りの視点切替。OFF = ズームなし・S011 の視点 */
   { id: 'cameraAngle', label: '層4 カメラアングル', defaultOn: false },
   /** 体の透かし（PBI-73f）: プレイヤーの体が敵・プロップの陰になった部分を単色で重ねて描く。OFF = 隠れたまま */
   { id: 'playerSilhouette', label: '体の透かし', defaultOn: false },
-  /** 大剣の振り始めの重さ（PBI-38a）: 予備動作（後ろへ引く溜め）+ 前半遅く後半速い加速カーブ。OFF = S013（すぐ振る・等速）。大剣だけ。全体の既定は OFF、大剣に切り替えると ON（GREATSWING.layerOn） */
-  { id: 'greatswordWeight', label: '大剣 振り始めの重さ', defaultOn: false },
   /** 二刀の剣舞コンボ（PBI-16b）: 連打で 3 段につながる。OFF = 16a と同じ 1 入力 1 回の多段。他武器には効かない。全体の既定は OFF、二刀に切り替えると ON（TWIN_MOVES.layerOn。PBI-16c） */
   { id: 'twinCombo', label: '二刀 剣舞コンボ', defaultOn: false },
   /** 剣・大剣の連続入力コンボ（PBI-40a）: 連打で段ごとに motion が変わる（剣 横→返し→回転、大剣 横→重い回転）。OFF = S013 の 1 入力 1 回転。二刀は twinCombo、槍・ハンマーには効かない */
@@ -1396,20 +1386,21 @@ export const LAYERS = [
   { id: 'guardBounce', label: '受けて弾く', defaultOn: false },
   /** いなして逆襲（PBI-43）: 敵の攻撃が当たる瞬間（PARRY の窓）に防御入力でパリィ → 被弾せず敵がよろめき、ヒットストップ + スロー、反撃猶予中の攻撃は敵へ吸着・必ず当たり・ダメージ倍率。層 defense ON の時だけ効く。guardBounce と両方 ON で窓内ならパリィ優先。OFF = 41b のガード（+ guardBounce）のみ */
   { id: 'parry', label: 'いなして逆襲', defaultOn: false },
-  /** 溜めて返す（PBI-45）: 押し続け溜め（hammerCharge。holdMoves の長押し溜め込み）の最中に敵の攻撃を受けると、のけぞらず吸収（スーパーアーマー）して溜め段階が一気に進み、離すと返し技（判定の範囲・威力増、受けた敵へ吸着・必中）。OFF = 37 の溜めのみ（溜め中の被弾は 41a どおり） */
+  /** 溜めて返す（PBI-45）: 押し続け溜め（swWeapon。holdMoves の長押し溜め込み）の最中に敵の攻撃を受けると、のけぞらず吸収（スーパーアーマー）して溜め段階が一気に進み、離すと返し技（判定の範囲・威力増、受けた敵へ吸着・必中）。OFF = 37 の溜めのみ（溜め中の被弾は 41a どおり） */
   { id: 'chargeCounter', label: '溜めて返す', defaultOn: false },
   /** 連続ヒットで強化（PBI-40b）: 猶予内に重ねたプレイヤーのヒット数で振りが段階強化（HIT_STREAK。boostHits で軌跡が太く・ノックバック増、finisherHits で次の振りが締め技: さらに太い色付き軌跡・ノックバック/ダメージ/範囲増、撃つと数え直し）。途切れると段階 0。OFF = S013 */
   { id: 'hitStreak', label: '連続ヒットで強化', defaultOn: false },
   /** 受けの手応え（PBI-51）: 弾き・ジャスト回避・パリィ・吸収に火花/閃光（GUARD_FX）と効果音（SFX.guard。sfx 層も ON の時だけ鳴る）、実被弾にヒットストップ。OFF = S019 */
   { id: 'guardFx', label: '受けの手応え', defaultOn: false },
-  /** 槍の突撃（PBI-46）: 地面の長押し（スマホ: 右半分の攻撃域より上 / PC: 右クリック長押し = マウス位置 / キー SPEAR_CHARGE.key 長押し = 向き x 最大距離）で、その点へ突進し進路の敵を左右へ弾く（SPEAR_CHARGE）。槍だけ。OFF = S013（地面の長押しは従来の攻撃域どおり） */
-  { id: 'spearCharge', label: '槍 突撃', defaultOn: false },
-  /** 大剣の突撃・串刺し切り上げ（PBI-47）: 槍の突撃（PBI-46）と同じ入力・突進で、進路の敵を刃に串刺しにして到達点まで運び、切り上げて打ち上げる（GREATSWORD_CHARGE）。大剣だけ。OFF = S013 */
-  { id: 'greatswordCharge', label: '大剣 突撃', defaultOn: false },
   /** 鞭のしなりの見た目（PBI-17a2）: 根元から先端へ節が遅れて追う曲線 + 先端の光と短い残像（WHIP_FX）。鞭だけ。全体の既定は OFF、鞭に切り替えると ON（WHIP_SWING.layerOn）。OFF = S028 の仮の見た目 */
   { id: 'whipVisual', label: '鞭 しなりの見た目', defaultOn: false },
   /** 鞭の拘束・固定（PBI-17b2）: 拘束で絡め取った敵を引き寄せ後も WHIP_HOLD.duration 秒その場に固定（敵 AI・ノックバックで動かない）。拘束中は輪が脈打ち、解放で輪がほどける（whipVisual の線の上）。鞭だけ。全体の既定は OFF、鞭に切り替えると ON。OFF = S029/17b3 */
   { id: 'whipHold', label: '鞭 拘束・固定', defaultOn: false },
+  /**
+   * 武器の技と演出（PBI-73d1a）: 大スイッチと同じ id の層。細かい層を消した技はこれ 1 つで ON/OFF する。OFF = 各武器の最初の挙動（技なし）。
+   * 残っている細かい層（魔法・弓など）は LAYER_SWITCH でこの大スイッチに属し、パネル・URL の swWeapon で一緒に切り替わる。base=off では layerOn に書いた武器だけ ON
+   */
+  { id: 'swWeapon', label: '武器の技と演出', defaultOn: false },
   /** 魔法の溜め連射（PBI-18a）: 押し続けで溜め、離すと溜め量に応じた弾数・連射時間で小魔弾を撃ち続ける（MAGIC_RAPID）。魔法だけ。全体の既定は OFF、魔法に切り替えると ON。OFF = 1 押し 1 発 */
   { id: 'magicCharge', label: '魔法 溜め連射', defaultOn: false },
   /** 魔法の溜め段階の光の粒（PBI-18b。MAGIC_FX.motes）: 溜め段階ごとに杖の先を回る粒が増える。魔法だけ。魔法に切り替えると ON。OFF = 18a（玉の色・大きさだけ） */
@@ -1462,7 +1453,7 @@ export const LAYERS = [
   { id: 'jumpSlam', label: 'ジャンプ 叩きつけ', defaultOn: false },
   /** 叩きつけの止め（PBI-19b1。JUMP_SLAM_STOP）: 急降下の着地で敵に当たった時、叩き始めた高さ（着地面からの落差）に応じてヒットストップを足す。当たらない着地では足さない。層 jumpSlam も ON の時だけ意味がある。OFF = 19a2 の止め（ヒットの層の分）だけ */
   { id: 'jumpSlamStop', label: '叩きつけ 止め', defaultOn: false },
-  /** 叩きつけの沈み（PBI-19b3。JUMP_SLAM_SINK）: 急降下の着地でカメラを下へ沈ませ、減衰振動で戻す（ハンマーの衝撃波の沈み込みと同じ形。層 hammerShockwave とは別）。沈みの量は叩き始めた高さ（落差）に比例。当たる敵がいなくても沈む。見た目だけ。OFF = 沈まない */
+  /** 叩きつけの沈み（PBI-19b3。JUMP_SLAM_SINK）: 急降下の着地でカメラを下へ沈ませ、減衰振動で戻す（ハンマーの衝撃波の沈み込みと同じ形。層 swWeapon とは別）。沈みの量は叩き始めた高さ（落差）に比例。当たる敵がいなくても沈む。見た目だけ。OFF = 沈まない */
   { id: 'jumpSlamSink', label: '叩きつけ 沈み', defaultOn: false },
   /** 叩きつけの輪（PBI-19b2。JUMP_SLAM_RING）: 急降下の着地点（着地面の高さ）に輪を出し、当たりの半径 JUMP_SLAM.radius まで広げて消す（ハンマーの衝撃波の輪と同じ色・薄れ方。敵は押さない）。当たる敵がいなくても出る。見た目だけ。OFF = 輪を出さない */
   { id: 'jumpSlamRing', label: '叩きつけ 輪', defaultOn: false },
@@ -1619,7 +1610,7 @@ export const LUNGE = {
 
 /** 短押し/長押し（PBI-37）。押した時間が threshold 秒未満で離せば短押し技、threshold に達したら長押し技（ハンマーは HAMMER_SWING.chargeMin を使う） */
 /**
- * 槍の突撃（PBI-46。層 spearCharge。槍だけ）。地面を holdSec 押し続けると、押した地面の点へ speed で突進する（距離は maxDistance で頭打ち、
+ * 槍の突撃（PBI-46。層 swWeapon。槍だけ）。地面を holdSec 押し続けると、押した地面の点へ speed で突進する（距離は maxDistance で頭打ち、
  * minDistance 未満なら向き x minDistance）。点が取れない時（キー key の長押し・地面に当たらない）は向き x maxDistance。
  * 進路の敵（突進の向きに前 hitFront / 後ろ hitBack・横 hitHalfWidth 以内。1 回の突撃で 1 体 1 回）を、進路のどちら側にいるかで左右へ弾く
  * （横向き + 前向き forwardMix の向きに初速 knockSpeed・総移動 knockDistance。HitReaction.push なので knockback 層に関係なく動く）。
@@ -1663,7 +1654,7 @@ export const SPEAR_CHARGE = {
 };
 
 /**
- * 槍の突撃の見せ方（PBI-46b。層 spearCharge ON 中の部品。槍の突撃（mode 'knock'）だけ。大剣の突撃 'skewer' には付けない）。見た目だけでシミュレーションには触らない。
+ * 槍の突撃の見せ方（PBI-46b。層 swWeapon ON 中の部品。槍の突撃（mode 'knock'）だけ。大剣の突撃 'skewer' には付けない）。見た目だけでシミュレーションには触らない。
  * 部品 chargeStance: 突撃中だけ槍を体の前へ構える（握りを stanceHeight へ下げ・stanceBack だけ引き、穂先を stancePitchDeg 下げる）。S026 は突撃中に槍が見えない。
  * 部品 chargeDust: 突撃中、足元の少し後ろに土煙（地面の円が広がりながら上がって薄れる。dustSpacing m 進むごとに 1 つ、左右交互）と、
  *   突撃の始点〜今の位置の地面に軌跡の帯（突撃が終わると streakLife 秒で消える）。
@@ -1707,7 +1698,7 @@ export const SPEAR_CHARGE_FX = {
   streakFadeSegments: 16,
 };
 
-/** PBI-46b の部品の切替（層 spearCharge ON 中のサブ切替。既定 ON） */
+/** PBI-46b の部品の切替（層 swWeapon ON 中のサブ切替。既定 ON） */
 export const SPEAR_CHARGE_FX_PARTS = {
   chargeStance: { defaultOn: true },
   chargeDust: { defaultOn: true },
@@ -1718,7 +1709,7 @@ export const SPEAR_CHARGE_FX_PARTS = {
 export type SpearChargeFxPart = keyof typeof SPEAR_CHARGE_FX_PARTS;
 
 /**
- * 大剣の突撃・串刺し切り上げ（PBI-47。層 greatswordCharge。大剣だけ）。入力・突進は SPEAR_CHARGE と同じ仕組み（src/game/spearCharge.ts を mode 'skewer' で流用）。
+ * 大剣の突撃・串刺し切り上げ（PBI-47。層 swWeapon。大剣だけ）。入力・突進は SPEAR_CHARGE と同じ仕組み（src/game/spearCharge.ts を mode 'skewer' で流用）。
  * 進路の敵（前 hitFront / 後ろ hitBack・横 hitHalfWidth 以内。嘘: 吸着幅を槍より広く）を刃に串刺しにし、プレイヤーの前 carryFront の位置へ寄せて到達点まで運ぶ
  * （横ずれは carryLateralKeep 倍に縮める）。運ぶ間は carryHitInterval 秒ごとに短いヒットストップ carryHitStopSteps。
  * 到達点で切り上げ: 上へ初速 launchUp・重力 gravity で放物線、前へ launchForwardSpeed・総移動 launchForwardDistance で押す。切り上げのヒットストップ launchHitStopSteps（大きめ）。
@@ -1765,7 +1756,7 @@ export const GREATSWORD_CHARGE = {
 };
 
 /**
- * 大剣の突撃の見せ方（PBI-47b。層 greatswordCharge ON 中の部品。大剣の突撃（mode 'skewer'）だけ）。
+ * 大剣の突撃の見せ方（PBI-47b。層 swWeapon ON 中の部品。大剣の突撃（mode 'skewer'）だけ）。
  * 部品 gcUpperArc: 切り上げた瞬間、到達点に縦の弧（突撃の向きの縦の面。前の下 → 上）を出し、arcLife 秒で薄れる。見た目だけ。
  * 部品 gcAirMark: 打ち上げた敵の真下に影（高いほど小さく薄い）と、地面から敵までの縦の線。見た目だけ。
  * 部品 gcLaunchLift: 打ち上げ高さを GREATSWORD_CHARGE.launchHeight で決める。OFF = 初速 launchUp（S027 の最高 0.97m）。
@@ -1808,7 +1799,7 @@ export const GREATSWORD_CHARGE_FX = {
   markMax: 8,
 };
 
-/** PBI-47b の部品の切替（層 greatswordCharge ON 中のサブ切替。既定 ON） */
+/** PBI-47b の部品の切替（層 swWeapon ON 中のサブ切替。既定 ON） */
 export const GREATSWORD_CHARGE_FX_PARTS = {
   gcUpperArc: { defaultOn: true },
   gcAirMark: { defaultOn: true },
@@ -1845,7 +1836,7 @@ export const HOLD_MOVES_WEAPONS = {
 };
 
 /**
- * 溜めの強さ → 手応えの倍率（PBI-15d）。押し続け溜め（層 hammerCharge）の振りのヒットだけに掛ける（hit.power がある時だけ）。
+ * 溜めの強さ → 手応えの倍率（PBI-15d）。押し続け溜め（層 swWeapon）の振りのヒットだけに掛ける（hit.power がある時だけ）。
  * 倍率 = min + (max - min) * 強さ。min = 強さ 0 の倍率、max = 強さ 1（溜め切り）の倍率。
  * 強さは HAMMER_SWING.minPower（早離し）〜 1。max 1 なら溜め切りは S010 と同じ手応え。
  * hitStop はヒットストップの step 数と 1 振りの上限、knockback は初速と最大距離、shake はトラウマ加算に掛ける。
@@ -1889,10 +1880,10 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   // 操作の補助
   attackFacingLock: 'swAssist', tapAttack: 'swAssist', lunge: 'swAssist', momentumLink: 'swAssist', softAim: 'swAssist',
   moveAccel: 'swAssist',
-  // 武器の技と演出
-  spearStep: 'swWeapon', hammerShockwave: 'swWeapon', hammerCharge: 'swWeapon', hammerSlam: 'swWeapon', greatswordWeight: 'swWeapon',
-  twinCombo: 'swWeapon', comboChain: 'swWeapon', holdMoves: 'swWeapon', hitStreak: 'swWeapon', spearCharge: 'swWeapon',
-  greatswordCharge: 'swWeapon', whipVisual: 'swWeapon', whipHold: 'swWeapon', magicCharge: 'swWeapon', magicMotes: 'swWeapon',
+  // 武器の技と演出（swWeapon = 大スイッチと同じ id の層。消した細かい層の判定はこれ）
+  swWeapon: 'swWeapon',
+  twinCombo: 'swWeapon', comboChain: 'swWeapon', holdMoves: 'swWeapon', hitStreak: 'swWeapon', 
+  whipVisual: 'swWeapon', whipHold: 'swWeapon', magicCharge: 'swWeapon', magicMotes: 'swWeapon',
   magicRecoil: 'swWeapon', magicImpact: 'swWeapon', bowDraw: 'swWeapon', bowStage: 'swWeapon', bowRecoil: 'swWeapon',
   bowImpact: 'swWeapon', blast: 'swWeapon', blastWave: 'swWeapon', blastTelegraph: 'swWeapon', blastVisual: 'swWeapon',
   laserSweep: 'swWeapon', laserImpact: 'swWeapon', laserPulse: 'swWeapon', laserScorch: 'swWeapon',
@@ -2930,7 +2921,7 @@ export const PARRY = {
 };
 
 /**
- * 溜めて返す（PBI-45。層 chargeCounter。押し続け溜め = 層 hammerCharge の溜め中だけ効く）。嘘はすべてここ:
+ * 溜めて返す（PBI-45。層 chargeCounter。押し続け溜め = 層 swWeapon の溜め中だけ効く）。嘘はすべてここ:
  * - 吸収（スーパーアーマー）: 溜め中に敵の攻撃が当たる tick で被弾処理を呼ばない（のけぞり・操作不能・溜めの中断なし）。
  *   短いヒットストップ absorbHitStopSteps と発光で「受けた」ことだけ見せる。
  * - 溜め段階: 溜めの割合を stages 段に分ける（段 = floor(割合 × stages)、溜め切り = stages）。受けるたびに boostStages 段ぶん溜めを足す。

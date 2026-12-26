@@ -1,4 +1,4 @@
-// 槍の突撃の見せ方（PBI-46b）。層 spearCharge の部品（chargeStance / chargeDust）。槍の突撃（SpearCharge mode 'knock'）だけ。見た目だけ。
+// 槍の突撃の見せ方（PBI-46b）。層 swWeapon の部品（chargeStance / chargeDust）。槍の突撃（SpearCharge mode 'knock'）だけ。見た目だけ。
 // chargeStance: 突撃中だけ、プレイヤーの子に置いた槍（SPEAR の寸法）を突撃の向きへ、握りを低く・後ろへ、穂先を stancePitchDeg 下げて構える（穂先は tipMinHeight より下げない）。
 //   通常の振りの槍（player.swordPivot）とは別のメッシュなので、剣の軌跡・叩きつけの見せ方には影響しない。
 // chargeDust: 突撃中、dustSpacing m 進むごとに足元の少し後ろへ土煙（地面の円が広がりながら上がって薄れる。左右交互）、
@@ -10,7 +10,7 @@ import { SPEAR, SPEAR_CHARGE_FX as F, SPEAR_CHARGE_FX_PARTS, type SpearChargeFxP
 import { layers } from '../engine/layers';
 import type { SpearCharge } from './spearCharge';
 
-const LAYER = 'spearCharge';
+const LAYER = 'swWeapon';
 
 interface Puff { mesh: THREE.Mesh; age: number; alive: boolean }
 
@@ -79,7 +79,7 @@ export class SpearChargeFx {
   ids(): SpearChargeFxPart[] { return [...this.parts.keys()]; }
   /** 部品自体の切替状態（層の状態は含まない） */
   partOn(p: SpearChargeFxPart): boolean { return this.parts.get(p) ?? false; }
-  /** 実効 ON（層 spearCharge ON かつ部品 ON） */
+  /** 実効 ON（層 swWeapon ON かつ部品 ON） */
   isOn(p: SpearChargeFxPart): boolean { return layers.isOn(LAYER) && this.partOn(p); }
   toggle(p: SpearChargeFxPart): void {
     this.parts.set(p, !this.partOn(p));

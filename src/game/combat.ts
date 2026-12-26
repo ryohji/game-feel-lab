@@ -3,11 +3,11 @@
 // 連携（WeaponDef.chain）を持つ武器は、振りの途中/硬直中の攻撃入力を 1 回だけ先行入力として持ち、硬直明けに次の段を出す。
 // motion.windup のある武器は入力から windup 秒の溜め（判定なし・後ろへ引く）の後に振る。
 // motion.charge のある武器（ハンマー）は押している間だけ溜まり（上限 windup）、離すと振る。最小溜め未満で離したら最小溜めまで待つ。
-// 強さ（power）= minPower〜1 をダメージに掛け、hit イベントに載せる。charge.layer（'hammerCharge'）が OFF なら自動 windup（強さ 1・hit に載せない）。
+// 強さ（power）= minPower〜1 をダメージに掛け、hit イベントに載せる。層 swWeapon が OFF なら自動 windup（強さ 1・hit に載せない）。
 // 層 attackFacingLock（PBI-36）ON なら攻撃の向きは 1 段目の開始時に固定し、連携の段もその向き（移動入力では回らない）。
 // 剣・大剣は層 comboChain ON の時だけ chain を持つ（PBI-40a。weapons/combo.ts）。
 // chain を持たない武器（剣・大剣・ハンマー）は従来どおり 1 段・硬直 0・振りの途中の入力は無視。
-// chain.step の層が ON（槍の 'spearStep'）なら: 先行入力は inputBuffer 秒で失効、硬直の残りが cancelWindow 以下で
+// chain.step の層が ON（槍の 'swWeapon'）なら: 先行入力は inputBuffer 秒で失効、硬直の残りが cancelWindow 以下で
 // 先行入力があれば硬直を切り上げて次の段へ、backstep の段は振り終わりに後方へ退く。層 OFF なら 14a と同じ。
 // 層 holdMoves（PBI-37）ON で WeaponDef.holdMoves を持つ武器（槍・ハンマー。PBI-37b で剣・大剣・二刀も）: 押した瞬間は技を決めず、threshold 秒未満で離せば tap、
 // 押し続けて threshold に達したら hold の段を出す（連携の自動の次段はなし。振りの途中の入力は先行入力として次の押下になる）。
@@ -597,7 +597,7 @@ export class Combat {
     if (!this.step) return;
     this.windupLeft = this.step.motion.windup ?? 0;
     const charge = this.step.motion.charge;
-    if (charge && layers.isOn(charge.layer) && this.windupLeft > 0) {
+    if (charge && layers.isOn('swWeapon') && this.windupLeft > 0) {
       // 押し続け溜め: 離すまで（かつ最小溜めまで）振らない。間合い詰めの間に押し続けた時間は溜めに数える
       this.charging = true;
       this.charged = Math.min(this.heldCredit, this.windupLeft);

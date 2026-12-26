@@ -1,4 +1,4 @@
-// 大剣の突撃の見せ方（PBI-47b）。層 greatswordCharge の部品（gcUpperArc / gcAirMark / gcLaunchLift）。大剣の突撃（SpearCharge mode 'skewer'）だけ。
+// 大剣の突撃の見せ方（PBI-47b）。層 swWeapon の部品（gcUpperArc / gcAirMark / gcLaunchLift）。大剣の突撃（SpearCharge mode 'skewer'）だけ。
 // gcUpperArc: 切り上げた瞬間、到達点に突撃の向きの縦の面で弧（前の下 → 上。後ろ = 振り始めほど薄い）を出し、arcLife 秒で薄れる。見た目だけ。
 // gcAirMark: 打ち上げた敵の真下に影（高いほど小さく薄い）と、地面から敵の足元までの縦の線。見た目だけ。
 // gcLaunchLift: 打ち上げ高さを GREATSWORD_CHARGE.launchHeight で決める（SpearCharge.launchLift から読む。シミュレーション側）。OFF = S027 の初速 launchUp。
@@ -8,7 +8,7 @@ import { GREATSWORD_CHARGE_FX as F, GREATSWORD_CHARGE_FX_PARTS, type GreatswordC
 import { layers } from '../engine/layers';
 import type { SpearCharge } from './spearCharge';
 
-const LAYER = 'greatswordCharge';
+const LAYER = 'swWeapon';
 
 interface Mark { shadow: THREE.Mesh; line: THREE.Mesh }
 
@@ -66,7 +66,7 @@ export class GreatswordChargeFx {
 
   ids(): GreatswordChargeFxPart[] { return [...this.parts.keys()]; }
   partOn(p: GreatswordChargeFxPart): boolean { return this.parts.get(p) ?? false; }
-  /** 実効 ON（層 greatswordCharge ON かつ部品 ON） */
+  /** 実効 ON（層 swWeapon ON かつ部品 ON） */
   isOn(p: GreatswordChargeFxPart): boolean { return layers.isOn(LAYER) && this.partOn(p); }
   toggle(p: GreatswordChargeFxPart): void {
     this.parts.set(p, !this.partOn(p));
