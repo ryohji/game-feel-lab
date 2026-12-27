@@ -168,7 +168,7 @@ Object.assign(window, { __whipHoldMark: whipHoldMark });
 (window as unknown as { __camera: THREE.PerspectiveCamera }).__camera = camera; // PBI-53b smoke: 軌跡・影・予兆円の画面上の位置を出す
 const sfx = new Sfx();
 (window as unknown as { __sfx: typeof sfx }).__sfx = sfx;
-// 層 guardFx（PBI-51）: 受けた瞬間の火花/閃光・音、実被弾のヒットストップ。OFF = S019
+// 層 swDefense（PBI-51）: 受けた瞬間の火花/閃光・音、実被弾のヒットストップ
 const guardFx = new GuardFx(scene, sfx, () => player.position);
 Object.assign(window, { __guardFx: guardFx });
 
@@ -213,7 +213,7 @@ const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.t
   onAttackHit: (enemy, target, step) => {
     if (target.enemy) { battle.record(enemy, target.enemy, step); return; }
     playerHitFlash.trigger();
-    // PBI-51: 実被弾のヒットストップ（層 guardFx。スローとの重なりは JUST_EVADE の規則 = ヒットストップ中はスロー時計停止）
+    // PBI-51: 実被弾のヒットストップ（層 swDefense。スローとの重なりは JUST_EVADE の規則 = ヒットストップ中はスロー時計停止）
     hitStop.add(guardFx.hurtHitStopSteps);
     // PBI-49: のけぞりに入ったら振り途中の攻撃をその step で止める（層 swDefense OFF なら hit は false で S017 と同じ）
     if (hurt.hit(enemy.root.position, tick) && PLAYER_HURT.interruptSwing && combat.isSwinging) { combat.cancel(); debug.hurtCancels++; }
@@ -221,11 +221,11 @@ const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.t
   canHit: (enemy, target): boolean => {
     if (target.enemy) return true; // 敵同士に防御・回避はない
     if (hurt.invulnerable) return false;
-    // PBI-44: ガード中に正面（見た目より広い角度）から受けたら当たらず、敵を弾く（層 guardBounce。OFF = 41b のガードは被弾する）
-    // PBI-43: 当たる瞬間の窓内に防御入力していればパリィ（層 parry。弾きより優先 = B-44）
+    // PBI-44: ガード中に正面（見た目より広い角度）から受けたら当たらず、敵を弾く（層 swDefense）
+    // PBI-43: 当たる瞬間の窓内に防御入力していればパリィ（層 swDefense。弾きより優先 = B-44）
     if (parry.tryParry(enemy)) { guardFx.trigger('parry', enemy.root.position); return false; }
     if (guardBounce.tryBlock(enemy)) { guardFx.trigger('guardBounce', enemy.root.position); return false; }
-    // PBI-45: 押し続け溜めの最中なら吸収（のけぞらない）して溜め段階を進め、返し技を構える（層 chargeCounter。OFF = 41a どおり被弾）
+    // PBI-45: 押し続け溜めの最中なら吸収（のけぞらない）して溜め段階を進め、返し技を構える（層 swDefense）
     if (chargeCounter.tryAbsorb(enemy)) { guardFx.trigger('chargeCounter', enemy.root.position); return false; }
     // PBI-42: 回避の無敵中は当たらない（層 swDefense）
     if (justEvade.invulnerable) { justEvade.blocked(); return false; }
@@ -265,14 +265,14 @@ layers.subscribe((id, on) => { if (id === 'jumpBuffer' && !on) forgetJump(); });
 const justEvade = new JustEvade(scene, playerBody, () => player.position, () => tick);
 let lastEvades = 0;
 Object.assign(window, { __justEvade: justEvade });
-// 層 guardBounce（PBI-44）: ガードで受けると被弾せず（削りなし）、敵が大きくのけぞる + 弾きのヒットストップ。OFF = 41b のガードのみ
+// 層 swDefense（PBI-44）: ガードで受けると被弾せず（削りなし）、敵が大きくのけぞる + 弾きのヒットストップ
 const guardBounce = new GuardBounce(scene, () => player.position, () => player.facing, () => defense.state === 'guard',
   (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist), (steps) => hitStop.add(steps), () => tick);
 Object.assign(window, { __guardBounce: guardBounce });
-// 層 parry（PBI-43）: 当たる瞬間の窓内の防御入力でパリィ → 敵がよろめき、ヒットストップ + スロー、反撃猶予中の振りは吸着・必中・ダメージ倍率。OFF = 41b のガード（+ 弾き）のみ
+// 層 swDefense（PBI-43）: 当たる瞬間の窓内の防御入力でパリィ → 敵がよろめき、ヒットストップ + スロー、反撃猶予中の振りは吸着・必中・ダメージ倍率
 const parry = new Parry(scene, () => player.position, () => defense.lastPressTick, () => tick, () => combat.swings,
   (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist), (steps) => hitStop.add(steps));
-// 層 chargeCounter（PBI-45）: 押し続け溜め中の被弾を吸収して溜め段階を進め、離すと返し技（範囲・威力増、受けた敵へ吸着・必中）。OFF = 37 の溜めのみ
+// 層 swDefense（PBI-45）: 押し続け溜め中の被弾を吸収して溜め段階を進め、離すと返し技（範囲・威力増、受けた敵へ吸着・必中）。OFF = 37 の溜めのみ
 const chargeCounter = new ChargeCounter(combat, () => player.position, (steps) => hitStop.add(steps), () => playerHitFlash.trigger(),
   (id) => ai.threats().some((t) => t.enemyId === id && t.phase === 'attack'));
 Object.assign(window, { __chargeCounter: chargeCounter });
@@ -547,7 +547,7 @@ const update = (dt: number): void => {
     spearCharge.updateSim(dt);
     greatswordCharge.updateSim(dt);
     if (!charging && !jump.airborne && (state.attackPressed || pendingAttack)) {
-      // PBI-43: 反撃猶予中で狙いがなければパリィした敵へ吸着（層 parry OFF なら counterTarget は null）
+      // PBI-43: 反撃猶予中で狙いがなければパリィした敵へ吸着（層 swDefense OFF なら counterTarget は null）
       const target = enemyById(state.attackPressed ? state.attackTarget : pendingTarget) ?? parry.counterTarget;
       if (target) tapAttack.showMarker(target);
       combat.tryStart(target);

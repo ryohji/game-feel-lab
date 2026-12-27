@@ -1370,21 +1370,17 @@ export const LAYERS = [
   /** ソフトエイム（PBI-39）: 攻撃開始時に向きから ±SOFT_AIM.angleDeg・range 内の敵へ向きを吸着（strength で補間）。狙う敵は重み付きスコア（タップ > 直前に当てた敵 > 当てやすさ）。全体の既定は OFF、槍に切り替えると ON（SPEAR_MOVES.layerOn）。OFF = 補正 0（39b/39c のまま） */
   { id: 'softAim', label: 'ソフトエイム', defaultOn: false },
   /**
-   * 防御（PBI-73e1a1）: 大スイッチと同じ id の層。これ 1 つで次をまとめて ON/OFF する。
+   * 防御（PBI-73e1a1・73e1a2）: 大スイッチと同じ id の層。これ 1 つで次をまとめて ON/OFF する。
    * プレイヤーの被弾（PLAYER_HURT。敵 AI の攻撃が当たるとのけぞり・点滅・短い操作不能・HP 表示。体力処理なし）、
    * 防御入力と回避・ガード（DEFENSE。スマホ: 右下の防御ボタン、PC: Shift+攻撃。タップ=回避、押し続け=ガード。攻撃と防御は排他）、
-   * 回避の無敵・すり抜け・ジャスト回避（JUST_EVADE。短いスロー + 残像）。
-   * OFF = 当たると発光だけ、Shift+攻撃は通常の攻撃、防御ボタンなし。属する細かい層は guardBounce・parry・chargeCounter・guardFx（73e1a2 で消す）
+   * 回避の無敵・すり抜け・ジャスト回避（JUST_EVADE。短いスロー + 残像）、
+   * 受けて弾く（GUARD_BOUNCE。ガード中に正面から受けると被弾せず、敵が大きくのけぞる）、
+   * いなして逆襲（PARRY。当たる瞬間の防御入力でパリィ → スロー、反撃は吸着・必中・ダメージ倍率。窓内なら弾きより優先）、
+   * 溜めて返す（CHARGE_COUNTER。swWeapon の押し続け溜め中に受けると吸収して溜め段階が進み、離すと返し技）、
+   * 受けの手応え（GUARD_FX の火花/閃光と SFX.guard の音 = swHit も ON の時だけ鳴る、実被弾のヒットストップ）。
+   * OFF = 当たると発光だけ、Shift+攻撃は通常の攻撃、防御ボタンなし、溜め中に当たっても溜めは続く。属する細かい層はもうない
    */
   { id: 'swDefense', label: '防御', defaultOn: false },
-  /** 受けて弾く（PBI-44）: ガード中に正面（見た目より広い有効角）から受けると被弾せず（削りなし）、敵が大きくのけぞる（ノックバック + 硬直）+ 弾きのヒットストップ。層 swDefense ON の時だけ効く。OFF = 41b のガードのみ（ガード中も被弾） */
-  { id: 'guardBounce', label: '受けて弾く', defaultOn: false },
-  /** いなして逆襲（PBI-43）: 敵の攻撃が当たる瞬間（PARRY の窓）に防御入力でパリィ → 被弾せず敵がよろめき、ヒットストップ + スロー、反撃猶予中の攻撃は敵へ吸着・必ず当たり・ダメージ倍率。層 swDefense ON の時だけ効く。guardBounce と両方 ON で窓内ならパリィ優先。OFF = 41b のガード（+ guardBounce）のみ */
-  { id: 'parry', label: 'いなして逆襲', defaultOn: false },
-  /** 溜めて返す（PBI-45）: 押し続け溜め（swWeapon。長押し溜め込み）の最中に敵の攻撃を受けると、のけぞらず吸収（スーパーアーマー）して溜め段階が一気に進み、離すと返し技（判定の範囲・威力増、受けた敵へ吸着・必中）。OFF = 37 の溜めのみ（溜め中の被弾は 41a どおり） */
-  { id: 'chargeCounter', label: '溜めて返す', defaultOn: false },
-  /** 受けの手応え（PBI-51）: 弾き・ジャスト回避・パリィ・吸収に火花/閃光（GUARD_FX）と効果音（SFX.guard。層 swHit も ON の時だけ鳴る）、実被弾にヒットストップ。OFF = S019 */
-  { id: 'guardFx', label: '受けの手応え', defaultOn: false },
   /**
    * 武器の技と演出（PBI-73d1a）: 大スイッチと同じ id の層。細かい層を消した技はこれ 1 つで ON/OFF する。OFF = 各武器の最初の挙動（技なし）。
    * 属する細かい層はもうない（PBI-73d2a2）。base=off では layerOn に書いた武器だけ ON
@@ -1839,8 +1835,7 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   // 武器の技と演出（swWeapon = 大スイッチと同じ id の層。消した細かい層の判定はこれ）
   swWeapon: 'swWeapon',
   // 防御（swDefense = 大スイッチと同じ id の層）
-  swDefense: 'swDefense', guardBounce: 'swDefense', parry: 'swDefense',
-  chargeCounter: 'swDefense', guardFx: 'swDefense',
+  swDefense: 'swDefense',
   // ジャンプ
   jump: 'swJump', jumpVariable: 'swJump', jumpBuffer: 'swJump', jumpStep: 'swJump', coyote: 'swJump',
   jumpHang: 'swJump', jumpFall: 'swJump', jumpCorner: 'swJump', jumpSlam: 'swJump', jumpSlamStop: 'swJump',
@@ -2029,7 +2024,7 @@ export const SFX = {
     attack: 0.03,
   },
   /**
-   * 受けの音（PBI-51。層 guardFx + swHit）。トーン（type の波形を freqStart→freqEnd へ duration 秒で下降/上昇）+ バンドパスノイズのアタック。
+   * 受けの音（PBI-51。層 swDefense + swHit）。トーン（type の波形を freqStart→freqEnd へ duration 秒で下降/上昇）+ バンドパスノイズのアタック。
    * 弾き = 金属的な高い打音、ジャスト回避 = 空気の抜ける高いノイズ、パリィ = 澄んだ長めの高音、吸収 = 低く鈍い「受け止めた」音
    */
   guard: {
@@ -2819,7 +2814,7 @@ export const JUST_EVADE = {
 };
 
 /**
- * 受けて弾く（PBI-44。層 guardBounce。層 swDefense のガードに乗せる）。嘘はすべてここ:
+ * 受けて弾く（PBI-44。層 swDefense。防御のガードに乗せる）。嘘はすべてここ:
  * - 有効角は見た目（足元の扇 = visualHalfAngleDeg）より angleExtraDeg 広い（向きから ±(visual + extra) 度以内の敵の攻撃を受ける）。
  * - 削りダメージなし（受けたら被弾処理を一切呼ばない）。
  * - 弾き: 敵を knockbackSpeed / knockbackDistance で大きく押し、enemyStun 秒は AI を止める（のけぞり）。ヒットストップ hitStopSteps（通常ヒットより長め）。
@@ -2841,7 +2836,7 @@ export const GUARD_BOUNCE = {
 };
 
 /**
- * いなして逆襲（PBI-43。層 parry。層 swDefense の防御入力に乗せる）。嘘はすべてここ:
+ * いなして逆襲（PBI-43。層 swDefense。防御入力に乗せる）。嘘はすべてここ:
  * - 窓: 防御入力を押した tick から、敵の攻撃が当たる tick までが window + earlyExtra 秒以内（tick に切り上げ）ならパリィ。
  *   earlyExtra が「当たる瞬間より手前に広げる」嘘。B-44: 弾き（guardBounce）は有効角内で常時、パリィは窓だけ。窓内ならパリィ優先。
  * - 成功: 被弾なし。敵を押して enemyStun 秒よろめかせる（AI 停止）。ヒットストップ hitStopSteps → スロー（slowScale で slowTime 実時間 s。
@@ -2872,7 +2867,7 @@ export const PARRY = {
 };
 
 /**
- * 溜めて返す（PBI-45。層 chargeCounter。押し続け溜め = 層 swWeapon の溜め中だけ効く）。嘘はすべてここ:
+ * 溜めて返す（PBI-45。層 swDefense。押し続け溜め = 層 swWeapon の溜め中だけ効く）。嘘はすべてここ:
  * - 吸収（スーパーアーマー）: 溜め中に敵の攻撃が当たる tick で被弾処理を呼ばない（のけぞり・操作不能・溜めの中断なし）。
  *   短いヒットストップ absorbHitStopSteps と発光で「受けた」ことだけ見せる。
  * - 溜め段階: 溜めの割合を stages 段に分ける（段 = floor(割合 × stages)、溜め切り = stages）。受けるたびに boostStages 段ぶん溜めを足す。
@@ -2926,7 +2921,7 @@ export const HIT_STREAK = {
 };
 
 /**
- * 受けの手応え（PBI-51。層 guardFx）。弾き・ジャスト回避・パリィ・溜め返しの吸収の瞬間に、層1 の火花片（HIT_SPARK の形・速さ・寿命）を
+ * 受けの手応え（PBI-51。層 swDefense）。弾き・ジャスト回避・パリィ・溜め返しの吸収の瞬間に、層1 の火花片（HIT_SPARK の形・速さ・寿命）を
  * 種類ごとの色・数で出す。吸収は短い白い閃光（プレイヤーを包む球が広がって消える）も出す。音は SFX.guard（層 swHit ON の時だけ）。
  * 実被弾（敵の攻撃がプレイヤーに当たった）にもヒットストップ hurtHitStopSteps を出す（スローとの重なりは JUST_EVADE の規則どおり）。
  */

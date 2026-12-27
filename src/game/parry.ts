@@ -1,10 +1,10 @@
-// いなして逆襲（PBI-43。層 parry）。層 swDefense の防御入力に乗せる:
+// いなして逆襲（PBI-43。層 swDefense）。防御入力に乗せる:
 // - 窓: EnemyAI.canHit（攻撃が当たる tick）で、防御入力を押した tick（Defense.lastPressTick）から window + earlyExtra 秒以内ならパリィ。
-//   当てさせない（被弾処理を呼ばない）。B-44: guardBounce より先に見る = 両方 ON で窓内ならパリィ優先、窓外は弾き（有効角内のガード）。
+//   当てさせない（被弾処理を呼ばない）。B-44: 弾き（guardBounce）より先に見る = 窓内ならパリィ優先、窓外は弾き（有効角内のガード）。
 // - 成功: 敵を少し押して enemyStun 秒よろめかせる（EnemyAI.isBusy）。ヒットストップ → スロー（step 数。ヒットストップとの重なりは
 //   JUST_EVADE.pauseSlowOnHitStop / hitStopRealSpeed と同じ規則）。足元に輪を広げる。
 // - 反撃: counterTime 秒以内に始めた振りは、パリィした敵へ吸着（counterTarget を tryStart の狙いに）、magnetRange 以内なら必ず当たり、damageMul 倍。
-// 層 OFF（または swDefense OFF）では何もしない = 41b のガード（+ guardBounce）のみ。
+// 層 OFF では何もしない（防御入力そのものがない）。
 import * as THREE from 'three';
 import { DEFENSE, JUST_EVADE, LOOP, PARRY as P } from '../tuning';
 import { layers } from '../engine/layers';
@@ -49,7 +49,7 @@ export class Parry {
   }
 
   get on(): boolean {
-    return layers.isOn('parry') && layers.isOn('swDefense');
+    return layers.isOn('swDefense');
   }
 
   /** パリィの窓（押してから当たるまでの tick 数の上限） */

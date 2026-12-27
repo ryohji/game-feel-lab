@@ -1,9 +1,9 @@
-// 溜めて返す（PBI-45。層 chargeCounter）。押し続け溜め（層 swWeapon。長押しも溜めに入ってから）に乗せる:
+// 溜めて返す（PBI-45。層 swDefense）。押し続け溜め（層 swWeapon。長押しも溜めに入ってから）に乗せる:
 // - 吸収: EnemyAI.canHit（攻撃が当たる tick）で溜め中なら当てさせない（被弾処理なし = のけぞらず溜めも切れない。スーパーアーマー）。
 //   溜めを boostStages 段ぶん足し（Combat.addCharge）、短いヒットストップと発光。受けた敵を覚えて「返し技」を構える。
 // - 返し技: 構えたまま離した振り（溜めの振り）は、振り始めに受けた敵へ向き直り（Combat.swingAim）、範囲 rangeMul 倍（Combat.rangeScale）・
 //   ダメージ damageMul 倍（Combat.damageScale）、受けた敵が magnetRange 以内なら必ず当たる（Combat.forceHit）。作りは parry.ts と同じ。
-// 層 OFF では何もしない = 37 の溜めのみ（溜め中の被弾は 41a/49 どおりのけぞって溜めが切れる）。
+// 層 OFF では何もしない = 37 の溜めのみ（溜め中に当たっても発光だけで溜めは続く）。
 import { CHARGE_COUNTER as C } from '../tuning';
 import { layers } from '../engine/layers';
 import { onSwing } from '../engine/events';
@@ -51,7 +51,7 @@ export class ChargeCounter {
   }
 
   get on(): boolean {
-    return layers.isOn('chargeCounter');
+    return layers.isOn('swDefense');
   }
 
   /** 今の溜め段階（0..stages） */

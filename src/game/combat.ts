@@ -172,10 +172,10 @@ export class Combat {
   /** 直前のソフトエイム（smoke 用）: 補正前後の向き（度）・選んだ敵・候補のスコア。層 OFF/狙いなしなら aimed = false */
   lastSoftAim: { aimed: boolean; beforeDeg: number; afterDeg: number; target: string | null; scores: AimScore[] } = { aimed: false, beforeDeg: 0, afterDeg: 0, target: null, scores: [] };
 
-  /** パリィの反撃（PBI-43。層 parry）: 当てた敵ごとのダメージ倍率と、判定の形に関係なく当てるか。既定 = 倍率 1・形どおり */
+  /** パリィの反撃（PBI-43。層 swDefense）: 当てた敵ごとのダメージ倍率と、判定の形に関係なく当てるか。既定 = 倍率 1・形どおり */
   damageScale: (enemyId: string) => number = () => 1;
   forceHit: (enemyId: string) => boolean = () => false;
-  /** 溜めて返す（PBI-45。層 chargeCounter）: 判定範囲の倍率（今の振りに掛ける）と、振り始めに向き直る敵。既定 = 1・なし */
+  /** 溜めて返す（PBI-45。層 swDefense）: 判定範囲の倍率（今の振りに掛ける）と、振り始めに向き直る敵。既定 = 1・なし */
   rangeScale: () => number = () => 1;
   /** 連続ヒットの締め技（PBI-40c。層 swWeapon）: 振り始めに段の掃く角度（度）・長さの倍率を置き換えるか。既定 = null（置き換えない） */
   swingMotion: (weaponId: string, step: AttackStep) => { arcDeg: number; durationMul: number } | null = () => null;
@@ -715,7 +715,7 @@ export class Combat {
   /** 振り始め（溜めのない武器は入力と同時。溜めのある武器は溜め明け） */
   private beginSwing(): void {
     this.swinging = true;
-    // PBI-45: 返し技は受けた敵へ向き直ってから振る（層 chargeCounter OFF なら null）
+    // PBI-45: 返し技は受けた敵へ向き直ってから振る（層 swDefense OFF なら null）
     const aimAt = this.swingAim();
     if (aimAt && this.step) {
       this.faceTo(aimAt);
@@ -971,7 +971,7 @@ export class Combat {
       // PBI-69a: 体格の補正（層 enemyBody。中・OFF は 0）。距離は体の半径の差、扇の角度は両端へ slack ずつ
       const body = bodyReach(e);
       const slack = bodyAngle(e, Math.hypot(ux, uy));
-      // パリィの反撃は必ず当たる（層 parry）
+      // パリィの反撃は必ず当たる（層 swDefense）
       if (!this.forceHit(e.id) && !shapeTouches(shape, ux, uy, body, slack, area)) continue;
       if (bind) {
         const d = Math.hypot(ux, uy);
