@@ -114,8 +114,12 @@ export class EnemySwing {
     return check(startAngle + now * perBeat, Math.min(perBeat, swept - now * perBeat), multiHit.period) || hit;
   }
 
-  /** 構え・予兆の見た目の角度。ratio = 予兆の進み（0 = 構え） */
-  restPose(ratio: number): { yaw: number; pitch: number } {
+  /** 構え・予兆の見た目の角度。ratio = 予兆の進み（0 = 構え）。lowered = 縦振りの武器を下げて構え、予兆で頭上へ上げる（体がモデルの時。PBI-74d2） */
+  restPose(ratio: number, lowered = false): { yaw: number; pitch: number } {
+    if (lowered && this.slam) {
+      const ready = W.slamReadyDeg * DEG;
+      return { yaw: this.startAngle, pitch: ready + ((this.step.motion.raise ?? 0) - ready) * Math.pow(ratio, W.slamRaiseEase) };
+    }
     return this.pulled(this.step.motion.windup ? 0 : ratio * W.telegraphBackDeg * DEG);
   }
 

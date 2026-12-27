@@ -1219,6 +1219,9 @@ export const ENEMY_WEAPON = {
   bySize: { small: 'twin', medium: 'sword', large: 'hammer' } as Record<EnemySize, string>,
   /** 予兆の間に武器を後ろへ引く角度（度。見た目だけ）。溜め（windup）のある武器は溜めの windupBack を使うので引かない */
   telegraphBackDeg: 40,
+  /** 体がモデルの時の縦振りの武器（見た目だけ。PBI-74d2）: 待機・接近中の柄の角度（度。水平前方 0）と、予兆の進みの何乗で頭上へ上げるか */
+  slamReadyDeg: 5,
+  slamRaiseEase: 0.8,
   /** 時間の比較の余裕 (s)。固定 tick の足し算の端数で 1 tick 延びないように */
   timeEpsilon: 1e-6,
 };
@@ -2427,6 +2430,8 @@ export interface HoldSpec {
   thrustTwist?: number;
   /** 踏み込みで胴を倒す角度（度。省略 = ActionSpec.lean） */
   lean?: number;
+  /** 縦振りの武器を下げて構えている間はもう片方の手を放す（この高さ = 柄の向きの上下成分まで上がると握る。省略 = 放さない。PBI-74d2） */
+  offRaised?: number;
   /** 構えの間ずっと足す角度 */
   pose: PoseTable;
 }
@@ -2489,11 +2494,14 @@ export interface MotionSpec {
 }
 /**
  * 予備動作の姿勢（PBI-74d1）。横薙ぎ = 背中が見えるまで腰からひねり、左腕を前へ伸ばして胴を横へ倒す。突き = 半身で膝を深く曲げて沈み、前へかがむ。
+ * 叩きつけ = 伸び上がって胸を反らす。一周 = 横薙ぎと逆へ体を巻き、足を開いて沈む（PBI-74d2）。
  * 武器がまだ出ていない突撃の長押しでは、突きの右腕の角度も見える
  */
 const PLAYER_WINDUPS: ActionSpec['windups'] = {
   sweep: { turn: -30, pose: { chest: [6, 0, 16], head: [0, 0, -10], armL: [70, 0, 30], foreL: [-10, 0, 0], thigh: [16, 0, -16], shin: [-30, 0, 0], foot: [14, 0, 16] } },
   thrust: { turn: -45, pose: { chest: [-26, 0, 0], head: [22, 0, 0], armR: [-55, 0, -10], foreR: [85, 0, 0], thigh: [46, 0, -14], shin: [-78, 0, 0], foot: [32, 0, 14] } },
+  slam: { turn: 0, pose: { chest: [18, 0, 0], head: [-8, 0, 0], thigh: [-6, 0, -10], shin: [-10, 0, 0], foot: [16, 0, 10] } },
+  spin: { turn: 80, pose: { chest: [-20, 0, -14], head: [16, 0, 10], thigh: [40, 0, -26], shin: [-70, 0, 0], foot: [30, 0, 26] } },
 };
 /** 武器の構えと動作（PBI-74b）。敵の体格（ENEMY_MODEL）は持ち方だけ差し替えて使う */
 const PLAYER_ACTION: ActionSpec = {
@@ -2547,7 +2555,7 @@ export const PLAYER_MOTION: MotionSpec = {
  * 高さは ENEMY_BODY のカプセルの ±10%、胴の横幅の半分は当たりの半径の ±20% に収める。予兆の橙・攻撃の赤・陣営の輪の青と黄と紛れない桃〜紫にする
  */
 /** 敵がふだんの武器以外を持った時の持ち方（予備動作は系統ごとなので、どの体格にどの武器を持たせても読めるようにする。PBI-74d1） */
-const ENEMY_HOLDS: ActionSpec['holds'] = { sword: PLAYER_ACTION.holds.sword, spear: PLAYER_ACTION.holds.spear };
+const ENEMY_HOLDS: ActionSpec['holds'] = { sword: PLAYER_ACTION.holds.sword, spear: PLAYER_ACTION.holds.spear, hammer: { ...PLAYER_ACTION.holds.hammer, grip: 0, off: [0.12, 0.2] }, twin: PLAYER_ACTION.holds.twin };
 const ENEMY_READY_TURN = 15;
 const WALK_LEVEL = { blendTime: 0.15, footLevel: 0.75 };
 export const ENEMY_MODEL: Record<EnemySize, { rig: RigSpec; motion: MotionSpec }> = {
@@ -2603,8 +2611,10 @@ export const ENEMY_MODEL: Record<EnemySize, { rig: RigSpec; motion: MotionSpec }
         swing: { thigh: [30, 0, 0], arm: [-34, 0, 0], chest: [0, 6, 0], hips: [0, -4, 0], tail: [0, 24, 0], tip: [0, 30, 0] },
       },
       action: {
-        ...PLAYER_ACTION, readyTurn: ENEMY_READY_TURN, raisedShift: [-0.2, -0.2],
-        holds: { twin: { main: 'R', grip: 0.08, off: 'twin', twist: 45, pose: { thigh: [0, 0, -8], foot: [0, 0, 8] } }, ...ENEMY_HOLDS },
+        ...PLAYER_ACTION, readyTurn: ENEMY_READY_TURN, raisedShift: [-0.2, -0.2], maxLegs: 30,
+        // 一周は沈むと頭が刃（高さ 0.8m）に重なるので、背伸びして巻く（PBI-74d2）
+        windups: { ...PLAYER_WINDUPS, spin: { turn: 80, pose: { chest: [4, 0, 0], head: [6, 0, 0], ear: [-20, 0, 0], thigh: [-14, 0, -8], shin: [22, 0, 0], foot: [-6, 0, 8] } } },
+        holds: { ...ENEMY_HOLDS, twin: { main: 'R', grip: 0.08, off: 'twin', twist: 45, pose: { thigh: [0, 0, -8], foot: [0, 0, 8] } } },
       },
     },
   },
@@ -2656,7 +2666,7 @@ export const ENEMY_MODEL: Record<EnemySize, { rig: RigSpec; motion: MotionSpec }
         swing: { thigh: [30, 0, 0], arm: [-28, 0, 0], chest: [0, 6, 0], hips: [0, -4, 0], cloth: [10, 0, 0] },
       },
       action: {
-        ...PLAYER_ACTION, readyTurn: ENEMY_READY_TURN,
+        ...PLAYER_ACTION, readyTurn: ENEMY_READY_TURN, maxLegs: 36,
         holds: { ...ENEMY_HOLDS, sword: { main: 'R', grip: 0.12, off: null, twist: 32, pose: { armL: [-16, 0, 30], foreL: [40, 0, 0], thigh: [12, 0, -8], shin: [-24, 0, 0], foot: [12, 0, 8] } } },
       },
     },
@@ -2709,7 +2719,7 @@ export const ENEMY_MODEL: Record<EnemySize, { rig: RigSpec; motion: MotionSpec }
       },
       action: {
         ...PLAYER_ACTION, readyTurn: ENEMY_READY_TURN, raisedShift: [-0.4, -0.3], maxLegs: 24, // 短い脚を開きすぎると座り込んで見える
-        holds: { hammer: { main: 'R', grip: 0.6, off: [0.25, 0.4], twist: 15, pose: { thigh: [6, 0, -8], shin: [-14, 0, 0], foot: [8, 0, 8] } }, ...ENEMY_HOLDS },
+        holds: { ...ENEMY_HOLDS, hammer: { main: 'R', grip: 0.6, off: [0.1, 0.4], offRaised: 0.6, twist: 15, pose: { thigh: [6, 0, -8], shin: [-14, 0, 0], foot: [8, 0, 8] } } },
       },
     },
   },

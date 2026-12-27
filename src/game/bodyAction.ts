@@ -49,6 +49,7 @@ export interface BodyAct {
   ready: boolean;
 }
 
+const ARM = ['arm', 'fore'] as const;
 const RAD = THREE.MathUtils.DEG2RAD;
 const TAU = Math.PI * 2;
 const SIDES = ['R', 'L'] as const;
@@ -60,14 +61,16 @@ const toward = (v: number, goal: number, d: number): number => v + clamp(goal - 
 
 export class BodyAction {
   /** 姿勢ごとの混ぜる割合（0..1） */
-  readonly k: Record<'hold' | 'rise' | 'fall' | 'dive' | 'land' | 'guard' | 'evade' | 'dash', number> =
-    { hold: 0, rise: 0, fall: 0, dive: 0, land: 0, guard: 0, evade: 0, dash: 0 };
+  readonly k: Record<'hold' | 'rise' | 'fall' | 'dive' | 'land' | 'guard' | 'evade' | 'dash' | 'ready', number> =
+    { hold: 0, rise: 0, fall: 0, dive: 0, land: 0, guard: 0, evade: 0, dash: 0, ready: 0 };
   /** 胴の向き（体の正面から。rad。回転斬りでは 1 周ぶん回る） */
   turn = 0;
   /** 予備動作の深さ（0..1）と系統。振り始めたら releaseTime で抜く */
   wind = 0;
   family: SwingFamily | null = null;
   private wasAir = false;
+  /** 放している腕の角度（offRaised） */
+  private readonly free = [new THREE.Quaternion(), new THREE.Quaternion()] as const;
   private spec: HoldSpec | null = null;
   /** 直前の踏み込み: 足を開き胴を倒す向き・腰のずれ (m)・足を開く角度・胴を倒す角度 (rad)。武器を下ろした後に戻す元になる */
   private readonly stride = { dx: 1, dz: 0, x: 0, z: 0, legs: 0, lean: 0 };
@@ -100,6 +103,7 @@ export class BodyAction {
     go('guard', act.guard);
     go('evade', !!act.evade);
     go('dash', !!act.dash);
+    go('ready', act.ready && !!act.weapon);
     if (this.wasAir && !act.air) k.land = 1;
     else k.land = act.air ? 0 : Math.max(0, k.land - dt / a.landTime);
     this.wasAir = act.air;
@@ -116,7 +120,9 @@ export class BodyAction {
     }
     if (act.wind) goal += (a.windups[act.wind.family]?.turn ?? 0) * RAD * deep;
     goal += TAU * Math.round((this.turn - goal) / TAU); // 近い方の回り方で追う
-    this.turn = toward(this.turn, goal, (w ? a.turnSpeed : a.returnSpeed) * RAD * dt);
+    // 敵が構えへ戻る時は武器の角度が 1 tick で変わるので、胴も一緒に戻す（遅れると刃が頭に重なる。PBI-74d2）
+    const snap = act.ready && !act.wind && !!w && a.readyTurn !== undefined;
+    this.turn = snap ? goal : toward(this.turn, goal, (w ? a.turnSpeed : a.returnSpeed) * RAD * dt);
     if (!w && !act.wind && this.turn === goal) this.turn = 0;
   }
 
@@ -132,7 +138,7 @@ export class BodyAction {
       mix(spec.pose, k.hold * (1 - walk)); // 走る間は足の運びを優先（膝を二重に曲げない）
       if (w?.slam) {
         up = Math.max(0, w.dir.y);
-        mix(a.raised, up * (1 - walk)); mix(a.struck, 1 - up);
+        mix(a.raised, up * (1 - walk)); mix(a.struck, (1 - up) * (1 - k.ready));
       }
     }
     // 動作の姿勢。沈んだまま振りかぶると頭上の柄に届かないので、振りかぶる間は抜く
@@ -168,9 +174,14 @@ export class BodyAction {
         const main = side === spec.main;
         this.armUsed[side] = main || spec.off !== null;
         if (main) this.reachArm(rig, side, this.grip);
-        else if (spec.off !== null) this.reachArm(rig, side, this.offTarget(rig, side, spec, w, c, sn));
+        else if (spec.off !== null) {
+          const grab = spec.offRaised ? Math.min(1, Math.max(up, 1 - k.ready) / spec.offRaised) : 1;
+          ARM.forEach((n, i) => this.free[i].copy(rig.bones.get(n + side)!.quaternion));
+          this.reachArm(rig, side, this.offTarget(rig, side, spec, w, c, sn));
+          if (grab < 1) ARM.forEach((n, i) => rig.bones.get(n + side)!.quaternion.slerp(this.free[i], 1 - grab));
+        }
       } else if (this.armUsed[side] && k.hold > 0) {
-        for (const n of ['arm', 'fore']) rig.bones.get(n + side)!.quaternion.slerp(this.arms.get(n + side)!, k.hold);
+        for (const n of ARM) rig.bones.get(n + side)!.quaternion.slerp(this.arms.get(n + side)!, k.hold);
       }
     }
   }

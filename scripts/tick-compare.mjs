@@ -23,6 +23,7 @@
 // PBI-74a: 引数 4 に model0 を付けると全部の構成に swModel=0 を足し、体の見た目の値も含めて比べる（乱数の列も同じ = OFF ではモデルを作らない）。
 //   付けなければ、プレイヤーの体（カプセル・目印・モデル）の行列と材質だけを除いて比べる（表示・透かしの有無・残像の数と位置は比べる）。モデルを作る分だけ乱数を使うので、読み込み後に種をそろえる
 // PBI-74c: 付けない時は敵 6 体の体（カプセルとモデル）の行列・材質も除く（位置・傾き・つぶれと、カプセルの材質の光りは比べる）
+// PBI-74d2: 付けない時は、敵の縦振りの武器（大のハンマー）の角度も除く（モデルの時だけ下げて構える。大きさ・色と他の武器の角度は比べる）
 // 引数 3 に battle を付けると、全部 ON（モデルあり）と swModel=0 で、敵同士の戦闘 6 組 × seed 4〜6 だけを比べる
 // 環境変数 TC_ONLY=<文字> で、名前にその文字を含む構成だけを比べる（MODE が switch の時の途中確認用）
 import { createRequire } from 'node:module';
@@ -101,7 +102,8 @@ try {
       if (model0) return !!P.body?.rig;
       const [body, , marker] = P.root.children;
       const capsules = window.__enemies.map((e) => e.root.children[0]); // PBI-74c: 敵の体も除く（カプセルの材質の光りは hitFeel が比べる）
-      window.__lookSkip = (o) => { for (let a = o; a; a = a.parent) if (a === body || a === marker || a.name === 'bodyModel' || capsules.includes(a)) return true; return false; };
+      const lowered = (o) => { for (const s of window.__ai.states.values()) if (s.view.pivot === o && s.view.held.slam) return true; return false; }; // PBI-74d2: 縦振りの敵の武器は構えの角度だけ変わる
+      window.__lookSkip = (o) => { if (lowered(o)) return true; for (let a = o; a; a = a.parent) if (a === body || a === marker || a.name === 'bodyModel' || capsules.includes(a)) return true; return false; };
       window.__reseed();
       return !!P.body?.rig;
     }, MODEL0);
