@@ -1360,7 +1360,7 @@ export const LAYERS = [
    */
   { id: 'swCamera', label: 'カメラ', defaultOn: false },
   /**
-   * モデル（PBI-74a）: 大スイッチと同じ id の層。プレイヤーを関節つきの人型（PLAYER_RIG・PLAYER_MOTION）で描く。見た目だけで、当たり・位置・状態は変えない。
+   * モデル（PBI-74a）: 大スイッチと同じ id の層。プレイヤーを関節つきの人型（PLAYER_RIG・PLAYER_MOTION）、敵を体格ごとのモデル（ENEMY_MODEL。PBI-74c）で描く。見た目だけで、当たり・位置・状態は変えない。
    * OFF = カプセルと体の向きの目印。属する細かい層はない
    */
   { id: 'swModel', label: 'モデル', defaultOn: false },
