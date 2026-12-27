@@ -18,6 +18,9 @@
 **S071 PO**: 層の削除の 3〜4 層は一律 Dev 150k + QA 50k = 200k（層の数と消費は連動しない）。5 層以上は 2 つに分ける。超過の理由は内訳が未計測で、一致確認の構成の追加・検査の書き換え・ついでの直しだと**推定**。
 **S072 PO**: 73d2b1b・PBI-76 完了（計 342.6k = 360k の 0.95 倍）。73d2b1b の Dev は 147.0k（150k の 0.98 倍）で、3〜4 層の 7 件の Dev は 111.7〜205.1k（平均 146.6k）。**200k のまま**（平均が 150k に合い、下げる根拠はない）。PBI-76 は別の種類の作業なので層の削除の倍率に入れない。残りは 73 の 12 件 × 200k = 2,400k（74・75 は未分割で含まない。推定）。**S073 は 73e1a1（基準 14be9ab、Dev 150k）+ 73e1a2（基準は 73e1a1 のコミット、Dev 150k）、QA は 2 件で 100k、計 400k**。73e1a2 の着手は 73e1a1 の Dev が 150k 以下の時（150 + 150 + QA の最大 116 + PO など 70 = 486k ≦ 500k。2 件目の Dev が 150k を超えれば収まらないことがある）。超えたら QA へ進む。
 
+**S073 PO**: 73e1a1 完了（Dev 192.2k = 1.28 倍、QA 96.0k、計 288.2k）。3〜4 層の 8 件の Dev は 111.7〜205.1k（平均 152.3k）で **200k のまま**。残りは 73 の 11 件 × 200k = 2,200k（74・75 は未分割。推定）。**S074 は 73e1a2（基準 97f6704、Dev 150k）+ 73e1b1a（基準は 73e1a2 のコミット、Dev 150k）、QA は 2 件で 100k、計 400k**。73e1b1a の着手は 73e1a2 の Dev が 150k 以下の時。超えたら QA へ進む。
+**73e1a2 の Dev への申し送り**: (1) 大スイッチの URL 往復の guardBounce=0 の例を差し替える。(2) smoke の `cmp=` に swDefense を書くと所属の層も ON に戻るので、引き算つきで書く。(3) S073 QA で PBI-44 の OFF の knock が 0.00→0.03m になった。原因が検査の層指定の変更か（推定、未検証）を短く確かめる。
+
 PO の作業（指示の原文）: 下の PBI-73〜75 を 1 件 200k（QA 込み）以下に分割して見積もりを付け、73 → 74 → 75 の順で表の先頭に並べる（73 を先にやると、以降の作業で触るスイッチが減る）。
 - 73 の方針: 既定で全部 ON にし、パネルに残すのは層単位の大きなスイッチと比較モードに要るものだけ。細かい ON/OFF と調整スライダーは原則削除し、値は tuning.ts の定数に固定する。消したスイッチと固定した値の一覧を decisions.md に 1 行ずつ残す。smoke の節も合わせて減らしてよい。
 - 74 の方針: 外部アセットに頼らずプリミティブの組み合わせかコード生成のローポリ人型・獣型で、関節つきの骨組みに既存の武器モーションを載せる。振りかぶり（予備動作）が見た目で読めることを重視。体格 3 種（PBI-69）とプレイヤーに適用。
@@ -35,8 +38,7 @@ PO の作業: 下の PBI-69 を 1 件 200k（QA 込み）以下に分割して�
 
 | ID | 見積もり(kトークン) | 項目 | 受け入れ条件 |
 |---|---|---|---|
-| PBI-73e1a1 | 200 | 細かい層の削除・防御の前半（Dev 150 + QA 50。基準は 14be9ab）: playerHurt / defense / justEvade の OFF 側の分岐を消し、大スイッチの ID に置き換える。対応する smoke の節も削る | 対象の細かい ID が LAYERS から消え、全 ON と対象の大スイッチ OFF が 14be9ab と毎 tick 一致（大スイッチの一部だけ OFF だった組み合わせと `base=off` は対象外）。消した ID を decisions.md に 1 行ずつ。smoke 0 errors |
-| PBI-73e1a2 | 200 | 細かい層の削除・防御の後半（Dev 150 + QA 50。73e1a1 依存）: guardBounce / parry / chargeCounter / guardFx の OFF 側の分岐を消し、大スイッチの ID に置き換える。対応する smoke の節も削る | 対象の細かい ID が LAYERS から消え、全 ON と対象の大スイッチ OFF が 73e1a1 と毎 tick 一致（大スイッチの一部だけ OFF だった組み合わせと `base=off` は対象外）。消した ID を decisions.md に 1 行ずつ。smoke 0 errors |
+| PBI-73e1a2 | 200 | 細かい層の削除・防御の後半（Dev 150 + QA 50。73e1a1 は完了。基準は 97f6704）: guardBounce / parry / chargeCounter / guardFx の OFF 側の分岐を消し、大スイッチの ID に置き換える。対応する smoke の節も削る | 対象の細かい ID が LAYERS から消え、全 ON と対象の大スイッチ OFF が 97f6704 と毎 tick 一致（大スイッチの一部だけ OFF だった組み合わせと `base=off` は対象外）。消した ID を decisions.md に 1 行ずつ。smoke 0 errors |
 | PBI-73e1b1a | 200 | 細かい層の削除・ジャンプの基本 1（Dev 150 + QA 50。73e1a2 依存）: jump / jumpVariable / jumpBuffer / coyote の OFF 側の分岐を消し、大スイッチの ID に置き換える。対応する smoke の節も削る | 対象の細かい ID が LAYERS から消え、全 ON と対象の大スイッチ OFF が 73e1a2 と毎 tick 一致（大スイッチの一部だけ OFF だった組み合わせと `base=off` は対象外）。消した ID を decisions.md に 1 行ずつ。smoke 0 errors |
 | PBI-73e1b1b | 200 | 細かい層の削除・ジャンプの基本 2（Dev 150 + QA 50。73e1b1a 依存）: jumpStep / jumpHang / jumpFall / jumpCorner の OFF 側の分岐を消し、大スイッチの ID に置き換える。対応する smoke の節も削る | 対象の細かい ID が LAYERS から消え、全 ON と対象の大スイッチ OFF が 73e1b1a と毎 tick 一致（大スイッチの一部だけ OFF だった組み合わせと `base=off` は対象外）。消した ID を decisions.md に 1 行ずつ。smoke 0 errors |
 | PBI-73e1b2a | 200 | 細かい層の削除・ジャンプ叩きつけの前半（Dev 150 + QA 50。73e1b1b 依存）: jumpSlam / jumpSlamStop の OFF 側の分岐を消し、大スイッチの ID に置き換える。対応する smoke の節も削る | 対象の細かい ID が LAYERS から消え、全 ON と対象の大スイッチ OFF が 73e1b1b と毎 tick 一致（大スイッチの一部だけ OFF だった組み合わせと `base=off` は対象外）。消した ID を decisions.md に 1 行ずつ。smoke 0 errors |
@@ -159,3 +161,4 @@ PO の作業: 下の PBI-69 を 1 件 200k（QA 込み）以下に分割して�
 - Sprint 070: PBI-73d2a2 レーザーの 4 層を swWeapon に、73d2b2 カメラの 3 層を swCamera に置き換えた。QA 合格（33/33 構成が a66e6a5 と毎 tick 一致）。swCamera OFF で当たりの揺れが出ても smoke は拾わない（73d2b1a で直す）。実機は未確認
 - Sprint 071: PBI-73d2b1a 打撃の 3 層（hitFeedback・sfx・hitReaction）を swHit に置き換え、魔法・弓の反動と着弾の揺れも swCamera OFF で出ないようにした。QA 合格（42/47 構成が db07f3e と毎 tick 一致、不一致 5 件は対象外）。73d2b1b は見送り
 - Sprint 072: PBI-73d2b1b 打撃の細かい層 3 つ（uiFeedback・uiCombo・padRumble）を swHit に置き換え、PBI-76 swCamera OFF でカメラの沈みと横寄りカメラも止めた。QA 合格（計 342.6k = 360k の 0.95 倍）。振動の層 ON/OFF 比較の検査はパッドの有無の比較だけになった。実機は未確認
+- Sprint 073: PBI-73e1a1 防御の細かい層 3 つ（playerHurt・defense・justEvade）を swDefense に置き換え（97f6704）。QA 合格（全 ON・swDefense OFF は 14be9ab と毎 tick 一致）。「無敵なしの回避なら被弾」「被弾だけ・防御だけ ON」の検査はなくなった。実機は未確認
