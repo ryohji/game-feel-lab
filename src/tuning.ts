@@ -90,6 +90,40 @@ export const FLOOR = {
   gridOffsetY: 0.01,
 };
 
+/** 地形（PBI-75a1。層 swStage。game/stage.ts）。種類ごとの値は STAGE_KINDS */
+export const STAGE = {
+  kind: 'grass' as keyof typeof STAGE_KINDS,
+  /** 地形のメッシュ: 一辺 (m)・分割数（1 マス 0.5m。粗いと面と高さの式がずれて足が沈む・浮く）・色のむらの三角形ごとの進み (rad) */
+  mesh: { size: 48, divisions: 96, patchStep: 2.4, roughness: 1 },
+  /** 起伏と移動の速さが読めるように地面に沿わせる線: 何マスごとか（2 = 1m。平らな床の格子と同じ間隔）・持ち上げ (m)・濃さ */
+  lines: { every: 2, lift: 0.015, opacity: 0.3 },
+};
+
+export interface StageKind {
+  /** 波 (高さ m・x と z の波数 rad/m・位相 rad)。高さの和が一番高い丘。傾きの最大 ≈ Σ 高さ × 波数 / 2 */
+  waves: readonly { height: number; kx: number; kz: number; phase: number }[];
+  /** 高さ 0 の平らな場所（中心・半径・丘へつながる幅 m）。広場 = プロップと敵の初期位置、奥 = 練習用の段差 JUMP_STEP */
+  flats: readonly { x: number; z: number; radius: number; fade: number }[];
+  lowColor: number;
+  highColor: number;
+  /** 三角形ごとの明るさのむら（割合） */
+  patch: number;
+  /** 地面に沿わせる線の色 */
+  lineColor: number;
+}
+export const STAGE_KINDS = {
+  /** 草原: ゆるい丘（傾きは 25° 以下）。俯瞰の固定カメラの縦画面でも手前と左右に丘が見えるように波の位相を選んだ */
+  grass: {
+    waves: [
+      { height: 1.5, kx: 0.25, kz: 0.15, phase: 1.28 },
+      { height: 0.8, kx: -0.12, kz: 0.3, phase: 1.61 },
+      { height: 0.2, kx: 0.5, kz: -0.42, phase: 6.14 },
+    ],
+    flats: [{ x: 0, z: 0, radius: 3.7, fade: 5.6 }, { x: 0, z: -6, radius: 2.6, fade: 5.6 }],
+    lowColor: 0x35633a, highColor: 0xc3cf6a, patch: 0.09, lineColor: 0x1f3d26,
+  },
+} satisfies Record<string, StageKind>;
+
 export const LIGHT = {
   ambientColor: 0xffffff,
   ambientIntensity: 0.5,
@@ -1367,6 +1401,11 @@ export const LAYERS = [
    * OFF = カプセルと体の向きの目印。属する細かい層はない
    */
   { id: 'swModel', label: 'モデル', defaultOn: false },
+  /**
+   * ステージ（PBI-75a1）: 大スイッチと同じ id の層。地面を起伏のある地形（STAGE・STAGE_KINDS）にし、地面にいるプレイヤーと敵の足元を地面の高さに乗せる。横の移動・当たり（x/z）は変えない。
+   * OFF = 平らな床と格子（地形を作らない）。属する細かい層はない
+   */
+  { id: 'swStage', label: 'ステージ', defaultOn: false },
   /** 攻撃の向き固定（PBI-36）: 攻撃開始時の向きを、振り・連携の段・硬直・連携猶予のあいだ使い続ける（移動入力では回らない）。OFF = 段ごとに player.facing を読み直す（S013）。全武器 */
   { id: 'attackFacingLock', label: '攻撃の向き固定', defaultOn: true },
   /** 敵タップで攻撃（PBI-39b）: スマホは敵をタップ、PC は敵をクリックすると、その敵の方向へ向き直って振る（攻撃の向き固定の開始値）。敵以外のタップ/クリックは従来どおり。OFF = S013（マウスは無視、タップは左右の領域どおり）。全武器 */
@@ -1819,6 +1858,7 @@ export const BIG_SWITCHES = [
   { id: 'swHit', label: '打撃の手応え', withExcept: false },
   { id: 'swCamera', label: 'カメラ', withExcept: false },
   { id: 'swModel', label: 'モデル', withExcept: false },
+  { id: 'swStage', label: 'ステージ', withExcept: false },
   { id: 'swAssist', label: '操作の補助', withExcept: false },
   { id: 'swWeapon', label: '武器の技と演出', withExcept: false },
   { id: 'swDefense', label: '防御', withExcept: false },
@@ -1840,6 +1880,8 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   swCamera: 'swCamera',
   // モデル（swModel = 大スイッチと同じ id の層）
   swModel: 'swModel',
+  // ステージ（swStage = 大スイッチと同じ id の層）
+  swStage: 'swStage',
   // 操作の補助
   attackFacingLock: 'swAssist', tapAttack: 'swAssist', lunge: 'swAssist', momentumLink: 'swAssist', softAim: 'swAssist',
   moveAccel: 'swAssist',
@@ -1949,6 +1991,8 @@ export const SWORD_TRAIL = {
 export const LAYER_PANEL = {
   /** PBI-73b1: 大スイッチの表示（part = 所属の層の一部だけ ON。押すと ON にそろえる） */
   switchStates: { on: 'ON', off: 'OFF', part: '一部' },
+  /** PBI-75a1: 値の大スイッチを、キーの大スイッチと同じ行の右に並べる（スマホの右下の空きを減らさない） */
+  switchBeside: { swStage: 'swModel' } as Readonly<Partial<Record<BigSwitchId, BigSwitchId>>>,
   font: '12px monospace',
   margin: '8px',
   gap: '4px',

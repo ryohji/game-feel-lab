@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { SPEAR_CHARGE, GREATSWORD_CHARGE, LOOP } from '../tuning';
 import { layers } from '../engine/layers';
 import { currentWeapon } from '../weapons';
+import { stageHeight } from './stage';
 import { bodyReach, type Enemy } from './enemies';
 
 type ChargeCfg = Pick<typeof SPEAR_CHARGE, 'weaponId' | 'holdSec' | 'maxDistance' | 'minDistance' | 'speed' | 'hitHalfWidth' | 'hitFront' | 'hitBack'
@@ -151,7 +152,8 @@ export class SpearCharge {
   private stopRise(): void {
     for (const a of this.airborne) a.vy = Math.min(a.vy, 0);
     for (const c of this.carried) {
-      if (c.e.root.position.y > 0 && !this.airborne.some((a) => a.e === c.e)) this.airborne.push({ e: c.e, vy: 0 });
+      const q = c.e.root.position;
+      if (q.y > stageHeight(q.x, q.z) && !this.airborne.some((a) => a.e === c.e)) this.airborne.push({ e: c.e, vy: 0 });
     }
   }
 
@@ -318,7 +320,10 @@ export class SpearCharge {
     this.d.hitStop(this.lastLaunchStop);
   }
 
-  /** PBI-47: 打ち上げた敵の放物線（着地で y = 0） */
+  /** 敵 e が打ち上げの途中か（地面の高さに乗せない。PBI-75a1） */
+  isAirborne(e: Enemy): boolean { return this.airborne.some((a) => a.e === e); }
+
+  /** PBI-47: 打ち上げた敵の放物線（着地で地面の高さ。層 swStage OFF は y = 0） */
   private updateAirborne(dt: number): void {
     if (!this.airborne.length) return;
     this.airborne = this.airborne.filter((a) => {
@@ -326,7 +331,8 @@ export class SpearCharge {
       a.vy -= G.gravity * dt;
       r.y += a.vy * dt;
       if (r.y > this.maxLaunchY) this.maxLaunchY = r.y;
-      if (r.y <= 0) { r.y = 0; return false; }
+      const ground = stageHeight(r.x, r.z);
+      if (r.y <= ground) { r.y = ground; return false; }
       return true;
     });
   }

@@ -91,7 +91,10 @@ const countPage = (p) => {
   // PBI-73a: 既存の節は以前の既定（base=off）の上で見る。今の既定（全部 ON）で開く時は gotoNow
   const goto0 = p.goto.bind(p);
   const withBase = (url) => (/[?&]base=/.test(url) ? url : `${url}${url.includes('?') ? '&' : '?'}base=off`);
-  p.gotoNow = load(goto0);
+  // PBI-75a1: 既定（全部 ON）で開く節も平らな床で測る。地形で開くのは URL に swStage を書いた時と、URL の往復・区分・画面の配置を見る節（gotoStage）だけ
+  const flat = (url) => (/[?&](base=off|swStage=)/.test(url) ? url : `${url}${url.includes('?') ? '&' : '?'}swStage=0`);
+  p.gotoNow = load((url, ...a) => goto0(flat(url), ...a));
+  p.gotoStage = load(goto0);
   p.goto = load((url, ...a) => goto0(withBase(url), ...a));
   p.reload = load(p.reload.bind(p));
   const { screenshot, close } = p;
@@ -7920,11 +7923,11 @@ try {
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-73a): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(PBI-73a): ${e.message}`));
     const read = () => p.evaluate(() => { const L = window.__layers; const on = L.ids().filter((i) => L.isOn(i)); return { on: on.join(), n: on.length, off: L.ids().filter((i) => !L.isOn(i)).join(), ai: window.__ai.enabled, q: window.__urlState.query(), base: window.__urlState.url().includes('base=off') }; });
-    await p.gotoNow(pathToFileURL(html).href);
+    await p.gotoStage(pathToFileURL(html).href);
     const now = await read();
-    await p.gotoNow(`${pathToFileURL(html).href}?jump=0`);
+    await p.gotoStage(`${pathToFileURL(html).href}?jump=0`);
     const one = await read();
-    await p.gotoNow(`${pathToFileURL(html).href}?base=off`);
+    await p.gotoStage(`${pathToFileURL(html).href}?base=off`);
     const old = await read();
     const except = 'enemyBattle';
     if (now.off !== except || !now.ai || now.q !== '' || now.base) errors.push(`PBI-73a 既定で例外以外が ON になっていない ${JSON.stringify(now)}`);
@@ -7958,7 +7961,7 @@ try {
       const mobile = w < 600;
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: mobile });
       const p = listen(await lightDraw(await ctx.newPage()));
-      await p.gotoNow(url(''));
+      await p.gotoStage(url(''));
       const press = (sel) => (mobile ? p.tap(sel, { timeout: 3000 }) : p.click(sel, { timeout: 3000 }));
       // PBI-73b2: パネルを閉じた状態で見えるのは「層」だけ（73c1 で「調整値」を消した）。画面の上のボタンはどれもプレイヤー・敵（体の箱を投影した矩形）に重ならない
       await p.evaluate(() => new Promise((r) => window.__smokeRaf(r)));
@@ -7976,14 +7979,14 @@ try {
       info = await p.evaluate(() => ({ list: window.__switches.list, of: window.__switches.of, except: window.__switches.except, ids: window.__layers.ids() }));
       const base = await on(p);
       const all = [...info.list.flatMap((s) => s.layers), ...Object.keys(info.of).filter((i) => info.of[i] === 'fixedOn')];
-      if (info.list.length > 11 || !same(all, info.ids) || new Set(all).size !== all.length || info.list.some((s) => !s.layers.length || (info.ids.includes(s.id) && !s.layers.includes(s.id)))) bad('区分の漏れ・重複・10 個超', { n: info.list.length, all: all.length, ids: info.ids.length });
-      // 開いた列: 切替は大スイッチ + 敵 AI の 10 個以下で、全部画面内で一番手前。層・部品のボタンはない
+      if (info.list.length > 12 || !same(all, info.ids) || new Set(all).size !== all.length || info.list.some((s) => !s.layers.length || (info.ids.includes(s.id) && !s.layers.includes(s.id)))) bad('区分の漏れ・重複・12 個超', { n: info.list.length, all: all.length, ids: info.ids.length });
+      // 開いた列: 切替は大スイッチ + 敵 AI で（モデルとステージは同じ行）、全部画面内で一番手前。層・部品のボタンはない
       const seen = await p.evaluate(() => {
         const shown = (e) => e.offsetParent !== null;
         const box = (e) => { const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { id: e.dataset.switch || e.dataset.option, ok: top === e && r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, bottom: r.bottom }; };
         return { other: [...document.querySelectorAll('[data-panel] button:not([data-switch])')].map((e) => e.dataset.option).join(), sw: [...document.querySelectorAll('button[data-switch], button[data-option="enemyAI"]')].filter(shown).map(box) };
       });
-      if (seen.other !== 'enemyAI,shareUrl,record,replay,compare,recordIo,recordExport,recordImport' || seen.sw.length > 12 || seen.sw.length !== info.list.length + 1 || seen.sw.some((s) => !s.ok)) bad(`${w}x${h} で大スイッチが押せない`, seen);
+      if (seen.other !== 'enemyAI,shareUrl,record,replay,compare,recordIo,recordExport,recordImport' || seen.sw.length > 13 || seen.sw.length !== info.list.length + 1 || seen.sw.some((s) => !s.ok)) bad(`${w}x${h} で大スイッチが押せない`, seen);
       fits.push(`${w}x${h} 下端 ${Math.max(...seen.sw.map((s) => s.bottom))}px`);
       await p.screenshot({ path: resolve(root, `screenshots/smoke-big-switch-${w}.png`) });
       for (const s of info.list) {
@@ -8014,12 +8017,12 @@ try {
     }
     // URL: 大スイッチの上に層ごとの指定が重なる。OFF は武器を一周しても保つ。操作の台本でエラーなし
     const p = listen(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
-    await p.gotoNow(url('&swCamera=0&swProp=0&propSway=1&swWeapon=0'));
+    await p.gotoStage(url('&swCamera=0&swProp=0&propSway=1&swWeapon=0'));
     const weapon = info.list.find((s) => s.id === 'swWeapon').layers;
     const u = await on(p);
     const u2 = await p.evaluate(() => { const b = document.querySelector('button[data-option="weaponSwitch"]'); for (let i = 0; i < 9; i++) b.click(); return [window.__layers.ids().filter((i) => window.__layers.isOn(i)), window.__urlState.query()]; });
     if (u.includes('swCamera') || u.includes('propRoll') || !u.includes('propSway') || u.some((i) => weapon.includes(i)) || !same(u, u2[0]) || new URLSearchParams(u2[1]).get('swWeapon') !== '0') bad('URL の大スイッチ', u2[1]);
-    await p.gotoNow(url(info.list.map((s) => `&${s.id}=0`).join('')));
+    await p.gotoStage(url(info.list.map((s) => `&${s.id}=0`).join('')));
     const none = await on(p);
     const { g } = await p.evaluate(play, { seed: 5, ticks: 300 });
     if (none.length || !(g.swings > 0)) bad('全スイッチ OFF', { none, swings: g.swings });
@@ -8028,26 +8031,26 @@ try {
     const members = (id) => info.list.find((s) => s.id === id).layers;
     const onB = () => p.evaluate(() => { const L = document.querySelector('iframe').contentWindow.__layers; return L.ids().filter((i) => L.isOn(i)); });
     const ready = () => p.waitForFunction(() => window.__cmp.ready, null, { timeout: 10000 });
-    await p.gotoNow(url('&cmp=swHit,jump')); await ready();
+    await p.gotoStage(url('&cmp=swHit,jump')); await ready();
     const only = await onB();
     if (!same(only, [...members('swHit'), 'jump'])) bad('cmp=swHit,jump', only);
-    await p.gotoNow(url('&cmp=-swCamera')); await ready();
+    await p.gotoStage(url('&cmp=-swCamera')); await ready();
     const minus = await onB();
     if (!same(minus, all.filter((i) => !members('swCamera').includes(i))) || !same(await on(p), all)) bad('cmp=-swCamera', minus);
     // PBI-73d1a: 大スイッチと所属の層が食い違う構成・消えた層 id 入りの URL・cmp= も、書き出して開き直すと同じ構成になる
     for (const [q, want] of [['&swWeapon=0&swProp=0&propSway=1&laserSweep=1', ['propSway', '-swWeapon', '-propRoll', '-laserSweep']], ['&propSway=0&hammerSlam=0', ['swWeapon', '-propSway', 'propRoll']], ['&base=off&weapon=hammer&swWeapon=0&hammerSlam=1', ['-swWeapon']], ['&base=off&swWeapon=1&swProp=1&propSway=0', ['swWeapon', 'propRoll', '-propSway']], ['&base=off&swDefense=1&guardBounce=0&swJump=1&jumpCorner=0', ['swDefense', 'jump', '-guardBounce', '-jumpCorner']]]) {
-      await p.gotoNow(url(q)); const a = await on(p);
+      await p.gotoStage(url(q)); const a = await on(p);
       const back = await p.evaluate(() => window.__urlState.query());
-      await p.gotoNow(url(`${/base=off/.test(q) ? '&base=off' : ''}&${back}`)); const b = await on(p);
+      await p.gotoStage(url(`${/base=off/.test(q) ? '&base=off' : ''}&${back}`)); const b = await on(p);
       if (!same(a, b) || want.some((i) => a.includes(i.replace('-', '')) === i.startsWith('-'))) bad(`URL の往復 ${q}`, back);
     }
     for (const c of ['swProp,-propSway,hammerSlam', 'swHit,propSway,hammerSlam']) {
-      await p.gotoNow(url(`&cmp=${c}`)); await ready(); const a = await onB();
+      await p.gotoStage(url(`&cmp=${c}`)); await ready(); const a = await onB();
       const back = await p.evaluate(() => new URLSearchParams(window.__cmp.withB('')).get('cmp'));
-      await p.gotoNow(url(`&cmp=${back}`)); await ready(); const b = await onB();
+      await p.gotoStage(url(`&cmp=${back}`)); await ready(); const b = await onB();
       if (!same(a, b) || a.includes('propSway') === c.startsWith('swProp') || a.includes('swWeapon') !== c.startsWith('swProp')) bad(`cmp= の往復 ${c}`, back);
     }
-    await p.gotoNow(url('&cmp=-swCamera')); await ready();
+    await p.gotoStage(url('&cmp=-swCamera')); await ready();
     const ab = await p.evaluate(play, { seed: 5, ticks: 120 });
     await openPanel(p);
     await p.click('button[data-option="compareEdit"]');
@@ -8299,13 +8302,78 @@ try {
       || new Set(all.split(' ')).size !== 3 || !same(noBody) || noBody !== noBody2 || noModel !== 'カ カ カ カ カ カ' || again !== all || off.includes(false)) errors.push(`PBI-74c ${JSON.stringify({ rest, live, off })}`);
     console.log(`smoke: PBI-74c カプセル ${rest.capsules} / ${rest.bodies.map((b, i) => { const s = live.m[i]; return `${b.size} 高さ ${b.h.toFixed(3)}m（${b.hk.toFixed(2)} 倍）胴の半幅 ${b.w.toFixed(3)}m（${b.wk.toFixed(2)} 倍）関節 ${b.bones} 向きの差 ${s.front.toFixed(2)}° 腰 ${s.hips.toFixed(2)}° 脚の振れ ${(s.walk[1] - s.walk[0]).toFixed(0)}° 手と柄 ${s.gap.toFixed(3)}m（${s.ticks}t）接近の胸 ${s.ready.toFixed(1)}°`; }).join(' / ')} 横薙ぎの予兆の胸 ${pull.map((x) => x.toFixed(0)).join('→')}° 叩きつけの予兆で上がる手 ${(live.m[1].high - live.m[1].low).toFixed(2)}m 傾き ${live.lean.toFixed(1)}° 輪 ${live.rings} 切替 ${live.modes.join(' → ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-75a1: 層 swStage（全部 ON）。地形と高さの式の差・高低差、歩き・回避・攻撃・押し・大剣の打ち上げの全 tick で、地面にいるプレイヤーと敵の足元と地面の差、段差の縁からの落下、OFF では地形を作らず床に戻る
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-75a1): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-75a1): ${e.message}`));
+    const open = (q) => p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1${q}`);
+    await open('&weapon=greatsword');
+    const r = await p.evaluate(async () => {
+      const P = window.__player; const E = window.__enemies; const J = window.__jump; const G = window.__gfl; const S = window.__greatswordCharge; const H = window.__stage.height;
+      let scene = P.root; while (scene.parent) scene = scene.parent;
+      const T = scene.getObjectByName('terrain'); const a = T.geometry.getAttribute('position');
+      const m = { mesh: 0, top: 0, ticks: 0, player: 0, enemy: 0, n: 0, pMax: 0, eMax: 0, rise: 0, air: 0, launched: 0, hits: 0, evades: 0, landed: 0, props: 0 };
+      for (let i = 0; i < a.count; i++) m.top = Math.max(m.top, a.getY(i));
+      for (let i = 0; i < a.count; i += 3) { const c = ['getX', 'getY', 'getZ'].map((g) => (a[g](i) + a[g](i + 1) + a[g](i + 2)) / 3); m.mesh = Math.max(m.mesh, Math.abs(c[1] - H(c[0], c[2]))); }
+      // プロップはまだ高さ 0 のまま（75b1）。初期位置の地面の盛り上がりは 0.15m まで（埋まりの上限）
+      scene.updateMatrixWorld(true);
+      for (const id of ['__propSway', '__propHang', '__propRoll']) window[id].group.traverse((d) => { if (d.isMesh) m.props = Math.max(m.props, H(d.matrixWorld.elements[12], d.matrixWorld.elements[14])); });
+      const watch = () => {
+        m.ticks++;
+        if (J.airborne) m.air++; else { m.player = Math.max(m.player, Math.abs(P.position.y - J.groundBelow())); m.pMax = Math.max(m.pMax, P.position.y); }
+        for (const e of E) { const q = e.root.position; if (S.isAirborne(e)) { m.launched++; continue; } m.n++; m.enemy = Math.max(m.enemy, Math.abs(q.y - H(q.x, q.z))); m.eMax = Math.max(m.eMax, q.y); }
+      };
+      const step = (n) => new Promise((res) => { const g = () => { if (m.on) watch(); if (n-- > 0) window.__smokeRaf(g); else res(); }; g(); });
+      const key = (code, on, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, shiftKey, bubbles: true }));
+      await step(5); m.on = true;
+      const hold = async (codes, n) => { codes.forEach((k) => key(k, true)); await step(n); codes.forEach((k) => key(k, false)); };
+      // 丘を上り下りして歩く（敵は追ってくる）。途中で攻撃・回避・突撃（打ち上げ）
+      for (const [codes, n] of [[['KeyD'], 200], [['KeyW'], 120], [['KeyA'], 240], [['KeyS'], 260], [['KeyD', 'KeyW'], 160]]) {
+        await hold(codes, n);
+        const q = P.position; E.slice(0, 3).forEach((e, i) => { e.root.position.x = q.x + Math.cos(P.facing) * (1.4 + i); e.root.position.z = q.z - Math.sin(P.facing) * (1.4 + i); e.root.position.y = H(e.root.position.x, e.root.position.z); });
+        key('Space', true); await step(4); key('Space', false); await step(70);
+        key(window.__T.GREATSWORD_CHARGE.key, true); await step(60); key(window.__T.GREATSWORD_CHARGE.key, false); await step(150);
+        key('Space', true, true); await step(3); key('Space', false, true); await step(40);
+      }
+      m.hits = G.hits; m.evades = G.evades;
+      // 段差: 天面から歩いて出ると、張り付かず落ちて地面に着く
+      const at = window.__T.JUMP_STEP; E.forEach((e, i) => { e.root.position.x = 30 + i * 3; e.root.position.y = H(e.root.position.x, e.root.position.z); });
+      P.position.set(at.x, at.height, at.z); await step(2); m.stood = P.position.y; const falls = J.falls;
+      await hold(['KeyD'], 60); await step(60); m.fell = J.falls - falls; m.landed = P.position.y - H(P.position.x, P.position.z);
+      return m;
+    });
+    // 見た目: 丘の上・斜面（敵 AI を止めて置く）
+    for (const name of ['hill', 'slope']) { // 俯瞰の固定カメラに映る範囲で一番高い所・一番急な所
+      await p.evaluate(async ([name]) => {
+        const P = window.__player; const H = window.__stage.height; const E = window.__enemies; if (window.__ai.enabled) window.__ai.toggle();
+        let best = [0, 0, -1];
+        for (let x = -7; x <= 7; x += 0.5) for (let z = -2; z <= 5.5; z += 0.5) { const h = H(x, z); const v = name === 'hill' ? h : Math.hypot(H(x + 0.2, z) - H(x - 0.2, z), H(x, z + 0.2) - H(x, z - 0.2)) / 0.4; if (v > best[2]) best = [x, z, v]; }
+        P.position.set(best[0], 0, best[1]);
+        E.forEach((e, i) => { const a = (i / E.length) * Math.PI * 2 + 0.5; e.root.position.set(best[0] + Math.cos(a) * (1.6 + (i % 3) * 0.8), 0, best[1] + Math.sin(a) * (1.6 + (i % 3) * 0.8)); });
+        window.__stageBest = best;
+        await new Promise((res) => { let n = 90; const g = () => (n-- > 0 ? window.__smokeRaf(g) : res()); g(); });
+      }, [name]);
+      r[name] = await p.evaluate(() => window.__stageBest);
+      await p.screenshot({ path: resolve(root, `screenshots/smoke-stage-${name}.png`) });
+    }
+    if (!(r.mesh <= 0.05) || !(r.top >= 1.5) || !(r.player <= 0.05) || !(r.enemy <= 0.05) || !(r.pMax >= 1) || !(r.eMax >= 1) || !r.launched || !r.hits || !r.evades || r.props > 0.15 || r.stood !== TUNING.JUMP_STEP.height || r.fell !== 1 || Math.abs(r.landed) > 1e-9) errors.push(`PBI-75a1 地形 ${JSON.stringify(r)}`);
+    const mode = () => p.evaluate(() => { let s = window.__player.root; while (s.parent) s = s.parent; const t = s.getObjectByName('terrain'); const y = Math.max(window.__player.position.y, ...window.__enemies.map((e) => e.root.position.y)); return `${t ? (t.visible ? '地形' : '床') : '床・作っていない'}${y > 0.5 ? '・高い' : ''}`; });
+    const modes = [await mode()];
+    for (const on of [false, true]) { await p.evaluate((on) => window.__layers.set('swStage', on), on); modes.push(await mode()); }
+    for (const q of ['&swStage=0', '&base=off', '&base=off&swStage=1']) { await open(q); modes.push(await mode()); }
+    if (modes.join() !== '地形・高い,床,地形・高い,床・作っていない,床・作っていない,地形') errors.push(`PBI-75a1 切替 ${modes}`);
+    await p.close();
+    console.log(`smoke: PBI-75a1 高低差 ${r.top.toFixed(2)}m 面と式の差 ${r.mesh.toFixed(3)}m プロップの足元 ${r.props.toFixed(2)}m ${r.ticks}t 足元の差 プレイヤー ${r.player.toFixed(4)}m（最高 ${r.pMax.toFixed(2)}m、空中 ${r.air}t）敵 ${r.enemy.toFixed(4)}m（最高 ${r.eMax.toFixed(2)}m、打ち上げ ${r.launched}）当たり ${r.hits} 回避 ${r.evades} 斜面の撮影点の傾き ${(Math.atan(r.slope[2]) * 180 / Math.PI).toFixed(0)}° / ${modes.join(' → ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   // PBI-73c2: 390x700 で「層 ▼」の列を開いても、録画の欄は畳まれていて右下をふさがない（右下の 1/4 を 25x25 に割った 625 点のうちキャンバスが 350 以上。PBI-74a で 5x5 から細かくした: 点が粗いとボタン 1 個分の行のずれで数が大きく変わる）。見出しで開閉できる
   T(async () => {
     const c = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
     const p = await lightDraw(await c.newPage());
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(recordIo): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(recordIo): ${e.message}`));
-    await p.gotoNow(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1`);
+    await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1`);
     await openPanel(p);
     const look = () => p.evaluate(() => {
       let canvas = 0;

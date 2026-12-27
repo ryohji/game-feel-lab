@@ -24,6 +24,7 @@ import type { InputState } from '../engine/input';
 import { toTicks } from './defense';
 import { JumpStep } from './jumpStep';
 import type { Player } from './player';
+import { stageOn } from './stage';
 
 export class Jump {
   airborne = false;
@@ -68,6 +69,8 @@ export class Jump {
   private readonly step: JumpStep;
   private lastX: number;
   private lastZ: number;
+  /** 前の tick の終わりに段差の天面に立っていたか（層 swStage: 縁から落ちるのは段差から出た時だけ。坂の下りは地面に付いたまま） */
+  private onStep = false;
 
   constructor(scene: THREE.Scene, private player: Player) {
     this.step = new JumpStep(scene);
@@ -160,7 +163,17 @@ export class Jump {
     this.step.pushOut(p, this.lastX, this.lastZ);
     this.lastX = p.x;
     this.lastZ = p.z;
-    if (!this.airborne && p.y > this.step.ground(p.x, p.z, p.y)) this.fall();
+    const ground = this.step.ground(p.x, p.z, p.y);
+    if (!this.airborne) {
+      if (!stageOn() || this.onStep) { if (p.y > ground) this.fall(); } else p.y = ground;
+    }
+    this.onStep = !this.airborne && this.step.supports(p.x, p.z, p.y);
+  }
+
+  /** 地面にいるなら足元を今の地面の高さに置き直す（層 swStage の切替。空中・段差の上はそのまま） */
+  snap(): void {
+    const p = this.player.position;
+    if (!this.airborne && !this.step.supports(p.x, p.z, p.y)) p.y = this.step.ground(p.x, p.z, 0);
   }
 
   /** 縁から落ち始める（次の tick から、踏み切りと同じ重力で下がる） */
@@ -312,7 +325,7 @@ export class Jump {
     this.cancelSlam();
     this.forget();
     this.vy = 0;
-    this.player.position.y = 0;
+    this.player.position.y = this.step.ground(this.player.position.x, this.player.position.z, 0);
   }
 }
 

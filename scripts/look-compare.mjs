@@ -51,7 +51,7 @@ const open = async (file, q, [w, h] = [960, 540]) => {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (e) => { if (e.type() === 'error') errors.push(e.text()); });
   await page.addInitScript(() => { let r = 7; Math.random = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; }; });
-  await page.goto(`${pathToFileURL(resolve(file)).href}?fixedClock=1&smokeHold=1&${q}`);
+  await page.goto(`${pathToFileURL(resolve(file)).href}?fixedClock=1&smokeHold=1&swStage=0&${q}`);
   await page.evaluate(watch);
   return page;
 };

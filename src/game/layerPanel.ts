@@ -124,6 +124,15 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
       btn.style.background = st === 'on' ? P.bgOn : P.bgOff;
       btn.setAttribute('aria-pressed', st === 'part' ? 'mixed' : String(st === 'on'));
     };
+    // PBI-75a1: 相手の右に並べるスイッチは、相手のボタンを横の行で包んで入れる
+    const beside = P.switchBeside[s.id];
+    if (beside) {
+      const mate = list.querySelector<HTMLElement>(`[data-switch="${beside}"]`)!;
+      const row = document.createElement('div');
+      Object.assign(row.style, { display: 'flex', gap: P.gap, flexShrink: '0' });
+      mate.replaceWith(row);
+      row.append(mate, btn);
+    }
     layers.subscribe((id) => { if (s.layers.includes(id)) paint(); });
     switchPaints.push(paint);
     paint();

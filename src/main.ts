@@ -31,6 +31,7 @@ import { EnemyAI } from './game/enemyAI';
 import { EnemyBattle } from './game/enemyBattle';
 import type { AttackTarget } from './game/enemyWeapon';
 import { startBodyModels } from './game/bodyLook';
+import { stageHeight, stageOn, startStage } from './game/stage';
 import { makePlayerAct } from './game/playerAct';
 import { PlayerHitFlash } from './game/playerHitFlash';
 import { PlayerHurt } from './game/playerHurt';
@@ -444,6 +445,14 @@ const layerPanelBox = createLayerPanel(app, [{
   { id: CAMERA_VIEW.urlKey, value: () => view.mode, onClick: () => view.toggle() }]);
 player.body.act = makePlayerAct({ player, combat, jump, defense, bowFx, charges: [spearCharge, greatswordCharge], spearChargeFx });
 startBodyModels(); // PBI-74a: 層 swModel（URL を反映した後）
+/** PBI-75a1: 打ち上げの途中でない敵の足元を地面の高さに置く */
+const settleEnemies = (): void => {
+  for (const e of enemies) {
+    if (!spearCharge.isAirborne(e) && !greatswordCharge.isAirborne(e)) e.root.position.y = stageHeight(e.root.position.x, e.root.position.z);
+  }
+};
+startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); }); // PBI-75a1: 層 swStage（URL を反映した後）
+Object.assign(window, { __stage: { height: stageHeight, settleEnemies } }); // smoke: 足元と地面の差を見る
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 // PBI-73c2: 武器切替で変わる手応えの値（読むだけ。smoke が各武器の既定になっているかを見る）
 Object.assign(window, { __weaponFeel: () => ({
@@ -575,6 +584,7 @@ const update = (dt: number): void => {
     battle.beforeAi();
     ai.update(dt);
     battle.afterAi();
+    if (stageOn()) settleEnemies(); // PBI-75a1: 敵の移動（押し・運び・歩き）を全部済ませた後に 1 回
     justEvade.updateSim();
     guardBounce.updateSim(dt);
     parry.updateSim(dt);

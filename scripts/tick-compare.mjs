@@ -25,6 +25,7 @@
 // PBI-74c: 付けない時は敵 6 体の体（カプセルとモデル）の行列・材質も除く（位置・傾き・つぶれと、カプセルの材質の光りは比べる）
 // PBI-74d2: 付けない時は、敵の縦振りの武器（大のハンマー）の角度も除く（モデルの時だけ下げて構える。大きさ・色と他の武器の角度は比べる）
 // 引数 3 に battle を付けると、全部 ON（モデルあり）と swModel=0 で、敵同士の戦闘 6 組 × seed 4〜6 だけを比べる
+// PBI-75a1: どの構成も swStage=0（平らな床）で比べる。地形ありの足元の高さは smoke の PBI-75a1 の節が見る
 // 環境変数 TC_ONLY=<文字> で、名前にその文字を含む構成だけを比べる（MODE が switch の時の途中確認用）
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -55,7 +56,7 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 const trace = async (file, { layers, timing, query, seeds = [1, 2, 3] }) => {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&${query ?? `base=off&${layers.map((l) => `${l}=1`).join('&')}`}`);
+  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=0&${query ?? `base=off&${layers.map((l) => `${l}=1`).join('&')}`}`);
   if (query && file === builds[1] && await page.evaluate(() => window.__enemies.some((e) => !!e.body.rig)) !== !query.includes('swModel=0')) errors.push(`${query}: モデルの有無が違う`);
   const out = await page.evaluate(([battle, timing, seeds]) => {
     const B = window.__battle; const A = window.__ai; const E = window.__enemies;
@@ -96,7 +97,7 @@ try {
     const page = await browser.newPage(viewport && { viewport });
     page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript(() => { let r = 7; window.__reseed = () => { r = 7; }; Math.random = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; }; });
-    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&${base}${q}${MODEL0 ? '&swModel=0' : ''}`);
+    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=0&${base}${q}${MODEL0 ? '&swModel=0' : ''}`);
     const model = await page.evaluate((model0) => {
       const P = window.__player;
       if (model0) return !!P.body?.rig;

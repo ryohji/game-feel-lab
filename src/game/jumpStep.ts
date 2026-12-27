@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { JUMP, JUMP_CORNER, JUMP_STEP as S, PLAYER } from '../tuning';
 import { layers } from '../engine/layers';
+import { stageHeight } from './stage';
 
 export class JumpStep {
   private readonly group = new THREE.Group();
@@ -27,9 +28,14 @@ export class JumpStep {
     return Math.abs(x - S.x) <= S.width / 2 && Math.abs(z - S.z) <= S.depth / 2;
   }
 
-  /** (x, z) で、高さ fromY から下りた時に足を支える地面の高さ (m)。段差がなければ床 0 */
+  /** (x, z) で、高さ fromY の足を段差の天面が支えるか */
+  supports(x: number, z: number, fromY: number): boolean {
+    return this.on && fromY >= S.height - JUMP.landEpsilon && this.over(x, z);
+  }
+
+  /** (x, z) で、高さ fromY から下りた時に足を支える地面の高さ (m)。段差がなければ地形（層 swStage OFF は床 0） */
   ground(x: number, z: number, fromY: number): number {
-    return this.on && fromY >= S.height - JUMP.landEpsilon && this.over(x, z) ? S.height : 0;
+    return this.supports(x, z, fromY) ? S.height : stageHeight(x, z);
   }
 
   /**
