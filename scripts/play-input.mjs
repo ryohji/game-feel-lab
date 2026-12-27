@@ -9,7 +9,7 @@ export const play = async ({ seed, ticks, scene = 0, swap = 0 }) => {
   let h1 = 0; let h2 = 0; const marks = []; let left = ticks;
   const eat = (s) => { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = (Math.imul(h1, 31) + c) | 0; h2 = Math.imul(h2 ^ c, 16777619); } };
   let root = P.root ?? E[0].root; while (root.parent) root = root.parent;
-  const look = () => root.traverse((o) => { if (o.visible) eat([...o.matrix.elements, o.material?.opacity, o.material?.color?.getHex?.()].join()); }); // 見た目も畳む（層を 1 つずつ外す比較用）
+  const look = () => root.traverse((o) => { if (o.visible && !window.__lookSkip?.(o)) eat([...o.matrix.elements, o.material?.opacity, o.material?.color?.getHex?.()].join()); }); // 見た目も畳む（層を 1 つずつ外す比較用。window.__lookSkip(o) が true の物は除く）
   const held = new Set();
   const key = (code, on, shift = false) => {
     if (on === held.has(code)) return;

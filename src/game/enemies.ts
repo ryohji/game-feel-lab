@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { ENEMIES, ENEMY_BODY, type EnemyBodySpec, type EnemySize } from '../tuning';
 import { layers } from '../engine/layers';
+import { BodyLook } from './bodyLook';
 import { capsuleCenterY, capsuleGeometry, makeCapsule } from './capsule';
 
 const LAYER = 'enemyBody';
@@ -11,6 +12,8 @@ const LAYER = 'enemyBody';
 export interface Enemy {
   id: string;
   root: THREE.Group;
+  /** 体の見た目（今はカプセルだけ。モデルは PBI-74c） */
+  body: BodyLook;
   /** 割り当てられた体格（層 enemyBody ON の時に効く。今効いている体格は bodySizeOf） */
   size: EnemySize;
   /** 割り当てを変えて見た目も合わせる（層 enemyBattle の構成。PBI-69d） */
@@ -54,14 +57,14 @@ export function spawnEnemies(scene: THREE.Scene, center: THREE.Vector3): Enemy[]
       center.z - Math.sin(a) * d,
     );
     scene.add(root);
-    const e: Enemy = { id: `enemy-${i}`, root, size: ENEMY_BODY.assign[i % ENEMY_BODY.assign.length],
+    const e: Enemy = { id: `enemy-${i}`, root, body: new BodyLook(root, null), size: ENEMY_BODY.assign[i % ENEMY_BODY.assign.length],
       setSize: (size) => { if (size !== e.size) { e.size = size; applyBody(e); } } };
     list.push(e);
   }
   // 見た目: 層の切替で胴のジオメトリだけを差し替える（root の拡縮・傾きは層2 が使うので触らない）
   const geometries = new Map<EnemySize, THREE.BufferGeometry>();
   const applyBody = (e: Enemy): void => {
-    const mesh = e.root.children[0] as THREE.Mesh;
+    const mesh = e.body.capsule;
     const size = bodySizeOf(e);
     let g = geometries.get(size);
     if (!g) geometries.set(size, (g = capsuleGeometry(bodyOf(e))));

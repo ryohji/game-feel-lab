@@ -20,6 +20,8 @@
 //   switch では、swDefense=0 の 4 構成と、途中で切り替える 4 構成も比べる（押した直後の値も畳む）
 // PBI-73e1a2: 弾きの扇・敵の硬直、パリィの輪・スロー・反撃、吸収の段階・返し技、受けの火花・閃光・音の数を毎 tick 畳み、吸収・返し技・反撃・火花の回数と、それぞれの途中の OFF を出す（構成は増やさない）
 // PBI-76: 引数 3 に nosink を付けると、両方の版で衝撃波と叩きつけのカメラの沈みだけ掛けずに比べる（違いが沈みだけから来ていることの確認）
+// PBI-74a: 引数 4 に model0 を付けると全部の構成に swModel=0 を足し、体の見た目の値も含めて比べる（乱数の列も同じ = OFF ではモデルを作らない）。
+//   付けなければ、プレイヤーの体（カプセル・目印・モデル）の行列と材質だけを除いて比べる（表示・透かしの有無・残像の数と位置は比べる）。モデルを作る分だけ乱数を使うので、読み込み後に種をそろえる
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -30,6 +32,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 if (!process.argv[2]) { console.error('使い方: node scripts/tick-compare.mjs <前の版の dist/index.html>'); process.exit(1); }
 const MODE = process.argv[3]; // なし / play / switch
 const NO_SINK = process.argv[4] === 'nosink';
+const MODEL0 = process.argv[4] === 'model0';
 const builds = [resolve(process.argv[2]), resolve(import.meta.dirname, '../dist/index.html')];
 const BATTLE = ['enemyAI', 'enemyBody', 'enemyWeapon', 'enemyBattle'];
 const CONFIGS = [
@@ -87,8 +90,17 @@ try {
   const playTrace = async (file, q, base = 'base=off&', swap = 0, toggle = 0, sw = 'swWeapon', viewport = undefined) => {
     const page = await browser.newPage(viewport && { viewport });
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.addInitScript(() => { let r = 7; Math.random = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; }; });
-    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&${base}${q}`);
+    await page.addInitScript(() => { let r = 7; window.__reseed = () => { r = 7; }; Math.random = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; }; });
+    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&${base}${q}${MODEL0 ? '&swModel=0' : ''}`);
+    const model = await page.evaluate((model0) => {
+      const P = window.__player;
+      if (model0) return !!P.body?.rig;
+      const [body, , marker] = P.root.children;
+      window.__lookSkip = (o) => { for (let a = o; a; a = a.parent) if (a === body || a === marker || a.name === 'bodyModel') return true; return false; };
+      window.__reseed();
+      return !!P.body?.rig;
+    }, MODEL0);
+    if (file === builds[1] && !base && !/swModel=0/.test(q) && model === MODEL0) errors.push(`${q}: モデルが${model ? 'ある' : 'ない'}`);
     await page.evaluate(([toggle, beamBase, sw]) => {
       const B = window.__blast; const F = window.__blastFx; const G = window.__gfl;
       const n = { burst: 0, hit: 0, late: 0, push: 0, mark: 0, ring: 0, cut: 0, beam: 0, laserHit: 0, boltHit: 0, pulse: 0, sweep: 0, scorch: 0, spark: 0, beamCut: 0, boltOn: 0, shake: 0, zoom: 0, close: 0, sil: 0, shakeCut: 0, zoomCut: 0, stop: 0, trail: 0, flash: 0, bent: 0, sound: 0, stopCut: 0, trailCut: 0, bentCut: 0, num: 0, combo: 0, rumble: 0, numCut: 0, comboCut: 0, evadeCut: 0, guardCut: 0, stunCut: 0, slowCut: 0, invulnCut: 0, guardStunCut: 0, counterCut: 0, fxCut: 0 }; let h1 = 0; let h2 = 0;
@@ -102,7 +114,7 @@ try {
       wrap(L, 'onImpact', (h) => { n[L.isFiring ? 'laserHit' : 'boltHit']++; eat('l', G.tick, h.enemy.id, h.x, h.y, h.z, h.dx, h.dz); });
       const C = window.__camera; const K = window.__shake; const V = window.__cameraView; const body = window.__player.root.children[0];
       const viewBtn = document.querySelector('button[data-option="cameraView"]');
-      const silhouette = () => body.children.find((o) => o.name === 'silhouette');
+      const silhouette = () => { let hit; const f = (o) => { if (!o.visible) return; if (o.name === 'silhouette') hit = o; o.children.forEach(f); }; f(body.parent); return hit; };
       const camera = () => eat('c', ...C.position.toArray(), ...C.quaternion.toArray(), C.fov, C.zoom, K.trauma, K.kickTrauma, K.amount, K.deviation(), V.mode, V.settle, viewBtn.style.display, silhouette()?.visible ?? false, body.parent.renderOrder);
       const H = window.__hitStop; const R = window.__reaction; const A = window.__sfx; const E = window.__enemies;
       let root = window.__player.root; while (root.parent) root = root.parent;
@@ -124,7 +136,7 @@ try {
       const U = window.__hurt; const D = window.__defense; const J = window.__justEvade; const mesh = window.__player.root.children[0];
       const defUi = ['[data-ui="hp"]', 'button[data-option="defense"]', '[data-ui="defense-hint"]'].map((q) => document.querySelector(q));
       if (defUi.some((el) => !el)) throw new Error('HP・防御ボタン・説明が見つからない');
-      const defend = () => { for (const el of defUi) eat(el.style.cssText, el.textContent, ...[...el.querySelectorAll('*')].map((c) => c.style.cssText)); eat(D.state, D.holdProgress, D.busy, U.stunned, U.invulnerable, mesh.visible, ...mesh.position.toArray(), ...mesh.rotation.toArray(), J.justs, J.invulnerable, J.slowing, J.ghostCount, J.slowSteps, J.dodged, window.__parry.timeScale()); receive(); };
+      const defend = () => { for (const el of defUi) eat(el.style.cssText, el.textContent, ...[...el.querySelectorAll('*')].map((c) => c.style.cssText)); eat(D.state, D.holdProgress, D.busy, U.stunned, U.invulnerable, window.__player.body?.shown ?? mesh.visible, ...mesh.position.toArray(), ...mesh.rotation.toArray(), J.justs, J.invulnerable, J.slowing, J.ghostCount, J.slowSteps, J.dodged, window.__parry.timeScale()); receive(); };
       const GB = window.__guardBounce; const PA = window.__parry; const CC = window.__chargeCounter; const GF = window.__guardFx;
       const stunned = () => E.some((e) => GB.isStunned(e.id) || PA.isStunned(e.id));
       const receive = () => eat(JSON.stringify(GF.stats()), GF.flashMesh.visible, GF.flashMat.opacity, GF.flashMesh.scale.x, GB.group.visible, GB.mat.opacity, GB.mat.color.getHex(), GB.bounces, GB.blockedTicks, PA.ring.visible, PA.ring.scale.x, PA.ring.material.opacity, PA.parries, PA.slowSteps, PA.counterLeft, PA.counterSwings, PA.counterHits, CC.stage, CC.stageBefore, CC.stageAfter, CC.absorbs, CC.counterSwings, CC.counterHits, CC.target?.id, CC.absorbed.size, ...E.flatMap((e) => [GB.isStunned(e.id), PA.isStunned(e.id)]));

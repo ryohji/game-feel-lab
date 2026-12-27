@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { PLAYER_HURT as H } from '../tuning';
 import { mobileQuery } from '../engine/uiKind';
 import { baseOff, layers } from '../engine/layers';
+import type { BodyLook } from './bodyLook';
 import type { Player } from './player';
 
 export class PlayerHurt {
@@ -29,12 +30,10 @@ export class PlayerHurt {
   hp = H.maxHp;
   private readonly hpEl: HTMLDivElement;
   private readonly axis = new THREE.Vector3();
-  /** 明滅（PBI-73f）: 体の元の色と寄せる先の色 */
-  private readonly baseColor: THREE.Color;
+  /** 明滅（PBI-73f）で寄せる先の色 */
   private readonly pulseColor = new THREE.Color(H.pulse.color);
 
-  constructor(private player: Player, parent: HTMLElement, private body: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>) {
-    this.baseColor = body.material.color.clone();
+  constructor(private player: Player, parent: HTMLElement, private body: BodyLook) {
     this.hpEl = document.createElement('div');
     this.hpEl.dataset.ui = 'hp';
     Object.assign(this.hpEl.style, {
@@ -91,7 +90,7 @@ export class PlayerHurt {
   }
 
   updateSim(dt: number): void {
-    if (!this.on) { if (this.stun > 0 || this.invuln > 0 || this.kv > 0 || this.leanT > 0 || !this.body.visible) this.reset(); return; }
+    if (!this.on) { if (this.stun > 0 || this.invuln > 0 || this.kv > 0 || this.leanT > 0 || !this.body.shown) this.reset(); return; }
     this.stun = Math.max(0, this.stun - dt);
     this.invuln = Math.max(0, this.invuln - dt);
     this.since += dt;
@@ -121,10 +120,10 @@ export class PlayerHurt {
       this.axis.set(this.kdz, 0, -this.kdx).normalize();
       this.player.root.quaternion.setFromAxisAngle(this.axis, H.leanAngle * k);
     } else this.player.root.quaternion.identity();
-    if (baseOff) { this.body.visible = this.invuln <= 0 || Math.floor(this.since * H.blinkHz * 2) % 2 === 0; return; }
+    if (baseOff) { this.body.setShown(this.invuln <= 0 || Math.floor(this.since * H.blinkHz * 2) % 2 === 0); return; }
     // 0 → amount → 0 をなめらかに繰り返す（被弾の瞬間は元の色から始まる）
     const pulse = this.invuln > 0 ? (H.pulse.amount * (1 - Math.cos(2 * Math.PI * H.pulse.hz * this.since))) / 2 : 0;
-    this.body.material.color.copy(this.baseColor).lerp(this.pulseColor, pulse);
+    this.body.tint(this.pulseColor, pulse);
   }
 
   /** のけぞりの傾き (rad)（スモーク用） */
@@ -139,7 +138,7 @@ export class PlayerHurt {
     this.kv = 0;
     this.leanT = 0;
     this.player.root.quaternion.identity();
-    this.body.visible = true;
-    this.body.material.color.copy(this.baseColor);
+    this.body.setShown(true);
+    this.body.tint(this.pulseColor, 0);
   }
 }

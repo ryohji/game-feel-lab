@@ -5,8 +5,9 @@
 // - すり抜け: JUST_EVADE.passThrough（現状プレイヤーと敵の押し合いはないため、回避の移動を止めない約束として持つ）。
 // 層 OFF では何もしない（回避そのものも出ない）。無敵は simulation step（updateSim）、スロー・残像は描画（updateFx）。
 import * as THREE from 'three';
-import { DEFENSE, JUST_EVADE as J, LOOP } from '../tuning';
+import { DEFENSE, JUST_EVADE as J, LOOP, PLAYER_SILHOUETTE } from '../tuning';
 import { layers } from '../engine/layers';
+import { paintOnce, type BodyLook } from './bodyLook';
 import type { EnemyThreat } from './enemyAI';
 
 interface Ghost {
@@ -22,6 +23,8 @@ export class JustEvade {
   /** 次の残像までの残り（実時間 s） */
   private ghostWait = 0;
   private ghosts: Ghost[] = [];
+  /** 残像ごとの塗り分けの番号（1〜ghostMax を回す） */
+  private ghostRef = 0;
   private readonly mat: THREE.MeshBasicMaterial;
   /** smoke 用: ジャスト回避の回数・最後のジャストの tick・その時の判定までの残り (s)・回避で無敵だった tick 数（最後の回避）・無敵で当てさせなかった tick 数（届く距離の攻撃の持続中、毎 tick 数える） */
   justs = 0;
@@ -32,8 +35,9 @@ export class JustEvade {
   /** smoke 用: スローが掛かったシミュレーション step の数 */
   slowSteps = 0;
 
-  constructor(private scene: THREE.Scene, private body: THREE.Mesh, private pos: () => THREE.Vector3, private tickOf: () => number) {
+  constructor(private scene: THREE.Scene, private body: BodyLook, private pos: () => THREE.Vector3, private tickOf: () => number) {
     this.mat = new THREE.MeshBasicMaterial({ color: J.ghostColor, transparent: true, opacity: J.ghostOpacity, depthWrite: false });
+    body.reserveGhosts(J.ghostMax);
   }
 
   get on(): boolean {
@@ -137,10 +141,12 @@ export class JustEvade {
       const old = this.ghosts.shift();
       if (old) { this.scene.remove(old.mesh); (old.mesh.material as THREE.Material).dispose(); }
     }
-    this.body.updateWorldMatrix(true, false);
-    const mesh = new THREE.Mesh(this.body.geometry, this.mat.clone());
+    const { geometry, matrix } = this.body.ghost();
+    const mesh = new THREE.Mesh(geometry, this.mat.clone());
+    this.ghostRef = (this.ghostRef % J.ghostMax) + 1;
+    mesh.material.setValues(paintOnce(PLAYER_SILHOUETTE.stencilRef + this.ghostRef));
     mesh.matrixAutoUpdate = false;
-    mesh.matrix.copy(this.body.matrixWorld);
+    mesh.matrix.copy(matrix);
     this.scene.add(mesh);
     this.ghosts.push({ mesh, life: J.ghostLife });
   }

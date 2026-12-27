@@ -1,17 +1,20 @@
 // プレイヤー: 移動と向き。武器のメッシュ（起動時の武器の model）はここで持ち、回転は combat が決める。
 // 武器を切り替えたら setWeaponModel でメッシュの寸法・色を作り直す（振りの途中は combat が振り終わりまで待つ）。
 import * as THREE from 'three';
-import { MOMENTUM, MOVE_ACCEL as A, PLAYER } from '../tuning';
+import { MOMENTUM, MOVE_ACCEL as A, PLAYER, PLAYER_MOTION, PLAYER_RIG } from '../tuning';
 import { layers } from '../engine/layers';
 import { currentWeapon } from '../weapons';
 import type { InputState } from '../engine/input';
 import type { WeaponModel } from '../weapons/types';
+import { BodyLook } from './bodyLook';
 import { makeCapsule } from './capsule';
 import { disposeWeaponMesh, makeWeaponMesh } from './weaponMesh';
 
 export class Player {
   readonly id = 'player';
   readonly root: THREE.Group;
+  /** 体の見た目（カプセルか、層 swModel のモデル。PBI-74a） */
+  readonly body: BodyLook;
   /** 剣の回転軸（rotation.y が剣の角度。0 = +X、反時計回り。rotation.z = 仰角、叩きつけだけ使う） */
   readonly swordPivot = new THREE.Group();
   sword: THREE.Mesh;
@@ -41,6 +44,7 @@ export class Player {
 
   constructor() {
     this.root = makeCapsule(PLAYER);
+    this.body = new BodyLook(this.root, { rig: PLAYER_RIG, motion: PLAYER_MOTION });
     this.model = currentWeapon().model;
     this.sword = makeWeaponMesh(this.model);
     this.swordPivot.position.y = this.model.height;
@@ -55,12 +59,15 @@ export class Player {
     this.bodyPivot.add(nose);
     this.bodyPivot.visible = false;
     this.root.add(this.bodyPivot);
+    this.body.capsuleOnly.push(nose);
+    this.body.face(this.bodyFacing);
   }
 
-  /** 体の向きの目印を bodyFacing に合わせる（数学平面の角度 = rotation.y） */
+  /** 体の向き（モデルと目印）を bodyFacing に合わせる（数学平面の角度 = rotation.y） */
   private syncBody(): void {
     this.bodyPivot.visible = layers.isOn('momentumLink');
     this.bodyPivot.rotation.y = this.bodyFacing;
+    this.body.face(this.bodyFacing);
   }
 
   /** 体の向きを a にする（combat が攻撃中に回す） */

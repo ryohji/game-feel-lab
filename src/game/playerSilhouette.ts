@@ -4,35 +4,34 @@
 import * as THREE from 'three';
 import { PLAYER_SILHOUETTE as S } from '../tuning';
 import { layers } from '../engine/layers';
+import { paintOnce } from './bodyLook';
 import type { Player } from './player';
 
 const LAYER = 'swCamera';
 
 export class PlayerSilhouette {
   /** 初めて ON になった時に作る（three.js は作るたびに Math.random を使うので、OFF のままなら乱数の列も変えない） */
-  private mesh: THREE.Mesh | null = null;
+  private show: ((on: boolean) => void) | null = null;
 
-  constructor(private readonly player: Player, private readonly body: THREE.Mesh) {
+  constructor(private readonly player: Player) {
     this.apply(layers.isOn(LAYER));
     layers.subscribe((id, on) => { if (id === LAYER) this.apply(on); });
   }
 
   private apply(on: boolean): void {
-    if (!on && !this.mesh) return;
-    this.mesh ??= this.make();
-    this.mesh.visible = on;
+    if (!on && !this.show) return;
+    this.show ??= this.make();
+    this.show(on);
     // Group の renderOrder は子の描く順の上位になる（入れ子のグループは別に数える）
     this.player.root.traverse((o) => { if (o instanceof THREE.Group) o.renderOrder = on ? S.renderOrder : 0; });
   }
 
-  private make(): THREE.Mesh {
-    const mesh = new THREE.Mesh(this.body.geometry, new THREE.MeshBasicMaterial({
+  /** 体の形（カプセル・モデル）に重ねる。名前は scripts/look-compare.mjs と smoke が見る。順は自分のグループの中で最初 */
+  private make(): (on: boolean) => void {
+    return this.player.body.addOverlay(new THREE.MeshBasicMaterial({
       color: S.color, opacity: S.opacity, depthFunc: THREE.GreaterDepth, depthWrite: false,
       blending: THREE.CustomBlending, // transparent にせず混ぜる（不透明の列の中で描く順を決めるため）。式の既定は普通の半透明と同じ
-    }));
-    mesh.name = 'silhouette'; // scripts/look-compare.mjs と smoke が見る
-    mesh.renderOrder = -S.renderOrder; // 自分のグループの中で最初
-    this.body.add(mesh);
-    return mesh;
+      ...paintOnce(S.stencilRef),
+    }), 'silhouette', -S.renderOrder);
   }
 }

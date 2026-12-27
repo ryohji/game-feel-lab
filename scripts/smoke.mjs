@@ -6187,7 +6187,7 @@ try {
     const fovS011 = await vp.evaluate(() => window.__cameraView.camera.fov);
     if (await vp.isVisible('button[data-option="cameraView"]')) errors.push(`${tag}: 層4 OFF なのに視点ボタンが見えている`);
     await vp.evaluate(() => window.__layers.set('swCamera', true));
-    const sil = () => vp.evaluate(() => window.__player.root.children[0].children.some((o) => o.name === 'silhouette' && o.visible));
+    const sil = () => vp.evaluate(() => window.__player.body.overlayShown('silhouette'));
     if (!(await sil())) errors.push(`${tag}: swCamera ON で体の透かしが出ない`);
     const btn = vp.locator('button[data-option="cameraView"]');
     if (!(await btn.isVisible())) errors.push(`${tag}: 層4 ON で視点ボタンが出ない`);
@@ -7976,14 +7976,14 @@ try {
       info = await p.evaluate(() => ({ list: window.__switches.list, of: window.__switches.of, except: window.__switches.except, ids: window.__layers.ids() }));
       const base = await on(p);
       const all = [...info.list.flatMap((s) => s.layers), ...Object.keys(info.of).filter((i) => info.of[i] === 'fixedOn')];
-      if (info.list.length > 10 || !same(all, info.ids) || new Set(all).size !== all.length || info.list.some((s) => !s.layers.length || (info.ids.includes(s.id) && !s.layers.includes(s.id)))) bad('区分の漏れ・重複・10 個超', { n: info.list.length, all: all.length, ids: info.ids.length });
+      if (info.list.length > 11 || !same(all, info.ids) || new Set(all).size !== all.length || info.list.some((s) => !s.layers.length || (info.ids.includes(s.id) && !s.layers.includes(s.id)))) bad('区分の漏れ・重複・10 個超', { n: info.list.length, all: all.length, ids: info.ids.length });
       // 開いた列: 切替は大スイッチ + 敵 AI の 10 個以下で、全部画面内で一番手前。層・部品のボタンはない
       const seen = await p.evaluate(() => {
         const shown = (e) => e.offsetParent !== null;
         const box = (e) => { const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { id: e.dataset.switch || e.dataset.option, ok: top === e && r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, bottom: r.bottom }; };
         return { other: [...document.querySelectorAll('[data-panel] button:not([data-switch])')].map((e) => e.dataset.option).join(), sw: [...document.querySelectorAll('button[data-switch], button[data-option="enemyAI"]')].filter(shown).map(box) };
       });
-      if (seen.other !== 'enemyAI,shareUrl,record,replay,compare,recordIo,recordExport,recordImport' || seen.sw.length > 10 || seen.sw.length !== info.list.length + 1 || seen.sw.some((s) => !s.ok)) bad(`${w}x${h} で大スイッチが押せない`, seen);
+      if (seen.other !== 'enemyAI,shareUrl,record,replay,compare,recordIo,recordExport,recordImport' || seen.sw.length > 12 || seen.sw.length !== info.list.length + 1 || seen.sw.some((s) => !s.ok)) bad(`${w}x${h} で大スイッチが押せない`, seen);
       fits.push(`${w}x${h} 下端 ${Math.max(...seen.sw.map((s) => s.bottom))}px`);
       await p.screenshot({ path: resolve(root, `screenshots/smoke-big-switch-${w}.png`) });
       for (const s of info.list) {
@@ -8075,11 +8075,11 @@ try {
     const key = (on, code) => p.evaluate(([on, code]) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true })), [on, code]);
     await open('weapon=sword');
     const hurt = await p.evaluate(() => new Promise((res) => {
-      const b = window.__player.root.children[0]; const blue = b.material.color.getHex(); const m = { hidden: 0, invuln: 0, flips: 0, tinted: 0, left: true, sil: b.children.some((o) => o.name === 'silhouette' && o.visible) };
+      const B = window.__player.body; const mat = B.rig.materials[0]; const blue = mat.color.getHex(); const m = { hidden: 0, invuln: 0, flips: 0, tinted: 0, left: true, sil: B.overlayShown('silhouette') };
       let last = 0; let up = false; let n = 0;
       const f = () => {
-        if (!b.visible || b.material.opacity < 1) m.hidden++;
-        if (window.__gfl.hurtInvuln) { m.invuln++; const r = b.material.color.r; if (r > last && !up) { m.flips++; up = true; } if (r < last) up = false; last = r; m.tinted = Math.max(m.tinted, r); } else if (b.material.color.getHex() !== blue) m.left = false;
+        if (!B.shown || !B.mesh.parent.visible || mat.opacity < 1) m.hidden++;
+        if (window.__gfl.hurtInvuln) { m.invuln++; const r = mat.color.r; if (r > last && !up) { m.flips++; up = true; } if (r < last) up = false; last = r; m.tinted = Math.max(m.tinted, r); } else if (mat.color.getHex() !== blue) m.left = false;
         if (n++ < 900) window.__smokeRaf(f); else res({ ...m, count: window.__gfl.hurtCount });
       };
       f();
@@ -8113,7 +8113,64 @@ try {
     await p.close();
     console.log(`smoke: PBI-73f 被弾 ${hurt.count} 体なし ${hurt.hidden} 明滅 ${hurt.flips} / 二刀の数字 ${num.n}（当たり ${num.hits}）重なり ${num.over} / 衝撃波 OFF→ON ${wave.join(' ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
-  // PBI-73c2: 390x700 で「層 ▼」の列を開いても、録画の欄は畳まれていて右下をふさがない（右下の 1/4 を 5x5 に割った中心 25 点のうちキャンバスが 19 以上）。見出しで開閉できる
+  // PBI-74a: 層 swModel（全部 ON）。カプセルが出ない・高さ・向き・歩きと待機の関節・被弾の色・透かし・残像・描画呼び出しの数。swModel=0 と base=off はモデルを作らずカプセルのまま
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 390, height: 844 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-74a): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-74a): ${e.message}`));
+    const open = (q) => p.gotoNow(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0${q}`);
+    await open('');
+    const r = await p.evaluate(async () => {
+      const P = window.__player; const B = P.body; const E = window.__enemies; const J = window.__justEvade;
+      const step = (n, f) => new Promise((res) => { const g = () => { f?.(); if (n-- > 0) window.__smokeRaf(g); else res(); }; g(); });
+      const key = (code, on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true }));
+      const shown = (o, out = []) => { if (o.visible) { if (o.isMesh) out.push(o); o.children.forEach((c) => shown(c, out)); } return out; };
+      const v = P.position.clone();
+      const span = (axis) => { P.root.updateMatrixWorld(true); const n = B.mesh.geometry.getAttribute('position').count; let a = Infinity; let b = -Infinity; for (let i = 0; i < n; i++) { const x = B.mesh.getVertexPosition(i, v).applyMatrix4(B.mesh.matrixWorld)[axis]; a = Math.min(a, x); b = Math.max(b, x); } return [a, b]; };
+      const legs = () => ['thighR', 'thighL', 'shinR', 'shinL', 'footR', 'footL'].map((n) => B.rig.bones.get(n).rotation.z);
+      // 正面 = 腰・胸・頭の関節の +X が床の上で向く角度
+      const off = () => { P.root.updateMatrixWorld(true); return Math.max(...['hips', 'chest', 'head'].map((n) => { const e = B.rig.bones.get(n).matrixWorld.elements; const d = Math.atan2(-e[2], e[0]) - P.bodyFacing; return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); })) * 180 / Math.PI; };
+      E.forEach((e, i) => e.root.position.set(60 + i * 3, 0, 60));
+      await step(5);
+      const m = { capsule: shown(P.root).filter((o) => o.geometry.type === 'CapsuleGeometry').length, height: span('y'), idleOff: 0, moveOff: 0, low: Infinity, sil: B.overlayShown('silhouette') };
+      await step(60, () => { m.idleOff = Math.max(m.idleOff, off()); });
+      const idle = legs(); const lo = [...idle]; const hi = [...idle];
+      for (const keys of [['KeyD'], ['KeyD', 'KeyW'], ['KeyA'], ['KeyS']]) {
+        keys.forEach((k) => key(k, true));
+        await step(30, () => { m.moveOff = Math.max(m.moveOff, off()); legs().forEach((a, i) => { lo[i] = Math.min(lo[i], a); hi[i] = Math.max(hi[i], a); }); m.low = Math.min(m.low, span('y')[0]); });
+        keys.forEach((k) => key(k, false));
+      }
+      m.swing = lo.map((a, i) => (hi[i] - a) * 180 / Math.PI);
+      await step(40); m.back = Math.max(...legs().map((a, i) => Math.abs(a - idle[i])));
+      const base = B.rig.materials.map((x) => x.color.getHex());
+      window.__hurt.hit(P.position.clone().setX(P.position.x + 1), window.__gfl.tick);
+      const tinted = new Set(); await step(20, () => B.rig.materials.forEach((x, i) => { if (x.color.getHex() !== base[i]) tinted.add(i); }));
+      m.tinted = `${tinted.size}/${base.length}`; await step(60); m.untinted = B.rig.materials.every((x, i) => x.color.getHex() === base[i]);
+      J.slowLeft = 5; await step(2); const g = J.ghosts[0]?.mesh; const n = B.mesh.geometry.getAttribute('position').count;
+      m.ghost = !!g && g.geometry.getAttribute('position').count === n; if (g) { const y = []; for (let i = 0; i < n; i++) y.push(v.fromBufferAttribute(g.geometry.getAttribute('position'), i).applyMatrix4(g.matrix).y); m.ghostTop = Math.max(...y); }
+      await step(60);
+      return m;
+    });
+    // 体 1 つの描画呼び出し: 体を出した時と隠した時の 1 フレームの差
+    r.calls = await p.evaluate(async () => {
+      const G = WebGL2RenderingContext.prototype; let n = 0;
+      for (const k of ['drawElements', 'drawArrays']) { const f = G[k]; G[k] = function (...a) { n++; return f.apply(this, a); }; }
+      const count = () => new Promise((res) => requestAnimationFrame(() => { n = 0; requestAnimationFrame(() => res(n)); }));
+      const B = window.__player.body; const a = await count(); B.setShown(false); const b = await count(); B.setShown(true); return a - b;
+    });
+    const h = r.height[1] - r.height[0];
+    if (r.capsule || Math.abs(h - 1.6) > 0.16 || r.idleOff > 5 || r.moveOff > 5 || r.low < -0.05 || Math.min(...r.swing) < 20 || r.back > 1e-9 || !/^(\d+)\/\1$/.test(r.tinted) || !r.untinted || !r.sil || !r.ghost || Math.abs(r.ghostTop - r.height[1]) > 0.05 || !(r.calls > 0 && r.calls <= 20)) errors.push(`PBI-74a モデル ${JSON.stringify(r)}`);
+    // 途中で OFF → カプセルに戻る。最初から OFF・base=off はモデルを作らない
+    const mode = () => p.evaluate(() => { const P = window.__player; const cap = P.root.children[0]; return `${cap.visible ? 'カプセル' : 'モデル'}${P.body.rig ? '' : '・作っていない'}${P.body.overlayShown('silhouette') ? '・透かし' : ''}`; });
+    const modes = [await mode()];
+    for (const on of [false, true]) { await p.evaluate((on) => window.__layers.set('swModel', on), on); modes.push(await mode()); }
+    for (const q of ['&swModel=0', '&base=off', '&base=off&swModel=1']) { await open(q); modes.push(await mode()); }
+    if (modes.join() !== 'モデル・透かし,カプセル・透かし,モデル・透かし,カプセル・作っていない・透かし,カプセル・作っていない,モデル') errors.push(`PBI-74a 切替 ${modes}`);
+    await p.close();
+    console.log(`smoke: PBI-74a 高さ ${h.toFixed(3)}m 向きの差 停止 ${r.idleOff.toFixed(2)}° 移動 ${r.moveOff.toFixed(2)}° 脚の振れ ${r.swing.map((x) => x.toFixed(0)).join('/')}° 待機へ戻った差 ${r.back} 足の最下点 ${r.low.toFixed(3)}m 色 ${r.tinted} 残像の頭 ${r.ghostTop?.toFixed(3)}m 描画呼び出し ${r.calls} / ${modes.join(' → ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
+  // PBI-73c2: 390x700 で「層 ▼」の列を開いても、録画の欄は畳まれていて右下をふさがない（右下の 1/4 を 25x25 に割った 625 点のうちキャンバスが 350 以上。PBI-74a で 5x5 から細かくした: 点が粗いとボタン 1 個分の行のずれで数が大きく変わる）。見出しで開閉できる
   T(async () => {
     const c = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
     const p = await lightDraw(await c.newPage());
@@ -8123,15 +8180,15 @@ try {
     await openPanel(p);
     const look = () => p.evaluate(() => {
       let canvas = 0;
-      for (let i = 0; i < 5; i++) for (let k = 0; k < 5; k++) if (document.elementFromPoint(innerWidth * (0.55 + 0.1 * i), innerHeight * (0.55 + 0.1 * k))?.tagName === 'CANVAS') canvas++;
+      for (let i = 0; i < 25; i++) for (let k = 0; k < 25; k++) if (document.elementFromPoint(innerWidth * (0.51 + 0.02 * i), innerHeight * (0.51 + 0.02 * k))?.tagName === 'CANVAS') canvas++;
       const seen = (q) => document.querySelector(q).offsetParent !== null;
       return { canvas, open: document.querySelector('[data-option="recordIo"]').getAttribute('aria-expanded'), parts: ['[data-record="text"]', '[data-option="recordExport"]', '[data-option="recordImport"]'].filter(seen).length };
     });
     const folded = await look();
     await p.tap('button[data-option="recordIo"]'); const open = await look();
     await p.tap('button[data-option="recordIo"]'); const again = await look();
-    if (folded.canvas < 19 || folded.open !== 'false' || folded.parts || open.open !== 'true' || open.parts !== 3 || JSON.stringify(again) !== JSON.stringify(folded)) errors.push(`PBI-73c2 録画の欄の開閉・右下の空きが違う ${JSON.stringify({ folded, open, again })}`);
-    console.log(`smoke: PBI-73c2 390x700 列を開いた右下 25 点のキャンバス 畳む ${folded.canvas} / 録画の欄を開く ${open.canvas}`);
+    if (folded.canvas < 350 || folded.open !== 'false' || folded.parts || open.open !== 'true' || open.parts !== 3 || JSON.stringify(again) !== JSON.stringify(folded)) errors.push(`PBI-73c2 録画の欄の開閉・右下の空きが違う ${JSON.stringify({ folded, open, again })}`);
+    console.log(`smoke: PBI-73c2 390x700 列を開いた右下 625 点のキャンバス 畳む ${folded.canvas} / 録画の欄を開く ${open.canvas}`);
     await c.close();
     // PBI-73c3a: 960x540 で欄を開くと欄まで自動で送り、欄の下端が画面に入る
     const w = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));

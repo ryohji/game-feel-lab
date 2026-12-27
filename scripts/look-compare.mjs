@@ -16,10 +16,10 @@ if (!builds.length) builds.push('dist/index.html');
 const errors = [];
 const watch = () => {
   const m = window.__look = { frames: 0, noBody: 0, nums: 0, numsOver: 0, onBody: 0, behind: 0, noSil: 0, worst: 0 };
-  const body = window.__player.root.children[0]; const cam = window.__cameraView.camera; const v = window.__player.position.clone();
+  const body = window.__player.root.children[0]; const look = window.__player.body; const cam = window.__cameraView.camera; const v = window.__player.position.clone();
   window.__smokeEach(() => {
     m.frames++;
-    if (!body.visible || body.material.opacity <= 0) m.noBody++;
+    if (!(look?.shown ?? body.visible) || body.material.opacity <= 0) m.noBody++;
     const px = (x, y, z) => { v.set(x, y, z).project(cam); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; };
     const p = window.__player.position;
     const q = [-0.4, 0.4].flatMap((x) => [0, 1.6].flatMap((y) => [-0.4, 0.4].map((z) => px(p.x + x, p.y + y, p.z + z))));
@@ -42,7 +42,7 @@ const watch = () => {
       }
       if (h) hid++;
     }
-    if (hid >= 8) { m.behind++; if (!body.children.some((o) => o.name === 'silhouette' && o.visible)) m.noSil++; }
+    if (hid >= 8) { m.behind++; if (!(look ? look.overlayShown('silhouette') : body.children.some((o) => o.name === 'silhouette' && o.visible))) m.noSil++; }
   });
 };
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });

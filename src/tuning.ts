@@ -1359,6 +1359,11 @@ export const LAYERS = [
    * これ 1 つで ON/OFF する。OFF = 揺れ・ズームなし、S011 の視点、陰の体は隠れたまま。属する細かい層はない
    */
   { id: 'swCamera', label: 'カメラ', defaultOn: false },
+  /**
+   * モデル（PBI-74a）: 大スイッチと同じ id の層。プレイヤーを関節つきの人型（PLAYER_RIG・PLAYER_MOTION）で描く。見た目だけで、当たり・位置・状態は変えない。
+   * OFF = カプセルと体の向きの目印。属する細かい層はない
+   */
+  { id: 'swModel', label: 'モデル', defaultOn: false },
   /** 攻撃の向き固定（PBI-36）: 攻撃開始時の向きを、振り・連携の段・硬直・連携猶予のあいだ使い続ける（移動入力では回らない）。OFF = 段ごとに player.facing を読み直す（S013）。全武器 */
   { id: 'attackFacingLock', label: '攻撃の向き固定', defaultOn: true },
   /** 敵タップで攻撃（PBI-39b）: スマホは敵をタップ、PC は敵をクリックすると、その敵の方向へ向き直って振る（攻撃の向き固定の開始値）。敵以外のタップ/クリックは従来どおり。OFF = S013（マウスは無視、タップは左右の領域どおり）。全武器 */
@@ -1810,6 +1815,7 @@ export type LayerId = (typeof LAYERS)[number]['id'];
 export const BIG_SWITCHES = [
   { id: 'swHit', label: '打撃の手応え', withExcept: false },
   { id: 'swCamera', label: 'カメラ', withExcept: false },
+  { id: 'swModel', label: 'モデル', withExcept: false },
   { id: 'swAssist', label: '操作の補助', withExcept: false },
   { id: 'swWeapon', label: '武器の技と演出', withExcept: false },
   { id: 'swDefense', label: '防御', withExcept: false },
@@ -1829,6 +1835,8 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   swHit: 'swHit',
   // カメラ（swCamera = 大スイッチと同じ id の層）
   swCamera: 'swCamera',
+  // モデル（swModel = 大スイッチと同じ id の層）
+  swModel: 'swModel',
   // 操作の補助
   attackFacingLock: 'swAssist', tapAttack: 'swAssist', lunge: 'swAssist', momentumLink: 'swAssist', softAim: 'swAssist',
   moveAccel: 'swAssist',
@@ -2341,6 +2349,108 @@ export const PLAYER_SILHOUETTE = {
   color: 0x93c5fd,
   opacity: 0.6,
   renderOrder: 1,
+  /** 重なった部品を二度塗りしないための番号（残像はこの次から使う） */
+  stencilRef: 1,
+};
+
+/**
+ * 関節つきの骨組み（PBI-74a。層 swModel）。寸法はここだけに置き、game/rig.ts が 1 つの SkinnedMesh にまとめる（色 1 つ = 描画呼び出し 1 回）。
+ * 単位 m。正面 = +X、右 = +Z、足元 = 0。joints の at は親の関節から、parts の at は自分の関節から測る。
+ * mirror の関節は右の値を書く。「名前R」「名前L」の 2 つになり、付いている部品と左右対称に置く。親も mirror なら同じ側につながる
+ */
+export type Vec3 = readonly [number, number, number];
+export interface RigJoint { parent: string | null; at: Vec3; mirror?: true }
+/** box: size = 前後・高さ・左右。prism: 角柱（size = 下の半径・高さ・上の半径、sides 角、flat = 前後・左右の倍率）。ball: size = 半径（前後・高さ・左右）。rot = 前後・ひねり・左右の傾き（度） */
+export interface RigPart { joint: string; shape: 'box' | 'prism' | 'ball'; size: Vec3; at: Vec3; rot?: Vec3; flat?: readonly [number, number]; color: string }
+export interface RigSpec { colors: Readonly<Record<string, number>>; joints: Readonly<Record<string, RigJoint>>; parts: readonly RigPart[] }
+
+export const RIG = {
+  /** prism の角の数・ball の分割 */
+  prismSides: 7,
+  ballDetail: 1,
+  /** 画面外の判定に使う球の半径（m。中心は足元から同じ高さの半分）。手足を伸ばしても欠けない大きさ */
+  boundRadius: 2,
+};
+
+/** プレイヤーの人型（独自デザイン: 青い外套・黄色い襟巻き・白い髪・革の手袋と靴。上からの視点で樽や敵と紛れない明るい色にする） */
+export const PLAYER_RIG: RigSpec = {
+  colors: { coat: PLAYER.color, cloth: 0x2b3a5c, skin: 0xffd9b0, leather: 0xb9814a, hair: 0xe8edf7, accent: 0xfacc15 },
+  joints: {
+    hips: { parent: null, at: [0, 0.72, 0] },
+    chest: { parent: 'hips', at: [0, 0.1, 0] },
+    head: { parent: 'chest', at: [0, 0.36, 0] },
+    scarf: { parent: 'chest', at: [-0.19, 0.36, 0.05] },
+    arm: { parent: 'chest', at: [0, 0.28, 0.29], mirror: true },
+    fore: { parent: 'arm', at: [0, -0.24, 0], mirror: true },
+    thigh: { parent: 'hips', at: [0, -0.02, 0.12], mirror: true },
+    shin: { parent: 'thigh', at: [0, -0.32, 0], mirror: true },
+    foot: { parent: 'shin', at: [0, -0.3, 0], mirror: true },
+  },
+  parts: [
+    // 胴: 裾の広がる外套と帯
+    { joint: 'hips', shape: 'prism', size: [0.3, 0.28, 0.22], at: [0, -0.05, 0], flat: [0.85, 1], color: 'coat' },
+    { joint: 'hips', shape: 'prism', size: [0.225, 0.07, 0.225], at: [0, 0.09, 0], flat: [0.85, 1], color: 'leather' },
+    { joint: 'chest', shape: 'prism', size: [0.21, 0.33, 0.27], at: [0, 0.17, 0], flat: [0.8, 1], color: 'coat' },
+    // 襟巻き（後ろに垂れる端は走ると流れる）
+    { joint: 'chest', shape: 'prism', size: [0.22, 0.11, 0.17], at: [0, 0.35, 0], color: 'accent' },
+    { joint: 'scarf', shape: 'box', size: [0.04, 0.4, 0.15], at: [-0.02, -0.17, 0], color: 'accent' },
+    // 頭: 顔・目・後ろへ流れる髪
+    { joint: 'head', shape: 'ball', size: [0.21, 0.2, 0.2], at: [0.01, 0.21, 0], color: 'skin' },
+    { joint: 'head', shape: 'box', size: [0.03, 0.08, 0.04], at: [0.2, 0.19, 0.075], color: 'cloth' },
+    { joint: 'head', shape: 'box', size: [0.03, 0.08, 0.04], at: [0.2, 0.19, -0.075], color: 'cloth' },
+    { joint: 'head', shape: 'ball', size: [0.235, 0.21, 0.23], at: [-0.05, 0.26, 0], color: 'hair' },
+    { joint: 'head', shape: 'prism', size: [0.11, 0.24, 0.01], at: [-0.25, 0.33, 0], rot: [65, 0, 0], color: 'hair' },
+    // 腕と手袋
+    { joint: 'arm', shape: 'ball', size: [0.105, 0.105, 0.105], at: [0, 0, 0], color: 'coat' },
+    { joint: 'arm', shape: 'prism', size: [0.07, 0.24, 0.09], at: [0, -0.12, 0], color: 'coat' },
+    { joint: 'fore', shape: 'prism', size: [0.085, 0.19, 0.07], at: [0, -0.095, 0], color: 'leather' },
+    { joint: 'fore', shape: 'ball', size: [0.085, 0.085, 0.075], at: [0, -0.22, 0], color: 'leather' },
+    // 脚と靴
+    { joint: 'thigh', shape: 'prism', size: [0.08, 0.34, 0.1], at: [0, -0.16, 0], color: 'cloth' },
+    { joint: 'shin', shape: 'prism', size: [0.08, 0.3, 0.1], at: [0, -0.15, 0], color: 'leather' },
+    { joint: 'foot', shape: 'box', size: [0.29, 0.08, 0.15], at: [0.05, -0.04, 0], color: 'leather' },
+  ],
+};
+
+/** 関節の角度（度）: [前後, ひねり, 左右]。手足は正 = 前へ振る、胴と頭は負 = 前へ傾く、mirror の左右は負 = 外へ開く */
+export type PoseTable = Readonly<Record<string, Vec3>>;
+/** 待機と歩き（PBI-74a）。体格ごとに差し替える（game/bodyMotion.ts が読む） */
+export interface MotionSpec {
+  idle: PoseTable;
+  /** 息づかい: 周期 (s) と、息を吸い切った時に足す角度 */
+  breath: { period: number; add: PoseTable };
+  walk: {
+    /** この速さ (m/s) で振れが最大 */
+    fullSpeed: number;
+    /** 進んだ距離 1m あたりの位相 (rad)。左右の 1 歩ずつで 2π */
+    phasePerMeter: number;
+    /** 止まる・歩き出す時に姿勢が移る時間 (s) */
+    blendTime: number;
+    /** 走る間ずっと足す角度 */
+    lean: PoseTable;
+    /** 位相の sin で振る角度（右足が前の時に +。mirror の左は逆に振る） */
+    swing: PoseTable;
+    /** 足を前へ運ぶ間だけ膝を曲げる角度（度） */
+    kneeLift: number;
+    /** 足の裏を地面と平行に戻す割合（0..1） */
+    footLevel: number;
+    /** 両足が離れる所で体が浮く高さ (m) */
+    bounce: number;
+  };
+}
+export const PLAYER_MOTION: MotionSpec = {
+  idle: { arm: [4, 0, -14], fore: [22, 0, 0], thigh: [0, 0, -5], foot: [0, 0, 5], scarf: [-8, 0, 0] },
+  breath: { period: 2.6, add: { chest: [1.5, 0, 0], arm: [-1.5, 0, -2] } },
+  walk: {
+    fullSpeed: PLAYER.speed,
+    phasePerMeter: 3.4,
+    blendTime: 0.12,
+    lean: { chest: [-10, 0, 0], head: [6, 0, 0], fore: [48, 0, 0], thigh: [6, 0, 0], shin: [-14, 0, 0], scarf: [-48, 0, 0] },
+    swing: { thigh: [40, 0, 0], arm: [-42, 0, 0], chest: [0, 7, 0], hips: [0, -3, 0], head: [0, -4, 0] },
+    kneeLift: 62,
+    footLevel: 0.75,
+    bounce: 0.05,
+  },
 };
 
 /** 防御派生の共通土台（PBI-41b。層 swDefense）。パリィ判定・回避の無敵などは PBI-42〜45 でこの状態に乗せる */

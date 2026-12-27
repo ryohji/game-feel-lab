@@ -29,6 +29,7 @@ import { CameraView, createViewSwitcher } from './game/cameraView';
 import { EnemyAI } from './game/enemyAI';
 import { EnemyBattle } from './game/enemyBattle';
 import type { AttackTarget } from './game/enemyWeapon';
+import { startBodyModels } from './game/bodyLook';
 import { PlayerHitFlash } from './game/playerHitFlash';
 import { PlayerHurt } from './game/playerHurt';
 import { DamageNumbers } from './game/damageNumbers';
@@ -72,7 +73,7 @@ const app = document.getElementById('app')!;
 // PBI-09b1: 比較モードの B（iframe）は音を出さない（A と二重に鳴らさない。効果音は描画と同じく見た目側でシミュレーションに影響しない）
 if (isCompareB) Object.assign(window, { AudioContext: undefined, webkitAudioContext: undefined });
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, RENDER.maxPixelRatio));
 renderer.setClearColor(RENDER.clearColor);
 app.appendChild(renderer.domElement);
@@ -180,11 +181,10 @@ const reaction = new HitReaction(enemies, (id) => (id === player.id ? player.pos
 
 // --- 層0: 敵の簡易 AI（既定 OFF。ノックバック・よろめき中は動かさず、予兆/攻撃を中断する） ---
 // 攻撃が当たるとプレイヤーを短く発光させる（体力処理なし。剣は光らせない）
-const playerBody = player.root.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-const playerHitFlash = new PlayerHitFlash([playerBody.material]);
-new PlayerSilhouette(player, playerBody); // PBI-73f: 層 swCamera
+const playerHitFlash = new PlayerHitFlash(player.body.materials);
+new PlayerSilhouette(player); // PBI-73f: 層 swCamera
 // 層 swDefense（PBI-41a）: ON なら当たった時にのけぞり・点滅・操作不能・HP 表示。無敵中は当たらない。OFF = S016（発光だけ）
-const hurt = new PlayerHurt(player, app, playerBody);
+const hurt = new PlayerHurt(player, app, player.body);
 /** シミュレーション step の通し番号（被弾 tick の記録用） */
 let tick = 0;
 /** 振りの開始/終了 tick の記録用（smoke。PBI-49） */
@@ -262,7 +262,7 @@ onWeaponChange(forgetJump);
 onWeaponChange(() => { jump.cancelSlam(); if (jump.airborne && layers.isOn('jumpSlam')) input.dropAttack(); });
 layers.subscribe((id, on) => { if (id === 'jumpBuffer' && !on) forgetJump(); });
 // 層 swDefense（PBI-42）: 回避の無敵（見た目より長い）・すり抜け・ジャスト回避（スロー + 残像）
-const justEvade = new JustEvade(scene, playerBody, () => player.position, () => tick);
+const justEvade = new JustEvade(scene, player.body, () => player.position, () => tick);
 let lastEvades = 0;
 Object.assign(window, { __justEvade: justEvade });
 // 層 swDefense（PBI-44）: ガードで受けると被弾せず（削りなし）、敵が大きくのけぞる + 弾きのヒットストップ
@@ -437,6 +437,7 @@ const layerPanelBox = createLayerPanel(app, [{
   value: () => onOff(reaction.staggerOn),
 }], [{ id: WEAPON.urlKey, value: () => currentWeapon().id, onClick: () => { cycleWeapon(); } },
   { id: CAMERA_VIEW.urlKey, value: () => view.mode, onClick: () => view.toggle() }]);
+startBodyModels(); // PBI-74a: 層 swModel（URL を反映した後）
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 // PBI-73c2: 武器切替で変わる手応えの値（読むだけ。smoke が各武器の既定になっているかを見る）
 Object.assign(window, { __weaponFeel: () => ({
@@ -527,6 +528,7 @@ const update = (dt: number): void => {
       player.update(dt, s, forcedMove());
       jump.update(dt, s, canJump() && !pendingAttack); // 移動と同じく停止中も進める
       jump.settle();
+      player.body.step(dt, player.vx, player.vz);
       slamTelegraph.sync();
       pendingAttack ||= s.attackPressed && !jump.slamQueued; // 同時押しの攻撃は急降下に使った（層 jumpSlam）
       if (s.attackPressed) pendingTarget = s.attackTarget;
@@ -571,6 +573,7 @@ const update = (dt: number): void => {
     guardBounce.updateSim(dt);
     parry.updateSim(dt);
     chargeCounter.updateSim();
+    player.body.step(dt, player.vx, player.vz); // PBI-74a: 待機・歩きの姿勢（見た目だけ）
     propSway.updateSim(dt); // PBI-08a1: combat・移動の後の刃の位置で草を倒す（見た目だけ）
     propHang.updateSim(dt); // PBI-08a2: 同じ刃の位置で吊り下げ物を押す（見た目だけ）
     propRoll.updateSim(dt); // PBI-08b1: 同じ刃の位置で樽・木箱を押す（見た目だけ）
