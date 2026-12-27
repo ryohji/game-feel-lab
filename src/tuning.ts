@@ -1349,8 +1349,9 @@ export const LAYER_DEFAULT = {
 /** フィール層の一覧。defaultOn は URL の base=off の時の既定（ふだんの既定は LAYER_DEFAULT） */
 export const LAYERS = [
   /**
-   * 打撃の手応え（PBI-73d2b1a）: 大スイッチと同じ id の層。ヒットストップ・火花・斬撃の軌跡（HIT_FEEDBACK_PARTS）、効果音、敵の被弾リアクション（ノックバック・白フラッシュ・つぶれ・よろめき）を
-   * これ 1 つで ON/OFF する。OFF = どれも出ない。属する細かい層は uiFeedback・uiCombo・padRumble
+   * 打撃の手応え（PBI-73d2b1a）: 大スイッチと同じ id の層。ヒットストップ・火花・斬撃の軌跡（HIT_FEEDBACK_PARTS）、効果音、敵の被弾リアクション（ノックバック・白フラッシュ・つぶれ・よろめき）、
+   * ダメージ数字（DAMAGE_NUMBERS）、コンボ表示（COMBO）、パッドの振動（PAD_RUMBLE。読むだけでゲームの状態は変えない。非対応ブラウザ・未接続では呼ばない）を
+   * これ 1 つで ON/OFF する。OFF = どれも出ない。属する細かい層はない
    */
   { id: 'swHit', label: '打撃の手応え', defaultOn: false },
   /**
@@ -1358,8 +1359,6 @@ export const LAYERS = [
    * これ 1 つで ON/OFF する。OFF = 揺れ・ズームなし、S011 の視点、陰の体は隠れたまま。属する細かい層はない
    */
   { id: 'swCamera', label: 'カメラ', defaultOn: false },
-  { id: 'uiFeedback', label: '層3b UI フィードバック', defaultOn: false },
-  { id: 'uiCombo', label: '層3b コンボ表示', defaultOn: false },
   /** 攻撃の向き固定（PBI-36）: 攻撃開始時の向きを、振り・連携の段・硬直・連携猶予のあいだ使い続ける（移動入力では回らない）。OFF = 段ごとに player.facing を読み直す（S013）。全武器 */
   { id: 'attackFacingLock', label: '攻撃の向き固定', defaultOn: true },
   /** 敵タップで攻撃（PBI-39b）: スマホは敵をタップ、PC は敵をクリックすると、その敵の方向へ向き直って振る（攻撃の向き固定の開始値）。敵以外のタップ/クリックは従来どおり。OFF = S013（マウスは無視、タップは左右の領域どおり）。全武器 */
@@ -1417,8 +1416,6 @@ export const LAYERS = [
   { id: 'jumpSlamRing', label: '叩きつけ 輪', defaultOn: false },
   /** 叩きつけの予兆円（PBI-19b4。JUMP_SLAM_TELEGRAPH）: 急降下の間だけ、足元の真下の着地面（段差の上なら天面）に当たりの半径 JUMP_SLAM.radius の円を出す。着地・被弾・武器切替・層 OFF で消す。見た目だけ。OFF = 円を出さない */
   { id: 'jumpSlamTelegraph', label: '叩きつけ 予兆', defaultOn: false },
-  /** ゲームパッド振動（PBI-68b1。PAD_RUMBLE）: 接続中のパッドの vibrationActuator（dual-rumble）で、ヒット・ヒットストップ・叩きつけの着地を震わせる。読むだけでゲームの状態は変えない。非対応ブラウザ・未接続では呼ばない。OFF = 振動なし */
-  { id: 'padRumble', label: 'パッド 振動', defaultOn: false },
   /** 草の揺れ（PBI-08a1。PROP_SWAY）: 敵の配置の周りにプリミティブの草むらを置き、振りの軌跡（武器の刃の線が tick 間に掃いた範囲）から届く距離以内の草が、振りの向きに倒れて戻る。当たり・空振りを問わない。見た目だけ（当たり・敵の動きは変えない）。OFF = 草を出さない */
   { id: 'propSway', label: '草の揺れ', defaultOn: false },
   /** 吊り下げ物の揺れ（PBI-08a2。PROP_HANG）: プレイヤーの初期位置の周りに柱から吊るしたランタンを置き、振りの軌跡（草の揺れと同じ刃の掃いた範囲）からの距離で振り子として揺らす。刃が当たる（hitRadius 以内）と大きく、風圧だけ（windReach 以内）なら小さく。見た目だけ（当たり・敵の動きは変えない）。OFF = 吊り下げ物を出さない */
@@ -1831,8 +1828,7 @@ export type BigSwitchId = (typeof BIG_SWITCHES)[number]['id'];
  */
 export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   // 打撃の手応え（swHit = 大スイッチと同じ id の層）
-  swHit: 'swHit', uiFeedback: 'swHit', uiCombo: 'swHit',
-  padRumble: 'swHit',
+  swHit: 'swHit',
   // カメラ（swCamera = 大スイッチと同じ id の層）
   swCamera: 'swCamera',
   // 操作の補助
@@ -1969,7 +1965,7 @@ export const LAYER_PANEL = {
 };
 
 /**
- * PBI-68b1 ゲームパッド振動（層 padRumble）。vibrationActuator.playEffect('dual-rumble', …) に渡す値の元。
+ * PBI-68b1 ゲームパッド振動（層 swHit）。vibrationActuator.playEffect('dual-rumble', …) に渡す値の元。
  * 渡す値 = 元の値 × 倍率（強さ = strengthScale、長さ = durationScale。強さは 1 で頭打ち）。倍率 0 なら呼ばない。
  * 1 step に複数の出来事が重なったら成分ごとの最大を 1 回だけ渡す（次の step の頭で出す）。
  */

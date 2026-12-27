@@ -30,10 +30,9 @@ const feelOf = (id) => ({
   hitStopFirst: TUNING.HIT_STOP.firstHitSteps, hitStopMax: TUNING.HIT_STOP.maxStepsPerSwing, shakeTrauma: TUNING.CAMERA_SHAKE.traumaPerHit,
   knockbackSpeed: TUNING.KNOCKBACK.speed, knockbackForward: TUNING.KNOCKBACK.forwardBias, ...WEAPON_FEEL[id]?.layerDefaults,
 });
-// 層 swHit のうち一部だけを見る URL（PBI-73d2b1a）。攻撃側 = 止め・火花・軌跡、敵側 = のけぞり など。残りは部品の切替と所属の層で OFF にする（uiCombo などを足す時は前に書く = 先の値が効く）
-const HIT_REST = 'uiFeedback=0&uiCombo=0&padRumble=0';
+// 層 swHit のうち一部だけを見る URL（PBI-73d2b1a）。攻撃側 = 止め・火花・軌跡、敵側 = のけぞり など。残りは部品の切替で OFF にする（ダメージ数字・コンボ表示・パッドの振動はどちらでも出る。PBI-73d2b1b）
 const REACT_OFF = 'knockback=0&hitFlash=0&squash=0&stagger=0';
-const HIT_BOTH = `swHit=1&${HIT_REST}`;
+const HIT_BOTH = 'swHit=1';
 const HIT_FB = `${HIT_BOTH}&${REACT_OFF}`;
 const HIT_RE = `${HIT_BOTH}&hitStop=0&sparks=0&trail=0`;
 const TOTAL_ENEMIES = 6; // src/tuning.ts ENEMIES.distances の長さ
@@ -344,8 +343,9 @@ try {
     console.log(`smoke: swCamera zoom peak=${zPeak.toFixed(3)} at frame ${zPeakIdx}/${zv.length} end=${zEnd} off=${zOff} shot=${zoomed}`);
     // 層3b UI（ダメージ数字）: ON → ヒットで数字が出る（撮影）→ 寿命で消える → 表示中に OFF で即消える
     await page.waitForTimeout(300);
-    await fine(page, 'layer', 'uiFeedback');
-    if (!(await L()).uiFeedback) errors.push('トグルクリックで uiFeedback が ON にならない');
+    for (const id of ['knockback', 'hitFlash', 'squash', 'stagger']) await fine(page, 'option', id); // 何度も当てるので敵を動かさない（PBI-73d2b1b。この節の終わりまで）
+    await fine(page, 'layer', 'swHit');
+    if (!(await L()).swHit) errors.push('ダメージ数字の確認で swHit が ON にならない');
     await page.evaluate(() => { window.__gfl.freezeFx = true; });
     await page.keyboard.press('Space');
     const popped = await page.waitForFunction(() => window.__gfl.damageNumbers >= 2, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
@@ -358,7 +358,7 @@ try {
     if (!faded) errors.push('ダメージ数字が寿命で消えない');
     await page.keyboard.press('Space');
     const popped2 = await page.waitForFunction(() => window.__gfl.damageNumbers > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
-    await page.evaluate(() => window.__layers.set('uiFeedback', false));
+    await page.evaluate(() => window.__layers.set('swHit', false));
     await page.waitTicks(smokeTicks.offRead); // PBI-55d: tick 送り中の __gfl の写しは step でだけ更新される。OFF の次の 1 tick で読む
     const dnOff = await page.evaluate(() => window.__gfl.damageNumbers);
     if (!popped2) errors.push('OFF 確認用のヒットでダメージ数字が出ない');
@@ -366,8 +366,8 @@ try {
     await page.waitForTimeout(500);
     console.log(`smoke: damageNumbers popped=${popped} texts=${JSON.stringify(dnText)} faded=${faded} off=${dnOff}`);
     // 層3b コンボ表示: ON → ヒットで連続数が出る（撮影）→ 猶予切れで消える → 表示中に OFF で即消える
-    await fine(page, 'layer', 'uiCombo');
-    if (!(await L()).uiCombo) errors.push('トグルクリックで uiCombo が ON にならない');
+    await fine(page, 'layer', 'swHit');
+    if (!(await L()).swHit) errors.push('コンボ表示の確認で swHit が ON にならない');
     await page.evaluate(() => { window.__gfl.freezeFx = true; });
     await page.keyboard.press('Space');
     const comboShown = await page.waitForFunction(() => window.__gfl.combo >= 2, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
@@ -379,7 +379,7 @@ try {
     if (!comboBroke) errors.push('コンボが猶予切れで消えない');
     await page.keyboard.press('Space');
     const comboShown2 = await page.waitForFunction(() => window.__gfl.combo > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
-    await page.evaluate(() => window.__layers.set('uiCombo', false));
+    await page.evaluate(() => window.__layers.set('swHit', false));
     await page.waitTicks(smokeTicks.offRead); // PBI-55d: tick 送り中の __gfl の写しは step でだけ更新される。OFF の次の 1 tick で読む
     const comboOff = await page.evaluate(() => ({ n: window.__gfl.combo, disp: document.querySelector('[data-ui="combo"]').style.display }));
     if (!comboShown2) errors.push('OFF 確認用のヒットでコンボが出ない');
@@ -1213,7 +1213,7 @@ try {
     console.log(`smoke: PBI-57 finisher default ${faStr(faDef)} | swWeapon OFF ${faStr(faOff)}`);
     if (faDef.timeout || faOff.timeout || faDef.stage !== 2 || faDef.arc !== 540 || !(faDef.total > faOff.total) || !(faDef.ticks > faOff.ticks)) errors.push(`PBI-57 締め技の回転角・長さが普段の振りより大きくない on=${JSON.stringify(faDef)} off=${JSON.stringify(faOff)}`);
     if (faOff.stage !== 0 || faOff.arc !== 360) errors.push(`PBI-57 swWeapon OFF で締め技の回転角になる ${JSON.stringify(faOff)}`);
-    await sp.goto(`${pathToFileURL(html).href}?swWeapon=1&uiCombo=1&${HIT_FB}&fixedClock=1`);
+    await sp.goto(`${pathToFileURL(html).href}?swWeapon=1&${HIT_FB}&fixedClock=1`);
     const lay = await sp.evaluate(() => ({ on: window.__layers.isOn('swWeapon') }));
     const on = await press('on', 0);
     const firstOn = (st) => on.swings.find((s) => s.stage === st);
@@ -1255,14 +1255,14 @@ try {
     if (!(k0 > 0 && k1 > k0 * 1.2 && k2 > k1 * 1.2)) errors.push(`PBI-40c 段階でノックバックの実距離が伸びない 段0 ${k0} 段1 ${k1} 段2 ${k2}`);
     if (fin?.arc !== FM.arc || !fin?.dur || on.swings.some((s) => s.stage < 2 && (s.arc !== FM.normal || s.dur))) errors.push(`PBI-40c 締め技だけが大振り回転になっていない ${JSON.stringify(on.swings.map((s) => [s.stage, s.arc, s.dur]))}`);
     // OFF の同 tick 撮影: 同じ連打で ON の撮影と同じ tick に止める（OFF は通常の振り・倍率 1）
-    await sp.goto(`${pathToFileURL(html).href}?swWeapon=0&uiCombo=1&${HIT_FB}&fixedClock=1`);
+    await sp.goto(`${pathToFileURL(html).href}?swWeapon=0&${HIT_FB}&fixedClock=1`);
     const offShot = await press('offShot', 0, on.tick);
     const oc = offShot.swings.at(-1);
     await shotLabel(sp, `swWeapon OFF 同 tick（tick ${offShot.tick}）通常の振り\n回転 ${oc?.arc}°  軌跡 x${oc?.trail}  ノックバック x${oc?.kb}  ダメージ x${oc?.dmg}\nノックバック実距離（ヒット+${KB_TICKS}t） ${kOff}m`);
     await sp.screenshot({ path: resolve(root, 'screenshots/smoke-hit-streak-off.png') });
     if (offShot.tick !== on.tick || offShot.swings.some((s) => s.arc !== FM.off || s.dur)) errors.push(`PBI-40c OFF の同 tick 撮影がずれたか振りが通常でない ${offShot.tick}/${on.tick} ${JSON.stringify(offShot.swings.map((s) => s.arc))}`);
     // OFF: 同じ連打で段階 0・倍率 1・帯の幅は ON の段階 0 と同じ・ダメージは素のまま
-    await sp.goto(`${pathToFileURL(html).href}?swWeapon=0&uiCombo=1&${HIT_FB}&fixedClock=1`);
+    await sp.goto(`${pathToFileURL(html).href}?swWeapon=0&${HIT_FB}&fixedClock=1`);
     const off = await press('off', on.swings.length);
     const offBad = off.swings.filter((s) => s.arc !== FM.off || s.dur || s.stage !== 0 || s.trail !== 1 || s.kb !== 1 || s.dmg !== 1 || s.range !== 1 || (s.band > 0 && s.band !== s0?.band) || (s.hits > 0 && s.dmgSeen !== s.base));
     if (off.timeout || off.finishers !== 0 || offBad.length) errors.push(`PBI-40b swWeapon OFF で以前と違う ${JSON.stringify({ timeout: off.timeout, finishers: off.finishers, bad: offBad.slice(0, 2) })}`);
@@ -4158,7 +4158,7 @@ try {
     }
     // ヒットストップつきの多段ヒット（PBI-73c2: 既定の止めと猶予のまま。猶予が止めより長いので実時間/ゲーム時間の切替の差は見ない）
     await hp.evaluate(() => {
-      window.__layers.set('swHit', true); window.__layers.set('uiCombo', true);
+      window.__layers.set('swHit', true);
       window.__peak = 0; window.__smokeEach(() => { window.__peak = Math.max(window.__peak, window.__gfl.combo); });
     });
     const swingPeak = async () => {
@@ -6540,7 +6540,7 @@ try {
   // URL 共有: クエリなし = 既定値（空クエリ）。クエリ付き URL を開くと設定が復元され、未知/不正な値は無視される
   const q0 = await mp.evaluate(() => window.__urlState && window.__urlState.query());
   if (q0 !== '') errors.push(`クエリなしで既定値になっていない query=${q0}`);
-  const query = 'swHit=1&uiFeedback=0&swCamera=1&enemyAI=1&sparks=0&hitStopMode=keepMove&bogus=3&padRumble=maybe&stagger=xyz';
+  const query = 'swHit=1&tapAttack=0&swCamera=1&enemyAI=1&sparks=0&hitStopMode=keepMove&bogus=3&attackFacingLock=maybe&stagger=xyz';
   // PBI-14d: スマホ（390px）でも突きの帯が見える（伸び切ったら軌跡を止めて撮る）
   {
     const sp2 = tickify(await lightDraw(await ctx.newPage())); // PBI-63: tick 送り
@@ -6613,17 +6613,17 @@ try {
   await up.goto(`${pathToFileURL(html).href}?${query}`);
   await up.waitForTimeout(500);
   const restored = await up.evaluate(() => ({
-    swHit: window.__layers.isOn('swHit'), uiFeedback: window.__layers.isOn('uiFeedback'), padRumble: window.__layers.isOn('padRumble'), swCamera: window.__layers.isOn('swCamera'),
+    swHit: window.__layers.isOn('swHit'), tapAttack: window.__layers.isOn('tapAttack'), attackFacingLock: window.__layers.isOn('attackFacingLock'), swCamera: window.__layers.isOn('swCamera'),
     ai: window.__ai.enabled, sparks: window.__hitFeedbackParts.partOn('sparks'),
     mode: window.__hitStop.mode,
     q: window.__urlState.query(),
   }));
-  const expect = { swHit: true, uiFeedback: false, padRumble: true, swCamera: true, ai: true, sparks: false, mode: 'keepMove' };
+  const expect = { swHit: true, tapAttack: false, attackFacingLock: true, swCamera: true, ai: true, sparks: false, mode: 'keepMove' };
   for (const [k, v] of Object.entries(expect)) if (restored[k] !== v) errors.push(`URL から ${k} が復元されない ${restored[k]} (期待 ${v})`);
-  const want = new URLSearchParams('swHit=1&uiFeedback=0&swCamera=1&enemyAI=1&sparks=0&hitStopMode=keepMove');
+  const want = new URLSearchParams('swHit=1&tapAttack=0&swCamera=1&enemyAI=1&sparks=0&hitStopMode=keepMove');
   const got = new URLSearchParams(restored.q);
   if ([...want].some(([k, v]) => got.get(k) !== v) || [...got].length !== [...want].length) errors.push(`復元後の書き出しが元と一致しない ${restored.q}`);
-  if (!(await up.locator('button[data-switch="swHit"]').textContent()).endsWith('一部')) errors.push('URL 復元後に層ボタン表示が更新されていない');
+  if (!(await up.locator('button[data-switch="swHit"]').textContent()).endsWith(': ON')) errors.push('URL 復元後に層ボタン表示が更新されていない');
   // URL をコピー: タップで反応（コピー済み表示 or 選択可能テキストのフォールバック）し、URL を開き直すと同じ設定
   await openPanel(up);
   await up.tap('button[data-option="shareUrl"]');
@@ -6638,13 +6638,13 @@ try {
   if (q2 !== restored.q) errors.push(`共有 URL を開き直すと設定が変わる ${q2} != ${restored.q}`);
   console.log(`smoke: url share restored q=${restored.q} copy=${fb ? 'fallback' : 'clipboard'}`);
   await up.close();
-  // スマホ幅: URL で層3b を ON にしてタップ攻撃 → ダメージ数字を撮影（読める大きさの確認用）
+  // スマホ幅: URL で層 swHit を ON にしてタップ攻撃 → ダメージ数字を撮影（読める大きさの確認用）
   const dp = tickify(await lightDraw(await ctx.newPage())); // PBI-55c: tick 送り
   dp.on('pageerror', (e) => errors.push(`pageerror(dmg-mobile): ${e.message}`));
   dp.on('console', (m) => { if (m.type() === 'error') errors.push(`console(dmg-mobile): ${m.text()}`); });
-  await dp.goto(`${pathToFileURL(html).href}?uiFeedback=1&uiCombo=1`);
+  await dp.goto(`${pathToFileURL(html).href}?${HIT_FB}`);
   await dp.waitForTimeout(800);
-  if (!(await dp.evaluate(() => window.__layers.isOn('uiFeedback')))) errors.push('URL から uiFeedback が復元されない');
+  if (!(await dp.evaluate(() => window.__layers.isOn('swHit')))) errors.push('URL から swHit が復元されない');
   await dp.evaluate(() => { window.__gfl.freezeFx = true; });
   await dp.touchscreen.tap(360, 650);
   const mPopped = await dp.waitForFunction(() => window.__gfl.damageNumbers > 0, null, { timeout: 1000, polling: 'raf' }).then(() => true, () => false);
@@ -6837,15 +6837,15 @@ try {
     console.log(`smoke: PBI-68a 接続表示 ${shots.join(' / ')} -> screenshots/smoke-gamepad-{960x540,390x844}.png (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   // PBI-68b1: パッド振動（tick 送り）。偽パッドの vibrationActuator.playEffect に渡した値を記録し、ヒット/止め/着地で
-  // 既定の強さ（磁力）・長さ（ms）になるか、非対応・未接続・層 OFF で呼ばないか、層 OFF で毎 tick 同じかを見る
+  // 既定の強さ（磁力）・長さ（ms）になるか、非対応・未接続・層 swHit OFF で呼ばないか、パッドの有無で毎 tick 同じかを見る
   T(async () => {
     const t0 = Date.now();
     const shots = [];
     let tableLine = ''; let noLine = ''; let eqLine = '';
     for (const [w, h] of [[960, 540], [390, 844]]) {
       const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: w, height: h } })));
-      p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(padRumble): ${m.text()}`); });
-      p.on('pageerror', (e) => errors.push(`pageerror(padRumble): ${e.message}`));
+      p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-68b1): ${m.text()}`); });
+      p.on('pageerror', (e) => errors.push(`pageerror(PBI-68b1): ${e.message}`));
       await p.addInitScript(() => { window.__fakePads = []; navigator.getGamepads = () => window.__fakePads; window.__rumbleCalls = []; });
       const open = (q) => p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0${q}`);
       // pad: 'ok' = 記録する playEffect / 'bad' = playEffect なし / 'none' = vibrationActuator なし / null = 未接続。keys = [tick, 押す1/離す0, code]（その tick の step より前）
@@ -6874,10 +6874,11 @@ try {
       const ATK = [[1, 1, 'Space'], [3, 0, 'Space']];
       const SLAM = [[1, 1, 'KeyF'], [8, 0, 'KeyF'], [10, 1, 'Space'], [12, 0, 'Space']];
       // 止めはヒット（60ms）より長く止まる大剣（6 step。1 振りの上限 5 step まで）で見る。着地は敵を遠くへ置く（着地だけ）
+      // ヒットだけの値は止めを OFF にして見る（ON だと止めの値と 1 回にまとまる）
       const kinds = [
-        ['ヒット', '&padRumble=1', ATK, 30, false, [0.1, 0.35, 60]],
-        ['止め', '&padRumble=1&' + HIT_FB + '&weapon=greatsword', ATK, 60, false, [0.3, 0.35, (Math.min(TUNING.GREATSWING.layerDefaults.hitStopFirst, TUNING.HIT_STOP.maxStepsPerSwing) * 1000) / 60]],
-        ['着地', '&padRumble=1&jump=1&jumpSlam=1', SLAM, 60, true, [0.5, 0.4, 180]],
+        ['ヒット', '&swHit=1&hitStop=0', ATK, 30, false, [0.1, 0.35, 60]],
+        ['止め', '&' + HIT_FB + '&weapon=greatsword', ATK, 60, false, [0.3, 0.35, (Math.min(TUNING.GREATSWING.layerDefaults.hitStopFirst, TUNING.HIT_STOP.maxStepsPerSwing) * 1000) / 60]],
+        ['着地', '&swHit=1&jump=1&jumpSlam=1', SLAM, 60, true, [0.5, 0.4, 180]],
       ];
       const close = (a, b) => Math.abs(a - b) < 1e-6;
       if (w === 960) {
@@ -6894,28 +6895,27 @@ try {
         tableLine = `strong/weak/ms ${rows.join(' | ')}`;
         // 呼ばない: playEffect なし・vibrationActuator なし・未接続・層 OFF。どれもコンソールエラー 0（errors に積まれる）
         const no = [];
-        for (const [label, q, pad] of [
-          ['playEffectなし', '&padRumble=1', 'bad'], ['actuatorなし', '&padRumble=1', 'none'], ['未接続', '&padRumble=1', null], ['層OFF', '', 'ok']]) {
+        for (const [label, pad] of [['playEffectなし', 'bad'], ['actuatorなし', 'none'], ['未接続', null], ['層OFF', 'ok']]) {
           for (const [name, kq, keys, n, far] of kinds) {
-            await open(q + kq.replace('&padRumble=1', ''));
+            await open(label === '層OFF' ? kq.replace('swHit=1', 'swHit=0') : kq);
             const r = await run({ n, keys, pad, far });
             if (r.calls.length || r.cnt[0] || r.cnt[2] || (label === '層OFF') !== (r.cnt[1] === 0)) errors.push(`PBI-68b1 ${label} ${name} で呼んだ ${JSON.stringify({ calls: r.calls, cnt: r.cnt })}`);
           }
           no.push(label);
         }
         noLine = `呼ばない ${no.join('・')} x 3 種 = 0 回`;
-        // 層 OFF と ON（パッドあり）・未接続で毎 tick 同じ（位置・ヒット数・止めた step・着地数）
+        // パッドが振動しても未接続と毎 tick 同じ（位置・ヒット数・止めた step・着地数）
         const eq = [];
         for (const [name, q, keys, n, far] of kinds) {
           const tr = [];
-          for (const [lay, pad] of [['', null], ['', 'ok'], ['&padRumble=1', 'ok']]) {
-            await open(q.replace('&padRumble=1', '') + lay);
+          for (const pad of [null, 'ok']) {
+            await open(q);
             tr.push((await run({ n, keys, pad, far })).trace);
           }
-          if (tr[0] !== tr[1] || tr[0] !== tr[2]) errors.push(`PBI-68b1 ${name} 層 ON/OFF・パッド有無で tick ごとの値が違う`);
+          if (tr[0] !== tr[1]) errors.push(`PBI-68b1 ${name} パッド有無で tick ごとの値が違う`);
           eq.push(`${name} ${n}t`);
         }
-        eqLine = `毎 tick 一致（未接続OFF=接続OFF=接続ON）${eq.join(' ')}`;
+        eqLine = `毎 tick 一致（未接続=接続）${eq.join(' ')}`;
       }
       // 各サイズ: 3 種を既定の倍率で 1 回ずつ + 層の列のスクショ（叩きつけの列にパッド振動）
       const one = [];
@@ -6926,7 +6926,7 @@ try {
         if (!c || !close(c.strongMagnitude, base[0]) || !close(c.duration, base[2])) errors.push(`PBI-68b1 ${w}x${h} ${name} ${JSON.stringify(r.calls[0])}`);
         one.push(`${name}${r.calls.length}`);
       }
-      await open('&padRumble=1&jump=1');
+      await open('&swHit=1&jump=1');
       await p.screenshot({ path: resolve(root, `screenshots/smoke-pad-rumble-${w}x${h}.png`) });
       shots.push(`${w}x${h} ${one.join(' ')}`);
       await p.close();
@@ -7429,7 +7429,7 @@ try {
       p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(compareEdit ${w}): ${m.text()}`); });
       p.on('pageerror', (e) => errors.push(`pageerror(compareEdit ${w}): ${e.message}`));
       if (pad) await p.addInitScript(() => { window.__fakePads = []; navigator.getGamepads = () => window.__fakePads; });
-      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&uiFeedback=1`);
+      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&moveAccel=1`);
       const offNone = await p.evaluate(() => !document.querySelector('[data-option="compareEdit"]') && !__urlState.query().includes('cmp'));
       await Promise.all([p.waitForEvent('load'), p.evaluate(() => document.querySelector('[data-option="compare"]').click())]);
       const state = () => p.evaluate(async () => {
@@ -7462,15 +7462,15 @@ try {
       const s1 = await state(); // B だけ 2 層 ON。ボタンは B の層を示す
       const optOff = await p.evaluate(() => document.querySelector('[data-option="enemyAI"]').disabled);
       await p.screenshot({ path: resolve(root, `screenshots/smoke-compare-edit-${w}.png`) });
-      okPress.push(await flip('swCamera'), await press(EDIT), await flip('swHit'), await flip('uiFeedback'));
-      const s2 = await state(); // B は swHit だけ、A は uiFeedback → swHit
+      okPress.push(await flip('swCamera'), await press(EDIT), await flip('swHit'), await flip('moveAccel'));
+      const s2 = await state(); // B は swHit だけ、A は moveAccel → swHit
       await p.reload();
       const s3 = await state();
       await p.goto(`${s2.url}&fixedClock=1&smokeHold=1`);
       const s4 = await state();
-      const aNext = s0.a.split(',').map((id) => (id === 'uiFeedback' ? 'swHit' : id)).sort().join(); // 既定 ON の層はそのまま
+      const aNext = s0.a.split(',').map((id) => (id === 'moveAccel' ? 'swHit' : id)).sort().join(); // 既定 ON の層はそのまま
       const same = (s) => s.a === s2.a && s.b === s2.b && !s.edit && s.shown;
-      const ok = offNone && okPress.every(Boolean) && s0.a.split(',').includes('uiFeedback') && s0.b === '' && s0.shown
+      const ok = offNone && okPress.every(Boolean) && s0.a.split(',').includes('moveAccel') && s0.b === '' && s0.shown
         && s1.edit && s1.a === s0.a && s1.b === 'swCamera,swHit' && s1.shown && optOff
         && !s2.edit && s2.a === aNext && s2.b === 'swHit' && s2.shown && same(s3) && same(s4);
       if (!ok) errors.push(`PBI-09b3 ${w}x${h} B 側の構成の編集・復元 ${JSON.stringify({ offNone, okPress, optOff, s0, s1, s2, s3, s4 })}`);

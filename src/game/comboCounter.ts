@@ -1,5 +1,5 @@
 // 層3b UI フィードバック: コンボ表示。スイングをまたいだ連続ヒット数を画面左上に出し、途切れまでの猶予をバーで見せる。
-// 猶予（COMBO.graceSec）内に次のヒットがなければ途切れてフェードアウト。層 OFF 中は数えず何も出さない。
+// 猶予（COMBO.graceSec）内に次のヒットがなければ途切れてフェードアウト。層 swHit が OFF の間は数えず何も出さない。
 // 猶予の時計は COMBO.defaultClock: 'game' = シミュレーション step で数え、ヒットストップ中は減らさない / 'real' = 実時間（S007 の挙動）。
 import { COMBO as C, type ComboClock } from '../tuning';
 import { layers } from '../engine/layers';
@@ -42,12 +42,12 @@ export class ComboCounter {
     this.box.append(line, track);
     parent.appendChild(this.box);
     onHit(() => {
-      if (!layers.isOn('uiCombo')) return;
+      if (!layers.isOn('swHit')) return;
       if (this.fadeAge >= 0) this.clear(); // 途切れて消えかけの表示は捨てて 1 から数え直す
       this.count++;
       this.sinceHit = 0;
     });
-    layers.subscribe((id, on) => { if (id === 'uiCombo' && !on) this.clear(); });
+    layers.subscribe((id, on) => { if (id === 'swHit' && !on) this.clear(); });
   }
 
   /** 表示中のヒット数（非表示なら 0） */
@@ -74,7 +74,7 @@ export class ComboCounter {
 
   /** 描画フレームごと（実時間）。表示・フェードを進め、clock='real' なら猶予も進める。freeze 中は経過を止める（スモーク撮影用） */
   update(realDt: number, freeze = false): void {
-    if (!layers.isOn('uiCombo')) return;
+    if (!layers.isOn('swHit')) return;
     const dt = freeze ? 0 : realDt;
     if (this.fadeAge >= 0) {
       this.fadeAge += dt;

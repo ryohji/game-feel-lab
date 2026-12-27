@@ -359,10 +359,10 @@ const shockwave = new Shockwave(scene, enemies, () => player.position, (id, dx, 
   (id, dx, dz, speed, maxDist) => reaction.outruns(id, dx, dz, speed, maxDist));
 (window as unknown as { __shockwave: typeof shockwave }).__shockwave = shockwave;
 
-// --- 層3b: UI フィードバック（uiFeedback 層が ON のときだけ。ダメージ数字は見た目用で体力処理なし） ---
+// --- 層3b: UI フィードバック（層 swHit が ON のときだけ。ダメージ数字は見た目用で体力処理なし） ---
 // パネルより先に DOM へ足す（パネルのボタンが数字より手前に来るように）
 const damageNumbers = new DamageNumbers(app, camera, () => player.position);
-// コンボ表示（uiCombo 層）: 左上に連続ヒット数と猶予バー
+// コンボ表示（層 swHit）: 左上に連続ヒット数と猶予バー
 const combo = new ComboCounter(app);
 // 武器切替（PC: Q キー、スマホ: 左上のボタン）。振っていなければ即メッシュを作り直す（振り中は次の振り始めで追いつく）
 createWeaponSwitcher(app);
@@ -458,7 +458,7 @@ Object.assign(window, { __pad: pad, __padTuning: GAMEPAD, __input: input });
 // PBI-68b2: Back/− で層パネルを開き、十字キーと A で操作する（開いている間はゲームに入力を渡さない）
 pad.panel = new PadPanelNav(layerPanelBox);
 Object.assign(window, { __padNav: pad.panel }); // smoke: 偽パッドで不感帯を変えて確かめる
-// 層 padRumble（PBI-68b1）: ヒット・ヒットストップの始まり・叩きつけの着地でパッドを震わせる（読むだけ。未接続・非対応なら呼ばない）
+// パッドの振動（PBI-68b1。層 swHit）: ヒット・ヒットストップの始まり・叩きつけの着地でパッドを震わせる（読むだけ。未接続・非対応なら呼ばない）
 // PBI-09a1 比較モード（入力の録画）: 入力を tick ごとのスナップショットにまとめる（パネル内の操作は録らない）。ボタンと書き出し/読み込みは切替の列
 const inPanel = (t: EventTarget | null) => t instanceof Node && layerPanelBox.contains(t);
 // PBI-09b1 比較モード: URL に B の構成（COMPARE.urlKey）があれば B の iframe を作り、毎 tick 同じ入力で並走させる（InputTape・InputReplay より先に作る = 表示切替キーを先に受ける）

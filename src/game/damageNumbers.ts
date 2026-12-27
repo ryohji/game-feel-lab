@@ -60,9 +60,9 @@ export class DamageNumbers {
     onSwing(() => { this.comboThisSwing = 0; });
     onHit(({ point, damage, targetId }) => {
       this.comboThisSwing++;
-      if (layers.isOn('uiFeedback')) this.spawn(point, damage, this.comboThisSwing, targetId);
+      if (layers.isOn('swHit')) this.spawn(point, damage, this.comboThisSwing, targetId);
     });
-    layers.subscribe((id, on) => { if (id === 'uiFeedback' && !on) this.clear(); });
+    layers.subscribe((id, on) => { if (id === 'swHit' && !on) this.clear(); });
   }
 
   /** PBI-61: 乱数を seed から始まる決まった列（mulberry32）にする。固定クロックの smoke で数字を回ごとに一致させる */
@@ -158,7 +158,7 @@ export class DamageNumbers {
 
   /** 描画フレームごと（実時間）。freeze 中は経過を止める（スモーク撮影用） */
   update(realDt: number, freeze = false): void {
-    if (!layers.isOn('uiFeedback')) return;
+    if (!layers.isOn('swHit')) return;
     const w = this.layer.clientWidth;
     const h = this.layer.clientHeight;
     this.camera.updateMatrixWorld();

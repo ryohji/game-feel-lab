@@ -1,4 +1,4 @@
-// 層 padRumble（PBI-68b1）: ゲームパッドの振動。ヒット・ヒットストップの始まり・ジャンプ叩きつけの着地を、
+// ゲームパッドの振動（PBI-68b1。層 swHit）。ヒット・ヒットストップの始まり・ジャンプ叩きつけの着地を、
 // 接続中のパッドの vibrationActuator.playEffect('dual-rumble', …) で震わせる。ゲームの状態は読むだけで変えない（OFF と毎 tick 同じ）。
 // 1 step に重なった出来事は成分ごとの最大にまとめ、次の step の頭（update）で 1 回だけ渡す。層 OFF・未接続・非対応・倍率 0 なら呼ばない。
 import { PAD_RUMBLE as R } from '../tuning';
@@ -31,12 +31,12 @@ export class PadRumble {
   /** pad = 接続中の Gamepad（なければ null）、stopSteps = ヒットストップの残り step 数 */
   constructor(private pad: () => Gamepad | null, private stopSteps: () => number) {
     onHit(() => this.request('hit'));
-    layers.subscribe((id, on) => { if (id === 'padRumble' && !on) this.pending = null; });
+    layers.subscribe((id, on) => { if (id === 'swHit' && !on) this.pending = null; });
   }
 
   /** 出来事を受ける（層 OFF なら何もしない） */
   request(kind: RumbleKind, steps = 1): void {
-    if (!layers.isOn('padRumble')) return;
+    if (!layers.isOn('swHit')) return;
     const p = rumbleParams(kind, steps);
     const q = this.pending;
     if (!q) { this.pending = { kinds: [kind], strong: p.strongMagnitude, weak: p.weakMagnitude, duration: p.duration }; return; }
@@ -54,7 +54,7 @@ export class PadRumble {
     this.wasStopping = stopping;
     const q = this.pending;
     this.pending = null;
-    if (!q || !layers.isOn('padRumble')) return;
+    if (!q || !layers.isOn('swHit')) return;
     const act = (this.pad()?.vibrationActuator ?? null) as Actuator | null;
     if (!act || typeof act.playEffect !== 'function' || q.duration <= 0 || (q.strong <= 0 && q.weak <= 0)) { this.skipped++; return; }
     const params: RumbleParams = { startDelay: 0, duration: q.duration, strongMagnitude: q.strong, weakMagnitude: q.weak };
