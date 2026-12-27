@@ -2423,6 +2423,8 @@ export interface HoldSpec {
   off: null | 'string' | 'twin' | readonly [number, number];
   /** 武器の向きから胸をひねる角度（度。正 = 右肩が武器の側へ出る） */
   twist: number;
+  /** 突きで 1m 伸びるごとに足すひねり（度。省略 = 0） */
+  thrustTwist?: number;
   /** 踏み込みで胴を倒す角度（度。省略 = ActionSpec.lean） */
   lean?: number;
   /** 構えの間ずっと足す角度 */
@@ -2440,8 +2442,8 @@ export interface ActionSpec {
   hipLag: number; headTurn: number;
   /** 肩から柄に届かない時の踏み込み: 計算の回数・腕を伸ばし切らずに残す長さ (m)・足を開く上限・腰のずれが leanAt (m) で胴を lean 度倒す */
   reachPasses: number; armSlack: number; maxLegs: number; leanAt: number; lean: number;
-  /** 前の足を決める鋭さ・前の膝を曲げる割合・足の裏を平らに戻す強さ（足を開く角度 rad あたり） */
-  leadSharp: number; frontKnee: number; footLevel: number;
+  /** 前の足を決める鋭さ・正面へ進む時に右足を前にする寄せ・前の膝を曲げる割合・足の裏を平らに戻す強さ（足を開く角度 rad あたり） */
+  leadSharp: number; leadBias: number; frontKnee: number; footLevel: number;
   /** ひじを逃がす向き（胸から見た前後・上下・外） */
   elbow: Vec3;
   /** 縦振り: 頭上に構えた時（柄が真上で 1 倍）と、振り下ろした時に足す角度。raisedShift = 真上の時に体を柄から逃がす量（m。柄の向きの前後・左右） */
@@ -2495,18 +2497,18 @@ export const PLAYER_MOTION: MotionSpec = {
       sword: { main: 'R', grip: 0.1, off: null, twist: 25, pose: { armL: [-20, 0, 35], foreL: [40, 0, 0], thigh: [10, 0, -6], shin: [-22, 0, 0], foot: [12, 0, 6] } },
       greatsword: { main: 'R', grip: 0.3, off: [0.05, 0.12], twist: 15, pose: { thigh: [16, 0, -10], shin: [-34, 0, 0], foot: [18, 0, 10] } },
       hammer: { main: 'R', grip: 0.35, off: [0.05, 0.15], twist: 15, pose: { thigh: [16, 0, -10], shin: [-34, 0, 0], foot: [18, 0, 10] } },
-      spear: { main: 'R', grip: 0.04, off: [0.15, 0.6], twist: 65, lean: 40, pose: { thigh: [12, 0, -6], shin: [-26, 0, 0], foot: [14, 0, 6] } },
-      twin: { main: 'R', grip: 0.08, off: 'twin', twist: 80, pose: { thigh: [14, 0, -8], shin: [-30, 0, 0], foot: [16, 0, 8] } },
+      spear: { main: 'R', grip: 0.04, off: [0.15, 0.6], twist: 10, thrustTwist: 46, lean: 40, pose: { thigh: [12, 0, -6], shin: [-26, 0, 0], foot: [14, 0, 6] } },
+      twin: { main: 'R', grip: 0.08, off: 'twin', twist: 88, pose: { thigh: [14, 0, -8], shin: [-30, 0, 0], foot: [16, 0, 8] } },
       whip: { main: 'R', grip: 0.08, off: null, twist: 35, pose: { armL: [-10, 0, 45], foreL: [50, 0, 0], thigh: [8, 0, -8], shin: [-18, 0, 0], foot: [10, 0, 8] } },
       magic: { main: 'R', grip: 0.3, off: null, twist: 25, pose: { armL: [60, 0, 25], foreL: [35, 0, 0], thigh: [8, 0, -6], shin: [-18, 0, 0], foot: [10, 0, 6] } },
-      bow: { main: 'L', grip: 0, off: 'string', twist: -70, pose: { chest: [4, 0, 0] } },
+      bow: { main: 'L', grip: 0, off: 'string', twist: -50, pose: { hips: [0, -30, 0], chest: [4, 30, 0] } },
       laser: { main: 'R', grip: 0.12, off: [0.3, 0.5], twist: 10, pose: { thigh: [10, 0, -10], shin: [-22, 0, 0], foot: [12, 0, 10] } },
     },
     inTime: 0.05, outTime: 0.18, landTime: 0.22,
-    turnSpeed: 1900, returnSpeed: 700,
+    turnSpeed: 3600, returnSpeed: 700,
     hipLag: 45, headTurn: 50,
     reachPasses: 5, armSlack: 0.01, maxLegs: 52, leanAt: 0.4, lean: 26,
-    leadSharp: 3, frontKnee: 0.8, footLevel: 3,
+    leadSharp: 3, leadBias: 0.6, frontKnee: 0.8, footLevel: 3,
     elbow: [-0.5, -1, 0.7],
     raised: { chest: [8, 0, 0], head: [-6, 0, 0], thigh: [6, 0, -8], shin: [-14, 0, 0] },
     struck: { chest: [-24, 0, 0], head: [10, 0, 0], thigh: [14, 0, -8], shin: [-30, 0, 0], foot: [14, 0, 8] },

@@ -55,7 +55,7 @@ export class BodyMotion {
     }
     const lift = w.bounce * k * Math.abs(Math.cos(this.phase));
     const act = this.act();
-    if (this.action && act) this.action.apply(rig, act, facing, lift);
+    if (this.action && act) this.action.apply(rig, act, facing, lift, k);
     else rig.ground(lift);
   }
 }

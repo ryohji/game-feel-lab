@@ -17,6 +17,8 @@ export interface BodyWeapon {
   yaw: number;
   /** 叩きつけ・縦斬りの段か */
   slam: boolean;
+  /** 突きで前へ伸びた距離 (m) */
+  thrust: number;
   /** 弦をつまむ位置（柄の手元の端から dir へ測った距離。弓だけ） */
   string: number | null;
 }
@@ -50,8 +52,8 @@ export class BodyAction {
   turn = 0;
   private wasAir = false;
   private spec: HoldSpec | null = null;
-  /** 直前の踏み込み: 向き・腰のずれ (m)・足を開く角度・胴を倒す角度 (rad)。武器を下ろした後に戻す元になる */
-  private readonly stride = { dx: 1, dz: 0, shift: 0, legs: 0, lean: 0 };
+  /** 直前の踏み込み: 足を開き胴を倒す向き・腰のずれ (m)・足を開く角度・胴を倒す角度 (rad)。武器を下ろした後に戻す元になる */
+  private readonly stride = { dx: 1, dz: 0, x: 0, z: 0, legs: 0, lean: 0 };
   private readonly arms = new Map<string, THREE.Quaternion>();
   private armUsed: Record<Side, boolean> = { R: false, L: false };
   private readonly legs = new Map<string, THREE.Quaternion>();
@@ -68,7 +70,7 @@ export class BodyAction {
 
   /** 空中で足を浮かせる割合 */
   get air(): number {
-    return Math.min(1, this.k.rise + this.k.fall + this.k.dive);
+    return this.wasAir ? Math.min(1, this.k.rise + this.k.fall + this.k.dive) : 0;
   }
 
   step(dt: number, act: BodyAct, facing: number): void {
@@ -86,30 +88,29 @@ export class BodyAction {
     this.wasAir = act.air;
     const w = act.weapon;
     if (w) this.spec = a.holds[w.id] ?? null;
-    let goal = w && this.spec ? w.yaw - facing + this.spec.twist * RAD : 0;
+    let goal = w && this.spec ? w.yaw - facing + (this.spec.twist + (this.spec.thrustTwist ?? 0) * Math.max(0, w.thrust)) * RAD : 0;
     goal += TAU * Math.round((this.turn - goal) / TAU); // 近い方の回り方で追う
     this.turn = toward(this.turn, goal, (w ? a.turnSpeed : a.returnSpeed) * RAD * dt);
     if (!w && this.turn === goal) this.turn = 0;
   }
 
-  /** 待機・歩きを足した後の骨組みに足す。facing = 体の向き、lift = 歩きで体が浮く高さ */
-  apply(rig: Rig, act: BodyAct, facing: number, lift: number): void {
+  /** 待機・歩きを足した後の骨組みに足す。facing = 体の向き、lift = 歩きで体が浮く高さ、walk = 走りの割合 */
+  apply(rig: Rig, act: BodyAct, facing: number, lift: number, walk: number): void {
     const { a, k } = this;
     const w = act.weapon;
     const spec = this.spec;
     const hold = w ? 1 : k.hold;
     const mix = (t: PoseTable, x: number): void => { if (x > 0) rig.add(t, x); };
-    mix(a.rise, k.rise); mix(a.fall, k.fall); mix(a.dive, k.dive);
-    mix(a.guard, k.guard); mix(a.evade, k.evade);
     let up = 0;
     if (spec) {
-      mix(spec.pose, k.hold);
+      mix(spec.pose, k.hold * (1 - walk)); // 走る間は足の運びを優先（膝を二重に曲げない）
       if (w?.slam) {
         up = Math.max(0, w.dir.y);
-        mix(a.raised, up); mix(a.struck, 1 - up);
+        mix(a.raised, up * (1 - walk)); mix(a.struck, 1 - up);
       }
     }
-    mix(a.land, k.land * (1 - up)); // 沈んだまま振りかぶると頭上の柄に届かない
+    // 動作の姿勢。沈んだまま振りかぶると頭上の柄に届かないので、振りかぶる間は抜く
+    for (const n of ['rise', 'fall', 'dive', 'land', 'guard', 'evade'] as const) mix(a[n], k[n] * (1 - up));
     // 胴のひねり: 腰は胸の向きから hipLag まで遅れてついていき、頭は正面を見ようとする
     const lag = a.hipLag * RAD;
     const chest = clamp(this.turn, -lag, lag);
@@ -128,9 +129,9 @@ export class BodyAction {
     const min = act.dash ? a.dashStride : a.evadeStride;
     if (w && spec) {
       this.toModel(this.grip.copy(w.base).addScaledVector(w.dir, spec.grip), c, sn);
-      this.reach(rig, spec, w, up, facing, lift, go ? min.legs * RAD * goK : 0, go ? min.lean * RAD * goK : 0);
+      this.reach(rig, spec, w, up, facing, lift, go ? min.legs * RAD * goK * (1 - up) : 0, go ? min.lean * RAD * goK * (1 - up) : 0, 1 - walk * up);
     } else if (go) {
-      s.shift = 0; s.legs = min.legs * RAD; s.lean = min.lean * RAD;
+      s.x = s.z = 0; s.legs = min.legs * RAD; s.lean = min.lean * RAD;
       this.plant(rig, goK, lift);
     } else this.plant(rig, Math.max(hold, k.evade, k.dash), lift);
 
@@ -152,7 +153,7 @@ export class BodyAction {
   }
 
   /** 主の手の肩が柄へ届くまで、踏み込みを足しながら腰をずらす */
-  private reach(rig: Rig, spec: HoldSpec, w: BodyWeapon, up: number, facing: number, lift: number, minLegs: number, minLean: number): void {
+  private reach(rig: Rig, spec: HoldSpec, w: BodyWeapon, up: number, facing: number, lift: number, minLegs: number, minLean: number, open: number): void {
     const { a, stride: s } = this;
     const [shoulder] = this.v;
     const yaw = w.yaw - facing;
@@ -161,11 +162,12 @@ export class BodyAction {
     let z = (-Math.sin(yaw) * a.raisedShift[0] + Math.cos(yaw) * a.raisedShift[1]) * up;
     const max = rig.armLength - a.armSlack;
     for (let i = 0; i < a.reachPasses; i++) {
-      s.shift = Math.hypot(x, z);
-      if (s.shift > 0) { s.dx = x / s.shift; s.dz = z / s.shift; }
-      s.legs = Math.max(minLegs, Math.asin(Math.min(1, s.shift / rig.legLength)));
-      s.legs = Math.min(s.legs, a.maxLegs * RAD);
-      s.lean = Math.max(minLean, Math.min(1, s.shift / a.leanAt) * (spec.lean ?? a.lean) * RAD * (1 - up));
+      const shift = Math.hypot(x, z);
+      s.x = x; s.z = z;
+      if (shift > 0 && minLegs <= 0) { s.dx = x / shift; s.dz = z / shift; } // 突撃中は進む向きのまま
+      s.legs = Math.max(minLegs, Math.asin(Math.min(1, shift / rig.legLength)));
+      s.legs = Math.min(s.legs, a.maxLegs * RAD) * open; // 走りながら振りかぶる間は開かない（腰が落ちて頭上の柄に届かなくなる）
+      s.lean = Math.max(minLean, Math.min(1, shift / a.leanAt) * (spec.lean ?? a.lean) * RAD * (1 - up));
       this.plant(rig, 1, lift);
       this.jointAt(rig, `arm${spec.main}`, shoulder);
       const dx = this.grip.x - shoulder.x; const dy = this.grip.y - shoulder.y; const dz = this.grip.z - shoulder.z;
@@ -175,8 +177,7 @@ export class BodyAction {
       x += (dx / flat) * over; z += (dz / flat) * over;
     }
     // 最後の足し込みは足の開きを変えずに腰だけ動かす
-    s.shift = Math.hypot(x, z);
-    if (s.shift > 0) { s.dx = x / s.shift; s.dz = z / s.shift; }
+    s.x = x; s.z = z;
     this.plant(rig, 1, lift);
   }
 
@@ -195,14 +196,14 @@ export class BodyAction {
     };
     // 踏み込む向きに近い側の足を前へ、反対の足を後ろへ
     side.set(0, 0, 1).applyQuaternion(parent);
-    const lead = clamp((side.x * s.dx + side.z * s.dz) * this.a.leadSharp, -1, 1);
+    const lead = clamp((side.x * s.dx + side.z * s.dz) * this.a.leadSharp + this.a.leadBias, -1, 1);
     const legs = s.legs * k;
     turn('thighR', -s.dz, s.dx, legs * lead);
     turn('thighL', -s.dz, s.dx, -legs * lead);
     rig.turn(lead > 0 ? 'shinR' : 'shinL', -legs * Math.abs(lead) * this.a.frontKnee);
     turn('chest', s.dz, -s.dx, s.lean * k);
-    hips.position.x = s.dx * s.shift * k;
-    hips.position.z = s.dz * s.shift * k;
+    hips.position.x = s.x * k;
+    hips.position.z = s.z * k;
     const level = Math.min(1, legs * this.a.footLevel);
     if (level > 0) for (const d of SIDES) {
       const thigh = rig.bones.get(`thigh${d}`)!; const shin = rig.bones.get(`shin${d}`)!;

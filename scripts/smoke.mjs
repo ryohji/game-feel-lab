@@ -8170,6 +8170,51 @@ try {
     await p.close();
     console.log(`smoke: PBI-74a 高さ ${h.toFixed(3)}m 向きの差 停止 ${r.idleOff.toFixed(2)}° 移動 ${r.moveOff.toFixed(2)}° 脚の振れ ${r.swing.map((x) => x.toFixed(0)).join('/')}° 待機へ戻った差 ${r.back} 足の最下点 ${r.low.toFixed(3)}m 色 ${r.tinted} 残像の頭 ${r.ghostTop?.toFixed(3)}m 描画呼び出し ${r.calls} / ${modes.join(' → ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-74b: 武器の構えと動作（全部 ON、9 武器）。手の中心と柄の握り位置（武器のメッシュから測る）の距離が振り・溜めの全 tick で 0.15m 以下、溜め中の姿勢が待機と違う、空中・着地・回避・ガードで脚が曲がる、武器を下ろすと待機へ戻る
+  T(async () => {
+    const t0 = Date.now(); const out = [];
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 390, height: 844 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-74b): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-74b): ${e.message}`));
+    for (const w of ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser']) {
+      await p.gotoNow(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0&weapon=${w}`);
+      const r = await p.evaluate(async (w) => {
+        const P = window.__player; const R = P.body.rig; const E = window.__enemies; const A = P.body.motion.action; const D = 180 / Math.PI;
+        const step = (n, f) => new Promise((res) => { const g = () => { f?.(); if (n-- > 0) window.__smokeRaf(g); else res(); }; g(); });
+        const key = (code, on, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, shiftKey, bubbles: true }));
+        E.forEach((e, i) => e.root.position.set(60 + i * 3, 0, 60));
+        await step(30);
+        const spec = A.a.holds[w]; const v = P.position.clone(); const g = P.position.clone();
+        const at = (o, x, y, z) => g.set(x, y, z).applyMatrix4(o.matrixWorld);
+        const hand = () => { P.root.updateMatrixWorld(true); return at(R.bones.get(`fore${spec.main}`), 0, -R.hand, 0).clone(); };
+        const pose = () => ({ chest: (R.bones.get('hips').rotation.y + R.bones.get('chest').rotation.y) * D, y: hand().y, thigh: R.bones.get('thighR').rotation.z * D, shin: R.bones.get('shinR').rotation.z * D });
+        const idle = pose(); const m = { n: 0, gap: 0, turn: 0, rise: 0 };
+        const watch = () => {
+          if (!P.swordPivot.visible) return;
+          const h = hand(); const bow = window.__bowFx.shape; const len = P.sword.geometry.parameters.width;
+          if (bow.visible) at(bow, 0, 0, 0);
+          else if (window.__whipFx.active) { const s = window.__whipFx.segs[0]; v.copy(at(s, -0.5, 0, 0)); g.sub(at(s, 0.5, 0, 0).clone()).normalize().multiplyScalar(-spec.grip).add(v); }
+          else at(P.sword, -len / 2 + spec.grip, 0, 0);
+          m.n++; m.gap = Math.max(m.gap, h.distanceTo(g));
+          const q = pose(); m.turn = Math.max(m.turn, Math.abs(q.chest - idle.chest)); m.rise = Math.max(m.rise, Math.abs(q.y - idle.y));
+        };
+        for (const hold of [3, 3, 3, 50]) { key('Space', true); await step(hold, watch); key('Space', false); await step(hold > 3 ? 70 : 14, watch); }
+        await step(60, watch); const back = pose(); m.back = Math.max(...Object.keys(idle).map((k) => Math.abs(back[k] - idle[k])));
+        if (w === 'sword') {
+          const peak = async (n) => { let t = 0; let s = 0; await step(n, () => { const q = pose(); t = Math.max(t, Math.abs(q.thigh - idle.thigh)); s = Math.max(s, Math.abs(q.shin - idle.shin)); }); return [Math.round(t), Math.round(s)]; };
+          const J = window.__jump; const till = async (on) => { let i = 0; while (J.airborne !== on && i++ < 120) await step(1); };
+          key('KeyF', true); await till(true); m.air = await peak(10); key('KeyF', false); await till(false); m.land = await peak(2); await step(40);
+          key('Space', true, true); await step(3); key('Space', false, true); m.evade = await peak(8); await step(40);
+          key('Space', true, true); await step(20); m.guard = await peak(3); key('Space', false, true); await step(40);
+        }
+        return m;
+      }, w);
+      if (!(r.n > 20) || !(r.gap <= 0.15) || !(r.turn > 5 || r.rise > 0.1) || !(r.back < 0.5) || (w === 'sword' && !['air', 'land', 'evade', 'guard'].every((k) => r[k][0] > 10 && r[k][1] > 15))) errors.push(`PBI-74b ${w} ${JSON.stringify(r)}`);
+      out.push(`${w} ${r.gap.toFixed(3)}m（${r.n}t 胸 ${r.turn.toFixed(0)}° 手 ${r.rise.toFixed(2)}m）${r.air ? ` 脚 空中 ${r.air} 着地 ${r.land} 回避 ${r.evade} ガード ${r.guard}` : ''}`);
+    }
+    await p.close();
+    console.log(`smoke: PBI-74b 手と柄の最大距離 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   // PBI-73c2: 390x700 で「層 ▼」の列を開いても、録画の欄は畳まれていて右下をふさがない（右下の 1/4 を 25x25 に割った 625 点のうちキャンバスが 350 以上。PBI-74a で 5x5 から細かくした: 点が粗いとボタン 1 個分の行のずれで数が大きく変わる）。見出しで開閉できる
   T(async () => {
     const c = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
