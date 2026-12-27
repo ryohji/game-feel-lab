@@ -5157,7 +5157,7 @@ try {
     const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamSink): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(slamSink): ${e.message}`));
-    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jump=1&jumpVariable=1&jumpSlam=1&jumpSlamSink=1`);
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&swCamera=1&jump=1&jumpVariable=1&jumpSlam=1&jumpSlamSink=1`);
     await p.waitTicks(1);
     // hold = ジャンプを押す tick 数（省略 = 最高点 1.2m まで。頂点 = 叩き始めの高さ）。far = 敵を遠くへ。shotAt = 着地から何 tick 後に止めて返すか（スクショ用）
     const run = (o) => p.evaluate((o) => new Promise((res) => {
@@ -5206,18 +5206,18 @@ try {
     hp.on('pageerror', (e) => errors.push(`pageerror(slamSink hammer): ${e.message}`));
     const ham = [];
     for (const on of [1, 0]) {
-      await hp.goto(`${pathToFileURL(html).href}?enemyAI=0&weapon=hammer&swWeapon=1&jump=1&jumpSlam=1&jumpSlamSink=${on}`);
+      await hp.goto(`${pathToFileURL(html).href}?enemyAI=0&swCamera=1&weapon=hammer&swWeapon=1&jump=1&jumpSlam=1&jumpSlamSink=${on}`);
       await hp.waitTicks(1);
       ham.push(await hp.evaluate(() => new Promise((res) => {
         const G = window.__gfl; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
-        const tr = []; let n = 0; let lo = Infinity; const cam = window.__cameraView.camera;
-        const f = () => { n++; if (n === 1) key(1, 'Space'); if (n === 3) key(0, 'Space'); lo = Math.min(lo, cam.position.y); tr.push([G.hits, cam.position.y.toFixed(5), window.__enemies.map((e) => e.root.position.x.toFixed(3)).join('/')].join()); if (n === 90) res({ hits: G.hits, lo, y0: Number(tr[0].split(',')[1]), tr: tr.join('|') }); else window.__smokeRaf(f); };
+        const tr = []; let n = 0; let lo = 0; const cam = window.__cameraView.camera;
+        const f = () => { n++; if (n === 1) key(1, 'Space'); if (n === 3) key(0, 'Space'); lo = Math.min(lo, window.__shockwave.camApplied); tr.push([G.hits, cam.position.y.toFixed(5), window.__enemies.map((e) => e.root.position.x.toFixed(3)).join('/')].join()); if (n === 90) res({ hits: G.hits, lo, tr: tr.join('|') }); else window.__smokeRaf(f); };
         window.__smokeRaf(f);
       })));
     }
     await hp.close();
-    if (ham[0].tr !== ham[1].tr || !ham[0].hits || !(ham[0].lo < ham[0].y0 - 0.05)) errors.push(`PBI-19b3 ハンマーの振り・衝撃波の沈みが層 ON/OFF で違う ${JSON.stringify(ham.map((r) => [r.hits, r.lo, r.y0]))}`);
-    console.log(`smoke: PBI-19b3 叩きつけの沈み（m/m 0.2。押す長さ: 目標/実測の最深）${table.join(' | ')} | ハンマー ON/OFF 毎 tick ${ham[0].tr === ham[1].tr ? '一致' : '差'}（当たり ${ham[0].hits} 衝撃波の沈み ${(ham[0].y0 - ham[0].lo).toFixed(3)}m）-> screenshots/smoke-jump-slam-sink-{on,off}-{960,390}.png`);
+    if (ham[0].tr !== ham[1].tr || !ham[0].hits || !(ham[0].lo < -0.05)) errors.push(`PBI-19b3 ハンマーの振り・衝撃波の沈みが層 ON/OFF で違う ${JSON.stringify(ham.map((r) => [r.hits, r.lo]))}`);
+    console.log(`smoke: PBI-19b3 叩きつけの沈み（m/m 0.2。押す長さ: 目標/実測の最深）${table.join(' | ')} | ハンマー ON/OFF 毎 tick ${ham[0].tr === ham[1].tr ? '一致' : '差'}（当たり ${ham[0].hits} 衝撃波の沈み ${(-ham[0].lo).toFixed(3)}m）-> screenshots/smoke-jump-slam-sink-{on,off}-{960,390}.png`);
   });
   // PBI-19b2: 叩きつけの輪（層 jumpSlamRing）。同時押しで頂点から降り、当たりの半径（slamRadius）3 点で輪の外径の最大が ±0.05m。段差 0.9m の上では着地面の高さに出る。
   // 当たる敵がいない着地でも出る・ON/OFF で当たり（tick・数・ダメージ）と着地点が同じ・OFF で出ない・ハンマー（衝撃波 ON）の当たりと敵の位置・輪の半径は毎 tick 同じ。
@@ -8143,7 +8143,7 @@ try {
     await w.close();
   });
   // PBI-73d2b1a: swCamera OFF のまま当てて（近接 = 剣・ハンマー、発射反動と着弾 = 魔法・弓）、カメラの揺れが 0。同じ操作の swCamera ON では揺れる（空振りの検査にしない）。
-  // カメラの位置のずれも 0。ハンマーだけは衝撃波の沈み込み（層 swWeapon）が別に動かすので、位置は見ない
+  // カメラの位置のずれも 0（沈みと横寄りは次の PBI-76 の節）
   T(async () => {
     const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(shakeOff): ${m.text()}`); });
@@ -8170,11 +8170,48 @@ try {
         }, [w, dist, hold]));
       }
       const [on, off] = r;
-      if (!(on.hits > 0 && off.hits > 0 && on.kicks && off.kicks && on.amount > 0) || off.amount !== 0 || off.source !== 0 || (w !== 'hammer' && off.dev > 1e-6)) errors.push(`PBI-73d2b1a ${w} swCamera OFF で当ててカメラが揺れる/当たっていない ${JSON.stringify({ on, off })}`);
+      if (!(on.hits > 0 && off.hits > 0 && on.kicks && off.kicks && on.amount > 0) || off.amount !== 0 || off.source !== 0 || off.dev > 1e-6) errors.push(`PBI-73d2b1a ${w} swCamera OFF で当ててカメラが揺れる/当たっていない ${JSON.stringify({ on, off })}`);
       out.push(`${w} 当たり ${off.hits}${off.kicks < 0 ? '' : ` 反動 ${off.kicks}`} 揺れ ON ${on.amount.toFixed(3)} → OFF ${off.amount}`);
     }
     await p.close();
     console.log(`smoke: PBI-73d2b1a swCamera OFF の揺れ ${out.join(' / ')}`);
+  });
+  // PBI-76: swCamera OFF で、衝撃波の沈み（ハンマーの短押し・溜め）・叩きつけの沈み・横寄り（slamSideCam）が出ない。輪・当たり・着地は ON と同じ。
+  // 沈み（寄り）の途中で OFF にしても、その場から最後まで基準どおり。同じ操作の ON では動く（空振りの検査にしない）
+  T(async () => {
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(sinkOff): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(sinkOff): ${e.message}`));
+    const out = [];
+    for (const [name, q, src, hold, slam] of [['衝撃波 短押し', 'weapon=hammer', 'wave', 3], ['衝撃波 溜め', 'weapon=hammer', 'wave', 70], ['叩きつけ 剣', 'weapon=sword', 'sink', 3, 1], ['叩きつけ ハンマー', 'weapon=hammer', 'sink', 3, 1], ['横寄り', 'weapon=hammer&slamSideCam=1', 'side', 3]]) {
+      const r = {};
+      for (const mode of ['on', 'off', 'mid']) {
+        await p.gotoNow(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0&${q}&swCamera=${mode === 'off' ? 0 : 1}`);
+        r[mode] = await p.evaluate(async ([src, hold, slam, mode]) => {
+          const K = window.__shake; const G = window.__gfl; const P = window.__player.position; const W = window.__shockwave; const J = window.__jump;
+          const moved = { wave: () => Math.abs(W.camApplied), sink: () => Math.abs(window.__slamSink.offset), side: () => window.__slamFx.sideCamAmount }[src];
+          window.__player.facing = 0;
+          window.__enemies.forEach((e, i) => e.root.position.set(P.x + (i ? 30 + i * 3 : 1.6), 0, P.z));
+          const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true }));
+          const m = { moved: 0, dev: 0, ring: 0, hits: 0, lands: 0, cut: 0 }; const h0 = G.hits; const l0 = J.lands;
+          for (let n = 0; n < hold + 130; n++) {
+            if (n === 0) { if (slam) key(1, 'KeyF'); key(1, 'Space'); }
+            if (n === hold) key(0, 'Space');
+            if (n === 60 && slam) key(0, 'KeyF');
+            await new Promise((res) => window.__smokeRaf(res));
+            m.moved = Math.max(m.moved, moved()); m.ring = Math.max(m.ring, W.ringRadius);
+            if (mode === 'mid' && !m.cut && moved() > 0.03) { m.cut = moved(); window.__layers.set('swCamera', false); }
+            if (mode === 'off' || m.cut) m.dev = Math.max(m.dev, K.deviation());
+          }
+          return { ...m, hits: G.hits - h0, lands: J.lands - l0 };
+        }, [src, hold, slam, mode]);
+      }
+      const { on, off, mid } = r; const same = (a, b) => a.hits === b.hits && a.lands === b.lands && a.ring === b.ring;
+      if (!(on.moved > 0.03 && on.hits > 0 && mid.cut > 0) || (slam ? !on.lands : !on.ring) || !same(on, off) || !same(on, mid) || off.moved || off.dev > 1e-6 || mid.dev > 1e-6) errors.push(`PBI-76 ${name} swCamera OFF でカメラが動く/攻撃が ON と違う ${JSON.stringify(r)}`);
+      out.push(`${name} ON ${on.moved.toFixed(3)}m → OFF ずれ ${off.dev.toFixed(6)} 途中（${mid.cut.toFixed(3)}m）で OFF ${mid.dev.toFixed(6)} 当たり ${off.hits} 輪 ${off.ring.toFixed(2)}`);
+    }
+    await p.close();
+    console.log(`smoke: PBI-76 swCamera OFF の沈み ${out.join(' / ')}`);
   });
   await runTasks();
 } finally {

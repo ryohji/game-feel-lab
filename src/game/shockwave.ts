@@ -1,7 +1,7 @@
 // ハンマーの地面衝撃波（PBI-15b）。'swWeapon' 層が ON の時だけ 'impact' を処理する。
 // 着弾点から輪が広がり（シミュレーション時間）、輪が届いた敵を 1 回だけ外へ押す（遠い敵ほど遅れる）。
 // 攻撃した側へ引き戻す向きになる敵（着弾点より手前）と、直撃のノックバックの方が遠くまで動く敵は押さない（PBI-73f。直撃を打ち消さない）。
-// 着弾の瞬間にカメラを下へ沈ませ、減衰振動で戻す（カメラシェイク層とは独立。前フレームの分を外してから足す）。
+// 着弾の瞬間にカメラを下へ沈ませ、減衰振動で戻す（層 swCamera も ON の時だけ。PBI-76。前フレームの分を外してから足す）。
 // 値はすべて tuning.ts の SHOCKWAVE。
 import * as THREE from 'three';
 import { SHOCKWAVE as S } from '../tuning';
@@ -10,6 +10,8 @@ import { onImpact } from '../engine/events';
 import { bodyReach, type Enemy } from './enemies';
 
 const LAYER = 'swWeapon';
+/** カメラの沈み込みだけが従う層（輪・押しは従わない） */
+const CAMERA_LAYER = 'swCamera';
 
 /** 沈み込みの式（着弾から t 秒、深さ dip m）。叩きつけの沈み（PBI-19b3。jumpSlamSink.ts）も同じ式を使う */
 export function cameraDipOffset(dip: number, t: number, freq: number, decay: number): number {
@@ -67,10 +69,15 @@ export class Shockwave {
       mesh.visible = false;
       this.scene.add(mesh);
       this.waves.push({ x: point.x, z: point.z, ax: this.attacker().x, az: this.attacker().z, t: 0, scale, mesh, pending: new Set(this.enemies.map((e) => e.id)) });
+      if (!layers.isOn(CAMERA_LAYER)) return;
       this.camT = 0;
       this.camScale = scale;
     });
-    layers.subscribe((id, on) => { if (id === LAYER && !on) this.clear(); });
+    layers.subscribe((id, on) => {
+      if (id === LAYER && !on) this.clear();
+      // カメラは swCamera の OFF で基準へ置き直される（CameraView）ので、掛けた分は外さずに忘れる
+      if (id === CAMERA_LAYER && !on) { this.camT = -1; this.camApplied = 0; }
+    });
   }
 
   /** 広がっている輪の数 */

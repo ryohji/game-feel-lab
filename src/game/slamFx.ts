@@ -6,7 +6,7 @@
 // slamShadow: 溜め〜振り下ろしの間、頭の真下の地面に影（高いほど大きく薄い）、着弾点に判定の円の予兆円（縁 + 振り下ろした割合で満ちる中の円）。
 // PBI-53b: 俯瞰で軌跡が頭に隠れないよう、外端を柄先より外へ伸ばし（trailOuterExtend）、横の帯を頭の幅方向へずらし（trailSideShift）、
 //   全体を上へ持ち上げる（trailLift。俯瞰のカメラ側なので頭より手前に描かれる）。0/0/0 で S021 の位置。
-// slamSideCam（既定 OFF）: 振り下ろし中だけカメラを右方向へ sideCamOffset 寄せ、向きを肩へ向け直す（プレイヤーは画面の同じ位置）。
+// slamSideCam（既定 OFF。層 swCamera も ON の時だけ。PBI-76）: 振り下ろし中だけカメラを右方向へ sideCamOffset 寄せ、向きを肩へ向け直す（プレイヤーは画面の同じ位置）。
 //   removeCamera / applyCamera で前フレームの分を外してから掛け直す（衝撃波の沈み込みと同じ作法）。
 // 値はすべて tuning.ts の HAMMER_SLAM_FX。部品 OFF・層 OFF で即消す。
 // PBI-53c: 大剣の短押し=縦斬り（層 swWeapon の slam）にも同じ軌跡・影・予兆円を付ける。
@@ -17,6 +17,7 @@ import { layers } from '../engine/layers';
 import type { WeaponModel } from '../weapons/types';
 
 const LAYER = 'swWeapon';
+const CAMERA_LAYER = 'swCamera';
 
 /** 武器ごとに上書きする寸法（PBI-53c） */
 type Dims = Pick<typeof F, 'trailWidth' | 'trailSideWidth' | 'trailOuterExtend' | 'trailSideShift' | 'trailLift' | 'shadowRadius' | 'ringWidth'>;
@@ -125,7 +126,11 @@ export class SlamFx {
     this.shadow = flat(new THREE.CircleGeometry(1, F.segments), F.shadowColor);
     this.fill = flat(new THREE.CircleGeometry(1, F.segments), F.ringColor);
     this.ring = flat(new THREE.RingGeometry(1, 1, F.segments), F.ringColor);
-    layers.subscribe((id, on) => { if (id === LAYER && !on) this.clear(); });
+    layers.subscribe((id, on) => {
+      if (id === LAYER && !on) this.clear();
+      // カメラは swCamera の OFF で基準へ置き直される（CameraView）ので、掛けた分は外さずに忘れる
+      if (id === CAMERA_LAYER && !on) { this.sideOn = false; this.sideW = 0; this.forgetCamera(); }
+    });
   }
 
   ids(): HammerSlamFxPart[] { return [...this.parts.keys()]; }
@@ -135,9 +140,9 @@ export class SlamFx {
   private get great(): boolean { return this.weaponId() === G.weaponId; }
   /** 今の武器の寸法（大剣は GREATSWORD_SLAM_FX で上書き） */
   private dims(): Dims { return this.great ? G : F; }
-  /** 実効 ON（今の武器の層 ON かつ部品 ON。横寄りカメラはハンマーだけ） */
+  /** 実効 ON（今の武器の層 ON かつ部品 ON。横寄りカメラはハンマーだけで、層 swCamera も ON の時だけ） */
   isOn(p: HammerSlamFxPart): boolean {
-    if (p === 'slamSideCam' && this.great) return false;
+    if (p === 'slamSideCam' && (this.great || !layers.isOn(CAMERA_LAYER))) return false;
     return layers.isOn(LAYER) && this.partOn(p);
   }
   toggle(p: HammerSlamFxPart): void {
@@ -170,6 +175,10 @@ export class SlamFx {
     if (this.camOff.lengthSq() === 0 && this.camRot.w === 1) return;
     camera.quaternion.premultiply(this.camRotInv);
     camera.position.sub(this.camOff);
+    this.forgetCamera();
+  }
+
+  private forgetCamera(): void {
     this.camOff.set(0, 0, 0);
     this.camRot.identity();
     this.camRotInv.identity();

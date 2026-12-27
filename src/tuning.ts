@@ -403,7 +403,7 @@ export const GREATSWORD_SLAM_FX: { weaponId: string; trailWidth: number; trailSi
 export const HAMMER_SLAM_FX_PARTS = {
   slamTrail: { defaultOn: true },
   slamShadow: { defaultOn: true },
-  /** PBI-53b: 振り中だけ横へ寄るカメラ（既定 OFF） */
+  /** PBI-53b: 振り中だけ横へ寄るカメラ（既定 OFF。層 swCamera も ON の時だけ） */
   slamSideCam: { defaultOn: false },
 } as const;
 
@@ -434,7 +434,7 @@ export const SHOCKWAVE = {
   ringOpacity: 0.85,
   ringHeight: 0.03,
   ringSegments: 48,
-  /** カメラの沈み込み: 着弾で下へ dip (m) ずれ、減衰振動で戻る */
+  /** カメラの沈み込み（層 swCamera が ON の時だけ）: 着弾で下へ dip (m) ずれ、減衰振動で戻る */
   cameraDip: 0.22,
   cameraFreq: 6,
   cameraDecay: 7,
@@ -2510,7 +2510,7 @@ export const JUMP_SLAM_STOP = {
 };
 
 /**
- * 叩きつけの沈み（PBI-19b3。層 jumpSlamSink）: 急降下の着地（当たりの有無を問わない）で、カメラを下へ dip = min(落差 m × dipPerMeter, maxDip) (m) ずらし、
+ * 叩きつけの沈み（PBI-19b3。層 jumpSlamSink。層 swCamera も ON の時だけ）: 急降下の着地（当たりの有無を問わない）で、カメラを下へ dip = min(落差 m × dipPerMeter, maxDip) (m) ずらし、
  * ハンマーの衝撃波の沈み込み（SHOCKWAVE.cameraDip/Freq/Decay/Duration）と同じ式 −dip·e^(−decay·t)·cos(2π·freq·t) で戻す。t はシミュレーション時間（ヒットストップ中は沈んだまま）。
  * 落差は 19b1 と同じ（急降下を始めた足元の高さ − 着地面の高さ）。高いほど減らない
  * 既定 0.2: 0.2/0.4/0.6/0.9/1.2m → 0.04/0.08/0.12/0.18/0.24m（ハンマーの溜め最大 0.22m と同程度）

@@ -16,6 +16,7 @@
 // PBI-73d2b1a: 打撃の手応えは、止めの残り・止めた step・帯（斬撃の軌跡など）の頂点・敵 6 体の拡縮と傾きと光り・効果音を鳴らそうとした回数（振り / 当たり / 受け）を毎 tick 畳み、件数を出す。
 //   switch では、swHit=0 の全武器・武器の切替・途中で切り替える構成も比べる（押した直後の値も畳む）
 // PBI-73d2b1b: ダメージ数字とコンボ表示の DOM（文字・位置・色・大きさ・濃さ）と、偽パッドに渡した振動の値を毎 tick 畳み、件数を出す（構成は増やさない）
+// PBI-76: 引数 3 に nosink を付けると、両方の版で衝撃波と叩きつけのカメラの沈みだけ掛けずに比べる（違いが沈みだけから来ていることの確認）
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -25,6 +26,7 @@ import { LASER_SWEEP } from '../src/tuning.ts';
 const { chromium } = createRequire(import.meta.url)('playwright');
 if (!process.argv[2]) { console.error('使い方: node scripts/tick-compare.mjs <前の版の dist/index.html>'); process.exit(1); }
 const MODE = process.argv[3]; // なし / play / switch
+const NO_SINK = process.argv[4] === 'nosink';
 const builds = [resolve(process.argv[2]), resolve(import.meta.dirname, '../dist/index.html')];
 const BATTLE = ['enemyAI', 'enemyBody', 'enemyWeapon', 'enemyBattle'];
 const CONFIGS = [
@@ -168,6 +170,7 @@ try {
         last = G.tick;
       };
     }, [toggle, LASER_SWEEP.width, sw]);
+    if (NO_SINK) await page.evaluate(() => { window.__shockwave.applyCamera = () => {}; window.__slamSink.applyCamera = () => {}; });
     const out = await page.evaluate(play, { seed: 5, ticks: 3600, scene: 10, swap });
     const ids = await page.evaluate(() => window.__layers.ids());
     const blast = await page.evaluate(() => window.__blastSeen());
