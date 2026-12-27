@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { ENEMY_AI, LOOP, type EnemyTunedSpec } from '../tuning';
 import { baseOff, layers } from '../engine/layers';
-import type { BodyWeapon } from './bodyAction';
+import { swingFamily, type BodyWeapon, type BodyWind } from './bodyAction';
 import type { Enemy } from './enemies';
 import { lungeStep, type TimingTuning } from './enemyTiming';
 import { EnemyLink, EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarget } from './enemyWeapon';
@@ -155,6 +155,19 @@ export class EnemyAI {
   /** 手に出している武器（体の見た目用）。なければ null */
   weaponOf(id: string): BodyWeapon | null {
     return this.states.get(id)?.view.weapon ?? null;
+  }
+
+  /** 予備動作（予兆と、武器の溜め）の系統と進みを out に書く。予備動作でなければ null（体の見た目用。PBI-74d1） */
+  windOf(id: string, out: BodyWind): BodyWind | null {
+    const s = this.states.get(id);
+    const m = s?.swing?.step.motion;
+    if (!s || !m || (s.state !== 'telegraph' && s.state !== 'attack')) return null;
+    const tele = telegraphOf(s);
+    const windup = m.windup ?? 0;
+    if (s.state === 'attack' && s.t >= windup) return null;
+    out.family = swingFamily(m);
+    out.ratio = Math.min(1, (s.state === 'attack' ? tele + s.t : Math.min(s.t, tele)) / (tele + windup));
+    return out;
   }
 
   /** その敵が攻撃を出した回数 */

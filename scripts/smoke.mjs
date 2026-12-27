@@ -8249,7 +8249,7 @@ try {
       window.__hurt.hit = () => false; // 被弾で押されると的がずれる
       const three = E.slice(0, 3); const v = P.position.clone(); const g = P.position.clone();
       E.forEach((e, i) => e.root.position.set(P.position.x + (i < 3 ? [-3, 0, 3][i] : 60 + i * 4), 0, P.position.z + (i < 3 ? [0, -3, 0][i] : 60)));
-      const m = three.map(() => ({ front: 0, hips: 0, walk: [0, 0], gap: 0, ticks: 0, tele: false, red: false }));
+      const m = three.map(() => ({ front: 0, hips: 0, walk: [0, 0], gap: 0, ticks: 0, tele: false, red: false, ready: [], pull: [] }));
       const diff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) * D;
       const base = three.map((e) => e.body.rig.materials.map((x) => x.color.getHex()));
       const changed = (i) => three[i].body.rig.materials.every((x, k) => x.color.getHex() !== base[i][k]);
@@ -8261,6 +8261,9 @@ try {
         s.front = Math.max(s.front, diff(r.group.rotation.y, f)); s.turned = Math.max(s.turned ?? 0, diff(f, first[i]));
         if (st === 'idle' && !A.attacksOf(e.id) || st === 'approach') s.hips = Math.max(s.hips, diff(r.group.rotation.y + r.bones.get('hips').rotation.y, f));
         if (st === 'approach') { const a = r.bones.get('thighR').rotation.z * D; s.walk = s.seen ? [Math.min(s.walk[0], a), Math.max(s.walk[1], a)] : [a, a]; s.seen = true; }
+        // PBI-74d1: 接近中の胸と向きの差、最初の予兆の胸のひねり（中 = 横薙ぎ。右肩を後ろへ引くほど負）
+        e.root.updateMatrixWorld(true); const c = r.bones.get('chest').matrixWorld.elements; const chest = Math.atan2(-c[2], c[0]) - f;
+        if (st === 'approach') s.ready.push(diff(chest, 0)); if (st === 'telegraph' && !A.attacksOf(e.id)) s.pull.push(Math.atan2(Math.sin(chest), Math.cos(chest)) * D);
         if (st === 'telegraph') s.tele ||= changed(i); if (st === 'attack') s.red ||= changed(i);
         // 手の中心と、武器のメッシュから測った握り位置
         const w = A.states.get(e.id).view.mesh; if (!w) return;
@@ -8280,6 +8283,7 @@ try {
       for (const [id, on] of [['enemyBody', false], ['swModel', false], ['swModel', true], ['enemyBody', true]]) { window.__layers.set(id, on); await step(2); modes.push(shape()); }
       A.toggle(); window.__layers.set('enemyBattle', true); await step(5);
       const rings = E.filter((e) => e.root.children.some((o) => o.visible && o.geometry?.type === 'RingGeometry')).length;
+      for (const s of m) { s.ready = s.ready.sort((a, b) => a - b)[s.ready.length >> 1]; s.pull = [0, 1, 2, 3, 4].map((k) => s.pull[Math.round((k * (s.pull.length - 1)) / 4)]); }
       return { m, back, flash, lean, calm, modes, rings };
     });
     const off = [];
@@ -8287,11 +8291,12 @@ try {
     await p.close();
     const kinds = new Set(rest.bodies.map((b) => `${b.bones} ${b.verts}`)).size; const ratios = rest.bodies.map((b) => b.w / b.h);
     const badBody = rest.bodies.some((b) => Math.abs(b.hk - 1) > 0.1 || Math.abs(b.wk - 1) > 0.2 || Math.abs(b.low) > 0.05);
-    const badLive = Math.min(...live.m.map((s) => s.turned)) < 10 || live.m.some((s) => s.front > 5 || s.hips > 5 || s.walk[1] - s.walk[0] < 20 || s.gap > 0.15 || s.ticks < 100 || !s.tele || !s.red);
+    const badLive = Math.min(...live.m.map((s) => s.turned)) < 10 || live.m.some((s) => s.front > 5 || s.hips > 5 || s.walk[1] - s.walk[0] < 20 || s.gap > 0.15 || s.ticks < 100 || !s.tele || !s.red || !(s.ready <= 20));
+    const pull = live.m[2].pull; const badPull = !(pull[0] - pull[2] >= 30) || pull.some((x, i) => i > 0 && !(x < pull[i - 1]));
     const [all, noBody, noModel, noBody2, again] = live.modes; const same = (x) => new Set(x.split(' ')).size === 1;
-    if (rest.capsules || badBody || kinds !== 3 || new Set(ratios.map((x) => x.toFixed(2))).size !== 3 || badLive || !live.back || !live.flash || !(live.lean > 1) || !live.calm || live.rings !== 6
+    if (rest.capsules || badBody || kinds !== 3 || new Set(ratios.map((x) => x.toFixed(2))).size !== 3 || badLive || badPull || !live.back || !live.flash || !(live.lean > 1) || !live.calm || live.rings !== 6
       || new Set(all.split(' ')).size !== 3 || !same(noBody) || noBody !== noBody2 || noModel !== 'カ カ カ カ カ カ' || again !== all || off.includes(false)) errors.push(`PBI-74c ${JSON.stringify({ rest, live, off })}`);
-    console.log(`smoke: PBI-74c カプセル ${rest.capsules} / ${rest.bodies.map((b, i) => { const s = live.m[i]; return `${b.size} 高さ ${b.h.toFixed(3)}m（${b.hk.toFixed(2)} 倍）胴の半幅 ${b.w.toFixed(3)}m（${b.wk.toFixed(2)} 倍）関節 ${b.bones} 向きの差 ${s.front.toFixed(2)}° 腰 ${s.hips.toFixed(2)}° 脚の振れ ${(s.walk[1] - s.walk[0]).toFixed(0)}° 手と柄 ${s.gap.toFixed(3)}m（${s.ticks}t）`; }).join(' / ')} 傾き ${live.lean.toFixed(1)}° 輪 ${live.rings} 切替 ${live.modes.join(' → ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+    console.log(`smoke: PBI-74c カプセル ${rest.capsules} / ${rest.bodies.map((b, i) => { const s = live.m[i]; return `${b.size} 高さ ${b.h.toFixed(3)}m（${b.hk.toFixed(2)} 倍）胴の半幅 ${b.w.toFixed(3)}m（${b.wk.toFixed(2)} 倍）関節 ${b.bones} 向きの差 ${s.front.toFixed(2)}° 腰 ${s.hips.toFixed(2)}° 脚の振れ ${(s.walk[1] - s.walk[0]).toFixed(0)}° 手と柄 ${s.gap.toFixed(3)}m（${s.ticks}t）接近の胸 ${s.ready.toFixed(1)}°`; }).join(' / ')} 横薙ぎの予兆の胸 ${pull.map((x) => x.toFixed(0)).join('→')}° 傾き ${live.lean.toFixed(1)}° 輪 ${live.rings} 切替 ${live.modes.join(' → ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   // PBI-73c2: 390x700 で「層 ▼」の列を開いても、録画の欄は畳まれていて右下をふさがない（右下の 1/4 を 25x25 に割った 625 点のうちキャンバスが 350 以上。PBI-74a で 5x5 から細かくした: 点が粗いとボタン 1 個分の行のずれで数が大きく変わる）。見出しで開閉できる
   T(async () => {

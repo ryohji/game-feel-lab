@@ -112,6 +112,8 @@ export class SpearCharge {
   get active(): boolean { return layers.isOn(LAYER) && currentWeapon().id === this.C.weaponId; }
 
   get charging(): boolean { return this.remaining > 0; }
+  /** 突撃までの長押しの進み（0..1。押していない・始まった後は 0。体の見た目用。PBI-74d1） */
+  get pressRatio(): number { return this.press && !this.press.fired && !this.charging ? Math.min(1, this.press.held / this.C.holdSec) : 0; }
   /** 直近の突撃の向き（数学平面の角度。PBI-46b の見せ方が使う） */
   get angle(): number { return Math.atan2(-this.dirZ, this.dirX); }
 

@@ -3,7 +3,7 @@
 // step = 1 tick 進める状態、apply = 状態と今の武器から姿勢を付ける（何度呼んでもよい。描画の直前にも呼ぶ = 弓・杖の反動は描画ごとに動く）。
 // 物を作ると乱数の列が変わるので、動いている間は three.js の Object3D・材質・形を作らない。
 import * as THREE from 'three';
-import type { ActionSpec, HoldSpec, PoseTable } from '../tuning';
+import type { ActionSpec, HoldSpec, PoseTable, SwingFamily } from '../tuning';
 import type { Rig } from './rig';
 
 /** 今見えている武器。位置と向きは root（足元）から見た値 */
@@ -22,7 +22,17 @@ export interface BodyWeapon {
   /** 弦をつまむ位置（柄の手元の端から dir へ測った距離。弓だけ） */
   string: number | null;
 }
-/** 体の姿勢を決める今の状態（game/playerAct.ts が作る） */
+/** 予備動作（敵の予兆・プレイヤーの溜め。PBI-74d1）: 振りの系統と進み（0..1） */
+export interface BodyWind { family: SwingFamily; ratio: number }
+
+/** 振りの系統（PBI-74d1）: 叩きつけ / 突き / 一周（1 回転以上）/ 横薙ぎ */
+export function swingFamily(m: { kind?: string; thrust?: number; arc: number }): SwingFamily {
+  if (m.kind === 'slam') return 'slam';
+  if ((m.thrust ?? 0) > 0) return 'thrust';
+  return Math.abs(m.arc) > TAU - 1e-6 ? 'spin' : 'sweep';
+}
+
+/** 体の姿勢を決める今の状態（game/playerAct.ts・enemyBodies.ts が作る） */
 export interface BodyAct {
   weapon: BodyWeapon | null;
   air: boolean;
@@ -33,6 +43,10 @@ export interface BodyAct {
   /** 回避・突撃の向き（ワールド x, z）。していなければ null */
   evade: { dx: number; dz: number } | null;
   dash: { dx: number; dz: number } | null;
+  /** 予備動作の途中ならその系統と進み */
+  wind: BodyWind | null;
+  /** 武器を構えているだけか（待機・接近・予備動作。胸を ActionSpec.readyTurn までしかひねらない） */
+  ready: boolean;
 }
 
 const RAD = THREE.MathUtils.DEG2RAD;
@@ -50,6 +64,9 @@ export class BodyAction {
     { hold: 0, rise: 0, fall: 0, dive: 0, land: 0, guard: 0, evade: 0, dash: 0 };
   /** 胴の向き（体の正面から。rad。回転斬りでは 1 周ぶん回る） */
   turn = 0;
+  /** 予備動作の深さ（0..1）と系統。振り始めたら releaseTime で抜く */
+  wind = 0;
+  family: SwingFamily | null = null;
   private wasAir = false;
   private spec: HoldSpec | null = null;
   /** 直前の踏み込み: 足を開き胴を倒す向き・腰のずれ (m)・足を開く角度・胴を倒す角度 (rad)。武器を下ろした後に戻す元になる */
@@ -89,9 +106,18 @@ export class BodyAction {
     const w = act.weapon;
     if (w) this.spec = a.holds[w.id] ?? null;
     let goal = w && this.spec ? w.yaw - facing + (this.spec.twist + (this.spec.thrustTwist ?? 0) * Math.max(0, w.thrust)) * RAD : 0;
+    // 予備動作: 進みに合わせて深め、系統ごとに胴をひねり足す。構えているだけの間は胸を正面の近くに保つ
+    const deep = act.wind ? Math.pow(act.wind.ratio, a.windEase) : 0;
+    if (act.wind) this.family = act.wind.family;
+    this.wind = deep > 0 ? deep : Math.max(0, this.wind - dt / a.releaseTime);
+    if (act.ready && a.readyTurn !== undefined) {
+      goal = Math.atan2(Math.sin(goal), Math.cos(goal));
+      goal = THREE.MathUtils.lerp(clamp(goal, -a.readyTurn * RAD, a.readyTurn * RAD), goal, deep);
+    }
+    if (act.wind) goal += (a.windups[act.wind.family]?.turn ?? 0) * RAD * deep;
     goal += TAU * Math.round((this.turn - goal) / TAU); // 近い方の回り方で追う
     this.turn = toward(this.turn, goal, (w ? a.turnSpeed : a.returnSpeed) * RAD * dt);
-    if (!w && this.turn === goal) this.turn = 0;
+    if (!w && !act.wind && this.turn === goal) this.turn = 0;
   }
 
   /** 待機・歩きを足した後の骨組みに足す。facing = 体の向き、lift = 歩きで体が浮く高さ、walk = 走りの割合 */
@@ -111,6 +137,8 @@ export class BodyAction {
     }
     // 動作の姿勢。沈んだまま振りかぶると頭上の柄に届かないので、振りかぶる間は抜く
     for (const n of ['rise', 'fall', 'dive', 'land', 'guard', 'evade'] as const) mix(a[n], k[n] * (1 - up));
+    const windup = this.family && a.windups[this.family];
+    if (windup) mix(windup.pose, this.wind);
     // 胴のひねり: 腰は胸の向きから hipLag まで遅れてついていき、頭は正面を見ようとする
     const lag = a.hipLag * RAD;
     const chest = clamp(this.turn, -lag, lag);
@@ -119,7 +147,7 @@ export class BodyAction {
     rig.turn('chest', 0, chest);
     rig.turn('head', 0, -Math.sin(this.turn) * a.headTurn * RAD);
 
-    if (!w && !act.evade && !act.dash && Object.values(k).every((x) => x === 0)) { rig.ground(lift); return; }
+    if (!w && !act.evade && !act.dash && this.wind === 0 && Object.values(k).every((x) => x === 0)) { rig.ground(lift); return; }
     for (const [n, q] of this.legs) { const b = rig.bones.get(n); if (b) q.copy(b.quaternion); }
     const s = this.stride;
     const go = act.dash ?? act.evade;

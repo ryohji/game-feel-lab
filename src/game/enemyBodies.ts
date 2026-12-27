@@ -1,5 +1,5 @@
 // 敵の体の動き（PBI-74c。層 swModel）: AI の向き・武器・位置の変化を読み、体格ごとのモデルに待機・歩き・武器の構えを付ける。見た目だけで、AI・位置・判定は変えない。
-import type { BodyAct } from './bodyAction';
+import type { BodyAct, BodyWind } from './bodyAction';
 import type { Enemy } from './enemies';
 import type { EnemyAI } from './enemyAI';
 
@@ -11,8 +11,14 @@ export class EnemyBodies {
   constructor(private readonly enemies: Enemy[], private readonly ai: EnemyAI, private readonly carried: (id: string) => boolean) {
     this.last = enemies.map((e) => ({ x: e.root.position.x, z: e.root.position.z }));
     for (const e of enemies) {
-      const act: BodyAct = { weapon: null, air: false, rising: false, diving: false, guard: false, evade: null, dash: null };
-      e.body.act = () => { act.weapon = ai.weaponOf(e.id); return act; };
+      const act: BodyAct = { weapon: null, air: false, rising: false, diving: false, guard: false, evade: null, dash: null, wind: null, ready: true };
+      const wind: BodyWind = { family: 'sweep', ratio: 0 };
+      e.body.act = () => {
+        act.weapon = ai.weaponOf(e.id);
+        act.wind = ai.windOf(e.id, wind);
+        act.ready = act.wind !== null || ai.stateOf(e.id) !== 'attack';
+        return act;
+      };
     }
   }
 

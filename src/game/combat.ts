@@ -28,6 +28,7 @@
 // 魔法連射（PBI-18a。WeaponDef.rapidFire）: 振らずに MagicRapid（attachMagic で渡す）へ押下・押し続けを渡す。溜め・連射・硬直の間は isSwinging。
 // 着弾は registerExternalHit と同じくヒット数・hit イベント（hitStreak・コンボ）に数える（ダメージ倍率 damageScale 込み）。
 // motion.multiHit（二刀。PBI-16a）: 振りを count 拍に等分し、拍ごとに半径内の各敵へ 1 回ずつ当てる（フレームが拍を飛ばしても取りこぼさない）。
+import { swingFamily, type BodyWind } from './bodyAction';
 import { currentWeapon, stepsOf } from '../weapons';
 import { cutsRecovery } from '../weapons/combo';
 import type { WeaponDef } from '../weapons';
@@ -247,6 +248,13 @@ export class Combat {
   /** 押し続け溜めの最中か（PBI-45） */
   get isCharging(): boolean {
     return this.charging && !!this.step;
+  }
+
+  /** 溜め（後ろへ引く動作）の系統と進み。溜めていなければ null（体の見た目用。PBI-74d1） */
+  get windupPose(): BodyWind | null {
+    const m = this.step?.motion;
+    if (!m?.windup || !(this.isCharging || this.windupLeft > 0)) return null;
+    return { family: swingFamily(m), ratio: this.isCharging ? Math.min(1, this.charged / m.windup) : 1 - this.windupLeft / m.windup };
   }
 
   /** 溜めを割合 r（溜め上限に対して）だけ足す。溜め中だけ（PBI-45） */

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { DEFENSE, SPEAR, WHIP } from '../tuning';
 import { layers } from '../engine/layers';
 import { WEAPONS } from '../weapons';
-import type { BodyAct, BodyWeapon } from './bodyAction';
+import type { BodyAct, BodyWeapon, BodyWind } from './bodyAction';
 import type { BowFx } from './bowFx';
 import type { Combat } from './combat';
 import type { Defense } from './defense';
@@ -46,6 +46,13 @@ export function makePlayerAct(d: PlayerActDeps): () => BodyAct {
     }
     return w;
   };
+  /** 溜め（引く動作のある段）と、突撃の長押し（武器を出す前に身を沈める） */
+  const wind = (): BodyWind | null => {
+    const step = d.combat.windupPose;
+    if (step) return step;
+    const c = d.charges.find((x) => x.pressRatio > 0);
+    return c && !d.combat.isSwinging ? { family: 'thrust', ratio: c.pressRatio } : null;
+  };
   const dirOf = (c: SpearCharge): { dx: number; dz: number } => ({ dx: Math.cos(c.angle), dz: -Math.sin(c.angle) });
   return () => {
     const dash = d.charges.find((c) => c.charging);
@@ -55,6 +62,7 @@ export function makePlayerAct(d: PlayerActDeps): () => BodyAct {
       guard: d.defense.state === 'guard',
       evade: d.defense.state === 'evade' && DEFENSE.evadeTime > 0 ? d.defense.evadeDir : null,
       dash: dash ? dirOf(dash) : null,
+      wind: wind(), ready: false,
     };
   };
 }
