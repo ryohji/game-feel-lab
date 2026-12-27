@@ -32,12 +32,14 @@ export class BodyLook {
   act: (() => BodyAct) | null = null;
   private facing = 0;
   private readonly overlays: { material: THREE.Material; name: string; order: number; meshes: THREE.Mesh[]; visible: boolean }[] = [];
+  /** 作ったモデル（体格ごと。使っていない物は root から外しておく） */
+  private readonly made = new Map<BodyModelSpec, { rig: Rig; motion: BodyMotion }>();
   private ghostMax = 0;
   private ghostGeos: THREE.BufferGeometry[] = [];
   private ghostNext = 0;
 
   /** root = makeCapsule の Group。model = null なら常にカプセル */
-  constructor(private readonly root: THREE.Group, private readonly model: BodyModelSpec | null) {
+  constructor(private readonly root: THREE.Group, private model: BodyModelSpec | null) {
     this.capsule = root.children[0] as BodyLook['capsule'];
     this.materials = [this.capsule.material];
     this.baseColors = [this.capsule.material.color.clone()];
@@ -60,6 +62,20 @@ export class BodyLook {
     return this.shown && !!o?.visible && o.meshes.length > (this.modelOn ? 1 : 0);
   }
 
+  /** モデルを差し替える（体格の切替。PBI-74c）。重ね描き・残像のある体（プレイヤー）には使わない */
+  setModel(model: BodyModelSpec): void {
+    if (model === this.model) return;
+    this.model = model;
+    if (!this.rig) return; // まだ表示していない: 要る時に sync が作る
+    this.root.remove(this.rig.group);
+    const made = this.made.get(model);
+    this.rig = made?.rig ?? null;
+    this.motion = made?.motion ?? null;
+    if (this.rig) { this.root.add(this.rig.group); this.face(this.facing); }
+    this.sync();
+    this.refresh();
+  }
+
   /** 層と点滅を表示に写す。モデルが要るのにまだなければ作る */
   sync(): void {
     const on = this.modelOn;
@@ -73,6 +89,7 @@ export class BodyLook {
     const { rig: spec, motion } = this.model!;
     const rig = (this.rig = new Rig(spec));
     this.motion = new BodyMotion(motion, () => this.act?.() ?? null);
+    this.made.set(this.model!, { rig, motion: this.motion });
     rig.materials.forEach((m) => {
       this.baseColors.push(m.color.clone());
       m.emissive.copy(this.capsule.material.emissive);
@@ -103,11 +120,11 @@ export class BodyLook {
     if (this.rig) this.rig.group.rotation.y = a;
   }
 
-  /** 1 tick 動かす（ヒットストップで止まった tick は呼ばない）。層 OFF なら何もしない */
-  step(dt: number, vx: number, vz: number): void {
+  /** 1 tick 動かす（ヒットストップで止まった tick は呼ばない）。層 OFF なら何もしない。pose = false なら姿勢は付けず、描画の前の refresh に任せる */
+  step(dt: number, vx: number, vz: number, pose = true): void {
     if (!this.modelOn || !this.rig || !this.motion) return;
     this.motion.step(dt, vx, vz, this.facing);
-    this.motion.pose(this.rig, this.facing);
+    if (pose) this.motion.pose(this.rig, this.facing);
   }
 
   /** 描画の直前に、時間を進めずに姿勢だけ付け直す（武器の反動は描画ごとに動き、向きも後から変わるため。PBI-74b） */

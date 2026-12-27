@@ -1,8 +1,8 @@
-// 敵: 静止したピンクのカプセル。層0では反応しない。
+// 敵: 層 swModel ON で体格ごとのモデル（ENEMY_MODEL。PBI-74c。動きは enemyBodies.ts）、OFF はピンクのカプセル。層0では反応しない。
 // 体格（PBI-69a。層 enemyBody）: ON で ENEMY_BODY.sizes の小・中・大になる。大きさは見た目（ジオメトリ）と当たりが同じ表を読む。
 // OFF は全員が中（= ENEMIES の値）。ほかの部品は bodyOf / bodySizeOf / bodyReach で 1 体ごとに引く。
 import * as THREE from 'three';
-import { ENEMIES, ENEMY_BODY, type EnemyBodySpec, type EnemySize } from '../tuning';
+import { ENEMIES, ENEMY_BODY, ENEMY_MODEL, type EnemyBodySpec, type EnemySize } from '../tuning';
 import { layers } from '../engine/layers';
 import { BodyLook } from './bodyLook';
 import { capsuleCenterY, capsuleGeometry, makeCapsule } from './capsule';
@@ -12,7 +12,7 @@ const LAYER = 'enemyBody';
 export interface Enemy {
   id: string;
   root: THREE.Group;
-  /** 体の見た目（今はカプセルだけ。モデルは PBI-74c） */
+  /** 体の見た目（カプセルか、今の体格のモデル） */
   body: BodyLook;
   /** 割り当てられた体格（層 enemyBody ON の時に効く。今効いている体格は bodySizeOf） */
   size: EnemySize;
@@ -57,11 +57,12 @@ export function spawnEnemies(scene: THREE.Scene, center: THREE.Vector3): Enemy[]
       center.z - Math.sin(a) * d,
     );
     scene.add(root);
-    const e: Enemy = { id: `enemy-${i}`, root, body: new BodyLook(root, null), size: ENEMY_BODY.assign[i % ENEMY_BODY.assign.length],
+    const e: Enemy = { id: `enemy-${i}`, root, body: new BodyLook(root, ENEMY_MODEL.medium), size: ENEMY_BODY.assign[i % ENEMY_BODY.assign.length],
       setSize: (size) => { if (size !== e.size) { e.size = size; applyBody(e); } } };
+    e.body.face(a + Math.PI); // 最初は中央（プレイヤー）を向く
     list.push(e);
   }
-  // 見た目: 層の切替で胴のジオメトリだけを差し替える（root の拡縮・傾きは層2 が使うので触らない）
+  // 見た目: 層の切替で胴のジオメトリとモデルだけを差し替える（root の拡縮・傾きは層2 が使うので触らない）
   const geometries = new Map<EnemySize, THREE.BufferGeometry>();
   const applyBody = (e: Enemy): void => {
     const mesh = e.body.capsule;
@@ -70,6 +71,7 @@ export function spawnEnemies(scene: THREE.Scene, center: THREE.Vector3): Enemy[]
     if (!g) geometries.set(size, (g = capsuleGeometry(bodyOf(e))));
     mesh.geometry = g;
     mesh.position.y = capsuleCenterY(bodyOf(e));
+    e.body.setModel(ENEMY_MODEL[size]);
   };
   const applyBodies = (): void => list.forEach(applyBody);
   layers.subscribe((id) => { if (id === LAYER) applyBodies(); });

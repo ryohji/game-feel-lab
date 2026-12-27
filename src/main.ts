@@ -26,6 +26,7 @@ import { HitReaction } from './game/hitReaction';
 import { CameraShake } from './game/cameraShake';
 import { CameraZoom } from './game/cameraZoom';
 import { CameraView, createViewSwitcher } from './game/cameraView';
+import { EnemyBodies } from './game/enemyBodies';
 import { EnemyAI } from './game/enemyAI';
 import { EnemyBattle } from './game/enemyBattle';
 import type { AttackTarget } from './game/enemyWeapon';
@@ -205,12 +206,14 @@ const battle: EnemyBattle = new EnemyBattle(enemies, {
   step: () => update(LOOP.fixedDt),
 });
 Object.assign(window, { __battle: battle });
+/** 敵が自分で動けない間（ノックバック・ひるみ・硬直・拘束） */
+const enemyBusy = (id: string): boolean => reaction.isKnockedBack(id) || reaction.isStaggered(id) || guardBounce.isStunned(id) || parry.isStunned(id) || combat.isPinned(id);
 const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.targetOf(e, state) : playerTarget), {
   hesitate: () => battle.hesitate(),
   turnSpeed: () => battle.turnSpeed(),
   timing: () => battle.timing(),
   tuned: (enemy) => battle.tuned(enemy),
-  isBusy: (id): boolean => reaction.isKnockedBack(id) || reaction.isStaggered(id) || guardBounce.isStunned(id) || parry.isStunned(id) || combat.isPinned(id),
+  isBusy: (id): boolean => enemyBusy(id),
   onAttackHit: (enemy, target, step) => {
     if (target.enemy) { battle.record(enemy, target.enemy, step); return; }
     playerHitFlash.trigger();
@@ -234,6 +237,7 @@ const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.t
   },
 });
 (window as unknown as { __ai: typeof ai }).__ai = ai;
+const enemyBodies = new EnemyBodies(enemies, ai, enemyBusy); // PBI-74c: 層 swModel
 Object.assign(window, { __hurt: hurt });
 // 層 swDefense（PBI-41b）: プレイヤー状態 idle/attack/evade/guard/hurt と防御入力（PC: Shift+攻撃、スマホ: 右下の防御ボタン）。OFF = 防御入力なし
 const defense = new Defense(player, combat, () => hurt.stunned, () => tick);
@@ -576,6 +580,7 @@ const update = (dt: number): void => {
     parry.updateSim(dt);
     chargeCounter.updateSim();
     player.body.step(dt, player.vx, player.vz); // PBI-74a: 待機・歩きの姿勢（見た目だけ）
+    enemyBodies.step(dt); // PBI-74c
     propSway.updateSim(dt); // PBI-08a1: combat・移動の後の刃の位置で草を倒す（見た目だけ）
     propHang.updateSim(dt); // PBI-08a2: 同じ刃の位置で吊り下げ物を押す（見た目だけ）
     propRoll.updateSim(dt); // PBI-08b1: 同じ刃の位置で樽・木箱を押す（見た目だけ）
@@ -664,6 +669,7 @@ const render = (_alpha: number, draw: boolean): void => {
     spearChargeFx.update(realDt, debug.freezeFx);
     greatswordChargeFx.update(realDt, debug.freezeFx);
     player.body.refresh(); // PBI-74b: 武器の見た目が決まった後に手を合わせる
+    enemyBodies.refresh();
     debug.trailOuter = trail.outerRadius;
     debug.trailReach = trail.lineReach;
     tapAttack.update(realDt, debug.freezeFx);

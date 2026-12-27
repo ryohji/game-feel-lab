@@ -1,0 +1,36 @@
+// 敵の体の動き（PBI-74c。層 swModel）: AI の向き・武器・位置の変化を読み、体格ごとのモデルに待機・歩き・武器の構えを付ける。見た目だけで、AI・位置・判定は変えない。
+import type { BodyAct } from './bodyAction';
+import type { Enemy } from './enemies';
+import type { EnemyAI } from './enemyAI';
+
+export class EnemyBodies {
+  /** 前の tick の位置（歩く速さを出す） */
+  private readonly last: { x: number; z: number }[];
+
+  /** carried = 自分の足で動いていない敵か（ノックバック・ひるみ・拘束。足を運ばせない） */
+  constructor(private readonly enemies: Enemy[], private readonly ai: EnemyAI, private readonly carried: (id: string) => boolean) {
+    this.last = enemies.map((e) => ({ x: e.root.position.x, z: e.root.position.z }));
+    for (const e of enemies) {
+      const act: BodyAct = { weapon: null, air: false, rising: false, diving: false, guard: false, evade: null, dash: null };
+      e.body.act = () => { act.weapon = ai.weaponOf(e.id); return act; };
+    }
+  }
+
+  /** 1 tick 進める（ヒットストップ中は呼ばれない）。姿勢は描画の前にまとめて付ける（戦闘の一括実行で毎 tick 計算しない） */
+  step(dt: number): void {
+    this.enemies.forEach((e, i) => {
+      const p = e.root.position;
+      const last = this.last[i];
+      const still = this.carried(e.id);
+      const look = this.ai.lookOf(e.id);
+      if (look !== null) e.body.face(look);
+      e.body.step(dt, still ? 0 : (p.x - last.x) / dt, still ? 0 : (p.z - last.z) / dt, false);
+      last.x = p.x; last.z = p.z;
+    });
+  }
+
+  /** 描画の直前に姿勢を付ける */
+  refresh(): void {
+    for (const e of this.enemies) e.body.refresh();
+  }
+}

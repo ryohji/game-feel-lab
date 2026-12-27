@@ -15,6 +15,9 @@ function partGeometry(p: RigPart): THREE.BufferGeometry {
   return new THREE.CylinderGeometry(c, a, b, RIG.prismSides).scale(p.flat?.[0] ?? 1, 1, p.flat?.[1] ?? 1);
 }
 
+/** 同じ RigSpec の形は 1 つを使い回す（敵は同じ体格が何体もいる） */
+const built = new Map<RigSpec, THREE.BufferGeometry>();
+
 export class Rig {
   /** 向き（rotation.y）を回す入れ物。原点 = 足元 */
   readonly group = new THREE.Group();
@@ -57,7 +60,9 @@ export class Rig {
     this.rootY = this.root.position.y;
     const colors = Object.keys(spec.colors);
     this.materials = colors.map((c) => new THREE.MeshStandardMaterial({ color: spec.colors[c], flatShading: true }));
-    this.mesh = new THREE.SkinnedMesh(this.build(colors, list, rest), this.materials);
+    let form = built.get(spec);
+    if (!form) built.set(spec, (form = this.build(colors, list, rest)));
+    this.mesh = new THREE.SkinnedMesh(form, this.materials);
     this.mesh.add(this.root);
     this.mesh.updateMatrixWorld(true); // 骨の休みの位置を Skeleton に読ませる
     this.mesh.bind(new THREE.Skeleton(list), new THREE.Matrix4());

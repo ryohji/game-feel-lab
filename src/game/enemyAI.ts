@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { ENEMY_AI, LOOP, type EnemyTunedSpec } from '../tuning';
 import { baseOff, layers } from '../engine/layers';
+import type { BodyWeapon } from './bodyAction';
 import type { Enemy } from './enemies';
 import { lungeStep, type TimingTuning } from './enemyTiming';
 import { EnemyLink, EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarget } from './enemyWeapon';
@@ -49,8 +50,6 @@ export interface EnemyThreat {
 interface AiState {
   enemy: Enemy;
   home: THREE.Vector3;
-  mats: THREE.MeshStandardMaterial[];
-  baseColors: THREE.Color[];
   state: AiStateName;
   /** 現在の状態に入ってからの経過時間 (s) */
   t: number;
@@ -62,6 +61,8 @@ interface AiState {
   attacks: number;
   /** 的への向き (rad)。武器の構えに使う。攻撃中は固定 */
   facing: number;
+  /** 体の見た目の向き (rad)。武器なし（層 enemyWeapon OFF）でも的を見る。null = まだ的を見ていない */
+  look: number | null;
   /** 層 enemyWeapon: 予兆・攻撃中の振り。null = 以前の円の攻撃 */
   swing: EnemySwing | null;
   /** 層 enemyChain: 振り終わりの硬直中の、次の段の受付。null = 続きなし */
@@ -105,18 +106,12 @@ export class EnemyAI {
   private attackColor = new THREE.Color(ENEMY_AI.attackColor);
   /** 攻撃がプレイヤーに当たった回数（デバッグ・スモーク用） */
   playerHits = 0;
-  private tmp = new THREE.Color();
 
   constructor(enemies: Enemy[], private target: (enemy: Enemy, state: AiStateName) => AttackTarget | null, private hooks: EnemyAiHooks = {}) {
     for (const e of enemies) {
-      const mats: THREE.MeshStandardMaterial[] = [];
-      e.root.traverse((o) => {
-        const m = (o as THREE.Mesh).material;
-        if (m instanceof THREE.MeshStandardMaterial) mats.push(m);
-      });
-      this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, baseColors: mats.map((m) => m.color.clone()),
+      this.states.set(e.id, { enemy: e, home: e.root.position.clone(),
         state: 'idle', t: 0, wait: 0, landed: false, attacks: 0,
-        facing: 0, swing: null, link: null, versusEnemy: false, view: new EnemyWeaponView(e), log: { ticks: 0, lead: 0, active: 0, steps: [], lunged: 0 } });
+        facing: 0, look: null, swing: null, link: null, versusEnemy: false, view: new EnemyWeaponView(e), log: { ticks: 0, lead: 0, active: 0, steps: [], lunged: 0 } });
     }
     layers.subscribe((id, on) => { if (id === WEAPON_LAYER && !on) this.dropWeapons(); });
   }
@@ -150,6 +145,16 @@ export class EnemyAI {
   /** 今の向き (rad)（層 enemyWeapon ON の時だけ更新される） */
   facingOf(id: string): number {
     return this.states.get(id)?.facing ?? 0;
+  }
+
+  /** 体の見た目の向き (rad)。null = まだ的を見ていない（今の向きのまま） */
+  lookOf(id: string): number | null {
+    return this.states.get(id)?.look ?? null;
+  }
+
+  /** 手に出している武器（体の見た目用）。なければ null */
+  weaponOf(id: string): BodyWeapon | null {
+    return this.states.get(id)?.view.weapon ?? null;
   }
 
   /** その敵が攻撃を出した回数 */
@@ -225,6 +230,7 @@ export class EnemyAI {
     const dz = target.position.z - p.z;
     const dist = Math.hypot(dx, dz);
     if (armed && s.state !== 'attack') s.facing = this.turned(s, Math.atan2(-dz, dx), dt);
+    if (s.state !== 'attack') s.look = armed ? s.facing : Math.atan2(-dz, dx);
     s.log.ticks++;
     switch (s.state) {
       case 'idle':
@@ -326,10 +332,10 @@ export class EnemyAI {
   /** 手の武器を今の状態の角度に置く */
   private poseWeapon(s: AiState): void {
     const w = s.swing;
-    if (w && s.state === 'attack') { s.view.show(w.model, w.swingPose(s.t)); return; }
+    if (w && s.state === 'attack') { s.view.show(w, w.swingPose(s.t)); return; }
     const rest = w ?? s.link?.next ?? this.firstSwing(s);
     rest.facing = s.facing;
-    s.view.show(rest.model, rest.restPose(s.state === 'telegraph' ? Math.min(1, s.t / telegraphOf(s)) : 0));
+    s.view.show(rest, rest.restPose(s.state === 'telegraph' ? Math.min(1, s.t / telegraphOf(s)) : 0));
   }
 
   private firstSwing(s: AiState): EnemySwing {
@@ -375,7 +381,7 @@ export class EnemyAI {
   }
 
   private paint(s: AiState, color: THREE.Color, k: number): void {
-    s.mats.forEach((m, i) => m.color.copy(this.tmp.copy(s.baseColors[i]).lerp(color, k)));
+    s.enemy.body.tint(color, k);
   }
 
   /** 予兆の見た目: 進行に合わせて予兆色へ寄せ、点滅させる */
@@ -386,7 +392,7 @@ export class EnemyAI {
   }
 
   private restoreColor(s: AiState): void {
-    s.mats.forEach((m, i) => m.color.copy(s.baseColors[i]));
+    s.enemy.body.tint(this.telegraphColor, 0);
   }
 
   /** OFF: 位置・色・状態を初期に戻す（S005 と同じ静止した敵） */

@@ -2479,6 +2479,36 @@ export interface MotionSpec {
   /** 武器の構えと動作（PBI-74b）。省略 = 待機と歩きだけ */
   action?: ActionSpec;
 }
+/** 武器の構えと動作（PBI-74b）。敵の体格（ENEMY_MODEL）は持ち方だけ差し替えて使う */
+const PLAYER_ACTION: ActionSpec = {
+  holds: {
+    sword: { main: 'R', grip: 0.1, off: null, twist: 25, pose: { armL: [-20, 0, 35], foreL: [40, 0, 0], thigh: [10, 0, -6], shin: [-22, 0, 0], foot: [12, 0, 6] } },
+    greatsword: { main: 'R', grip: 0.3, off: [0.05, 0.12], twist: 15, pose: { thigh: [16, 0, -10], shin: [-34, 0, 0], foot: [18, 0, 10] } },
+    hammer: { main: 'R', grip: 0.35, off: [0.05, 0.15], twist: 15, pose: { thigh: [16, 0, -10], shin: [-34, 0, 0], foot: [18, 0, 10] } },
+    spear: { main: 'R', grip: 0.04, off: [0.15, 0.6], twist: 10, thrustTwist: 46, lean: 40, pose: { thigh: [12, 0, -6], shin: [-26, 0, 0], foot: [14, 0, 6] } },
+    twin: { main: 'R', grip: 0.08, off: 'twin', twist: 88, pose: { thigh: [14, 0, -8], shin: [-30, 0, 0], foot: [16, 0, 8] } },
+    whip: { main: 'R', grip: 0.08, off: null, twist: 35, pose: { armL: [-10, 0, 45], foreL: [50, 0, 0], thigh: [8, 0, -8], shin: [-18, 0, 0], foot: [10, 0, 8] } },
+    magic: { main: 'R', grip: 0.3, off: null, twist: 25, pose: { armL: [60, 0, 25], foreL: [35, 0, 0], thigh: [8, 0, -6], shin: [-18, 0, 0], foot: [10, 0, 6] } },
+    bow: { main: 'L', grip: 0, off: 'string', twist: -50, pose: { hips: [0, -30, 0], chest: [4, 30, 0] } },
+    laser: { main: 'R', grip: 0.12, off: [0.3, 0.5], twist: 10, pose: { thigh: [10, 0, -10], shin: [-22, 0, 0], foot: [12, 0, 10] } },
+  },
+  inTime: 0.05, outTime: 0.18, landTime: 0.22,
+  turnSpeed: 3600, returnSpeed: 700,
+  hipLag: 45, headTurn: 50,
+  reachPasses: 5, armSlack: 0.01, maxLegs: 52, leanAt: 0.4, lean: 26,
+  leadSharp: 3, leadBias: 0.6, frontKnee: 0.8, footLevel: 3,
+  elbow: [-0.5, -1, 0.7],
+  raised: { chest: [8, 0, 0], head: [-6, 0, 0], thigh: [6, 0, -8], shin: [-14, 0, 0] },
+  struck: { chest: [-24, 0, 0], head: [10, 0, 0], thigh: [14, 0, -8], shin: [-30, 0, 0], foot: [14, 0, 8] },
+  raisedShift: [-0.3, -0.25],
+  rise: { chest: [6, 0, 0], arm: [-30, 0, -40], fore: [30, 0, 0], thigh: [28, 0, 0], shin: [-62, 0, 0], foot: [-20, 0, 0], scarf: [20, 0, 0] },
+  fall: { chest: [-12, 0, 0], arm: [10, 0, -75], fore: [25, 0, 0], thigh: [42, 0, -6], shin: [-36, 0, 0], foot: [-6, 0, 0], scarf: [-60, 0, 0] },
+  dive: { chest: [-30, 0, 0], arm: [120, 0, -10], fore: [20, 0, 0], thigh: [55, 0, -8], shin: [-85, 0, 0], foot: [-15, 0, 0], scarf: [-90, 0, 0] },
+  land: { chest: [-28, 0, 0], head: [14, 0, 0], arm: [-25, 0, -35], fore: [35, 0, 0], thigh: [52, 0, -10], shin: [-92, 0, 0], foot: [40, 0, 10] },
+  guard: { chest: [-10, 0, 0], arm: [48, 25, 12], fore: [85, 0, 0], thigh: [22, 0, -10], shin: [-44, 0, 0], foot: [22, 0, 10] },
+  evade: { head: [10, 0, 0], arm: [-35, 0, -30], fore: [55, 0, 0], thigh: [30, 0, 0], shin: [-60, 0, 0], foot: [30, 0, 0], scarf: [-60, 0, 0] },
+  evadeStride: { legs: 34, lean: 34 }, dashStride: { legs: 44, lean: 24 },
+};
 export const PLAYER_MOTION: MotionSpec = {
   idle: { arm: [4, 0, -14], fore: [22, 0, 0], thigh: [0, 0, -5], foot: [0, 0, 5], scarf: [-8, 0, 0] },
   breath: { period: 2.6, add: { chest: [1.5, 0, 0], arm: [-1.5, 0, -2] } },
@@ -2492,34 +2522,176 @@ export const PLAYER_MOTION: MotionSpec = {
     footLevel: 0.75,
     bounce: 0.05,
   },
-  action: {
-    holds: {
-      sword: { main: 'R', grip: 0.1, off: null, twist: 25, pose: { armL: [-20, 0, 35], foreL: [40, 0, 0], thigh: [10, 0, -6], shin: [-22, 0, 0], foot: [12, 0, 6] } },
-      greatsword: { main: 'R', grip: 0.3, off: [0.05, 0.12], twist: 15, pose: { thigh: [16, 0, -10], shin: [-34, 0, 0], foot: [18, 0, 10] } },
-      hammer: { main: 'R', grip: 0.35, off: [0.05, 0.15], twist: 15, pose: { thigh: [16, 0, -10], shin: [-34, 0, 0], foot: [18, 0, 10] } },
-      spear: { main: 'R', grip: 0.04, off: [0.15, 0.6], twist: 10, thrustTwist: 46, lean: 40, pose: { thigh: [12, 0, -6], shin: [-26, 0, 0], foot: [14, 0, 6] } },
-      twin: { main: 'R', grip: 0.08, off: 'twin', twist: 88, pose: { thigh: [14, 0, -8], shin: [-30, 0, 0], foot: [16, 0, 8] } },
-      whip: { main: 'R', grip: 0.08, off: null, twist: 35, pose: { armL: [-10, 0, 45], foreL: [50, 0, 0], thigh: [8, 0, -8], shin: [-18, 0, 0], foot: [10, 0, 8] } },
-      magic: { main: 'R', grip: 0.3, off: null, twist: 25, pose: { armL: [60, 0, 25], foreL: [35, 0, 0], thigh: [8, 0, -6], shin: [-18, 0, 0], foot: [10, 0, 6] } },
-      bow: { main: 'L', grip: 0, off: 'string', twist: -50, pose: { hips: [0, -30, 0], chest: [4, 30, 0] } },
-      laser: { main: 'R', grip: 0.12, off: [0.3, 0.5], twist: 10, pose: { thigh: [10, 0, -10], shin: [-22, 0, 0], foot: [12, 0, 10] } },
+  action: PLAYER_ACTION,
+};
+
+/**
+ * 敵の体格ごとのモデル（PBI-74c。層 swModel。game/enemyBodies.ts が動かす）。武器は ENEMY_WEAPON.bySize の 1 種だけ持ち方を持つ。
+ * 高さは ENEMY_BODY のカプセルの ±10%、胴の横幅の半分は当たりの半径の ±20% に収める。予兆の橙・攻撃の赤・陣営の輪の青と黄と紛れない桃〜紫にする
+ */
+const WALK_LEVEL = { blendTime: 0.15, footLevel: 0.75 };
+export const ENEMY_MODEL: Record<EnemySize, { rig: RigSpec; motion: MotionSpec }> = {
+  // 小 = 前かがみの獣人: 大きな耳・突き出た鼻先・たてがみ・2 節の尾
+  small: {
+    rig: {
+      colors: { fur: 0xf472b6, cream: 0xffe4e6, dark: 0x4a1d4f, cloth: 0x8b5cf6 },
+      joints: {
+        hips: { parent: null, at: [0, 0.5, 0] },
+        chest: { parent: 'hips', at: [0.02, 0.07, 0] },
+        head: { parent: 'chest', at: [0.03, 0.29, 0] },
+        ear: { parent: 'head', at: [-0.05, 0.22, 0.1], mirror: true },
+        tail: { parent: 'hips', at: [-0.15, 0.02, 0] },
+        tip: { parent: 'tail', at: [-0.24, 0, 0] },
+        arm: { parent: 'chest', at: [0.02, 0.21, 0.24], mirror: true },
+        fore: { parent: 'arm', at: [0, -0.2, 0], mirror: true },
+        thigh: { parent: 'hips', at: [0, -0.02, 0.13], mirror: true },
+        shin: { parent: 'thigh', at: [0, -0.22, 0], mirror: true },
+        foot: { parent: 'shin', at: [0, -0.2, 0], mirror: true },
+      },
+      parts: [
+        { joint: 'hips', shape: 'ball', size: [0.18, 0.15, 0.2], at: [0, 0, 0], color: 'fur' },
+        { joint: 'hips', shape: 'prism', size: [0.23, 0.16, 0.19], at: [0, -0.04, 0], flat: [0.9, 1], color: 'cloth' },
+        { joint: 'chest', shape: 'ball', size: [0.19, 0.2, 0.26], at: [0, 0.12, 0], color: 'fur' },
+        { joint: 'chest', shape: 'ball', size: [0.12, 0.15, 0.16], at: [0.09, 0.1, 0], color: 'cream' },
+        { joint: 'chest', shape: 'ball', size: [0.13, 0.14, 0.2], at: [-0.1, 0.22, 0], color: 'dark' },
+        // 頭: 鼻先・鼻・目・耳
+        { joint: 'head', shape: 'ball', size: [0.18, 0.16, 0.18], at: [0.03, 0.1, 0], color: 'fur' },
+        { joint: 'head', shape: 'prism', size: [0.09, 0.17, 0.05], at: [0.23, 0.06, 0], rot: [-90, 0, 0], color: 'cream' },
+        { joint: 'head', shape: 'box', size: [0.05, 0.05, 0.07], at: [0.32, 0.08, 0], color: 'dark' },
+        { joint: 'head', shape: 'box', size: [0.04, 0.06, 0.04], at: [0.18, 0.14, 0.08], color: 'dark' },
+        { joint: 'head', shape: 'box', size: [0.04, 0.06, 0.04], at: [0.18, 0.14, -0.08], color: 'dark' },
+        { joint: 'ear', shape: 'prism', size: [0.09, 0.25, 0.01], at: [0, 0.09, 0], flat: [0.45, 1], color: 'fur' },
+        { joint: 'ear', shape: 'prism', size: [0.055, 0.17, 0.01], at: [0.025, 0.07, 0], flat: [0.45, 1], color: 'cream' },
+        // 尾
+        { joint: 'tail', shape: 'prism', size: [0.05, 0.27, 0.085], at: [-0.12, 0, 0], rot: [90, 0, 0], color: 'fur' },
+        { joint: 'tip', shape: 'prism', size: [0.095, 0.28, 0.01], at: [-0.12, 0, 0], rot: [90, 0, 0], color: 'dark' },
+        // 腕・脚（手足の先は大きめ）
+        { joint: 'arm', shape: 'prism', size: [0.05, 0.22, 0.075], at: [0, -0.09, 0], color: 'fur' },
+        { joint: 'fore', shape: 'prism', size: [0.075, 0.17, 0.05], at: [0, -0.08, 0], color: 'dark' },
+        { joint: 'fore', shape: 'ball', size: [0.075, 0.075, 0.07], at: [0, -0.19, 0], color: 'dark' },
+        { joint: 'thigh', shape: 'prism', size: [0.06, 0.24, 0.1], at: [0, -0.1, 0], color: 'fur' },
+        { joint: 'shin', shape: 'prism', size: [0.05, 0.21, 0.06], at: [0, -0.1, 0], color: 'dark' },
+        { joint: 'foot', shape: 'box', size: [0.25, 0.06, 0.14], at: [0.06, -0.03, 0], color: 'dark' },
+      ],
     },
-    inTime: 0.05, outTime: 0.18, landTime: 0.22,
-    turnSpeed: 3600, returnSpeed: 700,
-    hipLag: 45, headTurn: 50,
-    reachPasses: 5, armSlack: 0.01, maxLegs: 52, leanAt: 0.4, lean: 26,
-    leadSharp: 3, leadBias: 0.6, frontKnee: 0.8, footLevel: 3,
-    elbow: [-0.5, -1, 0.7],
-    raised: { chest: [8, 0, 0], head: [-6, 0, 0], thigh: [6, 0, -8], shin: [-14, 0, 0] },
-    struck: { chest: [-24, 0, 0], head: [10, 0, 0], thigh: [14, 0, -8], shin: [-30, 0, 0], foot: [14, 0, 8] },
-    raisedShift: [-0.3, -0.25],
-    rise: { chest: [6, 0, 0], arm: [-30, 0, -40], fore: [30, 0, 0], thigh: [28, 0, 0], shin: [-62, 0, 0], foot: [-20, 0, 0], scarf: [20, 0, 0] },
-    fall: { chest: [-12, 0, 0], arm: [10, 0, -75], fore: [25, 0, 0], thigh: [42, 0, -6], shin: [-36, 0, 0], foot: [-6, 0, 0], scarf: [-60, 0, 0] },
-    dive: { chest: [-30, 0, 0], arm: [120, 0, -10], fore: [20, 0, 0], thigh: [55, 0, -8], shin: [-85, 0, 0], foot: [-15, 0, 0], scarf: [-90, 0, 0] },
-    land: { chest: [-28, 0, 0], head: [14, 0, 0], arm: [-25, 0, -35], fore: [35, 0, 0], thigh: [52, 0, -10], shin: [-92, 0, 0], foot: [40, 0, 10] },
-    guard: { chest: [-10, 0, 0], arm: [48, 25, 12], fore: [85, 0, 0], thigh: [22, 0, -10], shin: [-44, 0, 0], foot: [22, 0, 10] },
-    evade: { head: [10, 0, 0], arm: [-35, 0, -30], fore: [55, 0, 0], thigh: [30, 0, 0], shin: [-60, 0, 0], foot: [30, 0, 0], scarf: [-60, 0, 0] },
-    evadeStride: { legs: 34, lean: 34 }, dashStride: { legs: 44, lean: 24 },
+    motion: {
+      idle: { hips: [-8, 0, 0], chest: [-26, 0, 0], head: [30, 0, 0], ear: [12, 0, -18], tail: [-22, 0, 0], tip: [-34, 0, 0], arm: [36, 0, -16], fore: [38, 0, 0], thigh: [40, 0, -6], shin: [-56, 0, 0], foot: [24, 0, 6] },
+      breath: { period: 1.5, add: { chest: [3, 0, 0], arm: [-3, 0, -4], ear: [-10, 0, 0], tail: [-8, 14, 0], tip: [-10, 18, 0] } },
+      walk: {
+        ...WALK_LEVEL, fullSpeed: ENEMY_AI.approachSpeed, phasePerMeter: 6.6, kneeLift: 50, bounce: 0.05,
+        lean: { chest: [-8, 0, 0], head: [6, 0, 0], ear: [30, 0, 0], tail: [14, 0, 0], tip: [16, 0, 0] },
+        swing: { thigh: [36, 0, 0], arm: [-34, 0, 0], chest: [0, 6, 0], hips: [0, -4, 0], tail: [0, 24, 0], tip: [0, 30, 0] },
+      },
+      action: {
+        ...PLAYER_ACTION, raisedShift: [-0.2, -0.2],
+        holds: { twin: { main: 'R', grip: 0.08, off: 'twin', twist: 45, pose: { thigh: [6, 0, -10], shin: [-8, 0, 0], foot: [2, 0, 10] } } },
+      },
+    },
+  },
+  // 中 = 人型: 先のとがった頭巾と覆面・片側だけの肩当て・長い前垂れの盗賊
+  medium: {
+    rig: {
+      colors: { tunic: ENEMIES.color, dark: 0x3b1f4a, skin: 0xe9b18f, metal: 0xc9c3d6 },
+      joints: {
+        hips: { parent: null, at: [0, 0.72, 0] },
+        chest: { parent: 'hips', at: [0, 0.1, 0] },
+        head: { parent: 'chest', at: [0, 0.37, 0] },
+        cloth: { parent: 'hips', at: [0.2, 0.02, 0] },
+        arm: { parent: 'chest', at: [0, 0.29, 0.34], mirror: true },
+        fore: { parent: 'arm', at: [0, -0.28, 0], mirror: true },
+        thigh: { parent: 'hips', at: [0, -0.02, 0.15], mirror: true },
+        shin: { parent: 'thigh', at: [0, -0.32, 0], mirror: true },
+        foot: { parent: 'shin', at: [0, -0.3, 0], mirror: true },
+      },
+      parts: [
+        // 胴: 肩へ広がる上着・帯・前垂れ・肩当て（右だけ）
+        { joint: 'hips', shape: 'prism', size: [0.28, 0.2, 0.25], at: [0, 0, 0], flat: [0.75, 1], color: 'dark' },
+        { joint: 'chest', shape: 'prism', size: [0.24, 0.36, 0.34], at: [0, 0.17, 0], flat: [0.65, 1], color: 'tunic' },
+        { joint: 'chest', shape: 'box', size: [0.05, 0.42, 0.09], at: [0.17, 0.17, 0], rot: [-8, 0, 38], color: 'dark' },
+        { joint: 'cloth', shape: 'box', size: [0.035, 0.36, 0.22], at: [0.02, -0.17, 0], color: 'tunic' },
+        { joint: 'chest', shape: 'prism', size: [0.17, 0.12, 0.09], at: [0, 0.35, 0.31], rot: [0, 0, 18], color: 'metal' },
+        // 頭: 頭巾・目元・覆面
+        { joint: 'head', shape: 'ball', size: [0.18, 0.18, 0.17], at: [0.03, 0.16, 0], color: 'skin' },
+        { joint: 'head', shape: 'prism', size: [0.15, 0.15, 0.19], at: [0.04, 0.07, 0], color: 'dark' },
+        { joint: 'head', shape: 'box', size: [0.03, 0.04, 0.05], at: [0.2, 0.19, 0.07], color: 'dark' },
+        { joint: 'head', shape: 'box', size: [0.03, 0.04, 0.05], at: [0.2, 0.19, -0.07], color: 'dark' },
+        { joint: 'head', shape: 'ball', size: [0.21, 0.2, 0.22], at: [-0.04, 0.2, 0], color: 'tunic' },
+        { joint: 'head', shape: 'prism', size: [0.13, 0.28, 0.01], at: [-0.2, 0.29, 0], rot: [60, 0, 0], color: 'tunic' },
+        // 腕・脚
+        { joint: 'arm', shape: 'ball', size: [0.11, 0.11, 0.11], at: [0, 0, 0], color: 'tunic' },
+        { joint: 'arm', shape: 'prism', size: [0.07, 0.28, 0.09], at: [0, -0.14, 0], color: 'skin' },
+        { joint: 'fore', shape: 'prism', size: [0.095, 0.22, 0.075], at: [0, -0.11, 0], color: 'dark' },
+        { joint: 'fore', shape: 'ball', size: [0.085, 0.085, 0.08], at: [0, -0.26, 0], color: 'skin' },
+        { joint: 'thigh', shape: 'prism', size: [0.09, 0.34, 0.12], at: [0, -0.16, 0], color: 'dark' },
+        { joint: 'shin', shape: 'prism', size: [0.08, 0.3, 0.1], at: [0, -0.15, 0], color: 'metal' },
+        { joint: 'foot', shape: 'box', size: [0.29, 0.08, 0.16], at: [0.05, -0.04, 0], color: 'dark' },
+      ],
+    },
+    motion: {
+      idle: { chest: [-6, 0, 0], head: [4, 0, 0], arm: [6, 0, -14], fore: [24, 0, 0], thigh: [6, 0, -6], shin: [-12, 0, 0], foot: [6, 0, 6] },
+      breath: { period: 2.4, add: { chest: [2, 0, 0], arm: [-2, 0, -3] } },
+      walk: {
+        ...WALK_LEVEL, fullSpeed: ENEMY_AI.approachSpeed, phasePerMeter: 5.2, kneeLift: 46, bounce: 0.035,
+        lean: { chest: [-6, 0, 0], head: [4, 0, 0], cloth: [14, 0, 0] },
+        swing: { thigh: [30, 0, 0], arm: [-28, 0, 0], chest: [0, 6, 0], hips: [0, -4, 0], cloth: [10, 0, 0] },
+      },
+      action: {
+        ...PLAYER_ACTION,
+        holds: { sword: { main: 'R', grip: 0.12, off: null, twist: 32, pose: { armL: [-16, 0, 30], foreL: [40, 0, 0], thigh: [12, 0, -8], shin: [-24, 0, 0], foot: [12, 0, 8] } } },
+      },
+    },
+  },
+  // 大 = 重量型: 肩幅の広い鎧・肩に埋まった小さな頭と 2 本の角・太い前腕・短い脚
+  large: {
+    rig: {
+      colors: { hide: 0xc04a8f, plate: 0x5b4b7a, dark: 0x2a1838, bone: 0xf3e3cf },
+      joints: {
+        hips: { parent: null, at: [0, 0.92, 0] },
+        chest: { parent: 'hips', at: [0, 0.16, 0] },
+        head: { parent: 'chest', at: [0.12, 0.72, 0] },
+        arm: { parent: 'chest', at: [0.02, 0.56, 0.6], mirror: true },
+        fore: { parent: 'arm', at: [0, -0.46, 0], mirror: true },
+        thigh: { parent: 'hips', at: [0, -0.04, 0.25], mirror: true },
+        shin: { parent: 'thigh', at: [0, -0.4, 0], mirror: true },
+        foot: { parent: 'shin', at: [0, -0.36, 0], mirror: true },
+      },
+      parts: [
+        // 胴: 腹・帯・胸当て・背中の板
+        { joint: 'hips', shape: 'prism', size: [0.44, 0.34, 0.4], at: [0, -0.02, 0], flat: [0.8, 1], color: 'dark' },
+        { joint: 'chest', shape: 'ball', size: [0.38, 0.36, 0.46], at: [0.04, 0.16, 0], color: 'hide' },
+        { joint: 'chest', shape: 'prism', size: [0.4, 0.42, 0.56], at: [0, 0.46, 0], flat: [0.65, 1], color: 'plate' },
+        { joint: 'chest', shape: 'box', size: [0.12, 0.4, 0.6], at: [-0.34, 0.42, 0], rot: [-10, 0, 0], color: 'dark' },
+        { joint: 'chest', shape: 'box', size: [0.05, 0.14, 0.24], at: [0.35, -0.04, 0], color: 'bone' },
+        // 頭と角
+        { joint: 'head', shape: 'ball', size: [0.2, 0.2, 0.2], at: [0.02, 0.12, 0], color: 'hide' },
+        { joint: 'head', shape: 'prism', size: [0.17, 0.12, 0.13], at: [0.09, 0.02, 0], color: 'plate' },
+        { joint: 'head', shape: 'box', size: [0.04, 0.05, 0.24], at: [0.19, 0.15, 0], color: 'dark' },
+        { joint: 'head', shape: 'prism', size: [0.07, 0.28, 0.01], at: [0.04, 0.28, 0.2], rot: [-15, 0, 35], color: 'bone' },
+        { joint: 'head', shape: 'prism', size: [0.07, 0.28, 0.01], at: [0.04, 0.28, -0.2], rot: [-15, 0, -35], color: 'bone' },
+        // 腕（前腕が太い）と肩当て
+        { joint: 'arm', shape: 'ball', size: [0.25, 0.21, 0.22], at: [0, 0.04, 0], color: 'plate' },
+        { joint: 'arm', shape: 'prism', size: [0.13, 0.44, 0.16], at: [0, -0.24, 0], color: 'hide' },
+        { joint: 'fore', shape: 'prism', size: [0.18, 0.38, 0.13], at: [0, -0.18, 0], color: 'plate' },
+        { joint: 'fore', shape: 'ball', size: [0.16, 0.15, 0.15], at: [0, -0.44, 0], color: 'hide' },
+        // 脚
+        { joint: 'thigh', shape: 'prism', size: [0.17, 0.42, 0.21], at: [0, -0.2, 0], color: 'hide' },
+        { joint: 'shin', shape: 'prism', size: [0.2, 0.36, 0.16], at: [0, -0.18, 0], color: 'plate' },
+        { joint: 'foot', shape: 'box', size: [0.46, 0.12, 0.32], at: [0.07, -0.06, 0], color: 'dark' },
+      ],
+    },
+    motion: {
+      idle: { chest: [-10, 0, 0], head: [8, 0, 0], arm: [10, 0, -16], fore: [26, 0, 0], thigh: [12, 0, -8], shin: [-24, 0, 0], foot: [12, 0, 8] },
+      breath: { period: 3.4, add: { chest: [2.5, 0, 0], arm: [-2, 0, -3] } },
+      walk: {
+        ...WALK_LEVEL, fullSpeed: ENEMY_AI.approachSpeed, phasePerMeter: 4.4, kneeLift: 34, bounce: 0.05,
+        lean: { chest: [-5, 0, 0], head: [4, 0, 0] },
+        swing: { thigh: [26, 0, 0], arm: [-18, 0, 0], chest: [0, 7, 4], hips: [0, -4, 0] },
+      },
+      action: {
+        ...PLAYER_ACTION, raisedShift: [-0.4, -0.3], maxLegs: 24, // 短い脚を開きすぎると座り込んで見える
+        holds: { hammer: { main: 'R', grip: 0.6, off: [0.25, 0.4], twist: 15, pose: { thigh: [6, 0, -8], shin: [-14, 0, 0], foot: [8, 0, 8] } } },
+      },
+    },
   },
 };
 

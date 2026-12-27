@@ -6,6 +6,7 @@ import { ENEMY_CHAIN, ENEMY_WEAPON as W, LOOP, type EnemyTunedSpec } from '../tu
 import { WEAPONS, chainHeldByOther, stepsHeldByOther, type WeaponDef } from '../weapons';
 import { cutsRecovery } from '../weapons/combo';
 import type { AttackStep, WeaponChain, WeaponModel } from '../weapons/types';
+import type { BodyWeapon } from './bodyAction';
 import { bodySizeOf, reachAngle, type Enemy } from './enemies';
 import { shapeTouches } from './weaponHit';
 import { disposeWeaponMesh, makeWeaponMesh } from './weaponMesh';
@@ -43,7 +44,8 @@ export class EnemySwing {
     this.model = weapon.model;
   }
 
-  private get slam(): boolean {
+  /** 叩きつけの段か */
+  get slam(): boolean {
     return this.step.motion.kind === 'slam';
   }
 
@@ -168,6 +170,8 @@ export class EnemyWeaponView {
   private pivot: THREE.Group | null = null;
   private mesh: THREE.Mesh | null = null;
   private model: WeaponModel | null = null;
+  /** 体の見た目（bodyAction.ts）へ渡す今の武器 */
+  private readonly held: BodyWeapon = { id: '', axis: new THREE.Vector3(), base: new THREE.Vector3(), dir: new THREE.Vector3(), yaw: 0, slam: false, thrust: 0, string: null };
 
   constructor(private enemy: Enemy) {}
 
@@ -179,7 +183,21 @@ export class EnemyWeaponView {
     if (this.pivot) this.pivot.visible = false;
   }
 
-  show(model: WeaponModel, pose: { yaw: number; pitch: number }): void {
+  /** 今見えている武器の位置と向き（root から見た値）。出していなければ null */
+  get weapon(): BodyWeapon | null {
+    const { pivot, model, held: w } = this;
+    if (!pivot?.visible || !model) return null;
+    w.yaw = pivot.rotation.y;
+    w.axis.copy(pivot.position);
+    w.dir.set(1, 0, 0).applyQuaternion(pivot.quaternion);
+    w.base.copy(w.axis).addScaledVector(w.dir, model.handleOffset);
+    return w;
+  }
+
+  show(swing: EnemySwing, pose: { yaw: number; pitch: number }): void {
+    const { model } = swing;
+    this.held.id = swing.weapon.id;
+    this.held.slam = swing.slam;
     if (!this.pivot) {
       this.pivot = new THREE.Group();
       this.pivot.rotation.order = 'YZX'; // player.swordPivot と同じ（向き → 仰角）

@@ -22,6 +22,8 @@
 // PBI-76: 引数 3 に nosink を付けると、両方の版で衝撃波と叩きつけのカメラの沈みだけ掛けずに比べる（違いが沈みだけから来ていることの確認）
 // PBI-74a: 引数 4 に model0 を付けると全部の構成に swModel=0 を足し、体の見た目の値も含めて比べる（乱数の列も同じ = OFF ではモデルを作らない）。
 //   付けなければ、プレイヤーの体（カプセル・目印・モデル）の行列と材質だけを除いて比べる（表示・透かしの有無・残像の数と位置は比べる）。モデルを作る分だけ乱数を使うので、読み込み後に種をそろえる
+// PBI-74c: 付けない時は敵 6 体の体（カプセルとモデル）の行列・材質も除く（位置・傾き・つぶれと、カプセルの材質の光りは比べる）
+// 引数 3 に battle を付けると、全部 ON（モデルあり）と swModel=0 で、敵同士の戦闘 6 組 × seed 4〜6 だけを比べる
 // 環境変数 TC_ONLY=<文字> で、名前にその文字を含む構成だけを比べる（MODE が switch の時の途中確認用）
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -49,11 +51,12 @@ const CONFIGS = [
 
 const errors = [];
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
-const trace = async (file, { layers, timing }) => {
+const trace = async (file, { layers, timing, query, seeds = [1, 2, 3] }) => {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&base=off&${layers.map((l) => `${l}=1`).join('&')}`);
-  const out = await page.evaluate(([battle, timing]) => {
+  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&${query ?? `base=off&${layers.map((l) => `${l}=1`).join('&')}`}`);
+  if (query && file === builds[1] && await page.evaluate(() => window.__enemies.some((e) => !!e.body.rig)) !== !query.includes('swModel=0')) errors.push(`${query}: モデルの有無が違う`);
+  const out = await page.evaluate(([battle, timing, seeds]) => {
     const B = window.__battle; const A = window.__ai; const E = window.__enemies;
     const step = B.deps.step;
     // 文字列を 2 本の 32 bit ハッシュに畳む（毎 tick の値を全部持つと大きすぎる）
@@ -72,15 +75,15 @@ const trace = async (file, { layers, timing }) => {
     const done = (name) => { marks.push(`${name} ${ticks} ${h1} ${h2}`); h1 = h2 = ticks = 0; };
     if (battle) {
       if ('tuned' in B) { window.__layers.set('enemyTuned', true); B.run(1, 600, ['small', 'large']); window.__layers.set('enemyTuned', false); h1 = h2 = ticks = 0; }
-      for (const m of B.reportDefaults?.matchups ?? []) for (const seed of [1, 2, 3]) { swung.clear(); const r = B.run(seed, 3600, m, undefined, timing); eat(JSON.stringify(r.hits)); done(`${m} seed ${seed}`); }
+      for (const m of B.reportDefaults?.matchups ?? []) for (const seed of seeds) { swung.clear(); const r = B.run(seed, 3600, m, undefined, timing); eat(JSON.stringify(r.hits)); done(`${m} seed ${seed}`); }
     } else { for (let i = 0; i < 3600; i++) B.deps.step(); done('player'); }
     return marks;
-  }, [layers.includes('enemyBattle'), timing]);
+  }, [layers.includes('enemyBattle'), timing, seeds]);
   await page.close();
   return out;
 };
 try {
-  for (const c of MODE ? [] : CONFIGS) {
+  for (const c of MODE === 'battle' ? ['enemyBattle=1', 'enemyBattle=1&swModel=0'].map((query) => ({ layers: ['全部 ON', ...query.replaceAll('=1', '').split('&')], query, seeds: [4, 5, 6] })) : MODE ? [] : CONFIGS) {
     const [a, b] = [await trace(builds[0], c), await trace(builds[1], c)];
     const bad = b.filter((x, i) => x !== a[i]);
     const name = `${c.layers.join('+')}${c.timing ? ` linkGrace=${c.timing.linkGrace}` : ''}`;
@@ -97,7 +100,8 @@ try {
       const P = window.__player;
       if (model0) return !!P.body?.rig;
       const [body, , marker] = P.root.children;
-      window.__lookSkip = (o) => { for (let a = o; a; a = a.parent) if (a === body || a === marker || a.name === 'bodyModel') return true; return false; };
+      const capsules = window.__enemies.map((e) => e.root.children[0]); // PBI-74c: 敵の体も除く（カプセルの材質の光りは hitFeel が比べる）
+      window.__lookSkip = (o) => { for (let a = o; a; a = a.parent) if (a === body || a === marker || a.name === 'bodyModel' || capsules.includes(a)) return true; return false; };
       window.__reseed();
       return !!P.body?.rig;
     }, MODEL0);
@@ -120,7 +124,7 @@ try {
       const H = window.__hitStop; const R = window.__reaction; const A = window.__sfx; const E = window.__enemies;
       let root = window.__player.root; while (root.parent) root = root.parent;
       const ribbons = root.children.filter((o) => o.isMesh && o.geometry.getAttribute('color')?.itemSize === 4 && o.geometry.index); // 頂点の色が RGBA の帯（斬撃の軌跡・縦叩きつけの帯・焦げ跡など）
-      const mats = E.map((e) => { const l = []; e.root.traverse((o) => { if (o.material?.emissive) l.push(o.material); }); return l; });
+      const mats = E.map((e) => { const l = []; e.root.traverse((o) => { for (let a = o; a; a = a.parent) if (a.name === 'bodyModel') return; if (o.material?.emissive) l.push(o.material); }); return l; });
       const sounds = () => [...Object.values(A.requested), ...Object.values(A.guardRequested)];
       const hitFeel = () => {
         eat('H', H.remainingSteps, H.lastSwingSteps, G.stoppedSteps, G.sparks, R.flashing, R.deformed, R.displaced, ...sounds());
@@ -210,8 +214,8 @@ try {
     await page.close();
     return { ...out, marks: [...out.marks, blast.mark], ids, blast: blast.n };
   };
-  const { ids } = await playTrace(builds[0], '');
-  if (MODE !== 'switch') for (const [name, q] of [['既定', ''], ['敵 AI・防御・ジャンプ ON', '&enemyAI=1&swDefense=1&jump=1&swHit=1'], ['全層 ON（enemyBattle 以外）', `&enemyAI=1&${ids.filter((i) => i !== 'enemyBattle').map((i) => `${i}=1`).join('&')}`]]) for (const w of WEAPONS) {
+  const { ids } = MODE === 'battle' ? { ids: [] } : await playTrace(builds[0], '');
+  if (MODE !== 'switch' && MODE !== 'battle') for (const [name, q] of [['既定', ''], ['敵 AI・防御・ジャンプ ON', '&enemyAI=1&swDefense=1&jump=1&swHit=1'], ['全層 ON（enemyBattle 以外）', `&enemyAI=1&${ids.filter((i) => i !== 'enemyBattle').map((i) => `${i}=1`).join('&')}`]]) for (const w of WEAPONS) {
     const [a, b] = [await playTrace(builds[0], `weapon=${w}${q}`), await playTrace(builds[1], `weapon=${w}${q}`)];
     const same = a.marks.join() === b.marks.join();
     if (!same) errors.push(`操作 ${name} ${w}: 不一致`);
@@ -237,7 +241,7 @@ try {
       ...(MODEL0 ? [] : [['swModel を途中で切替', 'weapon=sword', '', SWAP, TOGGLE, 'swModel']])]
       : [['base=off 武器を切替', 'enemyAI=1&swHit=1', 'base=off&', SWAP]]),
     ['全部 ON 武器を切替', '', '', SWAP],
-  ].filter(([name]) => name.includes(process.env.TC_ONLY ?? ''))) {
+  ].filter(([name]) => MODE !== 'battle' && name.includes(process.env.TC_ONLY ?? ''))) {
     const [a, b] = [await playTrace(builds[0], q, base, swap, toggle, sw, viewport), await playTrace(builds[1], q, base, swap, toggle, sw, viewport)];
     const same = a.marks.join() === b.marks.join();
     if (!same) errors.push(`操作 ${name}: 不一致`);

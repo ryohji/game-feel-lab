@@ -13,7 +13,8 @@ const LAYER = 'swHit';
 interface ReactState {
   enemy: Enemy;
   home: THREE.Vector3;
-  mats: THREE.MeshStandardMaterial[];
+  /** 体の全材質（モデルを作ると増えるので、配列ごと持つ） */
+  mats: readonly THREE.MeshStandardMaterial[];
   vx: number;
   vz: number;
   /** 今回のノックバックで動いた距離 (m) */
@@ -58,12 +59,7 @@ export class HitReaction {
     private keepPosition: () => boolean = () => false,
     private attackerFacing: (id: string) => number | undefined = () => undefined) {
     for (const e of enemies) {
-      const mats: THREE.MeshStandardMaterial[] = [];
-      e.root.traverse((o) => {
-        const m = (o as THREE.Mesh).material;
-        if (m instanceof THREE.MeshStandardMaterial) mats.push(m);
-      });
-      this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats, vx: 0, vz: 0, traveled: 0, kbScale: 1, flash: 0,
+      this.states.set(e.id, { enemy: e, home: e.root.position.clone(), mats: e.body.materials, vx: 0, vz: 0, traveled: 0, kbScale: 1, flash: 0,
         homeScale: e.root.scale.clone(), homeRot: e.root.rotation.clone(), squashT: -1, staggerT: -1, sdx: 1, sdz: 0 });
     }
     onHit(({ attackerId, targetId, power, momentum, bind }) => {

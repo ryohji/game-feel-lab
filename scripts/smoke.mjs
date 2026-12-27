@@ -8215,6 +8215,84 @@ try {
     await p.close();
     console.log(`smoke: PBI-74b 手と柄の最大距離 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-74c: 敵の体格ごとのモデル（全部 ON）。カプセルが出ない・高さ（カプセルの ±10%）・胴の横幅の半分（当たりの半径の ±20%）・部品の数と寸法比が 3 種で違う・向き（入れ物と腰）が AI と 5° 以下・歩きで脚が動く・
+  // 主の手と武器の柄の距離・予兆の色と被弾の光りが全材質に出て戻る・傾き・陣営の輪・体格と swModel の切替
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 390, height: 844 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-74c): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-74c): ${e.message}`));
+    const open = (q) => p.gotoNow(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1${q}`);
+    await open('&enemyAI=0');
+    const rest = await p.evaluate(async () => {
+      const E = window.__enemies; const v = E[0].root.position.clone();
+      const step = (n) => new Promise((res) => { const g = () => { if (n-- > 0) window.__smokeRaf(g); else res(); }; g(); });
+      const shown = (o, out = []) => { if (o.visible) { if (o.isMesh) out.push(o); o.children.forEach((c) => shown(c, out)); } return out; };
+      window.__player.position.set(60, 0, 60); await step(5);
+      const capsules = E.flatMap((e) => shown(e.root)).filter((o) => o.geometry.type === 'CapsuleGeometry').length;
+      const bodies = E.slice(0, 3).map((e, i) => {
+        e.root.updateMatrixWorld(true);
+        const { mesh, group } = e.body.rig; const inv = group.matrixWorld.clone().invert(); const skin = mesh.geometry.getAttribute('skinIndex');
+        const trunk = ['hips', 'chest'].map((n) => mesh.skeleton.bones.findIndex((b) => b.name === n));
+        const y = [Infinity, -Infinity]; const z = [Infinity, -Infinity];
+        const add = (r, x) => { r[0] = Math.min(r[0], x); r[1] = Math.max(r[1], x); };
+        for (let k = 0; k < skin.count; k++) { mesh.getVertexPosition(k, v).applyMatrix4(mesh.matrixWorld).applyMatrix4(inv); add(y, v.y); if (trunk.includes(skin.getX(k))) add(z, v.z); }
+        const b = window.__enemyBody(i); const h = y[1] - y[0]; const w = (z[1] - z[0]) / 2;
+        return { size: b.size, h, w, hk: h / (b.length + b.radius * 2), wk: w / b.radius, low: y[0], bones: mesh.skeleton.bones.length, verts: skin.count, colors: mesh.material.length };
+      });
+      return { capsules, bodies };
+    });
+    await open('');
+    const live = await p.evaluate(async () => {
+      const E = window.__enemies; const A = window.__ai; const P = window.__player; const R = window.__reaction; const D = 180 / Math.PI;
+      const step = (n, f) => new Promise((res) => { const g = () => { f?.(); if (n-- > 0) window.__smokeRaf(g); else res(); }; g(); });
+      window.__hurt.hit = () => false; // 被弾で押されると的がずれる
+      const three = E.slice(0, 3); const v = P.position.clone(); const g = P.position.clone();
+      E.forEach((e, i) => e.root.position.set(P.position.x + (i < 3 ? [-3, 0, 3][i] : 60 + i * 4), 0, P.position.z + (i < 3 ? [0, -3, 0][i] : 60)));
+      const m = three.map(() => ({ front: 0, hips: 0, walk: [0, 0], gap: 0, ticks: 0, tele: false, red: false }));
+      const diff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) * D;
+      const base = three.map((e) => e.body.rig.materials.map((x) => x.color.getHex()));
+      const changed = (i) => three[i].body.rig.materials.every((x, k) => x.color.getHex() !== base[i][k]);
+      await step(1);
+      // 的を動かし続ける（向きが変わり続けても体がずれないか）
+      const x0 = P.position.x; const z0 = P.position.z; let n = 0; const first = three.map((e) => A.facingOf(e.id));
+      await step(330, () => { P.position.x = x0 + Math.sin(++n / 25) * 0.5; P.position.z = z0 + Math.sin(n / 25) * 0.5; three.forEach((e, i) => {
+        const r = e.body.rig; const s = m[i]; const st = A.stateOf(e.id); const f = A.facingOf(e.id);
+        s.front = Math.max(s.front, diff(r.group.rotation.y, f)); s.turned = Math.max(s.turned ?? 0, diff(f, first[i]));
+        if (st === 'idle' && !A.attacksOf(e.id) || st === 'approach') s.hips = Math.max(s.hips, diff(r.group.rotation.y + r.bones.get('hips').rotation.y, f));
+        if (st === 'approach') { const a = r.bones.get('thighR').rotation.z * D; s.walk = s.seen ? [Math.min(s.walk[0], a), Math.max(s.walk[1], a)] : [a, a]; s.seen = true; }
+        if (st === 'telegraph') s.tele ||= changed(i); if (st === 'attack') s.red ||= changed(i);
+        // 手の中心と、武器のメッシュから測った握り位置
+        const w = A.states.get(e.id).view.mesh; if (!w) return;
+        const spec = e.body.motion.action.a.holds; const hold = Object.values(spec)[0];
+        e.root.updateMatrixWorld(true);
+        v.set(0, -r.hand, 0).applyMatrix4(r.bones.get(`fore${hold.main}`).matrixWorld);
+        g.set(-w.geometry.parameters.width / 2 + hold.grip, 0, 0).applyMatrix4(w.matrixWorld);
+        s.gap = Math.max(s.gap, v.distanceTo(g)); s.ticks++;
+      }); });
+      A.enabled = true; A.toggle(); await step(20); // AI を切ると色が戻り、武器が消える
+      const back = three.every((e, i) => e.body.rig.materials.every((x, k) => x.color.getHex() === base[i][k])) && three.every((e) => !A.weaponOf(e.id));
+      three.forEach((e) => R.push(e.id, 1, 0, 3)); await step(2);
+      const flash = three.every((e) => e.body.rig.materials.every((x) => x.emissive.getHex() === 0xffffff && x.emissiveIntensity > 0.5)); const lean = Math.min(...three.map((e) => Math.abs(e.root.rotation.z) * D));
+      await step(60); const calm = three.every((e) => e.body.rig.materials.every((x) => x.emissive.getHex() === 0));
+      const shape = () => E.map((e) => { const { rig, capsule } = e.body; const on = rig?.group.visible && rig.group.parent === e.root; return capsule.visible ? 'カ' : on ? `${rig.mesh.skeleton.bones.length}` : '?'; }).join(' ');
+      const modes = [shape()];
+      for (const [id, on] of [['enemyBody', false], ['swModel', false], ['swModel', true], ['enemyBody', true]]) { window.__layers.set(id, on); await step(2); modes.push(shape()); }
+      A.toggle(); window.__layers.set('enemyBattle', true); await step(5);
+      const rings = E.filter((e) => e.root.children.some((o) => o.visible && o.geometry?.type === 'RingGeometry')).length;
+      return { m, back, flash, lean, calm, modes, rings };
+    });
+    const off = [];
+    for (const q of ['&swModel=0', '&base=off']) { await open(q); off.push(await p.evaluate(() => window.__enemies.every((e) => !e.body.rig && e.body.capsule.visible))); }
+    await p.close();
+    const kinds = new Set(rest.bodies.map((b) => `${b.bones} ${b.verts}`)).size; const ratios = rest.bodies.map((b) => b.w / b.h);
+    const badBody = rest.bodies.some((b) => Math.abs(b.hk - 1) > 0.1 || Math.abs(b.wk - 1) > 0.2 || Math.abs(b.low) > 0.05);
+    const badLive = Math.min(...live.m.map((s) => s.turned)) < 10 || live.m.some((s) => s.front > 5 || s.hips > 5 || s.walk[1] - s.walk[0] < 20 || s.gap > 0.15 || s.ticks < 100 || !s.tele || !s.red);
+    const [all, noBody, noModel, noBody2, again] = live.modes; const same = (x) => new Set(x.split(' ')).size === 1;
+    if (rest.capsules || badBody || kinds !== 3 || new Set(ratios.map((x) => x.toFixed(2))).size !== 3 || badLive || !live.back || !live.flash || !(live.lean > 1) || !live.calm || live.rings !== 6
+      || new Set(all.split(' ')).size !== 3 || !same(noBody) || noBody !== noBody2 || noModel !== 'カ カ カ カ カ カ' || again !== all || off.includes(false)) errors.push(`PBI-74c ${JSON.stringify({ rest, live, off })}`);
+    console.log(`smoke: PBI-74c カプセル ${rest.capsules} / ${rest.bodies.map((b, i) => { const s = live.m[i]; return `${b.size} 高さ ${b.h.toFixed(3)}m（${b.hk.toFixed(2)} 倍）胴の半幅 ${b.w.toFixed(3)}m（${b.wk.toFixed(2)} 倍）関節 ${b.bones} 向きの差 ${s.front.toFixed(2)}° 腰 ${s.hips.toFixed(2)}° 脚の振れ ${(s.walk[1] - s.walk[0]).toFixed(0)}° 手と柄 ${s.gap.toFixed(3)}m（${s.ticks}t）`; }).join(' / ')} 傾き ${live.lean.toFixed(1)}° 輪 ${live.rings} 切替 ${live.modes.join(' → ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   // PBI-73c2: 390x700 で「層 ▼」の列を開いても、録画の欄は畳まれていて右下をふさがない（右下の 1/4 を 25x25 に割った 625 点のうちキャンバスが 350 以上。PBI-74a で 5x5 から細かくした: 点が粗いとボタン 1 個分の行のずれで数が大きく変わる）。見出しで開閉できる
   T(async () => {
     const c = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
