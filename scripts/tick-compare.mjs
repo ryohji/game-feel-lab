@@ -22,6 +22,7 @@
 // PBI-76: 引数 3 に nosink を付けると、両方の版で衝撃波と叩きつけのカメラの沈みだけ掛けずに比べる（違いが沈みだけから来ていることの確認）
 // PBI-74a: 引数 4 に model0 を付けると全部の構成に swModel=0 を足し、体の見た目の値も含めて比べる（乱数の列も同じ = OFF ではモデルを作らない）。
 //   付けなければ、プレイヤーの体（カプセル・目印・モデル）の行列と材質だけを除いて比べる（表示・透かしの有無・残像の数と位置は比べる）。モデルを作る分だけ乱数を使うので、読み込み後に種をそろえる
+// 環境変数 TC_ONLY=<文字> で、名前にその文字を含む構成だけを比べる（MODE が switch の時の途中確認用）
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -171,7 +172,7 @@ try {
         }
         // パネルの大スイッチを押す = 属する層をまとめて切り替える（古い版では細かい層も一緒に）
         if (toggle && G.tick !== last && G.tick % toggle === 0) {
-          const btn = document.querySelector(`button[data-switch="${sw}"]`); const on = btn.getAttribute('aria-pressed') === 'true';
+          const btn = document.querySelector(`button[data-switch="${sw}"]`); const on = btn?.getAttribute('aria-pressed') === 'true';
           if (sw === 'swWeapon') {
             if (on && B.waves.length) n.cut++;
             if (on && L.isFiring && S.active) n.beamCut++;
@@ -196,7 +197,7 @@ try {
             if (on && C.zoom !== 1) n.zoomCut++;
             if (G.tick % (toggle * 3) === 0) for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyV', bubbles: true }));
           }
-          btn.click();
+          btn?.click(); // 古い版にないスイッチ（swModel）は押さない
           camera(); hitFeel(); ui(); defend();
         }
         last = G.tick;
@@ -232,10 +233,11 @@ try {
       ...WEAPONS.map((w) => [`swHit OFF ${w}`, `weapon=${w}&swHit=0`, '', 0]), ['swHit OFF 武器を切替', 'swHit=0', '', SWAP],
       ...['sword', 'greatsword', 'twin', 'magic'].map((w) => [`swHit を途中で切替 ${w}`, `weapon=${w}`, '', 0, TOGGLE, 'swHit']),
       ...['sword', 'hammer', 'bow'].map((w) => [`swDefense OFF ${w}`, `weapon=${w}&swDefense=0`, '', 0]), ['swDefense OFF 武器を切替', 'swDefense=0', '', SWAP],
-      ...['sword', 'hammer', 'spear', 'magic'].map((w) => [`swDefense を途中で切替 ${w}`, `weapon=${w}`, '', 0, TOGGLE, 'swDefense'])]
+      ...['sword', 'hammer', 'spear', 'magic'].map((w) => [`swDefense を途中で切替 ${w}`, `weapon=${w}`, '', 0, TOGGLE, 'swDefense']),
+      ...(MODEL0 ? [] : [['swModel を途中で切替', 'weapon=sword', '', SWAP, TOGGLE, 'swModel']])]
       : [['base=off 武器を切替', 'enemyAI=1&swHit=1', 'base=off&', SWAP]]),
     ['全部 ON 武器を切替', '', '', SWAP],
-  ]) {
+  ].filter(([name]) => name.includes(process.env.TC_ONLY ?? ''))) {
     const [a, b] = [await playTrace(builds[0], q, base, swap, toggle, sw, viewport), await playTrace(builds[1], q, base, swap, toggle, sw, viewport)];
     const same = a.marks.join() === b.marks.join();
     if (!same) errors.push(`操作 ${name}: 不一致`);
