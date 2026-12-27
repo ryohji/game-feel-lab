@@ -1,4 +1,4 @@
-// プレイヤーの被弾リアクション（PBI-41a。層 playerHurt）。敵 AI の攻撃が当たると:
+// プレイヤーの被弾リアクション（PBI-41a。層 swDefense）。敵 AI の攻撃が当たると:
 // のけぞり（敵から離れる向きへ押し出し + 体を傾ける）・色の弱い明滅（無敵の間。体は消さない。PBI-73f。base=off では表示の点滅）・短い操作不能・HP 表示（体力処理なし）。
 // 層 OFF では何もしない（S016: 発光だけ）。押し出し・タイマーはシミュレーション step（updateSim）、点滅・傾きは描画（updateFx）。
 import * as THREE from 'three';
@@ -54,7 +54,7 @@ export class PlayerHurt {
   }
 
   get on(): boolean {
-    return layers.isOn('playerHurt');
+    return layers.isOn('swDefense');
   }
 
   /** 操作不能中（入力を捨てる） */

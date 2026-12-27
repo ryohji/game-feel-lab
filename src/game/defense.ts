@@ -1,10 +1,10 @@
-// 防御派生の共通土台（PBI-41b。層 defense）: プレイヤー状態 idle/attack/evade/guard/hurt と防御入力。
+// 防御派生の共通土台（PBI-41b。層 swDefense）: プレイヤー状態 idle/attack/evade/guard/hurt と防御入力。
 // 防御入力（PC: Shift+攻撃キー、スマホ: 右下の防御ボタン）は、押し続けが DEFENSE.holdThreshold に達したらガード（離すまで）、
 // それより前に離したら回避（DEFENSE.evadeTime で evadeDistance 動く）。攻撃と防御は排他:
 // - 攻撃中の防御入力: 段の開始から attackCancelAfter 秒（tick 整数に切り上げて比べる。PBI-49）以降なら攻撃をキャンセルして防御へ。前なら保留（defenseBuffer 秒まで）して、その時刻に移る。
 // - 防御中（判定待ち含む）の攻撃入力: attackBuffer 秒だけ保持し、防御が明けた時に残っていれば出す。
 // 被弾の操作不能（playerHurt.stunned）中は hurt。防御を打ち切り、保留・バッファを捨てる。パリィ・回避の無敵は PBI-42〜45 でこの状態に乗せる。
-// 層 OFF では入力をそのまま通す（41a のみと同じ）。状態（idle/attack/hurt）だけは smoke 用に出す。
+// 層 OFF では入力をそのまま通す（Shift+攻撃も通常の攻撃）。状態（idle/attack/hurt）だけは smoke 用に出す。
 import { DEFENSE as D, LOOP, PLAYER } from '../tuning';
 import { mobileQuery } from '../engine/uiKind';
 import { layers } from '../engine/layers';
@@ -53,7 +53,7 @@ export class Defense {
   constructor(private player: Player, private combat: Combat, private isStunned: () => boolean, private tickOf: () => number) {}
 
   get on(): boolean {
-    return layers.isOn('defense');
+    return layers.isOn('swDefense');
   }
 
   /** 防御の最中か（回避/ガード） */
@@ -229,7 +229,7 @@ export class Defense {
   }
 }
 
-/** スマホの防御ボタン（右下）。層 defense ON の時だけ表示。ラベルは状態（防御/回避/ガード） */
+/** スマホの防御ボタン（右下）。層 swDefense ON の時だけ表示。ラベルは状態（防御/回避/ガード） */
 /** 秒を tick 整数へ（LOOP.fixedDt 単位で切り上げ。浮動小数の誤差 DEFENSE.tickEpsilon は許容） */
 export function toTicks(sec: number): number {
   return Math.max(0, Math.ceil(sec / LOOP.fixedDt - D.tickEpsilon));

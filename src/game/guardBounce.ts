@@ -1,8 +1,8 @@
-// 受けて弾く（PBI-44。層 guardBounce）。層 defense のガード（41b）に乗せる:
+// 受けて弾く（PBI-44。層 guardBounce）。層 swDefense のガード（41b）に乗せる:
 // - ガード中、向きから ±(見た目の扇 + 上乗せ) 度以内の敵の攻撃は EnemyAI の canHit で当てさせない（削りダメージなし = 被弾処理を呼ばない）。
 // - 受けた瞬間に弾く: 敵を大きく押し（HitReaction.push）、GUARD_BOUNCE.enemyStun 秒は AI を止める（isBusy）。弾きのヒットストップを足す。
 // - 足元の扇（見た目の角度）をガード中だけ出し、弾いた瞬間に明るくする。
-// 層 OFF（または defense OFF）では何もしない = 41b のガードのみ（ガード中も被弾）。
+// 層 OFF（または swDefense OFF）では何もしない = 41b のガードのみ（ガード中も被弾）。
 import * as THREE from 'three';
 import { GUARD_BOUNCE as G } from '../tuning';
 import { layers } from '../engine/layers';
@@ -35,7 +35,7 @@ export class GuardBounce {
   }
 
   get on(): boolean {
-    return layers.isOn('guardBounce') && layers.isOn('defense');
+    return layers.isOn('guardBounce') && layers.isOn('swDefense');
   }
 
   /** 見た目の半角（度）と有効な半角（度） */

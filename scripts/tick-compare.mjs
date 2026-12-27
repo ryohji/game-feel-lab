@@ -16,6 +16,8 @@
 // PBI-73d2b1a: 打撃の手応えは、止めの残り・止めた step・帯（斬撃の軌跡など）の頂点・敵 6 体の拡縮と傾きと光り・効果音を鳴らそうとした回数（振り / 当たり / 受け）を毎 tick 畳み、件数を出す。
 //   switch では、swHit=0 の全武器・武器の切替・途中で切り替える構成も比べる（押した直後の値も畳む）
 // PBI-73d2b1b: ダメージ数字とコンボ表示の DOM（文字・位置・色・大きさ・濃さ）と、偽パッドに渡した振動の値を毎 tick 畳み、件数を出す（構成は増やさない）
+// PBI-73e1a1: HP・防御ボタン・操作の説明の DOM と、体の傾き・点滅・残像の数・無敵/スロー/操作不能の状態を毎 tick 畳み、回避 / ガード / ジャスト / のけぞり / 弾き / パリィ / 吸収の回数を出す。
+//   switch では、swDefense=0 の 4 構成と、途中で切り替える 4 構成も比べる（押した直後の値も畳む）
 // PBI-76: 引数 3 に nosink を付けると、両方の版で衝撃波と叩きつけのカメラの沈みだけ掛けずに比べる（違いが沈みだけから来ていることの確認）
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -88,7 +90,7 @@ try {
     await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&${base}${q}`);
     await page.evaluate(([toggle, beamBase, sw]) => {
       const B = window.__blast; const F = window.__blastFx; const G = window.__gfl;
-      const n = { burst: 0, hit: 0, late: 0, push: 0, mark: 0, ring: 0, cut: 0, beam: 0, laserHit: 0, boltHit: 0, pulse: 0, sweep: 0, scorch: 0, spark: 0, beamCut: 0, boltOn: 0, shake: 0, zoom: 0, close: 0, sil: 0, shakeCut: 0, zoomCut: 0, stop: 0, trail: 0, flash: 0, bent: 0, sound: 0, stopCut: 0, trailCut: 0, bentCut: 0, num: 0, combo: 0, rumble: 0, numCut: 0, comboCut: 0 }; let h1 = 0; let h2 = 0;
+      const n = { burst: 0, hit: 0, late: 0, push: 0, mark: 0, ring: 0, cut: 0, beam: 0, laserHit: 0, boltHit: 0, pulse: 0, sweep: 0, scorch: 0, spark: 0, beamCut: 0, boltOn: 0, shake: 0, zoom: 0, close: 0, sil: 0, shakeCut: 0, zoomCut: 0, stop: 0, trail: 0, flash: 0, bent: 0, sound: 0, stopCut: 0, trailCut: 0, bentCut: 0, num: 0, combo: 0, rumble: 0, numCut: 0, comboCut: 0, evadeCut: 0, guardCut: 0, stunCut: 0, slowCut: 0, invulnCut: 0 }; let h1 = 0; let h2 = 0;
       const eat = (...v) => { const s = v.join(); for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = (Math.imul(h1, 31) + c) | 0; h2 = Math.imul(h2 ^ c, 16777619); } };
       window.__blastSeen = () => ({ n, mark: `${h1} ${h2}` });
       const wrap = (o, k, f) => { const f0 = o[k].bind(o); o[k] = (...a) => { f(...a); return f0(...a); }; };
@@ -117,6 +119,11 @@ try {
       const nums = [...document.querySelectorAll('[data-ui="damageNumbers"] > div')]; const comboBox = document.querySelector('[data-ui="combo"]'); const comboParts = [comboBox, ...comboBox.querySelectorAll('*')];
       const shown = (el) => el.style.display !== 'none';
       const ui = () => { for (const el of nums) eat(shown(el) ? el.textContent + el.style.cssText : '-'); eat(comboBox.textContent, ...comboParts.map((el) => el.style.cssText), window.__padRumble.calls, window.__padRumble.skipped); };
+      // 防御: 画面の HP・ボタン・説明と、体の見た目・状態
+      const U = window.__hurt; const D = window.__defense; const J = window.__justEvade; const mesh = window.__player.root.children[0];
+      const defUi = ['[data-ui="hp"]', 'button[data-option="defense"]', '[data-ui="defense-hint"]'].map((q) => document.querySelector(q));
+      if (defUi.some((el) => !el)) throw new Error('HP・防御ボタン・説明が見つからない');
+      const defend = () => { for (const el of defUi) eat(el.style.cssText, el.textContent, ...[...el.querySelectorAll('*')].map((c) => c.style.cssText)); eat(D.state, D.holdProgress, D.busy, U.stunned, U.invulnerable, mesh.visible, ...mesh.position.toArray(), ...mesh.rotation.toArray(), J.justs, J.invulnerable, J.slowing, J.ghostCount, J.slowSteps, J.dodged, window.__parry.timeScale()); };
       if (!nums.length) throw new Error('ダメージ数字の枠が見つからない');
       if (!ribbons.length) throw new Error('帯が見つからない');
       const update = F.update.bind(F); let last = -1;
@@ -125,7 +132,7 @@ try {
         eat('f', G.tick, JSON.stringify(F.visible), ...F.active.map((b) => `${b.age} ${b.front} ${b.faded}`), ...F.telegraphs.map((l) => `${l.x} ${l.z} ${l.left} ${l.progress}`));
         if (G.tick !== last) { if (F.visible.marks) n.mark++; if (F.visible.rings) n.ring++; }
         eat('L', L.fired, L.hits, L.isFiring, L.busy, L.angle, L.beamWidth, L.activeBolts, X.impactStops, X.beamStops, X.sparksEmitted, X.sparkActive, S.stamped, ...S.marks.map((m) => `${m.x} ${m.z} ${m.angle} ${m.age}`));
-        camera(); hitFeel(); ui();
+        camera(); hitFeel(); ui(); defend();
         if (G.tick !== last) {
           if (H.active) n.stop++;
           if (nums.some(shown)) n.num++;
@@ -159,13 +166,19 @@ try {
             if (on && R.deformed) n.bentCut++;
             if (on && nums.some(shown)) n.numCut++;
             if (on && shown(comboBox)) n.comboCut++;
+          } else if (sw === 'swDefense') {
+            if (on && D.state === 'evade') n.evadeCut++;
+            if (on && D.state === 'guard') n.guardCut++;
+            if (on && U.stunned) n.stunCut++;
+            if (on && J.slowing) n.slowCut++;
+            if (on && J.invulnerable) n.invulnCut++;
           } else {
             if (on && K.amount) n.shakeCut++;
             if (on && C.zoom !== 1) n.zoomCut++;
             if (G.tick % (toggle * 3) === 0) for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyV', bubbles: true }));
           }
           btn.click();
-          camera(); hitFeel(); ui();
+          camera(); hitFeel(); ui(); defend();
         }
         last = G.tick;
       };
@@ -178,7 +191,7 @@ try {
     return { ...out, marks: [...out.marks, blast.mark], ids, blast: blast.n };
   };
   const { ids } = await playTrace(builds[0], '');
-  if (MODE !== 'switch') for (const [name, q] of [['既定', ''], ['敵 AI・防御・ジャンプ ON', '&enemyAI=1&playerHurt=1&defense=1&jump=1&swHit=1'], ['全層 ON（enemyBattle 以外）', `&enemyAI=1&${ids.filter((i) => i !== 'enemyBattle').map((i) => `${i}=1`).join('&')}`]]) for (const w of WEAPONS) {
+  if (MODE !== 'switch') for (const [name, q] of [['既定', ''], ['敵 AI・防御・ジャンプ ON', '&enemyAI=1&swDefense=1&jump=1&swHit=1'], ['全層 ON（enemyBattle 以外）', `&enemyAI=1&${ids.filter((i) => i !== 'enemyBattle').map((i) => `${i}=1`).join('&')}`]]) for (const w of WEAPONS) {
     const [a, b] = [await playTrace(builds[0], `weapon=${w}${q}`), await playTrace(builds[1], `weapon=${w}${q}`)];
     const same = a.marks.join() === b.marks.join();
     if (!same) errors.push(`操作 ${name} ${w}: 不一致`);
@@ -189,6 +202,7 @@ try {
   const laserText = (x) => (x.laserHit || x.boltHit ? ` レーザー 照射 ${x.beam}t（薙ぎ ${x.sweep}t）当たり ${x.laserHit} 弾の当たり ${x.boltHit} 脈動 ${x.pulse}t 火花 ${x.spark}t 焦げ跡 ${x.scorch}t${x.beamCut || x.boltOn ? ` 照射中の OFF ${x.beamCut} 弾の途中の ON ${x.boltOn}` : ''}` : '');
   const cameraText = (x) => ` 揺れ ${x.shake}t ズーム ${x.zoom}t 寄り ${x.close}t 透かし ${x.sil}t${x.shakeCut || x.zoomCut ? ` 揺れ中の OFF ${x.shakeCut} ズーム中の OFF ${x.zoomCut}` : ''}`;
   const hitText = (x) => ` 止め ${x.stop}t 帯 ${x.trail}t 光り ${x.flash}t 傾き ${x.bent}t 音 ${x.sound} 数字 ${x.num}t コンボ ${x.combo}t 振動 ${x.rumble}${x.stopCut || x.trailCut || x.bentCut ? ` 止め中の OFF ${x.stopCut} 帯の途中 ${x.trailCut} 傾き中 ${x.bentCut} 数字の途中 ${x.numCut} コンボの途中 ${x.comboCut}` : ''}`;
+  const defText = (g, x) => ` 回避 ${g.evades} ガード ${g.guards} ジャスト ${g.justEvades} のけぞり ${g.hurtCount} 無敵で回避 ${g.evadeDodged} 弾き ${g.bounces} パリィ ${g.parries}${x.evadeCut || x.guardCut || x.stunCut || x.slowCut || x.invulnCut ? ` 回避中の OFF ${x.evadeCut} ガード中 ${x.guardCut} のけぞり中 ${x.stunCut} スロー中 ${x.slowCut} 無敵中 ${x.invulnCut}` : ''}`;
   const SWAP = 300; // 9 武器を一周以上（3600 / 300 = 12 回）
   for (const [name, q, base, swap, toggle, sw, viewport] of [
     ...WEAPONS.map((w) => [`全部 ON ${w}`, `weapon=${w}`, '', 0]),
@@ -197,14 +211,16 @@ try {
       ...['sword', 'twin', 'bow'].map((w) => [`swCamera を途中で切替 ${w}`, `weapon=${w}`, '', 0, TOGGLE, 'swCamera']),
       ['寄りの視点', 'cameraView=close', '', SWAP], ['縦長・swCamera を途中で切替', 'weapon=sword', '', SWAP, TOGGLE, 'swCamera', { width: 390, height: 844 }],
       ...WEAPONS.map((w) => [`swHit OFF ${w}`, `weapon=${w}&swHit=0`, '', 0]), ['swHit OFF 武器を切替', 'swHit=0', '', SWAP],
-      ...['sword', 'greatsword', 'twin', 'magic'].map((w) => [`swHit を途中で切替 ${w}`, `weapon=${w}`, '', 0, TOGGLE, 'swHit'])]
+      ...['sword', 'greatsword', 'twin', 'magic'].map((w) => [`swHit を途中で切替 ${w}`, `weapon=${w}`, '', 0, TOGGLE, 'swHit']),
+      ...['sword', 'hammer', 'bow'].map((w) => [`swDefense OFF ${w}`, `weapon=${w}&swDefense=0`, '', 0]), ['swDefense OFF 武器を切替', 'swDefense=0', '', SWAP],
+      ...['sword', 'hammer', 'spear', 'magic'].map((w) => [`swDefense を途中で切替 ${w}`, `weapon=${w}`, '', 0, TOGGLE, 'swDefense'])]
       : [['base=off 武器を切替', 'enemyAI=1&swHit=1', 'base=off&', SWAP]]),
     ['全部 ON 武器を切替', '', '', SWAP],
   ]) {
     const [a, b] = [await playTrace(builds[0], q, base, swap, toggle, sw, viewport), await playTrace(builds[1], q, base, swap, toggle, sw, viewport)];
     const same = a.marks.join() === b.marks.join();
     if (!same) errors.push(`操作 ${name}: 不一致`);
-    console.log(`${same ? '一致' : '不一致'}: 操作 ${name} ${a.g.tick} tick 振り ${a.g.swings} 当たり ${a.g.hits} 被弾 ${a.g.playerHits} 最後の武器 ${a.g.weapon}${blastText(a.blast)}${laserText(b.blast)}${cameraText(b.blast)}${hitText(b.blast)}`);
+    console.log(`${same ? '一致' : '不一致'}: 操作 ${name} ${a.g.tick} tick 振り ${a.g.swings} 当たり ${a.g.hits} 被弾 ${a.g.playerHits} 最後の武器 ${a.g.weapon}${blastText(a.blast)}${laserText(b.blast)}${cameraText(b.blast)}${hitText(b.blast)}${defText(b.g, b.blast)}`);
   }
 } finally {
   await browser.close();

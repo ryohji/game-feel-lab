@@ -13,7 +13,7 @@ export interface InputState {
   attackHeld: boolean;
   /** 攻撃が敵のタップ/クリックで出たなら、その敵の id（PBI-39b）。キー/領域タップの攻撃は null */
   attackTarget: string | null;
-  /** このフレームで防御が押されたか（PBI-41b。層 defense ON の時だけ。PC: Shift+攻撃キー、スマホ: 防御ボタン） */
+  /** このフレームで防御が押されたか（PBI-41b。層 swDefense ON の時だけ。PC: Shift+攻撃キー、スマホ: 防御ボタン） */
   defensePressed: boolean;
   /** 防御を押し続けているか（タップ=回避 / 押し続け=ガードの判定） */
   defenseHeld: boolean;
@@ -39,7 +39,7 @@ export class Input {
   private picker: TargetPicker | null = null;
   /** 押下を別の入力（槍の突撃の地面長押し。PBI-46）が引き取るか。true なら攻撃/スティックにしない */
   private groundClaim: ((e: PointerEvent) => boolean) | null = null;
-  /** 防御入力を受け付けるか（層 defense。false なら Shift+攻撃も通常の攻撃） */
+  /** 防御入力を受け付けるか（層 swDefense。false なら Shift+攻撃も通常の攻撃） */
   private defenseOn: () => boolean = () => false;
   private defenseQueued = false;
   /** Shift と一緒に押した攻撃キー（防御として扱い、attackHeld に数えない） */
@@ -83,7 +83,7 @@ export class Input {
   /** 攻撃を 1 回押したことにする（PBI-46: 地面の短いタップを離した時の通常の攻撃） */
   queueAttack(): void { this.attackQueued = true; this.queuedTarget = null; }
 
-  /** 防御入力の有効/無効を設定する（PBI-41b。層 defense） */
+  /** 防御入力の有効/無効を設定する（PBI-41b。層 swDefense） */
   setDefenseEnabled(fn: () => boolean): void { this.defenseOn = fn; }
 
   /** スマホの防御ボタンを繋ぐ（押下=防御、押している間=押し続け） */
@@ -158,7 +158,7 @@ export class Input {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
-    // PBI-41b: 層 defense ON なら Shift+攻撃キー = 防御（攻撃は出さず、attackHeld にも数えない）
+    // PBI-41b: 層 swDefense ON なら Shift+攻撃キー = 防御（攻撃は出さず、attackHeld にも数えない）
     if (INPUT.attackKeys.includes(e.code) && e.shiftKey && this.defenseOn()) {
       e.preventDefault();
       if (!e.repeat) this.defenseQueued = true;

@@ -183,7 +183,7 @@ const reaction = new HitReaction(enemies, (id) => (id === player.id ? player.pos
 const playerBody = player.root.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 const playerHitFlash = new PlayerHitFlash([playerBody.material]);
 new PlayerSilhouette(player, playerBody); // PBI-73f: 層 swCamera
-// 層 playerHurt（PBI-41a）: ON なら当たった時にのけぞり・点滅・操作不能・HP 表示。無敵中は当たらない。OFF = S016（発光だけ）
+// 層 swDefense（PBI-41a）: ON なら当たった時にのけぞり・点滅・操作不能・HP 表示。無敵中は当たらない。OFF = S016（発光だけ）
 const hurt = new PlayerHurt(player, app, playerBody);
 /** シミュレーション step の通し番号（被弾 tick の記録用） */
 let tick = 0;
@@ -215,7 +215,7 @@ const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.t
     playerHitFlash.trigger();
     // PBI-51: 実被弾のヒットストップ（層 guardFx。スローとの重なりは JUST_EVADE の規則 = ヒットストップ中はスロー時計停止）
     hitStop.add(guardFx.hurtHitStopSteps);
-    // PBI-49: のけぞりに入ったら振り途中の攻撃をその step で止める（層 playerHurt OFF なら hit は false で S017 と同じ）
+    // PBI-49: のけぞりに入ったら振り途中の攻撃をその step で止める（層 swDefense OFF なら hit は false で S017 と同じ）
     if (hurt.hit(enemy.root.position, tick) && PLAYER_HURT.interruptSwing && combat.isSwinging) { combat.cancel(); debug.hurtCancels++; }
   },
   canHit: (enemy, target): boolean => {
@@ -227,16 +227,16 @@ const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.t
     if (guardBounce.tryBlock(enemy)) { guardFx.trigger('guardBounce', enemy.root.position); return false; }
     // PBI-45: 押し続け溜めの最中なら吸収（のけぞらない）して溜め段階を進め、返し技を構える（層 chargeCounter。OFF = 41a どおり被弾）
     if (chargeCounter.tryAbsorb(enemy)) { guardFx.trigger('chargeCounter', enemy.root.position); return false; }
-    // PBI-42: 回避の無敵中は当たらない（層 justEvade。OFF = 41b の回避は無敵なし）
+    // PBI-42: 回避の無敵中は当たらない（層 swDefense）
     if (justEvade.invulnerable) { justEvade.blocked(); return false; }
     return true;
   },
 });
 (window as unknown as { __ai: typeof ai }).__ai = ai;
 Object.assign(window, { __hurt: hurt });
-// 層 defense（PBI-41b）: プレイヤー状態 idle/attack/evade/guard/hurt と防御入力（PC: Shift+攻撃、スマホ: 右下の防御ボタン）。OFF = 41a のみ
+// 層 swDefense（PBI-41b）: プレイヤー状態 idle/attack/evade/guard/hurt と防御入力（PC: Shift+攻撃、スマホ: 右下の防御ボタン）。OFF = 防御入力なし
 const defense = new Defense(player, combat, () => hurt.stunned, () => tick);
-input.setDefenseEnabled(() => layers.isOn('defense'));
+input.setDefenseEnabled(() => layers.isOn('swDefense'));
 Object.assign(window, { __defense: defense });
 // 層 jump / jumpVariable（PBI-10a1）: ジャンプ（F / ジャンプボタン）。空中は横移動だけ（攻撃・防御の入力は捨てる。層 jumpSlam なら攻撃で急降下）。敵の攻撃の当たりは高さを見ない。OFF = 跳ばない
 const jump = new Jump(scene, player);
@@ -261,7 +261,7 @@ onWeaponChange(forgetJump);
 // 層 jumpSlam（PBI-19a1）: 武器切替で急降下をやめる。空中で押してまだ poll されていない攻撃も捨てる（切替後の武器で急降下しない）
 onWeaponChange(() => { jump.cancelSlam(); if (jump.airborne && layers.isOn('jumpSlam')) input.dropAttack(); });
 layers.subscribe((id, on) => { if (id === 'jumpBuffer' && !on) forgetJump(); });
-// 層 justEvade（PBI-42）: 回避の無敵（見た目より長い）・すり抜け・ジャスト回避（スロー + 残像）。OFF = 41b の回避のみ
+// 層 swDefense（PBI-42）: 回避の無敵（見た目より長い）・すり抜け・ジャスト回避（スロー + 残像）
 const justEvade = new JustEvade(scene, playerBody, () => player.position, () => tick);
 let lastEvades = 0;
 Object.assign(window, { __justEvade: justEvade });
@@ -447,7 +447,7 @@ Object.assign(window, { __weaponFeel: () => ({
 Object.assign(window, { __switches: { list: switches, of: LAYER_SWITCH, except: Object.keys(LAYER_DEFAULT.except) } }); // PBI-73b1: smoke が区分の漏れ・重複を見る
 (window as unknown as { __hitFeedbackParts: typeof hitFeedbackParts }).__hitFeedbackParts = hitFeedbackParts;
 
-/** 被弾の操作不能中（層 playerHurt）: 移動と新しい攻撃入力を捨てる。押し続け（attackHeld）は通す（溜めの離しで暴発させない） */
+/** 被弾の操作不能中（層 swDefense）: 移動と新しい攻撃入力を捨てる。押し続け（attackHeld）は通す（溜めの離しで暴発させない） */
 const stunFilter = (s: InputState): InputState => (hurt.stunned ? { ...s, moveX: 0, moveY: 0, attackPressed: false, attackTarget: null } : s);
 // PBI-20a2: 自分の入力以外で動かされている間（のけぞり・回避・突撃）。層 moveAccel の倍率をこの間は掛けない
 const forcedMove = (): boolean => hurt.stunned || defense.state === 'evade' || spearCharge.charging || greatswordCharge.charging;

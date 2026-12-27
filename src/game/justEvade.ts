@@ -1,9 +1,9 @@
-// 気持ちよく躱す（PBI-42。層 justEvade）。層 defense の回避（41b）に乗せる:
+// 気持ちよく躱す（PBI-42。層 swDefense）。防御の回避（41b）に乗せる:
 // - 回避を始めた step から無敵（DEFENSE.evadeTime + JUST_EVADE.invulnExtra を tick に切り上げ）。EnemyAI の canHit で当てさせない。
 // - ジャスト回避: 回避開始時に EnemyAI.threats() を見て、届く距離の攻撃の判定が出る直前（window）/直後（lateGrace）ならジャスト。
 //   短いスロー（ループの時間倍率）と残像を出す。
 // - すり抜け: JUST_EVADE.passThrough（現状プレイヤーと敵の押し合いはないため、回避の移動を止めない約束として持つ）。
-// 層 OFF（または defense OFF）では何もしない = 41b の回避のみ。無敵は simulation step（updateSim）、スロー・残像は描画（updateFx）。
+// 層 OFF では何もしない（回避そのものも出ない）。無敵は simulation step（updateSim）、スロー・残像は描画（updateFx）。
 import * as THREE from 'three';
 import { DEFENSE, JUST_EVADE as J, LOOP } from '../tuning';
 import { layers } from '../engine/layers';
@@ -37,7 +37,7 @@ export class JustEvade {
   }
 
   get on(): boolean {
-    return layers.isOn('justEvade') && layers.isOn('defense');
+    return layers.isOn('swDefense');
   }
 
   /** 回避の無敵中か */

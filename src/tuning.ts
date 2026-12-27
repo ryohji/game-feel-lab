@@ -1369,15 +1369,17 @@ export const LAYERS = [
   { id: 'momentumLink', label: '移動と攻撃の結びつき', defaultOn: false },
   /** ソフトエイム（PBI-39）: 攻撃開始時に向きから ±SOFT_AIM.angleDeg・range 内の敵へ向きを吸着（strength で補間）。狙う敵は重み付きスコア（タップ > 直前に当てた敵 > 当てやすさ）。全体の既定は OFF、槍に切り替えると ON（SPEAR_MOVES.layerOn）。OFF = 補正 0（39b/39c のまま） */
   { id: 'softAim', label: 'ソフトエイム', defaultOn: false },
-  /** プレイヤーの被弾（PBI-41a）: 敵 AI の攻撃が当たるとのけぞり・点滅・短い操作不能・HP 表示（体力処理なし）。OFF = S016（発光だけで当たらない）。敵 AI ON の時だけ意味がある */
-  { id: 'playerHurt', label: 'プレイヤー被弾', defaultOn: false },
-  /** 防御派生の共通土台（PBI-41b）: プレイヤー状態 idle/attack/evade/guard/hurt と防御入力（スマホ: 右下の防御ボタン、PC: Shift+攻撃。タップ=回避、押し続け=ガード）。攻撃と防御は排他（DEFENSE.attackCancelAfter / attackBuffer）。OFF = 41a のみ（Shift+攻撃も通常の攻撃、ボタン非表示） */
-  { id: 'defense', label: '防御（回避/ガード）', defaultOn: false },
-  /** 気持ちよく躱す（PBI-42）: 回避中の無敵（見た目より長い）・敵のすり抜け・ジャスト回避（予兆の終わり際の回避で短いスロー + 残像）。層 defense ON の時だけ効く。OFF = 41b の回避のみ（無敵なし） */
-  { id: 'justEvade', label: 'ジャスト回避', defaultOn: false },
-  /** 受けて弾く（PBI-44）: ガード中に正面（見た目より広い有効角）から受けると被弾せず（削りなし）、敵が大きくのけぞる（ノックバック + 硬直）+ 弾きのヒットストップ。層 defense ON の時だけ効く。OFF = 41b のガードのみ（ガード中も被弾） */
+  /**
+   * 防御（PBI-73e1a1）: 大スイッチと同じ id の層。これ 1 つで次をまとめて ON/OFF する。
+   * プレイヤーの被弾（PLAYER_HURT。敵 AI の攻撃が当たるとのけぞり・点滅・短い操作不能・HP 表示。体力処理なし）、
+   * 防御入力と回避・ガード（DEFENSE。スマホ: 右下の防御ボタン、PC: Shift+攻撃。タップ=回避、押し続け=ガード。攻撃と防御は排他）、
+   * 回避の無敵・すり抜け・ジャスト回避（JUST_EVADE。短いスロー + 残像）。
+   * OFF = 当たると発光だけ、Shift+攻撃は通常の攻撃、防御ボタンなし。属する細かい層は guardBounce・parry・chargeCounter・guardFx（73e1a2 で消す）
+   */
+  { id: 'swDefense', label: '防御', defaultOn: false },
+  /** 受けて弾く（PBI-44）: ガード中に正面（見た目より広い有効角）から受けると被弾せず（削りなし）、敵が大きくのけぞる（ノックバック + 硬直）+ 弾きのヒットストップ。層 swDefense ON の時だけ効く。OFF = 41b のガードのみ（ガード中も被弾） */
   { id: 'guardBounce', label: '受けて弾く', defaultOn: false },
-  /** いなして逆襲（PBI-43）: 敵の攻撃が当たる瞬間（PARRY の窓）に防御入力でパリィ → 被弾せず敵がよろめき、ヒットストップ + スロー、反撃猶予中の攻撃は敵へ吸着・必ず当たり・ダメージ倍率。層 defense ON の時だけ効く。guardBounce と両方 ON で窓内ならパリィ優先。OFF = 41b のガード（+ guardBounce）のみ */
+  /** いなして逆襲（PBI-43）: 敵の攻撃が当たる瞬間（PARRY の窓）に防御入力でパリィ → 被弾せず敵がよろめき、ヒットストップ + スロー、反撃猶予中の攻撃は敵へ吸着・必ず当たり・ダメージ倍率。層 swDefense ON の時だけ効く。guardBounce と両方 ON で窓内ならパリィ優先。OFF = 41b のガード（+ guardBounce）のみ */
   { id: 'parry', label: 'いなして逆襲', defaultOn: false },
   /** 溜めて返す（PBI-45）: 押し続け溜め（swWeapon。長押し溜め込み）の最中に敵の攻撃を受けると、のけぞらず吸収（スーパーアーマー）して溜め段階が一気に進み、離すと返し技（判定の範囲・威力増、受けた敵へ吸着・必中）。OFF = 37 の溜めのみ（溜め中の被弾は 41a どおり） */
   { id: 'chargeCounter', label: '溜めて返す', defaultOn: false },
@@ -1836,8 +1838,8 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   moveAccel: 'swAssist',
   // 武器の技と演出（swWeapon = 大スイッチと同じ id の層。消した細かい層の判定はこれ）
   swWeapon: 'swWeapon',
-  // 防御
-  playerHurt: 'swDefense', defense: 'swDefense', justEvade: 'swDefense', guardBounce: 'swDefense', parry: 'swDefense',
+  // 防御（swDefense = 大スイッチと同じ id の層）
+  swDefense: 'swDefense', guardBounce: 'swDefense', parry: 'swDefense',
   chargeCounter: 'swDefense', guardFx: 'swDefense',
   // ジャンプ
   jump: 'swJump', jumpVariable: 'swJump', jumpBuffer: 'swJump', jumpStep: 'swJump', coyote: 'swJump',
@@ -2303,7 +2305,7 @@ export const PLAYER_HIT = {
   intensity: 1.4,
 };
 
-/** プレイヤーの被弾リアクション（PBI-41a。層 playerHurt）。HP は表示だけ（0 で最大へ戻る。ゲームオーバーなし） */
+/** プレイヤーの被弾リアクション（PBI-41a。層 swDefense）。HP は表示だけ（0 で最大へ戻る。ゲームオーバーなし） */
 export const PLAYER_HURT = {
   /** 振り途中（溜め・振り・硬直）に被弾したら、その step で攻撃を止める（PBI-49。Combat.cancel）。false = S017 と同じ（振りは続く） */
   interruptSwing: true,
@@ -2346,7 +2348,7 @@ export const PLAYER_SILHOUETTE = {
   renderOrder: 1,
 };
 
-/** 防御派生の共通土台（PBI-41b。層 defense）。パリィ判定・回避の無敵などは PBI-42〜45 でこの状態に乗せる */
+/** 防御派生の共通土台（PBI-41b。層 swDefense）。パリィ判定・回避の無敵などは PBI-42〜45 でこの状態に乗せる */
 export const DEFENSE = {
   /** 押し続けがこの秒数に達したらガード、それより前に離したら回避（タップ）。tick 整数に切り上げて比べる（PBI-50。0.2s → 12 tick が 13 にならない） */
   holdThreshold: 0.18,
@@ -2780,7 +2782,7 @@ export const JUMP_CORNER = {
 };
 
 /**
- * 気持ちよく躱す（PBI-42。層 justEvade。層 defense の回避に乗せる）。嘘はすべてここ:
+ * 気持ちよく躱す（PBI-42。層 swDefense。防御の回避に乗せる）。嘘はすべてここ:
  * - 無敵は回避の見た目（DEFENSE.evadeTime）より invulnExtra 秒長い（tick 整数に切り上げ）。
  * - ジャスト判定の窓は広め: 回避を始めた時、届く距離（attackReach + reachMargin）にいる敵の攻撃判定が出るまで window 秒以内、
  *   または判定が出てから lateGrace 秒以内（まだ当たっていない）ならジャスト。
@@ -2817,7 +2819,7 @@ export const JUST_EVADE = {
 };
 
 /**
- * 受けて弾く（PBI-44。層 guardBounce。層 defense のガードに乗せる）。嘘はすべてここ:
+ * 受けて弾く（PBI-44。層 guardBounce。層 swDefense のガードに乗せる）。嘘はすべてここ:
  * - 有効角は見た目（足元の扇 = visualHalfAngleDeg）より angleExtraDeg 広い（向きから ±(visual + extra) 度以内の敵の攻撃を受ける）。
  * - 削りダメージなし（受けたら被弾処理を一切呼ばない）。
  * - 弾き: 敵を knockbackSpeed / knockbackDistance で大きく押し、enemyStun 秒は AI を止める（のけぞり）。ヒットストップ hitStopSteps（通常ヒットより長め）。
@@ -2839,7 +2841,7 @@ export const GUARD_BOUNCE = {
 };
 
 /**
- * いなして逆襲（PBI-43。層 parry。層 defense の防御入力に乗せる）。嘘はすべてここ:
+ * いなして逆襲（PBI-43。層 parry。層 swDefense の防御入力に乗せる）。嘘はすべてここ:
  * - 窓: 防御入力を押した tick から、敵の攻撃が当たる tick までが window + earlyExtra 秒以内（tick に切り上げ）ならパリィ。
  *   earlyExtra が「当たる瞬間より手前に広げる」嘘。B-44: 弾き（guardBounce）は有効角内で常時、パリィは窓だけ。窓内ならパリィ優先。
  * - 成功: 被弾なし。敵を押して enemyStun 秒よろめかせる（AI 停止）。ヒットストップ hitStopSteps → スロー（slowScale で slowTime 実時間 s。
