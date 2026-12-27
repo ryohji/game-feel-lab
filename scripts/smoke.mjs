@@ -8268,7 +8268,7 @@ try {
         if (st === 'telegraph') s.tele ||= changed(i); if (st === 'attack') s.red ||= changed(i);
         // 手の中心と、武器のメッシュから測った握り位置
         const w = A.states.get(e.id).view.mesh; if (!w) return;
-        const spec = e.body.motion.action.a.holds; const hold = Object.values(spec)[0];
+        const spec = e.body.motion.action.a.holds; const hold = spec[A.swingLog(e.id).weapon];
         e.root.updateMatrixWorld(true);
         v.set(0, -r.hand, 0).applyMatrix4(r.bones.get(`fore${hold.main}`).matrixWorld);
         g.set(-w.geometry.parameters.width / 2 + hold.grip, 0, 0).applyMatrix4(w.matrixWorld);
