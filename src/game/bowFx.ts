@@ -90,6 +90,10 @@ export class BowFx {
   /** 弓の形が出ているか（smoke 用。OFF なら仮の棒） */
   get shapeVisible(): boolean { return this.shape.visible; }
 
+  /** 握り・弦をつまむ所の位置（m。回転軸から前へ、握りから前へ。体の姿勢用。PBI-74b） */
+  get gripX(): number { return F.stage.grip - this.recoil; }
+  get nockX(): number { const s = F.stage; const r = this.bow.chargeRatio; return -(s.curve + s.curvePull * r) - s.pull * r; }
+
   private get holding(): boolean { return this.player.weaponModel === BOW; }
 
   /** 溜めの割合 r → 段（0..stages） */

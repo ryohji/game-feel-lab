@@ -84,6 +84,11 @@ export class Jump {
     layers.subscribe((id, on) => { if (on) return; if (id === 'jump') this.reset(); else if (id === 'jumpBuffer') this.forget(); else if (id === 'jumpSlam') this.cancelSlam(); });
   }
 
+  /** 上昇中か（体の姿勢用。PBI-74b） */
+  get rising(): boolean {
+    return this.airborne && this.vy > 0;
+  }
+
   get on(): boolean {
     return layers.isOn('jump');
   }

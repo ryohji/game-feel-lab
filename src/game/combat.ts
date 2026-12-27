@@ -626,6 +626,11 @@ export class Combat {
     return this.step?.motion.kind === 'slam';
   }
 
+  /** 今の段が叩きつけ・縦斬りか（体の姿勢用。PBI-74b） */
+  get slamStep(): boolean {
+    return this.slam;
+  }
+
   /** 溜め/振り始めの柄の仰角（slam = raise、それ以外 = 0 = 水平） */
   private restPitch(): number {
     return this.slam ? (this.step!.motion.raise ?? 0) : 0;

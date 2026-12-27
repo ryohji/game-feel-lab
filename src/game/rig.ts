@@ -25,6 +25,11 @@ export class Rig {
   /** 根元の関節の休みの高さ (m) */
   private readonly rootY: number;
   private readonly root: THREE.Bone;
+  /** 上腕・肩から手の中心まで・脚の付け根から足首までの長さ (m) */
+  readonly upperArm: number;
+  readonly armLength: number;
+  readonly legLength: number;
+  private readonly hand: number;
 
   constructor(private readonly spec: RigSpec) {
     this.group.name = 'bodyModel'; // scripts/tick-compare.mjs が見る
@@ -43,6 +48,11 @@ export class Rig {
         list.push(bone);
       }
     }
+    // 上腕の長さと、肩から手（fore に付く最後の部品）の中心までの長さ (m)。腕のない体格では 0
+    this.hand = -(spec.parts.filter((p) => p.joint === 'fore').at(-1)?.at[1] ?? 0);
+    this.upperArm = -(spec.joints.fore?.at[1] ?? 0);
+    this.armLength = this.upperArm + this.hand;
+    this.legLength = -(spec.joints.shin.at[1] + spec.joints.foot.at[1]);
     this.root = list[0];
     this.rootY = this.root.position.y;
     const colors = Object.keys(spec.colors);
@@ -97,7 +107,7 @@ export class Rig {
   /** 全関節を休みの姿勢へ戻す（姿勢は毎 tick ここから足していく） */
   reset(): void {
     this.bones.forEach((b) => b.rotation.set(0, 0, 0));
-    this.root.position.y = this.rootY;
+    this.root.position.set(0, this.rootY, 0);
   }
 
   /** 姿勢の表 t を k 倍して足す。左の関節は左右対称に、alternate なら逆の足として逆向きに足す */
@@ -127,6 +137,28 @@ export class Rig {
     };
     this.root.position.y = this.rootY + shin.at[1] + foot.at[1] + Math.max(reach('R'), reach('L')) + lift;
   }
+
+  /** ground と同じだが、腰・脚がどの向きに回っていてもよい。air = 足が地面から離れている割合（1 = 腰を休みの高さに保つ） */
+  groundFeet(lift: number, air: number): void {
+    const v = this.tmp;
+    let low = Infinity;
+    for (const [side] of SIDES) {
+      v.copy(this.bones.get(`foot${side}`)!.position);
+      for (const n of ['shin', 'thigh']) { const b = this.bones.get(n + side)!; v.applyQuaternion(b.quaternion).add(b.position); }
+      low = Math.min(low, v.applyQuaternion(this.root.quaternion).y);
+    }
+    const { thigh } = this.spec.joints;
+    const ankle = this.rootY + thigh.at[1] - this.legLength; // 休みの足首の高さ
+    this.root.position.y = THREE.MathUtils.lerp(ankle - low + lift, this.rootY, air);
+  }
+
+  /** 手の中心（group から見た位置） */
+  handAt(side: 'R' | 'L', out: THREE.Vector3): THREE.Vector3 {
+    out.set(0, -this.hand, 0);
+    for (let b: THREE.Object3D | null = this.bones.get(`fore${side}`)!; b && b !== this.mesh; b = b.parent) out.applyQuaternion(b.quaternion).add(b.position);
+    return out;
+  }
+  private readonly tmp = new THREE.Vector3();
 
   /** 今の姿勢の頂点を、anchor から見た位置で out に書く（残像用） */
   bake(out: THREE.BufferAttribute, anchor: THREE.Object3D): void {

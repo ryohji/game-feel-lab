@@ -2381,7 +2381,7 @@ export const PLAYER_RIG: RigSpec = {
     head: { parent: 'chest', at: [0, 0.36, 0] },
     scarf: { parent: 'chest', at: [-0.19, 0.36, 0.05] },
     arm: { parent: 'chest', at: [0, 0.28, 0.29], mirror: true },
-    fore: { parent: 'arm', at: [0, -0.24, 0], mirror: true },
+    fore: { parent: 'arm', at: [0, -0.27, 0], mirror: true },
     thigh: { parent: 'hips', at: [0, -0.02, 0.12], mirror: true },
     shin: { parent: 'thigh', at: [0, -0.32, 0], mirror: true },
     foot: { parent: 'shin', at: [0, -0.3, 0], mirror: true },
@@ -2402,9 +2402,9 @@ export const PLAYER_RIG: RigSpec = {
     { joint: 'head', shape: 'prism', size: [0.11, 0.24, 0.01], at: [-0.25, 0.33, 0], rot: [65, 0, 0], color: 'hair' },
     // 腕と手袋
     { joint: 'arm', shape: 'ball', size: [0.105, 0.105, 0.105], at: [0, 0, 0], color: 'coat' },
-    { joint: 'arm', shape: 'prism', size: [0.07, 0.24, 0.09], at: [0, -0.12, 0], color: 'coat' },
-    { joint: 'fore', shape: 'prism', size: [0.085, 0.19, 0.07], at: [0, -0.095, 0], color: 'leather' },
-    { joint: 'fore', shape: 'ball', size: [0.085, 0.085, 0.075], at: [0, -0.22, 0], color: 'leather' },
+    { joint: 'arm', shape: 'prism', size: [0.07, 0.27, 0.09], at: [0, -0.135, 0], color: 'coat' },
+    { joint: 'fore', shape: 'prism', size: [0.085, 0.22, 0.07], at: [0, -0.11, 0], color: 'leather' },
+    { joint: 'fore', shape: 'ball', size: [0.085, 0.085, 0.075], at: [0, -0.25, 0], color: 'leather' },
     // 脚と靴
     { joint: 'thigh', shape: 'prism', size: [0.08, 0.34, 0.1], at: [0, -0.16, 0], color: 'cloth' },
     { joint: 'shin', shape: 'prism', size: [0.08, 0.3, 0.1], at: [0, -0.15, 0], color: 'leather' },
@@ -2414,6 +2414,43 @@ export const PLAYER_RIG: RigSpec = {
 
 /** 関節の角度（度）: [前後, ひねり, 左右]。手足は正 = 前へ振る、胴と頭は負 = 前へ傾く、mirror の左右は負 = 外へ開く */
 export type PoseTable = Readonly<Record<string, Vec3>>;
+/** 武器 1 つの持ち方（PBI-74b）。武器の角度・位置は変えず、体の方を合わせる */
+export interface HoldSpec {
+  /** 主の手と、握る所（柄の手元の端から先へ m） */
+  main: 'R' | 'L';
+  grip: number;
+  /** もう片方の手: null = 添えない、[from, to] = 柄のこの範囲で一番近い所（届かなければ伸ばし切る）、string = 弓の弦、twin = 2 本目の柄 */
+  off: null | 'string' | 'twin' | readonly [number, number];
+  /** 武器の向きから胸をひねる角度（度。正 = 右肩が武器の側へ出る） */
+  twist: number;
+  /** 踏み込みで胴を倒す角度（度。省略 = ActionSpec.lean） */
+  lean?: number;
+  /** 構えの間ずっと足す角度 */
+  pose: PoseTable;
+}
+/** 武器の構えと動作（PBI-74b。game/bodyAction.ts が読む）。角度は度 */
+export interface ActionSpec {
+  /** 武器 id ごとの持ち方 */
+  holds: Readonly<Record<string, HoldSpec>>;
+  /** 姿勢に入る・戻る・着地の沈みが戻る時間 (s) */
+  inTime: number; outTime: number; landTime: number;
+  /** 胴が武器の向きを追う速さと、正面へ戻る速さ（度/s） */
+  turnSpeed: number; returnSpeed: number;
+  /** 腰が胸の向きに遅れてよい角度（超えた分は腰から足ごと回る）と、頭が正面を見ようと戻す角度 */
+  hipLag: number; headTurn: number;
+  /** 肩から柄に届かない時の踏み込み: 計算の回数・腕を伸ばし切らずに残す長さ (m)・足を開く上限・腰のずれが leanAt (m) で胴を lean 度倒す */
+  reachPasses: number; armSlack: number; maxLegs: number; leanAt: number; lean: number;
+  /** 前の足を決める鋭さ・前の膝を曲げる割合・足の裏を平らに戻す強さ（足を開く角度 rad あたり） */
+  leadSharp: number; frontKnee: number; footLevel: number;
+  /** ひじを逃がす向き（胸から見た前後・上下・外） */
+  elbow: Vec3;
+  /** 縦振り: 頭上に構えた時（柄が真上で 1 倍）と、振り下ろした時に足す角度。raisedShift = 真上の時に体を柄から逃がす量（m。柄の向きの前後・左右） */
+  raised: PoseTable; struck: PoseTable; raisedShift: readonly [number, number];
+  /** 跳躍の上り・下り・急降下・着地・ガード・回避 */
+  rise: PoseTable; fall: PoseTable; dive: PoseTable; land: PoseTable; guard: PoseTable; evade: PoseTable;
+  /** 回避・突撃で進む向きへ足を開く角度と胴を倒す角度 */
+  evadeStride: { legs: number; lean: number }; dashStride: { legs: number; lean: number };
+}
 /** 待機と歩き（PBI-74a）。体格ごとに差し替える（game/bodyMotion.ts が読む） */
 export interface MotionSpec {
   idle: PoseTable;
@@ -2437,6 +2474,8 @@ export interface MotionSpec {
     /** 両足が離れる所で体が浮く高さ (m) */
     bounce: number;
   };
+  /** 武器の構えと動作（PBI-74b）。省略 = 待機と歩きだけ */
+  action?: ActionSpec;
 }
 export const PLAYER_MOTION: MotionSpec = {
   idle: { arm: [4, 0, -14], fore: [22, 0, 0], thigh: [0, 0, -5], foot: [0, 0, 5], scarf: [-8, 0, 0] },
@@ -2450,6 +2489,35 @@ export const PLAYER_MOTION: MotionSpec = {
     kneeLift: 62,
     footLevel: 0.75,
     bounce: 0.05,
+  },
+  action: {
+    holds: {
+      sword: { main: 'R', grip: 0.1, off: null, twist: 25, pose: { armL: [-20, 0, 35], foreL: [40, 0, 0], thigh: [10, 0, -6], shin: [-22, 0, 0], foot: [12, 0, 6] } },
+      greatsword: { main: 'R', grip: 0.3, off: [0.05, 0.12], twist: 15, pose: { thigh: [16, 0, -10], shin: [-34, 0, 0], foot: [18, 0, 10] } },
+      hammer: { main: 'R', grip: 0.35, off: [0.05, 0.15], twist: 15, pose: { thigh: [16, 0, -10], shin: [-34, 0, 0], foot: [18, 0, 10] } },
+      spear: { main: 'R', grip: 0.04, off: [0.15, 0.6], twist: 65, lean: 40, pose: { thigh: [12, 0, -6], shin: [-26, 0, 0], foot: [14, 0, 6] } },
+      twin: { main: 'R', grip: 0.08, off: 'twin', twist: 80, pose: { thigh: [14, 0, -8], shin: [-30, 0, 0], foot: [16, 0, 8] } },
+      whip: { main: 'R', grip: 0.08, off: null, twist: 35, pose: { armL: [-10, 0, 45], foreL: [50, 0, 0], thigh: [8, 0, -8], shin: [-18, 0, 0], foot: [10, 0, 8] } },
+      magic: { main: 'R', grip: 0.3, off: null, twist: 25, pose: { armL: [60, 0, 25], foreL: [35, 0, 0], thigh: [8, 0, -6], shin: [-18, 0, 0], foot: [10, 0, 6] } },
+      bow: { main: 'L', grip: 0, off: 'string', twist: -70, pose: { chest: [4, 0, 0] } },
+      laser: { main: 'R', grip: 0.12, off: [0.3, 0.5], twist: 10, pose: { thigh: [10, 0, -10], shin: [-22, 0, 0], foot: [12, 0, 10] } },
+    },
+    inTime: 0.05, outTime: 0.18, landTime: 0.22,
+    turnSpeed: 1900, returnSpeed: 700,
+    hipLag: 45, headTurn: 50,
+    reachPasses: 5, armSlack: 0.01, maxLegs: 52, leanAt: 0.4, lean: 26,
+    leadSharp: 3, frontKnee: 0.8, footLevel: 3,
+    elbow: [-0.5, -1, 0.7],
+    raised: { chest: [8, 0, 0], head: [-6, 0, 0], thigh: [6, 0, -8], shin: [-14, 0, 0] },
+    struck: { chest: [-24, 0, 0], head: [10, 0, 0], thigh: [14, 0, -8], shin: [-30, 0, 0], foot: [14, 0, 8] },
+    raisedShift: [-0.3, -0.25],
+    rise: { chest: [6, 0, 0], arm: [-30, 0, -40], fore: [30, 0, 0], thigh: [28, 0, 0], shin: [-62, 0, 0], foot: [-20, 0, 0], scarf: [20, 0, 0] },
+    fall: { chest: [-12, 0, 0], arm: [10, 0, -75], fore: [25, 0, 0], thigh: [42, 0, -6], shin: [-36, 0, 0], foot: [-6, 0, 0], scarf: [-60, 0, 0] },
+    dive: { chest: [-30, 0, 0], arm: [120, 0, -10], fore: [20, 0, 0], thigh: [55, 0, -8], shin: [-85, 0, 0], foot: [-15, 0, 0], scarf: [-90, 0, 0] },
+    land: { chest: [-28, 0, 0], head: [14, 0, 0], arm: [-25, 0, -35], fore: [35, 0, 0], thigh: [52, 0, -10], shin: [-92, 0, 0], foot: [40, 0, 10] },
+    guard: { chest: [-10, 0, 0], arm: [48, 25, 12], fore: [85, 0, 0], thigh: [22, 0, -10], shin: [-44, 0, 0], foot: [22, 0, 10] },
+    evade: { head: [10, 0, 0], arm: [-35, 0, -30], fore: [55, 0, 0], thigh: [30, 0, 0], shin: [-60, 0, 0], foot: [30, 0, 0], scarf: [-60, 0, 0] },
+    evadeStride: { legs: 34, lean: 34 }, dashStride: { legs: 44, lean: 24 },
   },
 };
 

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import type { MotionSpec, RigSpec } from '../tuning';
 import { layers } from '../engine/layers';
+import type { BodyAct } from './bodyAction';
 import { BodyMotion } from './bodyMotion';
 import { Rig } from './rig';
 
@@ -27,6 +28,8 @@ export class BodyLook {
   shown = true;
   /** カプセル表示の時だけ見せる物（向きの目印） */
   readonly capsuleOnly: THREE.Object3D[] = [];
+  /** 今の武器と動作を返す口（PBI-74b）。null = 待機と歩きだけ */
+  act: (() => BodyAct) | null = null;
   private facing = 0;
   private readonly overlays: { material: THREE.Material; name: string; order: number; meshes: THREE.Mesh[]; visible: boolean }[] = [];
   private ghostMax = 0;
@@ -69,7 +72,7 @@ export class BodyLook {
   private make(): void {
     const { rig: spec, motion } = this.model!;
     const rig = (this.rig = new Rig(spec));
-    this.motion = new BodyMotion(motion);
+    this.motion = new BodyMotion(motion, () => this.act?.() ?? null);
     rig.materials.forEach((m) => {
       this.baseColors.push(m.color.clone());
       m.emissive.copy(this.capsule.material.emissive);
@@ -85,7 +88,7 @@ export class BodyLook {
     }
     rig.group.renderOrder = this.root.renderOrder; // 透かしの描く順（PlayerSilhouette）は Group ごと
     rig.group.rotation.y = this.facing;
-    this.motion.pose(rig);
+    this.motion.pose(rig, this.facing);
     this.root.add(rig.group);
   }
 
@@ -104,7 +107,12 @@ export class BodyLook {
   step(dt: number, vx: number, vz: number): void {
     if (!this.modelOn || !this.rig || !this.motion) return;
     this.motion.step(dt, vx, vz, this.facing);
-    this.motion.pose(this.rig);
+    this.motion.pose(this.rig, this.facing);
+  }
+
+  /** 描画の直前に、時間を進めずに姿勢だけ付け直す（武器の反動は描画ごとに動き、向きも後から変わるため。PBI-74b） */
+  refresh(): void {
+    if (this.modelOn && this.rig && this.motion) this.motion.pose(this.rig, this.facing);
   }
 
   /** 全部の色を元の色から color へ k の割合だけ寄せる（0 = 元の色） */

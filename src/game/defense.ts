@@ -52,6 +52,11 @@ export class Defense {
 
   constructor(private player: Player, private combat: Combat, private isStunned: () => boolean, private tickOf: () => number) {}
 
+  /** 回避の向き（ワールド x, z。体の姿勢用。PBI-74b） */
+  get evadeDir(): { dx: number; dz: number } {
+    return { dx: this.evDx, dz: this.evDz };
+  }
+
   get on(): boolean {
     return layers.isOn('swDefense');
   }

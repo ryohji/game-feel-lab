@@ -1,0 +1,265 @@
+// 武器と動作の姿勢（PBI-74b。層 swModel）: 今の武器の角度・位置を読み、胴のひねり → 踏み込み → 足の接地 → 腕、の順に骨組みへ足す。
+// 武器の側は一切変えない。主の手は柄の握り位置へ 2 関節で伸ばし、肩から届かない分は胴を倒して踏み込む（体の見た目だけが動く）。
+// step = 1 tick 進める状態、apply = 状態と今の武器から姿勢を付ける（何度呼んでもよい。描画の直前にも呼ぶ = 弓・杖の反動は描画ごとに動く）。
+// 物を作ると乱数の列が変わるので、動いている間は three.js の Object3D・材質・形を作らない。
+import * as THREE from 'three';
+import type { ActionSpec, HoldSpec, PoseTable } from '../tuning';
+import type { Rig } from './rig';
+
+/** 今見えている武器。位置と向きは root（足元）から見た値 */
+export interface BodyWeapon {
+  id: string;
+  /** 回転軸の位置・柄の手元の端・柄の向き（長さ 1） */
+  axis: THREE.Vector3;
+  base: THREE.Vector3;
+  dir: THREE.Vector3;
+  /** 水平の向き（rad） */
+  yaw: number;
+  /** 叩きつけ・縦斬りの段か */
+  slam: boolean;
+  /** 弦をつまむ位置（柄の手元の端から dir へ測った距離。弓だけ） */
+  string: number | null;
+}
+/** 体の姿勢を決める今の状態（game/playerAct.ts が作る） */
+export interface BodyAct {
+  weapon: BodyWeapon | null;
+  air: boolean;
+  rising: boolean;
+  /** 急降下攻撃中 */
+  diving: boolean;
+  guard: boolean;
+  /** 回避・突撃の向き（ワールド x, z）。していなければ null */
+  evade: { dx: number; dz: number } | null;
+  dash: { dx: number; dz: number } | null;
+}
+
+const RAD = THREE.MathUtils.DEG2RAD;
+const TAU = Math.PI * 2;
+const SIDES = ['R', 'L'] as const;
+type Side = (typeof SIDES)[number];
+const ONE = new THREE.Vector3(1, 1, 1);
+const DOWN = new THREE.Vector3(0, -1, 0);
+const { clamp } = THREE.MathUtils;
+const toward = (v: number, goal: number, d: number): number => v + clamp(goal - v, -d, d);
+
+export class BodyAction {
+  /** 姿勢ごとの混ぜる割合（0..1） */
+  readonly k: Record<'hold' | 'rise' | 'fall' | 'dive' | 'land' | 'guard' | 'evade' | 'dash', number> =
+    { hold: 0, rise: 0, fall: 0, dive: 0, land: 0, guard: 0, evade: 0, dash: 0 };
+  /** 胴の向き（体の正面から。rad。回転斬りでは 1 周ぶん回る） */
+  turn = 0;
+  private wasAir = false;
+  private spec: HoldSpec | null = null;
+  /** 直前の踏み込み: 向き・腰のずれ (m)・足を開く角度・胴を倒す角度 (rad)。武器を下ろした後に戻す元になる */
+  private readonly stride = { dx: 1, dz: 0, shift: 0, legs: 0, lean: 0 };
+  private readonly arms = new Map<string, THREE.Quaternion>();
+  private armUsed: Record<Side, boolean> = { R: false, L: false };
+  private readonly legs = new Map<string, THREE.Quaternion>();
+  private readonly v = [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector3());
+  private readonly q = [0, 1, 2].map(() => new THREE.Quaternion());
+  private readonly m = new THREE.Matrix4();
+  private readonly grip = new THREE.Vector3();
+  private readonly offGrip = new THREE.Vector3();
+
+  constructor(private readonly a: ActionSpec) {
+    for (const s of SIDES) for (const n of ['arm', 'fore']) this.arms.set(n + s, new THREE.Quaternion());
+    for (const n of ['chest', 'thighR', 'thighL', 'shinR', 'shinL', 'footR', 'footL']) this.legs.set(n, new THREE.Quaternion());
+  }
+
+  /** 空中で足を浮かせる割合 */
+  get air(): number {
+    return Math.min(1, this.k.rise + this.k.fall + this.k.dive);
+  }
+
+  step(dt: number, act: BodyAct, facing: number): void {
+    const { a, k } = this;
+    const go = (name: keyof typeof this.k, on: boolean): void => { k[name] = toward(k[name], on ? 1 : 0, dt / (on ? a.inTime : a.outTime)); };
+    go('hold', !!act.weapon);
+    go('dive', act.diving);
+    go('rise', act.air && act.rising && !act.diving);
+    go('fall', act.air && !act.rising && !act.diving);
+    go('guard', act.guard);
+    go('evade', !!act.evade);
+    go('dash', !!act.dash);
+    if (this.wasAir && !act.air) k.land = 1;
+    else k.land = act.air ? 0 : Math.max(0, k.land - dt / a.landTime);
+    this.wasAir = act.air;
+    const w = act.weapon;
+    if (w) this.spec = a.holds[w.id] ?? null;
+    let goal = w && this.spec ? w.yaw - facing + this.spec.twist * RAD : 0;
+    goal += TAU * Math.round((this.turn - goal) / TAU); // 近い方の回り方で追う
+    this.turn = toward(this.turn, goal, (w ? a.turnSpeed : a.returnSpeed) * RAD * dt);
+    if (!w && this.turn === goal) this.turn = 0;
+  }
+
+  /** 待機・歩きを足した後の骨組みに足す。facing = 体の向き、lift = 歩きで体が浮く高さ */
+  apply(rig: Rig, act: BodyAct, facing: number, lift: number): void {
+    const { a, k } = this;
+    const w = act.weapon;
+    const spec = this.spec;
+    const hold = w ? 1 : k.hold;
+    const mix = (t: PoseTable, x: number): void => { if (x > 0) rig.add(t, x); };
+    mix(a.rise, k.rise); mix(a.fall, k.fall); mix(a.dive, k.dive);
+    mix(a.guard, k.guard); mix(a.evade, k.evade);
+    let up = 0;
+    if (spec) {
+      mix(spec.pose, k.hold);
+      if (w?.slam) {
+        up = Math.max(0, w.dir.y);
+        mix(a.raised, up); mix(a.struck, 1 - up);
+      }
+    }
+    mix(a.land, k.land * (1 - up)); // 沈んだまま振りかぶると頭上の柄に届かない
+    // 胴のひねり: 腰は胸の向きから hipLag まで遅れてついていき、頭は正面を見ようとする
+    const lag = a.hipLag * RAD;
+    const chest = clamp(this.turn, -lag, lag);
+    const hips = this.turn - chest;
+    rig.turn('hips', 0, hips);
+    rig.turn('chest', 0, chest);
+    rig.turn('head', 0, -Math.sin(this.turn) * a.headTurn * RAD);
+
+    if (!w && !act.evade && !act.dash && Object.values(k).every((x) => x === 0)) { rig.ground(lift); return; }
+    for (const [n, q] of this.legs) { const b = rig.bones.get(n); if (b) q.copy(b.quaternion); }
+    const s = this.stride;
+    const go = act.dash ?? act.evade;
+    const c = Math.cos(facing); const sn = Math.sin(facing);
+    if (go) { s.dx = go.dx * c - go.dz * sn; s.dz = go.dx * sn + go.dz * c; }
+    const goK = act.dash ? k.dash : k.evade;
+    const min = act.dash ? a.dashStride : a.evadeStride;
+    if (w && spec) {
+      this.toModel(this.grip.copy(w.base).addScaledVector(w.dir, spec.grip), c, sn);
+      this.reach(rig, spec, w, up, facing, lift, go ? min.legs * RAD * goK : 0, go ? min.lean * RAD * goK : 0);
+    } else if (go) {
+      s.shift = 0; s.legs = min.legs * RAD; s.lean = min.lean * RAD;
+      this.plant(rig, goK, lift);
+    } else this.plant(rig, Math.max(hold, k.evade, k.dash), lift);
+
+    for (const side of SIDES) {
+      if (w && spec) {
+        const main = side === spec.main;
+        this.armUsed[side] = main || spec.off !== null;
+        if (main) this.reachArm(rig, side, this.grip);
+        else if (spec.off !== null) this.reachArm(rig, side, this.offTarget(rig, side, spec, w, c, sn));
+      } else if (this.armUsed[side] && k.hold > 0) {
+        for (const n of ['arm', 'fore']) rig.bones.get(n + side)!.quaternion.slerp(this.arms.get(n + side)!, k.hold);
+      }
+    }
+  }
+
+  /** root から見た位置・向きを、体の向きで回した入れ物（rig.group）から見た値へ */
+  private toModel(v: THREE.Vector3, c: number, s: number): THREE.Vector3 {
+    return v.set(v.x * c - v.z * s, v.y, v.x * s + v.z * c);
+  }
+
+  /** 主の手の肩が柄へ届くまで、踏み込みを足しながら腰をずらす */
+  private reach(rig: Rig, spec: HoldSpec, w: BodyWeapon, up: number, facing: number, lift: number, minLegs: number, minLean: number): void {
+    const { a, stride: s } = this;
+    const [shoulder] = this.v;
+    const yaw = w.yaw - facing;
+    // 振りかぶり: 柄が体を突き抜けないよう、柄の横・後ろへ体を逃がす
+    let x = (Math.cos(yaw) * a.raisedShift[0] + Math.sin(yaw) * a.raisedShift[1]) * up;
+    let z = (-Math.sin(yaw) * a.raisedShift[0] + Math.cos(yaw) * a.raisedShift[1]) * up;
+    const max = rig.armLength - a.armSlack;
+    for (let i = 0; i < a.reachPasses; i++) {
+      s.shift = Math.hypot(x, z);
+      if (s.shift > 0) { s.dx = x / s.shift; s.dz = z / s.shift; }
+      s.legs = Math.max(minLegs, Math.asin(Math.min(1, s.shift / rig.legLength)));
+      s.legs = Math.min(s.legs, a.maxLegs * RAD);
+      s.lean = Math.max(minLean, Math.min(1, s.shift / a.leanAt) * (spec.lean ?? a.lean) * RAD * (1 - up));
+      this.plant(rig, 1, lift);
+      this.jointAt(rig, `arm${spec.main}`, shoulder);
+      const dx = this.grip.x - shoulder.x; const dy = this.grip.y - shoulder.y; const dz = this.grip.z - shoulder.z;
+      const flat = Math.hypot(dx, dz);
+      const over = flat - Math.sqrt(Math.max(0, max * max - dy * dy));
+      if (over <= 0 || flat === 0) return;
+      x += (dx / flat) * over; z += (dz / flat) * over;
+    }
+    // 最後の足し込みは足の開きを変えずに腰だけ動かす
+    s.shift = Math.hypot(x, z);
+    if (s.shift > 0) { s.dx = x / s.shift; s.dz = z / s.shift; }
+    this.plant(rig, 1, lift);
+  }
+
+  /** 踏み込みを k 倍して付け、低い方の足を地面に合わせる */
+  private plant(rig: Rig, k: number, lift: number): void {
+    const s = this.stride;
+    const [, axis, side] = this.v;
+    const [q, parent, inv] = this.q;
+    for (const [n, base] of this.legs) rig.bones.get(n)?.quaternion.copy(base);
+    const hips = rig.bones.get('hips')!;
+    parent.copy(hips.quaternion);
+    inv.copy(parent).invert();
+    const turn = (name: string, x: number, z: number, angle: number): void => {
+      const b = rig.bones.get(name);
+      if (b) b.quaternion.premultiply(q.setFromAxisAngle(axis.set(x, 0, z), angle).premultiply(inv).multiply(parent));
+    };
+    // 踏み込む向きに近い側の足を前へ、反対の足を後ろへ
+    side.set(0, 0, 1).applyQuaternion(parent);
+    const lead = clamp((side.x * s.dx + side.z * s.dz) * this.a.leadSharp, -1, 1);
+    const legs = s.legs * k;
+    turn('thighR', -s.dz, s.dx, legs * lead);
+    turn('thighL', -s.dz, s.dx, -legs * lead);
+    rig.turn(lead > 0 ? 'shinR' : 'shinL', -legs * Math.abs(lead) * this.a.frontKnee);
+    turn('chest', s.dz, -s.dx, s.lean * k);
+    hips.position.x = s.dx * s.shift * k;
+    hips.position.z = s.dz * s.shift * k;
+    const level = Math.min(1, legs * this.a.footLevel);
+    if (level > 0) for (const d of SIDES) {
+      const thigh = rig.bones.get(`thigh${d}`)!; const shin = rig.bones.get(`shin${d}`)!;
+      inv.copy(parent).multiply(thigh.quaternion).multiply(shin.quaternion).invert();
+      rig.bones.get(`foot${d}`)!.quaternion.slerp(q.copy(inv).multiply(parent), level);
+    }
+    rig.groundFeet(lift, this.air);
+  }
+
+  /** 関節の位置（rig.group から見た値） */
+  private jointAt(rig: Rig, name: string, out: THREE.Vector3): THREE.Vector3 {
+    out.set(0, 0, 0);
+    for (let b: THREE.Object3D | null = rig.bones.get(name)!; b && (b as THREE.Bone).isBone; b = b.parent) out.applyQuaternion(b.quaternion).add(b.position);
+    return out;
+  }
+
+  /** もう片方の手: 両手持ちは柄の範囲で一番近い所、弓は弦、二刀は 2 本目の柄 */
+  private offTarget(rig: Rig, side: Side, spec: HoldSpec, w: BodyWeapon, c: number, s: number): THREE.Vector3 {
+    const t = this.offGrip;
+    if (spec.off === 'twin') return this.toModel(t.copy(w.axis).multiplyScalar(2).sub(w.base).addScaledVector(w.dir, -spec.grip), c, s);
+    if (spec.off === 'string') return this.toModel(t.copy(w.base).addScaledVector(w.dir, w.string ?? 0), c, s);
+    const [shoulder, base, dir] = this.v;
+    const [from, to] = spec.off!;
+    this.jointAt(rig, `arm${side}`, shoulder);
+    this.toModel(base.copy(w.base), c, s);
+    this.toModel(dir.copy(w.dir), c, s);
+    return t.copy(base).addScaledVector(dir, clamp(shoulder.sub(base).dot(dir), from, to));
+  }
+
+  /** 肩とひじの 2 関節で、手の中心を target（rig.group から見た位置）へ。届かない時は伸ばし切る */
+  private reachArm(rig: Rig, side: Side, target: THREE.Vector3): void {
+    const arm = rig.bones.get(`arm${side}`)!; const fore = rig.bones.get(`fore${side}`)!;
+    const chest = rig.bones.get('chest')!; const hips = rig.bones.get('hips')!;
+    const [to, pole, elbow, down] = this.v.slice(2);
+    const [q, inv] = this.q;
+    const upper = rig.upperArm; const lower = rig.armLength - upper;
+    // 胸から見た肩 → 手
+    this.m.compose(hips.position, hips.quaternion, ONE).invert();
+    to.copy(target).applyMatrix4(this.m).sub(chest.position).applyQuaternion(q.copy(chest.quaternion).invert()).sub(arm.position);
+    const d = clamp(to.length(), Math.abs(upper - lower) + this.a.armSlack, upper + lower);
+    to.normalize();
+    const [px, py, pz] = this.a.elbow;
+    pole.set(px, py, side === 'R' ? pz : -pz).addScaledVector(to, -pole.dot(to)).normalize();
+    const cos = clamp((upper * upper + d * d - lower * lower) / (2 * upper * d), -1, 1);
+    elbow.copy(to).multiplyScalar(cos).addScaledVector(pole, Math.sqrt(1 - cos * cos)); // 上腕の向き
+    arm.quaternion.setFromUnitVectors(DOWN, elbow);
+    down.copy(to).multiplyScalar(d).addScaledVector(elbow, -upper).normalize().applyQuaternion(inv.copy(arm.quaternion).invert());
+    fore.quaternion.setFromUnitVectors(DOWN, down);
+    this.arms.get(`arm${side}`)!.copy(arm.quaternion);
+    this.arms.get(`fore${side}`)!.copy(fore.quaternion);
+  }
+
+  /** 手と握り位置の距離 (m)。[主の手, もう片方の手]（武器が出ていない時は null。scripts・smoke 用） */
+  handGap(rig: Rig, act: BodyAct): [number, number] | null {
+    if (!act.weapon || !this.spec) return null;
+    const { main } = this.spec;
+    const gap = (side: Side, t: THREE.Vector3): number => rig.handAt(side, this.v[0]).distanceTo(t);
+    return [gap(main, this.grip), this.spec.off ? gap(main === 'R' ? 'L' : 'R', this.offGrip) : 0];
+  }
+}

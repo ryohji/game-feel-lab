@@ -1,6 +1,7 @@
 // 体の動き（PBI-74a。層 swModel）: 待機と歩きの姿勢を骨組みに付ける。見た目だけで、シミュレーションの値は読むだけ。
-// 1 tick = reset → 待機 → 歩き → 足を地面に合わせる、の順に足し合わせる。武器の構えなど（PBI-74b）は ground の前に足す。
+// 1 tick = reset → 待機 → 歩き → 足を地面に合わせる、の順に足し合わせる。動作の口（act）がある体は、武器の構え・跳躍・回避など（PBI-74b、bodyAction.ts）を続けて足す。
 import { type MotionSpec } from '../tuning';
+import { BodyAction, type BodyAct } from './bodyAction';
 import type { Rig } from './rig';
 
 export class BodyMotion {
@@ -9,7 +10,17 @@ export class BodyMotion {
   walk = 0;
   private time = 0;
 
-  constructor(private readonly spec: MotionSpec) {}
+  readonly action: BodyAction | null;
+
+  constructor(private readonly spec: MotionSpec, private readonly act: () => BodyAct | null) {
+    this.action = spec.action ? new BodyAction(spec.action) : null;
+  }
+
+  /** 手と握り位置の距離（scripts・smoke 用） */
+  handGap(rig: Rig): [number, number] | null {
+    const act = this.act();
+    return act ? this.action?.handGap(rig, act) ?? null : null;
+  }
 
   /** 1 tick 進める。vx, vz = 移動速度（ワールド m/s）、facing = 体の向き（rad） */
   step(dt: number, vx: number, vz: number, facing: number): void {
@@ -22,9 +33,11 @@ export class BodyMotion {
     const back = vx * Math.cos(facing) - vz * Math.sin(facing) < 0;
     this.phase = this.walk > 0 ? (this.phase + (back ? -1 : 1) * speed * dt * w.phasePerMeter) % (Math.PI * 2) : 0;
     this.time = (this.time + dt) % this.spec.breath.period;
+    const act = this.act();
+    if (act) this.action?.step(dt, act, facing);
   }
 
-  pose(rig: Rig): void {
+  pose(rig: Rig, facing: number): void {
     const { idle, breath, walk: w } = this.spec;
     const k = this.walk;
     rig.reset();
@@ -40,6 +53,9 @@ export class BodyMotion {
         rig.turn(`foot${side}`, -leg * w.footLevel);
       }
     }
-    rig.ground(w.bounce * k * Math.abs(Math.cos(this.phase)));
+    const lift = w.bounce * k * Math.abs(Math.cos(this.phase));
+    const act = this.act();
+    if (this.action && act) this.action.apply(rig, act, facing, lift);
+    else rig.ground(lift);
   }
 }

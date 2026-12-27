@@ -30,6 +30,7 @@ import { EnemyAI } from './game/enemyAI';
 import { EnemyBattle } from './game/enemyBattle';
 import type { AttackTarget } from './game/enemyWeapon';
 import { startBodyModels } from './game/bodyLook';
+import { makePlayerAct } from './game/playerAct';
 import { PlayerHitFlash } from './game/playerHitFlash';
 import { PlayerHurt } from './game/playerHurt';
 import { DamageNumbers } from './game/damageNumbers';
@@ -437,6 +438,7 @@ const layerPanelBox = createLayerPanel(app, [{
   value: () => onOff(reaction.staggerOn),
 }], [{ id: WEAPON.urlKey, value: () => currentWeapon().id, onClick: () => { cycleWeapon(); } },
   { id: CAMERA_VIEW.urlKey, value: () => view.mode, onClick: () => view.toggle() }]);
+player.body.act = makePlayerAct({ player, combat, jump, defense, bowFx, charges: [spearCharge, greatswordCharge], spearChargeFx });
 startBodyModels(); // PBI-74a: 層 swModel（URL を反映した後）
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 // PBI-73c2: 武器切替で変わる手応えの値（読むだけ。smoke が各武器の既定になっているかを見る）
@@ -661,6 +663,7 @@ const render = (_alpha: number, draw: boolean): void => {
     slamFx.update(realDt, debug.freezeFx);
     spearChargeFx.update(realDt, debug.freezeFx);
     greatswordChargeFx.update(realDt, debug.freezeFx);
+    player.body.refresh(); // PBI-74b: 武器の見た目が決まった後に手を合わせる
     debug.trailOuter = trail.outerRadius;
     debug.trailReach = trail.lineReach;
     tapAttack.update(realDt, debug.freezeFx);

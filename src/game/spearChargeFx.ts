@@ -18,7 +18,7 @@ export class SpearChargeFx {
   private readonly parts = new Map<SpearChargeFxPart, boolean>(
     (Object.keys(SPEAR_CHARGE_FX_PARTS) as SpearChargeFxPart[]).map((k) => [k, SPEAR_CHARGE_FX_PARTS[k].defaultOn]),
   );
-  private readonly stance = new THREE.Group();
+  readonly stance = new THREE.Group();
   private readonly spear: THREE.Mesh;
   private readonly puffs: Puff[] = [];
   private readonly streak: THREE.Mesh;
