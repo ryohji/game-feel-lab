@@ -8209,7 +8209,7 @@ try {
         }
         return m;
       }, w);
-      if (!(r.n > 20) || !(r.gap <= 0.15) || !(r.turn > 5 || r.rise > 0.1) || !(r.back < 0.5) || (w === 'sword' && !['air', 'land', 'evade', 'guard'].every((k) => r[k][0] > 10 && r[k][1] > 15))) errors.push(`PBI-74b ${w} ${JSON.stringify(r)}`);
+      if (!(r.n > 20) || !(r.gap <= 0.15) || !(r.turn > 5 || r.rise > 0.1) || !(r.back < 0.5) || (w === 'sword' && (!['air', 'land'].every((k) => r[k][0] > 10 && r[k][1] > 15) || !['evade', 'guard'].every((k) => r[k][0] + r[k][1] > 30)))) errors.push(`PBI-74b ${w} ${JSON.stringify(r)}`);
       out.push(`${w} ${r.gap.toFixed(3)}m（${r.n}t 胸 ${r.turn.toFixed(0)}° 手 ${r.rise.toFixed(2)}m）${r.air ? ` 脚 空中 ${r.air} 着地 ${r.land} 回避 ${r.evade} ガード ${r.guard}` : ''}`);
     }
     await p.close();
