@@ -517,7 +517,7 @@ Object.assign(window, { __padRumble: rumble });
 
 // PBI-75b3: 坂で埋まる武器を持ち上げる（見た目だけ）。描画の始めに足し、次の tick の始めに戻す
 const playerLift = new WeaponLift(() => ({ root: player.root, pivot: player.swordPivot, mesh: player.sword }));
-const stanceLift = new WeaponLift(() => ({ root: player.root, pivot: spearChargeFx.stance, mesh: spearChargeFx.spear }));
+const stanceLift = new WeaponLift(() => ({ root: player.root, pivot: spearChargeFx.stance, mesh: spearChargeFx.spear, run: true }));
 const lifts = [playerLift, ...enemies.map((e) => new WeaponLift(() => ai.liftableOf(e.id)))];
 trail.tilt = twinTrail.tilt = () => playerLift.tilt;
 

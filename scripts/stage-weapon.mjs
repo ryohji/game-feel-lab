@@ -3,6 +3,7 @@
 // 続けて、敵を遠ざけ、SPOTS で 8 方向へ 短押し 3 回・長押し・突撃（K）・跳び斬りを順に出す（台本で向かない斜面の側も見る）
 //   深さ: 見えている武器のメッシュ（柄・頭・2 本目の刃・突撃の構え・弓の形・鞭の節）の頂点が、描いた地面の面より下にある量 (m)。プレイヤーは武器ごと、敵は体格と武器ごと
 //   飛び: 続けて見えている tick の間に、武器の向きが変わった角度 (°) と、root から見た先端が動いた距離 (m) の最大。前の版があれば、同じ tick どうしの「今 − 前」の最大も出す
+//   PBI-75b4: 前の版に持ち上げなしの版（1d236ff。操作の動きが今と違うなら、weaponLift.ts の apply と liftOver だけ無効にした今の版）を渡すと、先端の移動が「なし + JUMP」を超える tick を不合格にする
 //   一致: プレイヤーと敵の位置・HP・当たりの数・敵の状態が、前の版と毎 tick 同じか
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -15,6 +16,8 @@ const before = process.argv.slice(2).find((a) => !a.startsWith('--'));
 const ticks = Number(arg('ticks') ?? 2400);
 const now = resolve(import.meta.dirname, '../dist/index.html');
 const LIMIT = 0.15;
+/** 前の版（持ち上げなし）の同じ tick の先端の移動に足してよい量 (m。PBI-75b4 の仮値) */
+const JUMP = 0.1;
 /** 斜面（3m 先との高低差が 0.8〜1.2m の所） */
 const SPOTS = [[2.5, -4], [2, -0.5], [-1, 2], [2.5, 2], [-2, -0.5], [3, -7.5], [-11.5, 9], [5.5, 8.5]];
 const errors = [];
@@ -38,8 +41,10 @@ const setup = () => {
     if (deep === -9) return;
     axis.updateWorldMatrix(true, false); root.getWorldPosition(o);
     v.set(len, 0, 0).applyMatrix4(axis.matrixWorld).sub(o); const tip = v.toArray();
-    v.set(1, 0, 0).transformDirection(axis.matrixWorld);
-    (out[name] ??= []).push([G.tick, deep, ...v.toArray(), ...tip, state, ...head]);
+    v.set(1, 0, 0).transformDirection(axis.matrixWorld); const dir = v.toArray();
+    v.set(-len, 0, 0).applyMatrix4(axis.matrixWorld).sub(o); const back = v.toArray(); // 二刀の後ろの刃の先
+    v.set(0, 0, 0).applyMatrix4(axis.matrixWorld).sub(o); const grip = v.toArray();
+    (out[name] ??= []).push([G.tick, deep, ...dir, ...tip, state, ...head, ...back, ...grip]);
   };
   const look = () => {
     const c = window.__combat; const stance = window.__spearChargeFx.stance; const mode = c.isCharging ? '溜め' : '振り';
@@ -76,8 +81,8 @@ const run = async (file, weapon) => {
   await page.close();
   return r;
 };
-/** 続けて見えている tick ごとの [角度 (°), 先端の移動 (m)] */
-const steps = (rows) => new Map(rows.flatMap((b, i) => { const a = rows[i - 1]; if (!a || b[0] - a[0] > 1) return []; const dot = Math.min(1, a[2] * b[2] + a[3] * b[3] + a[4] * b[4]); return [[i, [Math.acos(dot) * 180 / Math.PI, Math.hypot(b[5] - a[5], b[6] - a[6], b[7] - a[7])]]]; }));
+/** 続けて見えている tick ごとの [角度 (°), 先端の移動 (m), 反対側の先, 回転軸（手元）] */
+const steps = (rows) => new Map(rows.flatMap((b, i) => { const a = rows[i - 1]; if (!a || b[0] - a[0] > 1) return []; const dot = Math.min(1, a[2] * b[2] + a[3] * b[3] + a[4] * b[4]); return [[i, [Math.acos(dot) * 180 / Math.PI, ...[5, 11, 14].map((k) => Math.hypot(b[k] - a[k], b[k + 1] - a[k + 1], b[k + 2] - a[k + 2]))]]]; }));
 const table = {};
 let simDiff = 0; let simN = 0;
 const biggest = (l) => l.reduce((m, x) => Math.max(m, x), -Infinity);
@@ -86,20 +91,22 @@ try {
     const [b, a] = [before && await run(resolve(before), w), await run(now, w)];
     if (b) { simN += a.sim.length; simDiff += a.sim.filter((x, i) => x !== b.sim[i]).length + Math.abs(a.sim.length - b.sim.length); }
     for (const [key, rows] of Object.entries(a.out)) {
-      const t = table[key.replace(/ #\d+$/, '')] ??= { n: 0, old: [], now: [], over: 0, turn: [], oldTurn: [], move: [], oldMove: [], dTurn: [], dMove: [], jumps: [], at: null };
+      const t = table[key.replace(/ #\d+$/, '')] ??= { n: 0, old: [], now: [], over: 0, turn: [], oldTurn: [], move: [], oldMove: [], dTurn: [], dMove: [], dBack: [], dGrip: [], jumps: [], at: null };
       const old = b?.out[key]; t.n += rows.length;
       for (const r of rows) { if (r[1] > LIMIT) t.over++; if (!t.at || r[1] > t.at[1]) t.at = [w, r[1], r[0], r[8]]; }
       t.now.push(biggest(rows.map((r) => r[1]))); if (old) t.old.push(biggest(old.map((r) => r[1])));
       const [sa, sb] = [steps(rows), old && steps(old)];
-      for (const [i, [d, m]] of sa) { t.turn.push(d); t.move.push(m); const o = sb?.get(i); if (o) { t.oldTurn.push(o[0]); t.oldMove.push(o[1]); t.dTurn.push(d - o[0]); t.dMove.push(m - o[1]); t.jumps.push({ w, tick: rows[i][0], key, state: `${rows[i - 1][8]}→${rows[i][8]}`, turn: [o[0], d].map((x) => +x.toFixed(1)), move: [o[1], m].map((x) => +x.toFixed(2)) }); } }
+      for (const [i, [d, m, back, grip]] of sa) { t.turn.push(d); t.move.push(m); const o = sb?.get(i); if (o) { t.oldTurn.push(o[0]); t.oldMove.push(o[1]); t.dTurn.push(d - o[0]); t.dMove.push(m - o[1]); t.dGrip.push(grip - o[3]); if (key.includes('twin')) t.dBack.push(back - o[2]); t.jumps.push({ w, tick: rows[i][0], key, state: `${rows[i - 1][8]}→${rows[i][8]}`, turn: [o[0], d].map((x) => +x.toFixed(1)), move: [o[1], m].map((x) => +x.toFixed(3)) }); } }
     }
   }
 } finally { await browser.close(); }
 const f = (l, n = 2) => { const x = biggest(l); return Number.isFinite(x) ? x.toFixed(n) : '-'; };
-console.log(`| 武器 | tick | 深さ 前 → 今 (m) | ${LIMIT}m 超の tick | 最大の時 | 1 tick の角度 前 → 今（差の最大）° | 先端の移動 前 → 今（差の最大）m |\n|---|---|---|---|---|---|---|`);
-for (const [k, t] of Object.entries(table).sort()) console.log(`| ${k} | ${t.n} | ${f(t.old, 3)} → ${f(t.now, 3)} | ${t.over} | ${t.at[0]} t${t.at[2]} ${t.at[3]} | ${f(t.oldTurn, 1)} → ${f(t.turn, 1)}（${f(t.dTurn, 1)}） | ${f(t.oldMove)} → ${f(t.move)}（${f(t.dMove)}） |`);
-if (process.argv.includes('--jumps')) for (const [k, t] of Object.entries(table)) console.log(k, JSON.stringify(t.jumps.sort((a, b) => (b.move[1] - b.move[0]) - (a.move[1] - a.move[0])).slice(0, 6)));
+console.log(`| 武器 | tick | 深さ 前 → 今 (m) | ${LIMIT}m 超の tick | 最大の時 | 1 tick の角度 前 → 今（差の最大）° | 先端の移動 前 → 今（差の最大）m | 差 ${JUMP}m 超の tick | 差の最大 二刀の反対側の先・手元 m |\n|---|---|---|---|---|---|---|---|---|`);
+for (const [k, t] of Object.entries(table).sort()) console.log(`| ${k} | ${t.n} | ${f(t.old, 3)} → ${f(t.now, 3)} | ${t.over} | ${t.at[0]} t${t.at[2]} ${t.at[3]} | ${f(t.oldTurn, 1)} → ${f(t.turn, 1)}（${f(t.dTurn, 1)}） | ${f(t.oldMove)} → ${f(t.move)}（${f(t.dMove)}） | ${t.dMove.filter((d) => d > JUMP).length + t.dBack.filter((d) => d > JUMP).length} | ${f(t.dBack)}・${f(t.dGrip)} |`);
+if (process.argv.includes('--jumps')) for (const [k, t] of Object.entries(table)) console.log(k, JSON.stringify(t.jumps.filter((j) => j.move[1] - j.move[0] > JUMP / 2).sort((a, b) => (b.move[1] - b.move[0]) - (a.move[1] - a.move[0])).slice(0, 6)));
 if (before) { console.log(`位置・HP・当たり・状態: 違う tick ${simDiff} / ${simN}`); if (simDiff) errors.push('シミュレーションが前の版と違う'); }
 const bad = Object.entries(table).filter(([, t]) => t.over > 0).map(([k]) => k);
+const jumpy = Object.entries(table).filter(([, t]) => [...t.dMove, ...t.dBack].some((d) => d > JUMP)).map(([k]) => k);
+if (jumpy.length) errors.push(`先端の移動が前の版 + ${JUMP}m を超える: ${jumpy.join('、')}`);
 if (bad.length) errors.push(`${LIMIT}m を超えて埋まる: ${bad.join('、')}`);
 if (errors.length) { console.error(`FAIL\n${errors.slice(0, 5).join('\n')}`); process.exit(1); }

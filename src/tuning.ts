@@ -105,8 +105,10 @@ export const STAGE = {
   drape: { cell: 0.5, maxSplit: 16, lift: 0.03 },
   /** 樽・木箱を斜面に寝かせる時に傾きを測る幅 (m。左右・前後にこの距離ずつ。底の半分くらい。PBI-75b1b) */
   prop: { probe: 0.25 },
-  /** 武器が埋まる分だけ先を持ち上げる（PBI-75b3。game/weaponLift.ts）: 面から空ける高さ (m。描いた面と式の差の分)・箱の長さを分けて見る数・角度を決め直す回数の上限・前の回との差がこれより小さければ終わる (rad)・深さの傾きを見る角度の幅 (rad)・1 回に変える角度の上限 (rad) */
-  weapon: { clear: 0.03, along: 4, passes: 12, settled: 1e-4, probe: 1e-3, maxStep: 0.5 },
+  /** 武器が埋まる分だけ先を持ち上げる（PBI-75b3。game/weaponLift.ts）: 面から空ける高さ (m。描いた面と式の差の分)・箱の長さを分けて見る数・角度を決め直す回数の上限・前の回との差がこれより小さければ終わる (rad)・深さの傾きを見る角度の幅 (rad)・1 回に変える角度の上限 (rad)。
+   *  run* = 突撃の構えが前後の場所も見る間隔 (m)・見る距離 (m)・離れた分だけ引く傾き (rad/m。大きいほど丘の手前まで上げないが、先が速く動く。PBI-75b4)
+   *  tipSpare = 二刀の両端が 1 tick に、持ち上げない時より余分に動いてよい量 (m)・halvings = それに収まる傾きを探す回数 */
+  weapon: { clear: 0.03, along: 4, passes: 12, settled: 1e-4, probe: 1e-3, maxStep: 0.5, runStep: 0.25, runReach: 5, runSlope: 0.08, tipSpare: 0.08, halvings: 12 },
 };
 
 export interface StageKind {

@@ -8388,11 +8388,20 @@ try {
       // PBI-75b3: 斜面へ水平に出した武器の頂点が 0.15m より深く埋まらず、OFF では持ち上げない（全武器・敵・毎 tick の表は scripts/stage-weapon.mjs）
       const pv = P.swordPivot; const home = P.position.clone(); const deep = () => { let d = -9; const g = P.sword.geometry.getAttribute('position'); P.sword.updateWorldMatrix(true, false); for (let i = 0; i < g.count; i++) { v.fromBufferAttribute(g, i).applyMatrix4(P.sword.matrixWorld); d = Math.max(d, H(v.x, v.z) - v.y); } return d; };
       P.position.set(2, H(2, -0.5), -0.5); pv.visible = true; pv.rotation.set(0, 0, 0); await step(1); m.weapon = deep(); m.tilt = pv.rotation.z; pv.rotation.z = 0; m.buried = deep(); await step(1);
+      // PBI-75b4: 坂で被弾（縮む・傾く）を繰り返す敵の二刀の先が、持ち上げなし（0.18m/tick）+ 0.1m より速く動かず、反対側の刃も埋まらない（直す前は 0.65m。全武器の表は scripts/stage-weapon.mjs）
+      const T = window.__ai.states.get(E.id).view; const er = E.root; const eh = [er.position.clone(), er.rotation.clone(), er.scale.clone(), T.pivot.visible, T.pivot.rotation.clone()];
+      const end = (s) => v.set(s * (T.mesh.position.x + T.mesh.geometry.parameters.width / 2), 0, 0).applyMatrix4(T.pivot.matrixWorld).clone(); let last = null; m.jump = 0; m.back = -9;
+      for (let i = 0; i < 8; i++) {
+        const [xz, y, rx, rz] = i % 2 ? [1.2, 0.7, 0.09, -0.34] : [0.98, 1.05, 0.046, -0.14]; er.position.set(2.99, H(2.99, -0.24), -0.24); er.scale.set(xz, y, xz); er.rotation.set(rx, 0, rz); T.pivot.visible = true; T.pivot.rotation.set(0, 2.812, 0);
+        await step(1); T.pivot.updateWorldMatrix(true, false); const a = end(1); const b = end(-1); if (last) m.jump = Math.max(m.jump, a.distanceTo(last)); last = a; m.back = Math.max(m.back, H(b.x, b.z) - b.y);
+      }
+      er.position.copy(eh[0]); er.rotation.copy(eh[1]); er.scale.copy(eh[2]); T.pivot.visible = eh[3]; T.pivot.rotation.copy(eh[4]); await step(1);
       window.__layers.set('swStage', false); await step(1); m.off = meshes.every((o) => o.layers.mask === 1 && !copy(o)?.visible); m.offY = window.__propGap().ys; m.flat = pv.rotation.z; pv.visible = false; P.position.copy(home); window.__layers.set('swStage', true); await step(60); window.__ai.toggle();
       return m;
     });
     if (drape.seen !== 2 || !(drape.lo > 0) || !(drape.hi <= 0.1) || !(drape.ground > 0.2) || !drape.off || !drape.sparks || !(drape.spark > -1e-6) || !(drape.flash <= 0.05) || !(Math.abs(drape.offY) < 1e-9)) errors.push(`PBI-75b1a・75b1b 地面に貼る輪・火花・閃光・プロップ ${JSON.stringify(drape)}`);
     if (!(drape.weapon <= 0.15) || !(drape.buried > 0.15) || !(drape.tilt > 0) || drape.flat !== 0) errors.push(`PBI-75b3 坂の武器 ${JSON.stringify([drape.weapon, drape.buried, drape.tilt, drape.flat])}`);
+    if (!(drape.jump > 0.1) || !(drape.jump <= 0.28) || !(drape.back <= 0.15)) errors.push(`PBI-75b4 坂で被弾する二刀の先の跳ね ${JSON.stringify([drape.jump, drape.back])}`);
     // 見た目: 丘の上・斜面（敵 AI を止めて置く）
     for (const name of ['hill', 'slope']) { // 俯瞰の固定カメラに映る範囲で一番高い所・一番急な所
       await p.evaluate(async ([name]) => {
