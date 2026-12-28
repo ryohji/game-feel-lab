@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { JUMP, JUMP_CORNER, JUMP_STEP as S, PLAYER } from '../tuning';
 import { layers } from '../engine/layers';
-import { stageHeight } from './stage';
+import { footing } from './cliffWalk';
 
 export class JumpStep {
   private readonly group = new THREE.Group();
@@ -33,9 +33,9 @@ export class JumpStep {
     return this.on && fromY >= S.height - JUMP.landEpsilon && this.over(x, z);
   }
 
-  /** (x, z) で、高さ fromY から下りた時に足を支える地面の高さ (m)。段差がなければ地形（層 swStage OFF は床 0） */
-  ground(x: number, z: number, fromY: number): number {
-    return this.supports(x, z, fromY) ? S.height : stageHeight(x, z);
+  /** (x, z) で、高さ fromY から下りた時に足を支える地面の高さ (m)。段差がなければ地形（層 swStage OFF は床 0）。prev = 前の tick の位置（崖の面のどちら側か。PBI-75c1） */
+  ground(x: number, z: number, fromY: number, prevX = x, prevZ = z): number {
+    return this.supports(x, z, fromY) ? S.height : footing({ x, y: fromY, z }, { x: prevX, z: prevZ }, PLAYER.radius);
   }
 
   /**

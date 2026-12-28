@@ -8,12 +8,13 @@
 // PBI-08b4: propBreak だけ ON（propRoll OFF）なら木箱だけを置き（樽は出さない）、押さず・押し合わずに当たりを数えて割る。
 // PBI-08b5: その固定の木箱は静的な障害物（足跡 = crateSize 角の箱）。足元が木箱の高さより下の敵・プレイヤーを箱の外へ押し戻す。割れたら通れる。
 import * as THREE from 'three';
-import { FLOOR, JUMP_STEP, PLAYER, PROP_BREAK as K, PROP_ROLL as R } from '../tuning';
+import { FLOOR, JUMP_STEP, PLAYER, PROP_BREAK as K, PROP_ROLL as R, STAGE } from '../tuning';
 import { layers } from '../engine/layers';
 import { bladeSegs, sweepDir, sweptDist, type Seg } from './propSway';
 import type { Player } from './player';
 import { bodyOf, type Enemy } from './enemies';
-import { drawnHeight, stageHeight, standOnStage } from './stage';
+import { drawnHeight, stageHeight, stageOn, standOnStage } from './stage';
+import { leftCliff, pushFromCliff } from './cliffWalk';
 
 const LAYER = 'propRoll';
 const BREAK = 'propBreak';
@@ -28,6 +29,11 @@ interface Barrel {
   z0: number;
   x: number;
   z: number;
+  /** 前の tick の位置（崖のどちら側か）と、崖から落ちている間の地面からの高さ・上向きの速さ (PBI-75c1) */
+  px: number;
+  pz: number;
+  air: number;
+  vy: number;
   /** 速度 (m/s) */
   vx: number;
   vz: number;
@@ -122,13 +128,13 @@ export class PropRoll {
   }
 
   private newBarrel(x: number, z: number, kind: number, mu: number | null, obj: THREE.Object3D | null): Barrel {
-    return { x0: x, z0: z, x, z, vx: 0, vz: 0, kind, mu, push: 1, heading: 0, roll: 0, moving: false, since: 0, sweep: -1, pushes: 0, dirX: 0, dirZ: 0, stopSec: -1, obj, hits: 0, broken: false, brokeAt: 0, brokeTime: -1, debris: null };
+    return { x0: x, z0: z, x, z, px: x, pz: z, air: 0, vy: 0, vx: 0, vz: 0, kind, mu, push: 1, heading: 0, roll: 0, moving: false, since: 0, sweep: -1, pushes: 0, dirX: 0, dirZ: 0, stopSec: -1, obj, hits: 0, broken: false, brokeAt: 0, brokeTime: -1, debris: null };
   }
 
   /** 置いた位置・静止に戻し、刃の記録を捨てる */
   reset(): void {
     for (const b of this.barrels) {
-      b.x = b.x0; b.z = b.z0; b.vx = b.vz = 0; b.roll = 0; b.moving = false;
+      b.x = b.px = b.x0; b.z = b.pz = b.z0; b.air = b.vy = 0; b.vx = b.vz = 0; b.roll = 0; b.moving = false;
       b.hits = 0; b.broken = false; b.brokeAt = 0; b.brokeTime = -1;
       if (b.obj) b.obj.visible = !!b.kind || layers.isOn(LAYER); // PBI-08b4: propBreak だけ ON なら樽は出さない
       for (const d of b.debris ?? []) { d.alive = false; d.mesh.visible = false; }
@@ -238,7 +244,7 @@ export class PropRoll {
       }
     }
     if (roll) this.collide(dt);
-    for (const b of this.barrels) this.pose(b);
+    for (const b of this.barrels) { if (stageOn()) this.drop(b, dt); this.pose(b); }
   }
 
   /** PBI-08b5: 固定の木箱（割れていない木箱）の当たりに加わる敵・プレイヤー [位置, 半径, 前 tick の位置を覚える鍵] */
@@ -316,7 +322,11 @@ export class PropRoll {
       if (d.age >= K.debrisLife - 1e-9) { d.alive = false; d.mesh.visible = false; continue; }
       d.vy -= K.gravity * dt;
       d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
-      const floor = drawnHeight(d.x, d.z) + K.debrisSize / 2;
+      let floor = drawnHeight(d.x, d.z) + K.debrisSize / 2;
+      if (stageOn() && floor - d.y > STAGE.cliff.wall) { // PBI-75c1: 崖の面に当たった
+        d.x -= d.vx * dt; d.z -= d.vz * dt; d.vx *= -K.debrisBounce; d.vz *= -K.debrisBounce;
+        floor = drawnHeight(d.x, d.z) + K.debrisSize / 2;
+      }
       if (d.y < floor) {
         d.y = floor;
         if (d.vy < 0) { d.vy = -K.debrisBounce * d.vy; d.vx *= K.debrisGroundFriction; d.vz *= K.debrisGroundFriction; }
@@ -376,6 +386,7 @@ export class PropRoll {
       for (const b of bs) {
         for (const [x, z, r, ux, uz] of bodies) this.pushFrom(b, x, z, r + R.bodyRadius[b.kind], ux, uz, R.bodyBounce);
         if (step) this.wallBox(b);
+        if (stageOn()) this.wallCliff(b);
         this.edge(b);
       }
     }
@@ -395,6 +406,7 @@ export class PropRoll {
     if (Math.abs(x) > lim + slack || Math.abs(z) > lim + slack) return false;
     for (const [bx, bz, br] of bodies) if (Math.hypot(x - bx, z - bz) < br + r - slack) return false;
     for (const c of this.barrels) if (c !== b && !c.broken && Math.hypot(x - c.x, z - c.z) < R.bodyRadius[c.kind] + r - slack) return false;
+    if (stageOn() && pushFromCliff({ x, y: stageHeight(b.px, b.pz) + b.air, z }, { x: b.px, z: b.pz }, r - slack)) return false;
     if (step) {
       const qx = THREE.MathUtils.clamp(x, JUMP_STEP.x - JUMP_STEP.width / 2, JUMP_STEP.x + JUMP_STEP.width / 2);
       const qz = THREE.MathUtils.clamp(z, JUMP_STEP.z - JUMP_STEP.depth / 2, JUMP_STEP.z + JUMP_STEP.depth / 2);
@@ -440,6 +452,24 @@ export class PropRoll {
     b.x = x + dx * min; b.z = z + dz * min;
     const vn = (b.vx - ux) * dx + (b.vz - uz) * dz;
     if (vn < 0) { b.vx -= (1 + e) * vn * dx; b.vz -= (1 + e) * vn * dz; }
+  }
+
+  /** 崖の面から離し、面へ向かう速度を跳ね返す（PBI-75c1） */
+  private wallCliff(b: Barrel): void {
+    const at = { x: b.x, y: stageHeight(b.px, b.pz) + b.air, z: b.z };
+    const c = pushFromCliff(at, { x: b.px, z: b.pz }, R.bodyRadius[b.kind]);
+    if (!c) return;
+    b.x = at.x; b.z = at.z;
+    const vn = b.vx * c.nx + b.vz * c.nz;
+    if (vn < 0) { b.vx -= (1 + R.wallBounce) * vn * c.nx; b.vz -= (1 + R.wallBounce) * vn * c.nz; }
+  }
+
+  /** 崖の縁から出たら、その高さから落とす（PBI-75c1）。tick の終わりに 1 回 */
+  private drop(b: Barrel, dt: number): void {
+    const prev = { x: b.px, z: b.pz };
+    if (leftCliff(b, prev)) { b.air += Math.max(0, stageHeight(b.px, b.pz) - stageHeight(b.x, b.z)); b.vy = 0; }
+    if (b.air > 0) { b.vy -= STAGE.cliff.gravity * dt; b.air = Math.max(0, b.air + b.vy * dt); }
+    b.px = b.x; b.pz = b.z;
   }
 
   /** 段差の箱（天面 width × depth）の外へ押し出す（角は丸く、辺は平らな壁） */
@@ -508,11 +538,12 @@ export class PropRoll {
   /** メッシュを描いた地面に置く（斜面では傾ける。坂では転がらない = x/z の動きは平らな床と同じ）。樽は軸（局所 z）を進む向きに直交させ、軸まわりに転がす */
   private pose(b: Barrel): void {
     if (!b.obj) return;
-    if (b.kind) { b.obj.quaternion.identity(); standOnStage(b.obj, b.x, b.z, R.crateSize / 2); return; }
+    if (b.kind) { b.obj.quaternion.identity(); standOnStage(b.obj, b.x, b.z, R.crateSize / 2); b.obj.position.y += b.air; return; }
     // 局所 x を進む向きへ（y 回転 = heading）。局所 z（軸）まわりに −roll で前へ転がる
     qYaw.setFromAxisAngle(yAxis, b.heading);
     qRoll.setFromAxisAngle(zAxis, -b.roll);
     b.obj.quaternion.copy(qYaw).multiply(qRoll);
     standOnStage(b.obj, b.x, b.z, R.barrelRadius);
+    b.obj.position.y += b.air;
   }
 }

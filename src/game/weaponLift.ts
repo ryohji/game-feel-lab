@@ -7,11 +7,13 @@
 // - 物を作ると乱数の列が変わるので、three.js の Object3D は足さない。
 import * as THREE from 'three';
 import { STAGE } from '../tuning';
-import { stageHeight, stageOn } from './stage';
+import { sideHeight, stageHeight, stageOn } from './stage';
 
 const W = STAGE.weapon;
 /** 地面より上に出したい高さ (m) */
 const above = (x: number, z: number): number => stageHeight(x, z) + W.clear;
+/** 同じく、足元 (body) と同じ側の面で（崖の縁を刃が越えるたびに先が跳ねないように。面に入った刃は地形に隠れる。PBI-75c1） */
+const aboveHere = (x: number, z: number): number => sideHeight(x, z, body.elements[12], body.elements[14]) + W.clear;
 
 /** 持ち上げる武器: root（足元）の子の回転軸と、その子の箱（柄。頭・2 本目の刃はその子） */
 export interface Liftable { root: THREE.Object3D; pivot: THREE.Object3D; mesh: THREE.Mesh;
@@ -98,7 +100,7 @@ export class WeaponLift {
     let pitch = here;
     for (let d = W.runStep; d <= W.runReach; d += W.runStep) for (const s of [-d, d]) {
       const [px, pz] = [x + spot.x * s, z + spot.z * s];
-      body.setPosition(px, y + stageHeight(px, pz) - ground, pz);
+      body.setPosition(px, y + sideHeight(px, pz, x, z) - ground, pz);
       pitch = Math.max(pitch, this.solve(pivot, base) - d * W.runSlope);
     }
     body.setPosition(x, y, z);
@@ -199,7 +201,7 @@ export class WeaponLift {
       const x = from + ((to - from) * i) / W.along;
       const u = x * c + t * s;
       p.set(o.x + u * cy + w * sy, o.y + x * s - t * c, o.z - u * sy + w * cy).applyMatrix4(body);
-      f(x, above(p.x, p.z) - p.y);
+      f(x, aboveHere(p.x, p.z) - p.y);
     }
   }
 

@@ -28,6 +28,7 @@ const open = async (file, q) => {
 const setup = () => {
   const P = window.__player; const E = window.__enemies; const S = window.__stage; const step = window.__battle.deps.step; const K = Math.PI;
   const key = (code, on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: code, bubbles: true }));
+  if (S.cliffs) S.cliffs.length = 0; // PBI-75c1: 表は波だけの地形で測る
   const X = 9; const Z = 9; // どの平らな場所からも離れた所（起伏の割合 1）
   // 振る側 (X, Z) と、そこから +x へ d の的の高低差が dh になる波。3 倍の波を足して底と頂上を平らにする（踏み込みで 1 tick に少しずれても高さが変わらない）
   const hill = (dh, d) => {

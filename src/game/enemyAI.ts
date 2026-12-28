@@ -14,6 +14,8 @@ import { swingFamily, type BodyWeapon, type BodyWind } from './bodyAction';
 import type { Enemy } from './enemies';
 import { lungeStep, type TimingTuning } from './enemyTiming';
 import { EnemyLink, EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarget } from './enemyWeapon';
+import { cliffBetween, wayAround } from './cliffWalk';
+import { bodyOf } from './enemies';
 import { meleeLevel } from './stage';
 import type { Liftable } from './weaponLift';
 
@@ -252,16 +254,22 @@ export class EnemyAI {
     const dist = Math.hypot(dx, dz);
     if (armed && s.state !== 'attack') s.facing = this.turned(s, Math.atan2(-dz, dx), dt);
     if (s.state !== 'attack') s.look = armed ? s.facing : Math.atan2(-dz, dx);
+    // PBI-75c1: 崖の上下で近接が届かない相手は、近くても間合いに入っていない（回るか降りて詰める）
+    const cut = !meleeLevel(p, target.position) && cliffBetween(p, target.position);
     s.log.ticks++;
     switch (s.state) {
       case 'idle':
         if (s.link && this.updateLink(s, s.link, dt, target)) break;
         s.wait -= dt;
         if (s.wait > 0) break;
-        this.enter(s, dist > ENEMY_AI.stopDistance ? 'approach' : 'telegraph');
+        this.enter(s, dist > ENEMY_AI.stopDistance || cut ? 'approach' : 'telegraph');
         break;
       case 'approach': {
         const gap = dist - ENEMY_AI.stopDistance;
+        if (cut || gap > ENEMY_AI.arriveSlack) {
+          const way = wayAround(p, target.position, bodyOf(s.enemy).radius);
+          if (way || cut) { this.walkTo(s, way ?? target.position, ENEMY_AI.approachSpeed * dt, armed); break; }
+        }
         if (gap <= ENEMY_AI.arriveSlack) { this.enter(s, 'telegraph'); break; }
         const k = Math.min(ENEMY_AI.approachSpeed * dt, gap) / dist;
         p.x += dx * k;
@@ -286,6 +294,19 @@ export class EnemyAI {
         if (s.t >= ENEMY_AI.attackDuration) this.enter(s, 'idle', ENEMY_AI.recoverTime);
         break;
     }
+  }
+
+  /** 崖を回る・降りる: at へ歩き、歩く方を向く（PBI-75c1） */
+  private walkTo(s: AiState, at: { x: number; z: number }, step: number, armed: boolean): void {
+    const p = s.enemy.root.position;
+    const [dx, dz] = [at.x - p.x, at.z - p.z];
+    const d = Math.hypot(dx, dz);
+    if (d <= 0) return;
+    const k = Math.min(step, d) / d;
+    p.x += dx * k;
+    p.z += dz * k;
+    s.look = Math.atan2(-dz, dx);
+    if (armed) s.facing = s.look;
   }
 
   /** 今の tick の向き。予兆の間だけ、旋回速度の上限内で的の向きへ近づける */

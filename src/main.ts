@@ -32,6 +32,7 @@ import { EnemyBattle } from './game/enemyBattle';
 import type { AttackTarget } from './game/enemyWeapon';
 import { startBodyModels } from './game/bodyLook';
 import { drawnHeight, meleeLevel, stageHeight, stageOn, startStage } from './game/stage';
+import { EnemyFeet } from './game/enemyFeet';
 import { WeaponLift } from './game/weaponLift';
 import { updateDrapes } from './game/stageDrape';
 import { makePlayerAct } from './game/playerAct';
@@ -450,14 +451,16 @@ const layerPanelBox = createLayerPanel(app, [{
   { id: CAMERA_VIEW.urlKey, value: () => view.mode, onClick: () => view.toggle() }]);
 player.body.act = makePlayerAct({ player, combat, jump, defense, bowFx, charges: [spearCharge, greatswordCharge], spearChargeFx });
 startBodyModels(); // PBI-74a: 層 swModel（URL を反映した後）
+/** PBI-75c1: 敵を崖の面から離し、地面に置く・落とす。運んでいる敵か自分が面に当たった突撃はそこで終える */
+const enemyFeet = new EnemyFeet(enemies, (e) => spearCharge.isAirborne(e) || greatswordCharge.isAirborne(e),
+  (e, dx, dz) => { for (const c of [spearCharge, greatswordCharge]) if (c.carries(e)) c.hitWall(dx, dz); });
+jump.onWall = (dx, dz) => { spearCharge.hitWall(dx, dz); greatswordCharge.hitWall(dx, dz); };
 /** PBI-75a1: 打ち上げの途中でない敵の足元を地面の高さに置く */
 const settleEnemies = (): void => {
-  for (const e of enemies) {
-    if (!spearCharge.isAirborne(e) && !greatswordCharge.isAirborne(e)) e.root.position.y = stageHeight(e.root.position.x, e.root.position.z);
-  }
+  enemyFeet.place();
 };
 startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); for (const p of [propSway, propHang, propRoll]) p.settle(); }); // PBI-75a1: 層 swStage（URL を反映した後）
-Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies, waves: STAGE_KINDS[STAGE.kind].waves } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
+Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies, waves: STAGE_KINDS[STAGE.kind].waves, cliffs: STAGE_KINDS[STAGE.kind].cliffs, feet: enemyFeet } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 // PBI-73c2: 武器切替で変わる手応えの値（読むだけ。smoke が各武器の既定になっているかを見る）
 Object.assign(window, { __weaponFeel: () => ({
@@ -596,7 +599,7 @@ const update = (dt: number): void => {
     battle.beforeAi();
     ai.update(dt);
     battle.afterAi();
-    if (stageOn()) settleEnemies(); // PBI-75a1: 敵の移動（押し・運び・歩き）を全部済ませた後に 1 回
+    if (stageOn()) enemyFeet.step(dt); // PBI-75a1: 敵の移動（押し・運び・歩き）を全部済ませた後に 1 回
     justEvade.updateSim();
     guardBounce.updateSim(dt);
     parry.updateSim(dt);

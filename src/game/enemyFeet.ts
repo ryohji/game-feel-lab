@@ -1,0 +1,49 @@
+// 敵の足元（層 swStage）: 敵の移動（押し・運び・歩き）を全部済ませた後に 1 回、崖の面から離し、地面の高さに置く。崖の上から出たら落とす（PBI-75c1）。
+import { STAGE } from '../tuning';
+import { leftCliff, pushFromCliff } from './cliffWalk';
+import { bodyOf, type Enemy } from './enemies';
+import { stageHeight } from './stage';
+
+interface Foot { x: number; z: number; /** 落ちている間の上向きの速さ (m/s)。null = 地面にいる */ vy: number | null }
+
+export class EnemyFeet {
+  private readonly feet = new Map<Enemy, Foot>();
+
+  /** launched = 打ち上げの途中（高さは突撃が決める）、onWall = 面に当たって止まった時（この tick に戻された量 m） */
+  constructor(private readonly enemies: readonly Enemy[], private readonly launched: (e: Enemy) => boolean, private readonly onWall: (e: Enemy, dx: number, dz: number) => void) {}
+
+  /** 落ちている途中か（検査用） */
+  falling(e: Enemy): boolean { return this.feet.get(e)?.vy != null; }
+
+  /** 全員をその場の地面へ置く（層の切替・位置の置き直し） */
+  place(): void {
+    for (const e of this.enemies) {
+      const p = e.root.position;
+      if (!this.launched(e)) p.y = stageHeight(p.x, p.z);
+      this.feet.set(e, { x: p.x, z: p.z, vy: null });
+    }
+  }
+
+  step(dt: number): void {
+    for (const e of this.enemies) {
+      const p = e.root.position;
+      let f = this.feet.get(e);
+      if (!f) this.feet.set(e, f = { x: p.x, z: p.z, vy: null });
+      const [x, z] = [p.x, p.z];
+      if (pushFromCliff(p, f, bodyOf(e).radius)) this.onWall(e, p.x - x, p.z - z);
+      const ground = stageHeight(p.x, p.z);
+      if (this.launched(e)) { f.vy = null; p.y = Math.max(p.y, ground); } // 押しで上り坂へ入った分（着地は次の tick に突撃が決める）
+      else {
+        if (f.vy === null && leftCliff(p, f)) f.vy = 0;
+        if (f.vy !== null) {
+          f.vy -= STAGE.cliff.gravity * dt;
+          p.y += f.vy * dt;
+          if (p.y <= ground) f.vy = null;
+        }
+        if (f.vy === null) p.y = ground;
+      }
+      f.x = p.x;
+      f.z = p.z;
+    }
+  }
+}

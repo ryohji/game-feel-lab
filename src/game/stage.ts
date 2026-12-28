@@ -2,12 +2,14 @@
 // - 高さ = sin の波の和（どこも 0 以上）× 平らな場所の割合（flats。初期位置と段差の足元だけ。PBI-75b1b で縮めた）。
 // - OFF = 平らな床と格子（高さは常に 0）。OFF で開いた時はメッシュを作らない（three.js の生成は Math.random を使い、以後の乱数の列がずれるため）。
 import * as THREE from 'three';
-import { STAGE, STAGE_KINDS } from '../tuning';
+import { STAGE, STAGE_KINDS, type StageKind } from '../tuning';
 import { layers } from '../engine/layers';
+import { CLIFFS, cliffRise } from './cliff';
+import { makeCliff } from './cliffMesh';
 
 const LAYER = 'swStage';
 /** 今の地形のデータ（切替は PBI-75d1） */
-const K = STAGE_KINDS[STAGE.kind];
+const K: StageKind = STAGE_KINDS[STAGE.kind];
 
 export const stageOn = (): boolean => layers.isOn(LAYER);
 
@@ -18,9 +20,18 @@ function hilliness(x: number, z: number): number {
   return k;
 }
 
-/** (x, z) の地面の高さ (m)。0 以上。層 OFF は 0。段差（jumpStep）は含まない: プレイヤーの足元は Jump.groundBelow */
+/** (x, z) の地面の高さ (m)。0 以上。層 OFF は 0。崖（PBI-75c1）の面の上はちょうど高い側。段差（jumpStep）は含まない: プレイヤーの足元は Jump.groundBelow */
 export function stageHeight(x: number, z: number): number {
-  if (!stageOn()) return 0;
+  return stageOn() ? waveHeight(x, z) + cliffRise(x, z) : 0;
+}
+
+/** 見た目用: (x, z) の高さを、(x0, z0) と同じ側の面を延ばして測る（PBI-75c1。崖の面をまたいで傾き・埋まりを測らない）。層 OFF は 0 */
+export function sideHeight(x: number, z: number, x0: number, z0: number): number {
+  return stageOn() ? waveHeight(x, z) + cliffRise(x, z, x0, z0) : 0;
+}
+
+/** 起伏だけの高さ（崖を除く） */
+function waveHeight(x: number, z: number): number {
   const k = hilliness(x, z);
   if (k === 0) return 0;
   let h = 0;
@@ -37,6 +48,8 @@ export function meleeLevel(a: { x: number; z: number }, b: { x: number; z: numbe
 }
 
 const TOP = K.waves.reduce((s, w) => s + w.height, 0);
+/** 崖も入れた地面の高さの上限 */
+const PEAK = TOP + Math.max(0, ...CLIFFS.map((c) => c.height));
 
 /**
  * 視線 ray（向きは長さ 1）が最初に当たる起伏の面を out に入れて返す（PBI-75a2）。
@@ -48,7 +61,7 @@ export function stageRayHit(ray: THREE.Ray, out: THREE.Vector3): THREE.Vector3 |
   const { origin: o, direction: d } = ray;
   const above = (t: number): boolean => o.y + d.y * t > stageHeight(o.x + d.x * t, o.z + d.z * t);
   // 一番高い丘より上は飛ばす
-  let a = o.y > TOP ? (d.y < 0 ? (TOP - o.y) / d.y : Infinity) : 0;
+  let a = o.y > PEAK ? (d.y < 0 ? (PEAK - o.y) / d.y : Infinity) : 0;
   const end = a + R.reach;
   if (!Number.isFinite(a) || !above(a)) return null;
   while (a < end) {
@@ -70,25 +83,26 @@ export function layOnStage(o: THREE.Object3D, flat: THREE.Quaternion, x: number,
   if (!sloped || !stageOn()) return;
   const { probe: e, lift } = STAGE.shadow;
   o.position.y += lift;
-  normal.set(stageHeight(x - e, z) - stageHeight(x + e, z), 2 * e, stageHeight(x, z - e) - stageHeight(x, z + e)).normalize();
+  normal.set(sideHeight(x - e, z, x, z) - sideHeight(x + e, z, x, z), 2 * e, sideHeight(x, z - e, x, z) - sideHeight(x, z + e, x, z)).normalize();
   o.quaternion.premultiply(tilt.setFromUnitVectors(UP, normal));
 }
 
-/** 描いた地形の格子点の高さ（奥の左から横へ順に） */
+/** 描いた地形の格子点の高さ（奥の左から横へ順に。崖を除く） */
 let drawn: Float32Array | null = null;
 
-/** (x, z) の、描いている地形の面の高さ（三角形の上。式の stageHeight とは数 cm ずれる）。面に貼る見た目用（PBI-75b1a）。層 OFF は 0、メッシュの外は stageHeight */
-export function drawnHeight(x: number, z: number): number {
+/** (x, z) の、描いている地形の面の高さ（三角形の上。式の stageHeight とは数 cm ずれる）。面に貼る見た目用（PBI-75b1a）。層 OFF は 0、メッシュの外は stageHeight。(x0, z0) = sideHeight と同じ */
+export function drawnHeight(x: number, z: number, x0 = x, z0 = z): number {
   const { size, divisions: n } = STAGE.mesh;
   const u = (x / size + 0.5) * n;
   const w = (z / size + 0.5) * n;
-  if (!drawn || !stageOn() || !(u >= 0 && w >= 0 && u < n && w < n)) return stageHeight(x, z);
+  if (!drawn || !stageOn() || !(u >= 0 && w >= 0 && u < n && w < n)) return sideHeight(x, z, x0, z0);
   const [ix, iz] = [Math.floor(u), Math.floor(w)];
   const [fu, fw] = [u - ix, w - iz];
   const i = iz * (n + 1) + ix;
   const j = i + n + 1;
   // 1 マス = 三角形 (奥左, 手前左, 奥右) と (手前左, 手前右, 奥右)（PlaneGeometry の分け方）
-  return fu + fw <= 1 ? drawn[i] * (1 - fu - fw) + drawn[j] * fw + drawn[i + 1] * fu : drawn[j + 1] * (fu + fw - 1) + drawn[j] * (1 - fu) + drawn[i + 1] * (1 - fw);
+  const rise = cliffRise(x, z, x0, z0); // 崖は 1 マスの中でほぼ平らなので、式のまま足す（メッシュとの差 1cm 未満）
+  return rise + (fu + fw <= 1 ? drawn[i] * (1 - fu - fw) + drawn[j] * fw + drawn[i + 1] * fu : drawn[j + 1] * (fu + fw - 1) + drawn[j] * (1 - fu) + drawn[i + 1] * (1 - fw));
 }
 
 /**
@@ -98,7 +112,7 @@ export function drawnHeight(x: number, z: number): number {
 export function standOnStage(o: THREE.Object3D, x: number, z: number, half: number): void {
   if (!stageOn()) { o.position.set(x, half, z); return; }
   const e = STAGE.prop.probe;
-  normal.set(drawnHeight(x - e, z) - drawnHeight(x + e, z), 2 * e, drawnHeight(x, z - e) - drawnHeight(x, z + e)).normalize();
+  normal.set(drawnHeight(x - e, z, x, z) - drawnHeight(x + e, z, x, z), 2 * e, drawnHeight(x, z - e, x, z) - drawnHeight(x, z + e, x, z)).normalize();
   o.position.set(x, drawnHeight(x, z) + half / normal.y, z);
   o.quaternion.premultiply(tilt.setFromUnitVectors(UP, normal));
 }
@@ -109,7 +123,7 @@ export function liftFromStage(o: THREE.Object3D, dir: THREE.Vector3, length: num
   const p = o.position;
   let up = 0;
   for (const k of [-length / 2, 0, length / 2]) up = Math.max(up, drawnHeight(p.x + dir.x * k, p.z + dir.z * k) + thickness / 2 - p.y - dir.y * k);
-  p.y += up;
+  if (up < STAGE.cliff.wall) p.y += up; // PBI-75c1: 崖の面に入った物は上へ跳ばさない（地形に隠れる）
 }
 
 /** 地形のメッシュ: 三角形ごとに平らな面と 1 色（ローポリ）。色は高さと、三角形の番号のむらで決める（乱数を使わない） */
@@ -118,10 +132,16 @@ function makeTerrain(): THREE.Mesh {
   const grid = new THREE.PlaneGeometry(M.size, M.size, M.divisions, M.divisions);
   grid.rotateX(-Math.PI / 2);
   const at = grid.getAttribute('position');
-  for (let i = 0; i < at.count; i++) at.setY(i, stageHeight(at.getX(i), at.getZ(i)));
+  for (let i = 0; i < at.count; i++) at.setY(i, waveHeight(at.getX(i), at.getZ(i)));
   drawn = Float32Array.from({ length: at.count }, (_, i) => at.getY(i));
   const geo = grid.toNonIndexed();
   const pos = geo.getAttribute('position');
+  // 崖: 三角形ごとに、その中心と同じ側の高さを足す（面の所で上下に分かれる。間は makeCliff の縦の面がふさぐ）
+  for (let i = 0; CLIFFS.length && i < pos.count; i += 3) {
+    const mid = (get: (k: number) => number): number => (get(i) + get(i + 1) + get(i + 2)) / 3;
+    const [cx, cz] = [mid((k) => pos.getX(k)), mid((k) => pos.getZ(k))];
+    for (let k = i; k < i + 3; k++) pos.setY(k, pos.getY(k) + cliffRise(pos.getX(k), pos.getZ(k), cx, cz));
+  }
   const low = new THREE.Color(K.lowColor);
   const high = new THREE.Color(K.highColor);
   const c = new THREE.Color();
@@ -136,6 +156,10 @@ function makeTerrain(): THREE.Mesh {
   const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: M.roughness }));
   mesh.name = 'terrain';
   mesh.add(makeLines(at));
+  for (const c of CLIFFS) {
+    const high = (x: number, z: number): number => waveHeight(x, z) + cliffRise(x, z, c.x - c.nx, c.z - c.nz);
+    mesh.add(makeCliff(c, K, M.size / M.divisions, waveHeight, high));
+  }
   return mesh;
 }
 
@@ -145,9 +169,15 @@ function makeLines(at: THREE.BufferAttribute | THREE.InterleavedBufferAttribute)
   const n = STAGE.mesh.divisions;
   const index: number[] = [];
   for (let a = 0; a <= n; a += every) for (let b = 0; b < n; b++) index.push(a * (n + 1) + b, a * (n + 1) + b + 1, b * (n + 1) + a, (b + 1) * (n + 1) + a);
+  // 線 1 本ずつ、中点と同じ側の高さ（崖の面をまたがない）
+  const pos = new Float32Array(index.length * 3);
+  for (let i = 0; i < index.length; i += 2) {
+    const [a, b] = [index[i], index[i + 1]];
+    const [mx, mz] = [(at.getX(a) + at.getX(b)) / 2, (at.getZ(a) + at.getZ(b)) / 2];
+    [a, b].forEach((v, k) => pos.set([at.getX(v), at.getY(v) + cliffRise(at.getX(v), at.getZ(v), mx, mz), at.getZ(v)], (i + k) * 3));
+  }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', at);
-  geo.setIndex(index);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: K.lineColor, transparent: true, opacity }));
   lines.position.y = lift;
   return lines;

@@ -14,6 +14,7 @@
 // - jumpFall: 頂点を過ぎたら（vy ≤ 0。jumpHang も ON なら帯の下 vy ≤ −帯）重力を JUMP_FALL.gravityScale 倍に強める（PBI-10b2。跳ばずに縁から落ちる間と急降下中は効かない）。integrate の倍率に足してある。
 // - jumpCorner: 段差の角に足がわずかに掛かった（上昇中でなく、天面より JUMP_CORNER.reach 以内の下で側面に触れた）tick に、settle で縁の内側へ寄せて天面に乗せる（PBI-10b3。jumpStep.ts の liftOnCorner）。
 //   跳ばずに縁から落ちる間は効かない。段差の下側がないので頭の補正はない。層 OFF の時は何もしない（押し戻しの前に 1 回見るだけ）。
+// - 崖（PBI-75c1。層 swStage。cliffWalk.ts）: 段差と同じく settle で面から押し戻し、縁から出たら落ちる（コヨーテ・角の補正も段差と同じ）。
 // 空中では攻撃・防御の入力を捨てる（filter）。攻撃の押しは層 jumpSlam ON の時だけ、捨てる前に控えて急降下に使う。
 import * as THREE from 'three';
 import { JUMP as J, JUMP_CORNER, JUMP_FALL, JUMP_HANG, JUMP_SLAM, JUMP_STEP, LOOP, PLAYER } from '../tuning';
@@ -24,7 +25,8 @@ import type { InputState } from '../engine/input';
 import { toTicks } from './defense';
 import { JumpStep } from './jumpStep';
 import type { Player } from './player';
-import { layOnStage, stageOn } from './stage';
+import { leftCliff, liftOnCliff, pushFromCliff } from './cliffWalk';
+import { layOnStage, stageHeight, stageOn } from './stage';
 
 export class Jump {
   airborne = false;
@@ -45,6 +47,8 @@ export class Jump {
   slamDrop = 0;
   /** 急降下で着地した tick に呼ぶ（足元は着地点に置いた後、先行入力の踏み切りより前） */
   onSlamLand: () => void = () => {};
+  /** 崖の面に当たり、この tick に (dx, dz) だけ戻された時に呼ぶ（PBI-75c1。突撃を止める） */
+  onWall: (dx: number, dz: number) => void = () => {};
   /** この tick に空中で攻撃が押されたか（filter が控え、update が使う） */
   private slamPressed = false;
   /** 上向きの速さ (m/s) と、踏み切り時に決めた重力 (m/s²) */
@@ -149,7 +153,7 @@ export class Jump {
     this.vy -= this.gravity * t;
     if (this.slamming) y = Math.min(y, from - JUMP_SLAM.speed * dt);
     this.airTicks++;
-    const ground = this.step.ground(this.player.position.x, this.player.position.z, from);
+    const ground = this.step.ground(this.player.position.x, this.player.position.z, from, this.lastX, this.lastZ);
     if (this.vy < 0 && y <= ground + J.landEpsilon) {
       this.touchDown(ground);
       return;
@@ -162,13 +166,18 @@ export class Jump {
   settle(): void {
     const p = this.player.position;
     if (this.airborne && !this.falling && this.vy <= 0 && layers.isOn('jumpCorner') && this.step.liftOnCorner(p, JUMP_CORNER.reach)) this.touchDown(JUMP_STEP.height);
+    const prev = { x: this.lastX, z: this.lastZ };
+    if (this.airborne && !this.falling && this.vy <= 0 && layers.isOn('jumpCorner') && liftOnCliff(p, prev, PLAYER.radius, JUMP_CORNER.reach, JUMP_CORNER.edgeInset)) { this.touchDown(stageHeight(p.x, p.z)); prev.x = p.x; prev.z = p.z; } // ここから先は上にいる扱い
     this.step.pushOut(p, this.lastX, this.lastZ);
+    const [x, z] = [p.x, p.z];
+    if (pushFromCliff(p, prev, PLAYER.radius)) this.onWall(p.x - x, p.z - z);
+    const left = leftCliff(p, prev);
     this.lastX = p.x;
     this.lastZ = p.z;
     const ground = this.step.ground(p.x, p.z, p.y);
     if (!this.airborne) {
-      if (!stageOn() || this.onStep) { if (p.y > ground) this.fall(); } else p.y = ground;
-    }
+      if (!stageOn() || this.onStep) { if (p.y > ground) this.fall(); } else if (left && p.y > ground) this.fall(); else p.y = ground;
+    } else if (stageOn()) p.y = Math.max(p.y, ground); // 突撃・押しで上り坂へ入った分（着地は次の tick）
     this.onStep = !this.airborne && this.step.supports(p.x, p.z, p.y);
   }
 

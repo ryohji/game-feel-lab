@@ -114,7 +114,28 @@ export const STAGE = {
   shot: { step: 0.1, refine: 12, girth: 1.5, leadDeg: 20, pitchSpeedDeg: 120 },
   /** 近接が届く、足元の地面の高低差の上限 (m。ちょうどは届く。PBI-75b2b。プレイヤー・敵の全部の近接） */
   melee: { maxRise: 1.2 },
+  /** 崖（PBI-75c1。形は STAGE_KINDS の cliffs。game/cliff.ts・cliffWalk.ts・cliffMesh.ts）: 歩いて越えられる段の上限 (m)・1 tick にこれより動いたら位置の置き直しとみなす (m)・敵が落ちる重力 (m/s²。プレイヤーの落下 8 × JUMP.height / airTime² と同じくらい)・
+   *  敵が端を回る時に体の外へ空ける幅 (m)・突撃が面に当たって止まる、進めなかった分の割合・物（火花・破片）がこれより高い段に当たったら上に乗せない (m) */
+  cliff: { climb: 0.12, maxMove: 1, gravity: 26.7, aroundGap: 0.15, haltRatio: 0.5, wall: 0.3,
+    /** 見た目: 縁の帯の幅・足元の帯の幅・面からの持ち上げ (m)・面の明るさのむら（割合） */
+    look: { rim: 0.16, foot: 0.3, lift: 0.02, patch: 0.08 } },
 };
+
+/** 崖 1 枚（PBI-75c1）。メッシュのマスに合わせるため、位置・長さは 0.5m 刻み、向きは x か z に平行 */
+export interface Cliff {
+  /** 面の中央 */
+  x: number;
+  z: number;
+  /** 面が向く方（低い側。長さ 1） */
+  nx: number;
+  nz: number;
+  /** 面の高さ (m)。JUMP.height より低く: 登りの踏み切りは面から体の半径だけ離れた低い所なので、坂の分の余裕も要る */
+  height: number;
+  /** 高さが一定の所の長さの半分・両端で 0 へ下がる長さ・高い側の奥で元の起伏へ戻る長さ (m) */
+  half: number;
+  taper: number;
+  depth: number;
+}
 
 export interface StageKind {
   /** 波 (高さ m・x と z の波数 rad/m・位相 rad)。高さの和が一番高い丘。傾きの最大 ≈ Σ 高さ × 波数 / 2 */
@@ -127,6 +148,11 @@ export interface StageKind {
   patch: number;
   /** 地面に沿わせる線の色 */
   lineColor: number;
+  /** 崖と、面・縁の帯・足元の帯の色（PBI-75c1） */
+  cliffs: Cliff[];
+  cliffColor: number;
+  cliffRimColor: number;
+  cliffFootColor: number;
 }
 export const STAGE_KINDS = {
   /** 草原: ゆるい丘（傾きは 25° 以下）。俯瞰の固定カメラの縦画面でも手前と左右に丘が見えるように波の位相を選んだ */
@@ -138,6 +164,12 @@ export const STAGE_KINDS = {
     ],
     flats: [{ x: 0, z: 0, radius: 0.5, fade: 7.3 }, { x: 0, z: -6, radius: 1.5, fade: 5.6 }],
     lowColor: 0x35633a, highColor: 0xc3cf6a, patch: 0.09, lineColor: 0x1f3d26,
+    // 東の尾根の上り斜面（近接が高低差で外れる所ができる）と、西の丘の奥（俯瞰のカメラに面が向く）。広場・練習用の段差・敵の初期位置・物から 1m 以上離し、崖を足しても傾きは 25° 以下
+    cliffs: [
+      { x: 5, z: 1, nx: -1, nz: 0, height: 0.9, half: 1, taper: 3, depth: 5 },
+      { x: -9, z: -1, nx: 0, nz: 1, height: 0.9, half: 1, taper: 2.5, depth: 5 },
+    ],
+    cliffColor: 0x7a5c3e, cliffRimColor: 0xf0e2a8, cliffFootColor: 0x1c2f1f,
   },
 } satisfies Record<string, StageKind>;
 

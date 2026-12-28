@@ -3,7 +3,7 @@
 // キー SPEAR_CHARGE.key 長押し = 向き x 最大距離。地面の短いタップは離した時に通常の攻撃（onTap）。OFF = 何も引き取らない（S013）。
 // PBI-47: mode 'skewer'（層 swWeapon・大剣・GREATSWORD_CHARGE）で同じ入力・突進を流用し、進路の敵を串刺しにして到達点まで運び、切り上げて打ち上げる。
 import * as THREE from 'three';
-import { SPEAR_CHARGE, GREATSWORD_CHARGE, LOOP } from '../tuning';
+import { SPEAR_CHARGE, GREATSWORD_CHARGE, LOOP, STAGE } from '../tuning';
 import { layers } from '../engine/layers';
 import { currentWeapon } from '../weapons';
 import { meleeLevel, stageHeight, stageRayHit } from './stage';
@@ -323,6 +323,14 @@ export class SpearCharge {
     this.lastLaunchStop = Math.max(0, Math.round(G.launchHitStopSteps));
     this.d.hitStop(this.lastLaunchStop);
   }
+
+  /** 崖の面に当たり、この tick に (dx, dz) だけ戻された（PBI-75c1）: 正面からなら突撃をそこで終える（大剣は次の tick に切り上げ） */
+  hitWall(dx: number, dz: number): void {
+    if (this.charging && -(dx * this.dirX + dz * this.dirZ) > this.C.speed * LOOP.fixedDt * STAGE.cliff.haltRatio) this.remaining = 0;
+  }
+
+  /** 串刺しで運んでいる敵か（PBI-75c1） */
+  carries(e: Enemy): boolean { return this.carried.some((c) => c.e === e); }
 
   /** 敵 e が打ち上げの途中か（地面の高さに乗せない。PBI-75a1） */
   isAirborne(e: Enemy): boolean { return this.airborne.some((a) => a.e === e); }
