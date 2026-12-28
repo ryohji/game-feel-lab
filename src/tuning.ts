@@ -115,8 +115,8 @@ export const STAGE = {
   /** 近接が届く、足元の地面の高低差の上限 (m。ちょうどは届く。PBI-75b2b。プレイヤー・敵の全部の近接） */
   melee: { maxRise: 1.2 },
   /** 崖（PBI-75c1。形は STAGE_KINDS の cliffs。game/cliff.ts・cliffWalk.ts・cliffMesh.ts）: 歩いて越えられる段の上限 (m)・1 tick にこれより動いたら位置の置き直しとみなす (m)・敵が落ちる重力 (m/s²。プレイヤーの落下 8 × JUMP.height / airTime² と同じくらい)・
-   *  敵が端を回る時に体の外へ空ける幅 (m)・突撃が面に当たって止まる、進めなかった分の割合・物（火花・破片）がこれより高い段に当たったら上に乗せない (m) */
-  cliff: { climb: 0.12, maxMove: 1, gravity: 26.7, aroundGap: 0.15, haltRatio: 0.5, wall: 0.3,
+   *  敵が端を回る時に体の外へ空ける幅 (m)・突撃が面に当たって止まる、進めなかった分の割合 */
+  cliff: { climb: 0.12, maxMove: 1, gravity: 26.7, aroundGap: 0.15, haltRatio: 0.5,
     /** 見た目: 縁の帯の幅・足元の帯の幅・面からの持ち上げ (m)・面の明るさのむら（割合） */
     look: { rim: 0.16, foot: 0.3, lift: 0.02, patch: 0.08 } },
 };

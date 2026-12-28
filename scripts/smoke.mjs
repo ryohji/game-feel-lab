@@ -8402,13 +8402,13 @@ try {
     const drape = await p.evaluate(async () => {
       const H = window.__stage.height; const E = window.__enemies[0]; const v = E.root.position.clone(); const m = { lo: 9, hi: -9, ground: 0, seen: 0 };
       const step = (n) => new Promise((res) => { const g = () => { if (n-- > 0) window.__smokeRaf(g); else res(); }; g(); });
-      window.__ai.toggle(); E.root.position.set(6, H(6, 4), 4); window.__slamRing.land(5, H(5, 2), 2); window.__tapAttack.showMarker(E); await step(8);
+      window.__ai.toggle(); E.root.position.set(6, H(6, 4), 4); window.__slamRing.land(4.2, H(4.2, -5.5), -5.5); window.__tapAttack.showMarker(E); await step(8);
       const meshes = [window.__slamRing.mesh, window.__tapAttack.marker]; const copy = (o) => o.children.find((c) => c.name === 'drape');
       for (const o of meshes) { const c = copy(o); if (!o.visible || !c?.visible || o.layers.mask) continue; m.seen++; const g = c.geometry.getAttribute('position'); for (let i = 0; i < g.count; i++) { v.fromBufferAttribute(g, i).applyMatrix4(c.matrixWorld); const h = H(v.x, v.z); m.lo = Math.min(m.lo, v.y - h); m.hi = Math.max(m.hi, v.y - h); m.ground = Math.max(m.ground, h); } }
-      // PBI-75b1b: 斜面で出した火花が埋まらず、返し技の閃光が地面からの高さに出る。OFF ではプロップが高さ 0 に戻る
+      // PBI-75b1b: 斜面（崖から離れた所。PBI-75c1）で出した火花が埋まらず、返し技の閃光が地面からの高さに出る。OFF ではプロップが高さ 0 に戻る
       const X = window.__hitSparks; const S = window.__T.HIT_SPARK; const low = () => { for (const s of X.pool) if (s.life > 0) { m.sparks++; const k = s.mesh.scale.x; // 両端と中心の下の面 − 描いた面（式の高さは丘で描いた面より数 cm 高く、比べると乱数で負になる）
         for (const u of [-0.5, 0, 0.5]) { v.set(0, 0, u * S.length * k).applyQuaternion(s.mesh.quaternion).add(s.mesh.position); m.spark = Math.min(m.spark, v.y - S.thickness * k / 2 - window.__stage.drawn(v.x, v.z)); } } };
-      m.spark = 9; m.sparks = 0; X.emit({ x: 5, y: H(5, 2) - window.__T.HIT_SPARK.offsetY, z: 2 }); low(); for (let i = 0; i < 6; i++) { await step(1); low(); }
+      m.spark = 9; m.sparks = 0; X.emit({ x: 4.2, y: H(4.2, -5.5) - window.__T.HIT_SPARK.offsetY, z: -5.5 }); low(); for (let i = 0; i < 6; i++) { await step(1); low(); }
       const F = window.__guardFx; const P = window.__player; F.trigger('chargeCounter', E.root.position); const q = F.flashMesh.position; m.flash = Math.abs(q.y - H(P.position.x, P.position.z) - window.__T.GUARD_FX.flash.y);
       // PBI-75b3: 斜面へ水平に出した武器の頂点が 0.15m より深く埋まらず、OFF では持ち上げない（全武器・敵・毎 tick の表は scripts/stage-weapon.mjs）
       const pv = P.swordPivot; const home = P.position.clone(); const deep = () => { let d = -9; const g = P.sword.geometry.getAttribute('position'); P.sword.updateWorldMatrix(true, false); for (let i = 0; i < g.count; i++) { v.fromBufferAttribute(g, i).applyMatrix4(P.sword.matrixWorld); d = Math.max(d, H(v.x, v.z) - v.y); } return d; };

@@ -13,7 +13,7 @@ import { layers } from '../engine/layers';
 import { bladeSegs, sweepDir, sweptDist, type Seg } from './propSway';
 import type { Player } from './player';
 import { bodyOf, type Enemy } from './enemies';
-import { drawnHeight, stageHeight, stageOn, standOnStage } from './stage';
+import { drawnHeight, hitsFace, stageHeight, stageOn, standOnStage } from './stage';
 import { leftCliff, pushFromCliff } from './cliffWalk';
 
 const LAYER = 'propRoll';
@@ -323,7 +323,7 @@ export class PropRoll {
       d.vy -= K.gravity * dt;
       d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
       let floor = drawnHeight(d.x, d.z) + K.debrisSize / 2;
-      if (stageOn() && floor - d.y > STAGE.cliff.wall) { // PBI-75c1: 崖の面に当たった
+      if (hitsFace(d.x - d.vx * dt, d.z - d.vz * dt, d.x, d.y, d.z)) { // PBI-75c1: 崖の面に当たった
         d.x -= d.vx * dt; d.z -= d.vz * dt; d.vx *= -K.debrisBounce; d.vz *= -K.debrisBounce;
         floor = drawnHeight(d.x, d.z) + K.debrisSize / 2;
       }

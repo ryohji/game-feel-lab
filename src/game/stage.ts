@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { STAGE, STAGE_KINDS, type StageKind } from '../tuning';
 import { layers } from '../engine/layers';
-import { CLIFFS, cliffRise } from './cliff';
+import { awayOf, CLIFFS, cliffRise } from './cliff';
 import { makeCliff } from './cliffMesh';
 
 const LAYER = 'swStage';
@@ -117,13 +117,18 @@ export function standOnStage(o: THREE.Object3D, x: number, z: number, half: numb
   o.quaternion.premultiply(tilt.setFromUnitVectors(UP, normal));
 }
 
-/** 細長い破片 o（長さの向き dir、長さ length・太さ thickness）の両端と中心が面に埋まる分だけ持ち上げる（PBI-75b1b。火花）。層 OFF は何もしない */
+/** (x0, z0) から (x, y, z) へ動いた粒が、低い側から崖の面に当たったか（PBI-75c1。当たった粒を縁の上へ持ち上げないため）。層 OFF は false */
+export function hitsFace(x0: number, z0: number, x: number, y: number, z: number): boolean {
+  return stageOn() && CLIFFS.some((c) => awayOf(c, x0, z0) > 0 && awayOf(c, x, z) <= 0) && y < drawnHeight(x, z);
+}
+
+/** 細長い破片 o（長さの向き dir、長さ length・太さ thickness）の両端と中心が面に埋まる分だけ持ち上げる（PBI-75b1b。火花。崖では中心と同じ側の面を見る）。層 OFF は何もしない */
 export function liftFromStage(o: THREE.Object3D, dir: THREE.Vector3, length: number, thickness: number): void {
   if (!stageOn()) return;
   const p = o.position;
   let up = 0;
-  for (const k of [-length / 2, 0, length / 2]) up = Math.max(up, drawnHeight(p.x + dir.x * k, p.z + dir.z * k) + thickness / 2 - p.y - dir.y * k);
-  if (up < STAGE.cliff.wall) p.y += up; // PBI-75c1: 崖の面に入った物は上へ跳ばさない（地形に隠れる）
+  for (const k of [-length / 2, 0, length / 2]) up = Math.max(up, drawnHeight(p.x + dir.x * k, p.z + dir.z * k, p.x, p.z) + thickness / 2 - p.y - dir.y * k);
+  p.y += up;
 }
 
 /** 地形のメッシュ: 三角形ごとに平らな面と 1 色（ローポリ）。色は高さと、三角形の番号のむらで決める（乱数を使わない） */
