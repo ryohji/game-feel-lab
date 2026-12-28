@@ -8515,6 +8515,36 @@ try {
     await p.close();
     console.log(`smoke: PBI-76 swCamera OFF の沈み ${out.join(' / ')}`);
   });
+  // PBI-78: 接近のまま位置が 60 tick 以上変わらない敵が 0。直す前はプレイヤー静止 3600 tick で 6 体、戦闘 seed 5 の 1200 tick で 3 体止まった（長い検査は scripts/enemy-stall.mjs）
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-78): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-78): ${e.message}`));
+    const out = [];
+    for (const [name, seed, ticks] of [['プレイヤー静止', 0, 3600], ['戦闘 seed 5', 5, 1200]]) {
+      await p.gotoNow(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyBattle=${seed ? 1 : 0}`);
+      const r = await p.evaluate(([seed, ticks]) => {
+        const B = window.__battle; const A = window.__ai;
+        if (seed) B.configure({ seed });
+        const s = window.__enemies.map((e) => ({ e, x: NaN, z: NaN, run: 0, max: 0, walked: 0 }));
+        for (let n = 0; n < ticks; n++) {
+          B.deps.step();
+          for (const o of s) {
+            const q = o.e.root.position; const near = A.stateOf(o.e.id) === 'approach';
+            if (near) o.walked++;
+            o.run = near && Math.hypot(q.x - o.x, q.z - o.z) < 1e-9 ? o.run + 1 : 0;
+            o.max = Math.max(o.max, o.run); o.x = q.x; o.z = q.z;
+          }
+        }
+        return { stalled: s.filter((o) => o.max >= 60).length, max: Math.max(...s.map((o) => o.max)), walked: s.filter((o) => o.walked).length, hits: seed ? B.hits.length : A.playerHits };
+      }, [seed, ticks]);
+      if (r.stalled || r.walked !== 6 || !r.hits) errors.push(`PBI-78 ${name} で敵が止まる/接近・当たりがない ${JSON.stringify(r)}`);
+      out.push(`${name} ${ticks} tick 停止 ${r.stalled} 体（最長 ${r.max} tick）当たり ${r.hits}`);
+    }
+    await p.close();
+    console.log(`smoke: PBI-78 敵の停止 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   await runTasks();
 } finally {
   await browser.close();

@@ -260,7 +260,7 @@ export class EnemyAI {
         break;
       case 'approach': {
         const gap = dist - ENEMY_AI.stopDistance;
-        if (gap <= 0) { this.enter(s, 'telegraph'); break; }
+        if (gap <= ENEMY_AI.arriveSlack) { this.enter(s, 'telegraph'); break; }
         const k = Math.min(ENEMY_AI.approachSpeed * dt, gap) / dist;
         p.x += dx * k;
         p.z += dz * k;
