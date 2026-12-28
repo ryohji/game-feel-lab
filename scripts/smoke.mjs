@@ -8448,6 +8448,21 @@ try {
     });
     if (shot.on !== '外当当当 外当当当 外当当当' || shot.offHits !== '当当当当 当当当当 当当当当' || !(shot.low > 0) || !(shot.off < 1e-9) || !(shot.dh[0] > 0.9) || !(shot.dh[1] < -0.9)) errors.push(`PBI-75b2a 坂の弾道 ${JSON.stringify(shot)}`);
     console.log(`PBI-75b2a 坂の弾道（丘越し・上り・下り・平地 × 魔法・弓・レーザー）: ${shot.on} 面との差の最小 ${shot.low.toFixed(3)}m 高低差 ${shot.dh.map((n) => n.toFixed(2))}m OFF ${shot.offHits}`);
+    // PBI-75b2c: 弓の照準線 2 本の長さ = 中心の向きへ放った矢が消えるまでの距離（敵なし・上り / 下り / 平地 / 丘越し × 溜め 0〜100%。全部の組は scripts/stage-bowline.mjs）
+    const lines = await p.evaluate(() => {
+      const P = window.__player; const E = window.__enemies; const H = window.__stage.height; const g = window.__bow; const fx = window.__bowFx; const home = [P.position.clone(), P.facing, E.map((e) => e.root.position.clone()), g.onFire];
+      const m = { n: 0, gap: 0, cut: 0, side: 0 }; window.__ai.toggle(); g.onFire = () => {}; Object.defineProperty(fx, 'holding', { value: true, configurable: true }); /* 武器を替えずに弓の線だけ出す */ E.forEach((e, i) => e.root.position.set(-20 + i, 0, 20));
+      for (const [x, z] of [[-6, 0], [0, 0], [6, 2], [10, -2]]) for (let k = 0; k < 8; k++) for (const r of [0, 0.25, 0.5, 0.75, 1]) {
+        const a = (k * Math.PI) / 4; P.position.set(x, H(x, z), z); P.facing = a; g.cancel(); g.press(); g.update(10, true); g.charged *= r; fx.update(0, true);
+        const range = 5 + 9 * g.chargeRatio; const len = fx.aims.filter((o) => o.visible).map((o) => o.scale.x); let end = 0; g.update(1 / 60, false); const path = g.arrows.at(-1).path;
+        for (let i = 0; i < 240 && g.arrows.length; i++) { const b = g.arrows.at(-1); g.update(1 / 60, false); end = b.traveled; }
+        m.n++; m.gap = Math.max(m.gap, ...len.map((l) => Math.abs(l - end)), len.length ? 0 : 99); m.cut += path.reach < range - 0.1; m.side += len.length === 2 && path.reach < range - 0.1; g.cancel();
+      }
+      fx.hideStage(); delete fx.holding; g.onFire = home[3]; P.position.copy(home[0]); P.facing = home[1]; E.forEach((e, i) => e.root.position.copy(home[2][i])); window.__stage.settleEnemies(); window.__ai.toggle();
+      return m;
+    });
+    if (!(lines.gap <= 0.1) || !(lines.cut > 0) || !(lines.side > 0)) errors.push(`PBI-75b2c 弓の照準線と矢の距離 ${JSON.stringify(lines)}`);
+    console.log(`PBI-75b2c 弓の照準線（坂・溜め 0〜100%）: ${lines.n} 組 矢の距離との差の最大 ${lines.gap.toFixed(3)}m・矢が地形で止まる ${lines.cut} 組（うち線 2 本 ${lines.side}）`);
     // 見た目: 丘の上・斜面（敵 AI を止めて置く）
     for (const name of ['hill', 'slope']) { // 俯瞰の固定カメラに映る範囲で一番高い所・一番急な所
       await p.evaluate(async ([name]) => {

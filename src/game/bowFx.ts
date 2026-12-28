@@ -218,12 +218,13 @@ export class BowFx {
     const p = this.player.position;
     const f = this.player.facing;
     const w = full ? s.aimFullWidth : s.aimWidth;
+    // 坂では矢が地面に当たる所まで（PBI-75b2a）。矢は中心の向きへ飛ぶので、開いた 2 本とも中心の向きで届く距離にする（PBI-75b2c）
+    const len = charging ? this.bow.reachAt(f, range) : 0;
     this.aims.forEach((m, i) => {
       // 溜め切りは 2 本が重なるので 1 本だけ出す
       m.visible = charging && (i === 0 || !full);
       if (!m.visible) return;
       const a = f + THREE.MathUtils.degToRad(this.aimDeg) * (i * 2 - 1);
-      const len = this.bow.reachAt(a, range); // PBI-75b2a: 坂では矢が地面に当たる所まで
       const mid = BOW_SHOT.forward + len / 2;
       const x = p.x + Math.cos(a) * mid;
       const z = p.z - Math.sin(a) * mid;
