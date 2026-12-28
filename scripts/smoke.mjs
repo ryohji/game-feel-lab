@@ -8572,6 +8572,52 @@ try {
     await p.close();
     console.log(`smoke: PBI-78 敵の停止 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-79b: 予兆・溜めの体の色は「元の色」か「色相 25〜60°・明度 0.5 以上」だけ。混ざる途中の色は各予兆の最初の 4 tick 以内（ヒットストップで止まった tick も数える。体格 3 種 × 全材質。表 = 進行 0.1 刻み × 点滅の山と谷、続けて実際の予兆の全 tick）
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-79b): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-79b): ${e.message}`));
+    await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=0`);
+    const r = await p.evaluate(() => {
+      const E = window.__enemies.slice(0, 3); const A = window.__ai; const P = window.__player; const K = window.__T.ENEMY_AI;
+      window.__hurt.hit = () => false; window.__smokeRaf(() => {});
+      window.__enemies.forEach((e, i) => e.root.position.set(P.position.x + (i < 3 ? [-3, 0, 3][i] : 60 + i * 4), 0, P.position.z + (i < 3 ? [0, -3, 0][i] : 60)));
+      const hsl = (x) => { const [a, b, c] = [x >> 16, (x >> 8) & 255, x & 255].map((v) => v / 255); const hi = Math.max(a, b, c); const lo = Math.min(a, b, c); const d = hi - lo; const h = !d ? 0 : hi === a ? ((b - c) / d + 6) % 6 : hi === b ? (c - a) / d + 2 : (a - b) / d + 4; return [h * 60, (hi + lo) / 2]; };
+      const mats = E.map((e) => e.body.rig.materials); const base = mats.map((l) => l.map((x) => x.color.getHex()));
+      const same = (i) => mats[i].every((x, k) => x.color.getHex() === base[i][k]);
+      const good = (i) => mats[i].every((x) => { const [h, l] = hsl(x.color.getHex()); return h >= 25 && h <= 60 && l >= 0.5; });
+      const seen = { h: [360, 0], l: 1 };
+      const note = (i) => mats[i].forEach((x) => { const [h, l] = hsl(x.color.getHex()); seen.h = [Math.min(seen.h[0], h), Math.max(seen.h[1], h)]; seen.l = Math.min(seen.l, l); });
+      const out = E.map((e, i) => ({ size: window.__enemyBody(i).size, mats: mats[i].length, table: 0, bad: [], teles: 0, mix: 0, late: 0, wind: 0, back: 0 }));
+      // 表: 点滅の山・谷の時刻 t に止め、予兆の長さを t / 進行 に替えて、同じ点滅のまま進行だけを変える
+      const at = { 谷: 1 / K.telegraphPulseHz, 山: 1.5 / K.telegraphPulseHz }; const colors = {};
+      E.forEach((e, i) => {
+        const s = A.states.get(e.id); A.enter(s, 'telegraph'); const { tuned } = s.swing;
+        for (const side of ['山', '谷']) for (let n = 0; n <= 10; n++) {
+          s.swing.tuned = { ...tuned, telegraphTime: n ? (at[side] * 10) / n : Infinity }; s.t = at[side]; A.paintTelegraph(s); out[i].table++; colors[`${side}${n}`] = mats[i][0].color.getHexString();
+          if (good(i)) note(i); else out[i].bad.push(`${side}${n / 10}`);
+        }
+        s.swing.tuned = tuned; A.enter(s, 'idle');
+      });
+      const from = [0, 0, 0]; const was = ['', '', ''];
+      for (let n = 0; n < 480; n++) {
+        window.__smokeRaf(() => {});
+        E.forEach((e, i) => {
+          const s = A.states.get(e.id); const o = out[i]; const tele = s.state === 'telegraph';
+          if (tele && was[i] !== 'telegraph') { o.teles++; from[i] = 0; }
+          was[i] = s.state;
+          if (tele) { from[i]++; if (good(i)) note(i); else if (!same(i)) o.mix = Math.max(o.mix, from[i]); else if (from[i] > 4) o.late++; }
+          else if (s.state === 'attack' && s.log.active === 0) { o.wind++; if (good(i)) note(i); else o.late++; }
+          else if (!same(i)) o.back++;
+        });
+      }
+      return { out, seen, colors };
+    });
+    await p.close();
+    if (new Set(r.out.map((o) => o.size)).size !== 3 || r.out.some((o) => o.bad.length || o.table !== 22 || o.teles < 2 || o.mix > 4 || o.late || o.back || !o.wind)) errors.push(`PBI-79b 予兆の色 ${JSON.stringify(r)}`);
+    console.log(`smoke: PBI-79b 予兆の色 ${r.out.map((o) => `${o.size} 材質 ${o.mats} 表 ${o.table - o.bad.length}/${o.table} 予兆 ${o.teles} 回 混ざる色 ${o.mix ? `${o.mix} tick 目まで` : 'なし'} 溜め ${o.wind}t`).join(' / ')} 色相 ${r.seen.h.map((x) => x.toFixed(1)).join('〜')}° 明度 ${r.seen.l.toFixed(2)} 以上 進行 0.2/0.9 = 山 ${r.colors['山2']}/${r.colors['山9']} 谷 ${r.colors['谷2']}/${r.colors['谷9']} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   await runTasks();
 } finally {
   await browser.close();

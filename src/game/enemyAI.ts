@@ -104,6 +104,8 @@ export class EnemyAI {
   enabled = !baseOff || ENEMY_AI.defaultOn;
   private states = new Map<string, AiState>();
   private telegraphColor = new THREE.Color(ENEMY_AI.telegraphColor);
+  private telegraphEnd = new THREE.Color(ENEMY_AI.telegraphEndColor);
+  private telegraphNow = new THREE.Color();
   /** 攻撃がプレイヤーに当たった回数（デバッグ・スモーク用） */
   playerHits = 0;
 
@@ -297,7 +299,7 @@ export class EnemyAI {
     w.facing = s.facing;
     s.log.steps.push(s.log.ticks);
     s.log.lunged = 0;
-    this.paint(s, this.telegraphColor, 1);
+    this.paint(s, this.telegraphEnd, 1);
   }
 
   /** 連撃の受付を 1 tick 進め、次の段を出したら true（層を切ったら受付を捨てる） */
@@ -401,11 +403,12 @@ export class EnemyAI {
     s.enemy.body.tint(color, k);
   }
 
-  /** 予兆の見た目: 進行に合わせて予兆色へ寄せ、点滅させる */
+  /** 予兆の見た目: 最初の telegraphLeadTicks で橙へ移り、進行に合わせて橙 → 黄へ。点滅は橙の側へ戻す（元の色へは戻さない。PBI-79b） */
   private paintTelegraph(s: AiState): void {
     const progress = Math.min(1, s.t / telegraphOf(s));
     const pulse = ENEMY_AI.telegraphPulseAmount * (0.5 + 0.5 * Math.cos(2 * Math.PI * ENEMY_AI.telegraphPulseHz * s.t));
-    this.paint(s, this.telegraphColor, progress * (1 - pulse));
+    this.telegraphNow.lerpColors(this.telegraphColor, this.telegraphEnd, progress * (1 - pulse));
+    this.paint(s, this.telegraphNow, Math.min(1, s.t / (ENEMY_AI.telegraphLeadTicks * LOOP.fixedDt)));
   }
 
   private restoreColor(s: AiState): void {

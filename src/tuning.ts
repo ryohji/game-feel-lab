@@ -2360,9 +2360,13 @@ export const ENEMY_AI = {
   attackDuration: 0.2,
   /** 攻撃後の硬直時間 (s)。終わると次の判断へ */
   recoverTime: 0.6,
-  /** 予兆の色（予兆の進行に合わせて元の色からこの色へ寄せる。振りの溜めの間も。判定が出たら元の色に戻す） */
-  telegraphColor: 0xff6a00,
-  /** 予兆中の点滅周波数 (Hz) と点滅で戻す色の割合（0 = 点滅なし） */
+  /** 予兆の色（PBI-79b）: 始まりの telegraphLeadTicks（1 = 最初の tick で切り替え）で元の色から橙へ移り、進行に合わせて橙 → 黄へ明るくする。振りの溜めの間は黄。
+   *  判定が出たら元の色に戻す。元の色とゆっくり混ぜると、桃・紫の体が途中で赤茶になり傷んで見える。
+   *  2 以上にすると、混ざる途中でヒットストップが掛かった時に赤茶のまま数 tick 止まる */
+  telegraphColor: 0xff8c1a,
+  telegraphEndColor: 0xffd640,
+  telegraphLeadTicks: 1,
+  /** 予兆中の点滅周波数 (Hz) と、点滅で橙へ戻す進行の割合（0 = 点滅なし） */
   telegraphPulseHz: 6,
   telegraphPulseAmount: 0.35,
   labels: { on: '敵 AI: ON', off: '敵 AI: OFF' },
