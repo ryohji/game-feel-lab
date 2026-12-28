@@ -8219,7 +8219,7 @@ try {
     console.log(`smoke: PBI-74b 手と柄の最大距離 ${out.join(' / ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   // PBI-74c: 敵の体格ごとのモデル（全部 ON）。カプセルが出ない・高さ（カプセルの ±10%）・胴の横幅の半分（当たりの半径の ±20%）・部品の数と寸法比が 3 種で違う・向き（入れ物と腰）が AI と 5° 以下・歩きで脚が動く・
-  // 主の手と武器の柄の距離・予兆の色と被弾の光りが全材質に出て戻る・傾き・陣営の輪・体格と swModel の切替
+  // 主の手と武器の柄の距離・予兆の色（判定が出たら元の色）と被弾の光りが全材質に出て戻る・傾き・陣営の輪・体格と swModel の切替
   T(async () => {
     const t0 = Date.now();
     const p = await lightDraw(await browser.newPage({ viewport: { width: 390, height: 844 } }));
@@ -8252,9 +8252,10 @@ try {
       window.__hurt.hit = () => false; // 被弾で押されると的がずれる
       const three = E.slice(0, 3); const v = P.position.clone(); const g = P.position.clone();
       E.forEach((e, i) => e.root.position.set(P.position.x + (i < 3 ? [-3, 0, 3][i] : 60 + i * 4), 0, P.position.z + (i < 3 ? [0, -3, 0][i] : 60)));
-      const m = three.map(() => ({ front: 0, hips: 0, walk: [0, 0], gap: 0, ticks: 0, tele: false, red: false, ready: [], pull: [], low: 0, high: 0 }));
+      const m = three.map(() => ({ front: 0, hips: 0, walk: [0, 0], gap: 0, ticks: 0, tele: false, wind: false, plain: 0, dirty: 0, ready: [], pull: [], low: 0, high: 0 }));
       const diff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) * D;
       const base = three.map((e) => e.body.rig.materials.map((x) => x.color.getHex()));
+      const same = (i) => three[i].body.rig.materials.every((x, k) => x.color.getHex() === base[i][k]);
       const changed = (i) => three[i].body.rig.materials.every((x, k) => x.color.getHex() !== base[i][k]);
       await step(1);
       // 的を動かし続ける（向きが変わり続けても体がずれないか）
@@ -8268,7 +8269,7 @@ try {
         e.root.updateMatrixWorld(true); const c = r.bones.get('chest').matrixWorld.elements; const chest = Math.atan2(-c[2], c[0]) - f;
         if (st === 'approach') s.ready.push(diff(chest, 0)); if (st === 'telegraph' && !A.attacksOf(e.id)) s.pull.push(Math.atan2(Math.sin(chest), Math.cos(chest)) * D);
         const hy = r.handAt('R', v.clone()).y; if (st === 'approach') s.low = Math.max(s.low, hy); if (st === 'telegraph') s.high = Math.max(s.high, hy); // PBI-74d2: 大は武器を下げて近づき、予兆で頭上へ上げる
-        if (st === 'telegraph') s.tele ||= changed(i); if (st === 'attack') s.red ||= changed(i);
+        if (st === 'telegraph') s.tele ||= changed(i); const hot = A.swingLog(e.id).active > 0; if (st === 'attack' && !hot) s.wind ||= changed(i); if (hot && (st === 'attack' || st === 'idle')) { if (same(i)) s.plain++; else s.dirty++; } // PBI-79: 溜めは予兆の色、判定が出た後は元の色（大の判定は 1 tick で、その tick のうちに idle へ移る）
         // 手の中心と、武器のメッシュから測った握り位置
         const w = A.states.get(e.id).view.mesh; if (!w) return;
         const spec = e.body.motion.action.a.holds; const hold = spec[A.swingLog(e.id).weapon];
@@ -8295,7 +8296,7 @@ try {
     await p.close();
     const kinds = new Set(rest.bodies.map((b) => `${b.bones} ${b.verts}`)).size; const ratios = rest.bodies.map((b) => b.w / b.h);
     const badBody = rest.bodies.some((b) => Math.abs(b.hk - 1) > 0.1 || Math.abs(b.wk - 1) > 0.2 || Math.abs(b.low) > 0.05);
-    const badLive = Math.min(...live.m.map((s) => s.turned)) < 10 || live.m.some((s) => s.front > 5 || s.hips > 5 || s.walk[1] - s.walk[0] < 20 || s.gap > 0.15 || s.ticks < 100 || !s.tele || !s.red || !(s.ready <= 20));
+    const badLive = Math.min(...live.m.map((s) => s.turned)) < 10 || live.m.some((s) => s.front > 5 || s.hips > 5 || s.walk[1] - s.walk[0] < 20 || s.gap > 0.15 || s.ticks < 100 || !s.tele || !s.wind || !s.plain || s.dirty || !(s.ready <= 20));
     const pull = live.m[2].pull; const badPull = !(pull[0] - pull[2] >= 30) || pull.some((x, i) => i > 0 && !(x < pull[i - 1]));
     const [all, noBody, noModel, noBody2, again] = live.modes; const same = (x) => new Set(x.split(' ')).size === 1;
     if (rest.capsules || badBody || kinds !== 3 || new Set(ratios.map((x) => x.toFixed(2))).size !== 3 || badLive || badPull || !(live.m[1].high - live.m[1].low >= 0.3) || !live.back || !live.flash || !(live.lean > 1) || !live.calm || live.rings !== 6
@@ -8380,7 +8381,8 @@ try {
       const meshes = [window.__slamRing.mesh, window.__tapAttack.marker]; const copy = (o) => o.children.find((c) => c.name === 'drape');
       for (const o of meshes) { const c = copy(o); if (!o.visible || !c?.visible || o.layers.mask) continue; m.seen++; const g = c.geometry.getAttribute('position'); for (let i = 0; i < g.count; i++) { v.fromBufferAttribute(g, i).applyMatrix4(c.matrixWorld); const h = H(v.x, v.z); m.lo = Math.min(m.lo, v.y - h); m.hi = Math.max(m.hi, v.y - h); m.ground = Math.max(m.ground, h); } }
       // PBI-75b1b: 斜面で出した火花が埋まらず、返し技の閃光が地面からの高さに出る。OFF ではプロップが高さ 0 に戻る
-      const X = window.__hitSparks; const low = () => { for (const s of X.pool) if (s.life > 0) { const q = s.mesh.position; m.spark = Math.min(m.spark, q.y - H(q.x, q.z)); m.sparks++; } };
+      const X = window.__hitSparks; const S = window.__T.HIT_SPARK; const low = () => { for (const s of X.pool) if (s.life > 0) { m.sparks++; const k = s.mesh.scale.x; // 両端と中心の下の面 − 描いた面（式の高さは丘で描いた面より数 cm 高く、比べると乱数で負になる）
+        for (const u of [-0.5, 0, 0.5]) { v.set(0, 0, u * S.length * k).applyQuaternion(s.mesh.quaternion).add(s.mesh.position); m.spark = Math.min(m.spark, v.y - S.thickness * k / 2 - window.__stage.drawn(v.x, v.z)); } } };
       m.spark = 9; m.sparks = 0; X.emit({ x: 5, y: H(5, 2) - window.__T.HIT_SPARK.offsetY, z: 2 }); low(); for (let i = 0; i < 6; i++) { await step(1); low(); }
       const F = window.__guardFx; const P = window.__player; F.trigger('chargeCounter', E.root.position); const q = F.flashMesh.position; m.flash = Math.abs(q.y - H(P.position.x, P.position.z) - window.__T.GUARD_FX.flash.y);
       // PBI-75b3: 斜面へ水平に出した武器の頂点が 0.15m より深く埋まらず、OFF では持ち上げない（全武器・敵・毎 tick の表は scripts/stage-weapon.mjs）
@@ -8389,7 +8391,7 @@ try {
       window.__layers.set('swStage', false); await step(1); m.off = meshes.every((o) => o.layers.mask === 1 && !copy(o)?.visible); m.offY = window.__propGap().ys; m.flat = pv.rotation.z; pv.visible = false; P.position.copy(home); window.__layers.set('swStage', true); await step(60); window.__ai.toggle();
       return m;
     });
-    if (drape.seen !== 2 || !(drape.lo > 0) || !(drape.hi <= 0.1) || !(drape.ground > 0.2) || !drape.off || !drape.sparks || !(drape.spark > 0) || !(drape.flash <= 0.05) || !(Math.abs(drape.offY) < 1e-9)) errors.push(`PBI-75b1a・75b1b 地面に貼る輪・火花・閃光・プロップ ${JSON.stringify(drape)}`);
+    if (drape.seen !== 2 || !(drape.lo > 0) || !(drape.hi <= 0.1) || !(drape.ground > 0.2) || !drape.off || !drape.sparks || !(drape.spark > -1e-6) || !(drape.flash <= 0.05) || !(Math.abs(drape.offY) < 1e-9)) errors.push(`PBI-75b1a・75b1b 地面に貼る輪・火花・閃光・プロップ ${JSON.stringify(drape)}`);
     if (!(drape.weapon <= 0.15) || !(drape.buried > 0.15) || !(drape.tilt > 0) || drape.flat !== 0) errors.push(`PBI-75b3 坂の武器 ${JSON.stringify([drape.weapon, drape.buried, drape.tilt, drape.flat])}`);
     // 見た目: 丘の上・斜面（敵 AI を止めて置く）
     for (const name of ['hill', 'slope']) { // 俯瞰の固定カメラに映る範囲で一番高い所・一番急な所

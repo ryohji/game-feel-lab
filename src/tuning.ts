@@ -2352,9 +2352,7 @@ export const ENEMY_AI = {
   attackDuration: 0.2,
   /** 攻撃後の硬直時間 (s)。終わると次の判断へ */
   recoverTime: 0.6,
-  /** 攻撃中の色 */
-  attackColor: 0xff1a1a,
-  /** 予兆の色（予兆の進行に合わせて元の色からこの色へ寄せる） */
+  /** 予兆の色（予兆の進行に合わせて元の色からこの色へ寄せる。振りの溜めの間も。判定が出たら元の色に戻す） */
   telegraphColor: 0xff6a00,
   /** 予兆中の点滅周波数 (Hz) と点滅で戻す色の割合（0 = 点滅なし） */
   telegraphPulseHz: 6,

@@ -31,7 +31,7 @@ import { EnemyAI } from './game/enemyAI';
 import { EnemyBattle } from './game/enemyBattle';
 import type { AttackTarget } from './game/enemyWeapon';
 import { startBodyModels } from './game/bodyLook';
-import { stageHeight, stageOn, startStage } from './game/stage';
+import { drawnHeight, stageHeight, stageOn, startStage } from './game/stage';
 import { WeaponLift } from './game/weaponLift';
 import { updateDrapes } from './game/stageDrape';
 import { makePlayerAct } from './game/playerAct';
@@ -455,7 +455,7 @@ const settleEnemies = (): void => {
   }
 };
 startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); for (const p of [propSway, propHang, propRoll]) p.settle(); }); // PBI-75a1: 層 swStage（URL を反映した後）
-Object.assign(window, { __stage: { height: stageHeight, settleEnemies } }); // smoke: 足元と地面の差を見る
+Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 // PBI-73c2: 武器切替で変わる手応えの値（読むだけ。smoke が各武器の既定になっているかを見る）
 Object.assign(window, { __weaponFeel: () => ({

@@ -104,7 +104,6 @@ export class EnemyAI {
   enabled = !baseOff || ENEMY_AI.defaultOn;
   private states = new Map<string, AiState>();
   private telegraphColor = new THREE.Color(ENEMY_AI.telegraphColor);
-  private attackColor = new THREE.Color(ENEMY_AI.attackColor);
   /** 攻撃がプレイヤーに当たった回数（デバッグ・スモーク用） */
   playerHits = 0;
 
@@ -273,7 +272,6 @@ export class EnemyAI {
           s.attacks++;
           this.hooks.onTelegraphEnd?.(s.enemy);
           if (s.swing) { this.beginSwing(s, s.swing); break; } // 判定は次の tick から
-          this.paint(s, this.attackColor, 1);
           this.tryLand(s, dist, target);
           break;
         }
@@ -322,7 +320,7 @@ export class EnemyAI {
   private updateSwing(s: AiState, w: EnemySwing, target: AttackTarget, dt: number): void {
     this.lunge(s, w, target, dt);
     if (w.advance(s.t)) {
-      if (s.log.active === 0) { s.log.lead = s.log.ticks - (w.stepIndex > 0 ? s.log.steps[s.log.steps.length - 1] : 0); this.paint(s, this.attackColor, 1); }
+      if (s.log.active === 0) { s.log.lead = s.log.ticks - (w.stepIndex > 0 ? s.log.steps[s.log.steps.length - 1] : 0); this.restoreColor(s); } // PBI-79: 判定が出たら元の色（赤は被弾に見える）
       s.log.active++;
       const p = s.enemy.root.position;
       if (!w.spent && w.touches(p.x, p.z, target)) {
