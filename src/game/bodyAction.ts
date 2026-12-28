@@ -69,8 +69,6 @@ export class BodyAction {
   wind = 0;
   family: SwingFamily | null = null;
   private wasAir = false;
-  /** 放している腕の角度（offRaised） */
-  private readonly free = [new THREE.Quaternion(), new THREE.Quaternion()] as const;
   private spec: HoldSpec | null = null;
   /** 直前の踏み込み: 足を開き胴を倒す向き・腰のずれ (m)・足を開く角度・胴を倒す角度 (rad)。武器を下ろした後に戻す元になる */
   private readonly stride = { dx: 1, dz: 0, x: 0, z: 0, legs: 0, lean: 0 };
@@ -82,6 +80,7 @@ export class BodyAction {
   private readonly m = new THREE.Matrix4();
   private readonly grip = new THREE.Vector3();
   private readonly offGrip = new THREE.Vector3();
+  private readonly shaft = new THREE.Vector3();
 
   constructor(private readonly a: ActionSpec) {
     for (const s of SIDES) for (const n of ['arm', 'fore']) this.arms.set(n + s, new THREE.Quaternion());
@@ -109,7 +108,7 @@ export class BodyAction {
     this.wasAir = act.air;
     const w = act.weapon;
     if (w) this.spec = a.holds[w.id] ?? null;
-    let goal = w && this.spec ? w.yaw - facing + (this.spec.twist + (this.spec.thrustTwist ?? 0) * Math.max(0, w.thrust)) * RAD : 0;
+    let goal = w && this.spec ? w.yaw - facing + (this.spec.twist + (this.spec.thrustTwist ?? 0) * Math.max(0, w.thrust) + (w.slam ? (this.spec.raisedTwist ?? 0) * Math.max(0, w.dir.y) : 0)) * RAD : 0;
     // 予備動作: 進みに合わせて深め、系統ごとに胴をひねり足す。構えているだけの間は胸を正面の近くに保つ
     const deep = act.wind ? Math.pow(act.wind.ratio, a.windEase) : 0;
     if (act.wind) this.family = act.wind.family;
@@ -136,6 +135,7 @@ export class BodyAction {
     let up = 0;
     if (spec) {
       mix(spec.pose, k.hold * (1 - walk)); // 走る間は足の運びを優先（膝を二重に曲げない）
+      if (spec.carry && k.ready > 0) mix(spec.carry, k.hold * walk * k.ready);
       if (w?.slam) {
         up = Math.max(0, w.dir.y);
         mix(a.raised, up * (1 - walk)); mix(a.struck, (1 - up) * (1 - k.ready));
@@ -163,7 +163,7 @@ export class BodyAction {
     const min = act.dash ? a.dashStride : a.evadeStride;
     if (w && spec) {
       this.toModel(this.grip.copy(w.base).addScaledVector(w.dir, spec.grip), c, sn);
-      this.reach(rig, spec, w, up, facing, lift, go ? min.legs * RAD * goK * (1 - up) : 0, go ? min.lean * RAD * goK * (1 - up) : 0, 1 - walk * up);
+      this.reach(rig, spec, w, up, facing, lift, go ? min.legs * RAD * goK * (1 - up) : 0, go ? min.lean * RAD * goK * (1 - up) : 0, (1 - Math.max(walk, a.raisedStand) * up) * (1 - walk * (1 - k.ready) * a.runClose));
     } else if (go) {
       s.x = s.z = 0; s.legs = min.legs * RAD; s.lean = min.lean * RAD;
       this.plant(rig, goK, lift);
@@ -175,10 +175,7 @@ export class BodyAction {
         this.armUsed[side] = main || spec.off !== null;
         if (main) this.reachArm(rig, side, this.grip);
         else if (spec.off !== null) {
-          const grab = spec.offRaised ? Math.min(1, Math.max(up, 1 - k.ready) / spec.offRaised) : 1;
-          ARM.forEach((n, i) => this.free[i].copy(rig.bones.get(n + side)!.quaternion));
           this.reachArm(rig, side, this.offTarget(rig, side, spec, w, c, sn));
-          if (grab < 1) ARM.forEach((n, i) => rig.bones.get(n + side)!.quaternion.slerp(this.free[i], 1 - grab));
         }
       } else if (this.armUsed[side] && k.hold > 0) {
         for (const n of ARM) rig.bones.get(n + side)!.quaternion.slerp(this.arms.get(n + side)!, k.hold);
@@ -191,14 +188,16 @@ export class BodyAction {
     return v.set(v.x * c - v.z * s, v.y, v.x * s + v.z * c);
   }
 
-  /** 主の手の肩が柄へ届くまで、踏み込みを足しながら腰をずらす */
+  /** 主の手・添える手の肩が柄へ届くまで、踏み込みを足しながら腰をずらす。縦振りでは頭も柄から離す */
   private reach(rig: Rig, spec: HoldSpec, w: BodyWeapon, up: number, facing: number, lift: number, minLegs: number, minLean: number, open: number): void {
     const { a, stride: s } = this;
     const [shoulder] = this.v;
     const yaw = w.yaw - facing;
+    const c = Math.cos(yaw); const sn = Math.sin(yaw);
     // 振りかぶり: 柄が体を突き抜けないよう、柄の横・後ろへ体を逃がす
-    let x = (Math.cos(yaw) * a.raisedShift[0] + Math.sin(yaw) * a.raisedShift[1]) * up;
-    let z = (-Math.sin(yaw) * a.raisedShift[0] + Math.cos(yaw) * a.raisedShift[1]) * up;
+    let x = (c * a.raisedShift[0] + sn * a.raisedShift[1]) * up;
+    let z = (-sn * a.raisedShift[0] + c * a.raisedShift[1]) * up;
+    const other: Side | null = spec.off ? (spec.main === 'R' ? 'L' : 'R') : null;
     const max = rig.armLength - a.armSlack;
     for (let i = 0; i < a.reachPasses; i++) {
       const shift = Math.hypot(x, z);
@@ -208,12 +207,36 @@ export class BodyAction {
       s.legs = Math.min(s.legs, a.maxLegs * RAD) * open; // 走りながら振りかぶる間は開かない（腰が落ちて頭上の柄に届かなくなる）
       s.lean = Math.max(minLean, Math.min(1, shift / a.leanAt) * (spec.lean ?? a.lean) * RAD * (1 - up));
       this.plant(rig, 1, lift);
-      this.jointAt(rig, `arm${spec.main}`, shoulder);
-      const dx = this.grip.x - shoulder.x; const dy = this.grip.y - shoulder.y; const dz = this.grip.z - shoulder.z;
-      const flat = Math.hypot(dx, dz);
-      const over = flat - Math.sqrt(Math.max(0, max * max - dy * dy));
-      if (over <= 0 || flat === 0) return;
-      x += (dx / flat) * over; z += (dz / flat) * over;
+      const x0 = x; const z0 = z;
+      /** この pass で動いた分を足した肩から、target へ届くまで腰をずらす。ずらしたら true */
+      const pull = (side: Side, target: THREE.Vector3, max: number): boolean => {
+        this.jointAt(rig, `arm${side}`, shoulder);
+        const dx = target.x - shoulder.x - (x - x0); const dy = target.y - shoulder.y; const dz = target.z - shoulder.z - (z - z0);
+        const flat = Math.hypot(dx, dz);
+        const over = flat - Math.sqrt(Math.max(0, max * max - dy * dy));
+        if (over <= 0 || flat === 0) return false;
+        x += (dx / flat) * over; z += (dz / flat) * over;
+        return true;
+      };
+      // 後のものほど優先: 頭を縦振りの柄から離す → 添える手 → 主の手
+      let moved = false;
+      if (w.slam && a.headClear) {
+        const [, , , head, near] = this.v;
+        this.jointAt(rig, 'head', head).y += a.headClear.up;
+        this.toModel(near.copy(w.base), Math.cos(facing), Math.sin(facing));
+        this.toModel(this.shaft.copy(w.dir), Math.cos(facing), Math.sin(facing));
+        near.addScaledVector(this.shaft, Math.max(0, head.dot(this.shaft) - near.dot(this.shaft)));
+        head.sub(near);
+        // 柄の縦の面から横へ（raisedShift と同じ側）
+        const side = Math.sign(a.raisedShift[1]);
+        const across = (head.x * sn + head.z * c) * side;
+        const rest = head.lengthSq() - across * across;
+        const need = Math.sqrt(Math.max(0, a.headClear.radius ** 2 - rest)) - across;
+        if (rest < a.headClear.radius ** 2 && need > 0) { x += sn * side * need; z += c * side * need; moved = true; }
+      }
+      if (other) moved = pull(other, this.offTarget(rig, other, spec, w, Math.cos(facing), Math.sin(facing)), max + a.offSlack) || moved;
+      moved = pull(spec.main, this.grip, max) || moved;
+      if (!moved) return;
     }
     // 最後の足し込みは足の開きを変えずに腰だけ動かす
     s.x = x; s.z = z;

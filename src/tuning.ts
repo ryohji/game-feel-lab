@@ -1256,7 +1256,7 @@ export const ENEMY_WEAPON = {
   /** 体がモデルの時だけ telegraphBackDeg の代わりに使う、系統ごとの角度（見た目だけ。PBI-74f）。一周は刃 2 本が反対向きで動きが目立たないので大きく引く。省略 = telegraphBackDeg */
   modelBackDeg: { spin: 80 } as Partial<Readonly<Record<SwingFamily, number>>>,
   /** 体がモデルの時の縦振りの武器（見た目だけ。PBI-74d2）: 待機・接近中の柄の角度（度。水平前方 0）と、予兆の進みの何乗で頭上へ上げるか */
-  slamReadyDeg: 5,
+  slamReadyDeg: 15,
   slamRaiseEase: 0.8,
   /** 時間の比較の余裕 (s)。固定 tick の足し算の端数で 1 tick 延びないように */
   timeEpsilon: 1e-6,
@@ -2474,12 +2474,14 @@ export interface HoldSpec {
   twist: number;
   /** 突きで 1m 伸びるごとに足すひねり（度。省略 = 0） */
   thrustTwist?: number;
+  /** 縦振りで柄が真上の時に足すひねり（度。省略 = 0。PBI-74e1） */
+  raisedTwist?: number;
   /** 踏み込みで胴を倒す角度（度。省略 = ActionSpec.lean） */
   lean?: number;
-  /** 縦振りの武器を下げて構えている間はもう片方の手を放す（この高さ = 柄の向きの上下成分まで上がると握る。省略 = 放さない。PBI-74d2） */
-  offRaised?: number;
-  /** 構えの間ずっと足す角度 */
+  /** 構えの間ずっと足す角度（走る間は抜く） */
   pose: PoseTable;
+  /** 敵が武器を構えて歩く間だけ足す角度（pose の代わり。省略 = なし。PBI-74e1） */
+  carry?: PoseTable;
 }
 /** 振りの系統（PBI-74d1）: 横薙ぎ・突き・叩きつけ・一周 */
 export type SwingFamily = 'sweep' | 'thrust' | 'slam' | 'spin';
@@ -2499,14 +2501,20 @@ export interface ActionSpec {
   turnSpeed: number; returnSpeed: number;
   /** 腰が胸の向きに遅れてよい角度（超えた分は腰から足ごと回る）と、頭が正面を見ようと戻す角度 */
   hipLag: number; headTurn: number;
-  /** 肩から柄に届かない時の踏み込み: 計算の回数・腕を伸ばし切らずに残す長さ (m)・足を開く上限・腰のずれが leanAt (m) で胴を lean 度倒す */
-  reachPasses: number; armSlack: number; maxLegs: number; leanAt: number; lean: number;
+  /** 肩から柄に届かない時の踏み込み: 計算の回数・腕を伸ばし切らずに残す長さ (m)（offSlack = 添える手だけ、この距離までは柄から離れてよい。PBI-74e1）・足を開く上限・腰のずれが leanAt (m) で胴を lean 度倒す */
+  reachPasses: number; armSlack: number; offSlack: number; maxLegs: number; leanAt: number; lean: number;
   /** 前の足を決める鋭さ・正面へ進む時に右足を前にする寄せ・前の膝を曲げる割合・足の裏を平らに戻す強さ（足を開く角度 rad あたり） */
   leadSharp: number; leadBias: number; frontKnee: number; footLevel: number;
   /** ひじを逃がす向き（胸から見た前後・上下・外） */
   elbow: Vec3;
   /** 縦振り: 頭上に構えた時（柄が真上で 1 倍）と、振り下ろした時に足す角度。raisedShift = 真上の時に体を柄から逃がす量（m。柄の向きの前後・左右） */
   raised: PoseTable; struck: PoseTable; raisedShift: readonly [number, number];
+  /** 頭上に構えた時に足を閉じる割合（0 = 閉じない、1 = 閉じ切る）。足を開くと腰が落ちて頭上の柄に届かない（PBI-74e1） */
+  raisedStand: number;
+  /** 走りながら振る間に足を閉じる割合。走りの足の運びと重なって沈み込み、頭が柄の高さへ落ちるのを防ぐ（PBI-74e1） */
+  runClose: number;
+  /** 縦振りの間、頭の中心（首の関節から up m 上）を柄の中心線から radius m 以上、横へ離す（省略 = 離さない。PBI-74e1） */
+  headClear?: { up: number; radius: number };
   /** 跳躍の上り・下り・急降下・着地・ガード・回避 */
   rise: PoseTable; fall: PoseTable; dive: PoseTable; land: PoseTable; guard: PoseTable; evade: PoseTable;
   /** 回避・突撃で進む向きへ足を開く角度と胴を倒す角度 */
@@ -2553,9 +2561,9 @@ const PLAYER_WINDUPS: ActionSpec['windups'] = {
 const PLAYER_ACTION: ActionSpec = {
   holds: {
     sword: { main: 'R', grip: 0.1, off: null, twist: 25, pose: { armL: [-20, 0, 35], foreL: [40, 0, 0], thigh: [10, 0, -6], shin: [-22, 0, 0], foot: [12, 0, 6] } },
-    greatsword: { main: 'R', grip: 0.3, off: [0.05, 0.12], twist: 15, pose: { thigh: [16, 0, -10], shin: [-34, 0, 0], foot: [18, 0, 10] } },
-    hammer: { main: 'R', grip: 0.35, off: [0.05, 0.15], twist: 15, pose: { thigh: [16, 0, -10], shin: [-34, 0, 0], foot: [18, 0, 10] } },
-    spear: { main: 'R', grip: 0.04, off: [0.15, 0.6], twist: 10, thrustTwist: 46, lean: 40, pose: { thigh: [12, 0, -6], shin: [-26, 0, 0], foot: [14, 0, 6] } },
+    greatsword: { main: 'R', grip: 0.3, off: [0.05, 0.12], twist: 15, raisedTwist: -75, pose: { thigh: [16, 0, -10], shin: [-34, 0, 0], foot: [18, 0, 10] } },
+    hammer: { main: 'R', grip: 0.35, off: [0.05, 0.15], twist: 15, raisedTwist: -75, pose: { thigh: [16, 0, -10], shin: [-34, 0, 0], foot: [18, 0, 10] } },
+    spear: { main: 'R', grip: 0.04, off: [0.15, 0.6], twist: 10, thrustTwist: 46, lean: 24, pose: { thigh: [12, 0, -6], shin: [-26, 0, 0], foot: [14, 0, 6] } },
     twin: { main: 'R', grip: 0.08, off: 'twin', twist: 88, pose: { thigh: [14, 0, -8], shin: [-30, 0, 0], foot: [16, 0, 8] } },
     whip: { main: 'R', grip: 0.08, off: null, twist: 35, pose: { armL: [-10, 0, 45], foreL: [50, 0, 0], thigh: [8, 0, -8], shin: [-18, 0, 0], foot: [10, 0, 8] } },
     magic: { main: 'R', grip: 0.3, off: null, twist: 25, pose: { armL: [60, 0, 25], foreL: [35, 0, 0], thigh: [8, 0, -6], shin: [-18, 0, 0], foot: [10, 0, 6] } },
@@ -2566,12 +2574,12 @@ const PLAYER_ACTION: ActionSpec = {
   windups: PLAYER_WINDUPS, windEase: 0.7, releaseTime: 0.1,
   turnSpeed: 3600, returnSpeed: 700,
   hipLag: 45, headTurn: 50,
-  reachPasses: 5, armSlack: 0.01, maxLegs: 52, leanAt: 0.4, lean: 26,
+  reachPasses: 5, armSlack: 0.01, offSlack: 0.08, maxLegs: 52, leanAt: 0.4, lean: 26,
   leadSharp: 3, leadBias: 0.6, frontKnee: 0.8, footLevel: 3,
   elbow: [-0.5, -1, 0.7],
   raised: { chest: [8, 0, 0], head: [-6, 0, 0], thigh: [6, 0, -8], shin: [-14, 0, 0] },
   struck: { chest: [-24, 0, 0], head: [10, 0, 0], thigh: [14, 0, -8], shin: [-30, 0, 0], foot: [14, 0, 8] },
-  raisedShift: [-0.3, -0.25],
+  raisedShift: [-0.3, -0.25], raisedStand: 0.8, runClose: 0.5, headClear: { up: 0.2, radius: 0.38 },
   rise: { chest: [6, 0, 0], arm: [-30, 0, -40], fore: [30, 0, 0], thigh: [28, 0, 0], shin: [-62, 0, 0], foot: [-20, 0, 0], scarf: [20, 0, 0] },
   fall: { chest: [-12, 0, 0], arm: [10, 0, -75], fore: [25, 0, 0], thigh: [42, 0, -6], shin: [-36, 0, 0], foot: [-6, 0, 0], scarf: [-60, 0, 0] },
   dive: { chest: [-30, 0, 0], arm: [120, 0, -10], fore: [20, 0, 0], thigh: [55, 0, -8], shin: [-85, 0, 0], foot: [-15, 0, 0], scarf: [-90, 0, 0] },
@@ -2606,6 +2614,8 @@ const ENEMY_READY_TURN = 15;
 /** 敵の一周は武器を modelBackDeg まで引く。胸は武器の向きを追うので、増えた分をひねりに足して胸の向きを保つ（PBI-74f）。中は回しすぎると左手が柄から離れるので少なめ（modelBackDeg ÷ windEase より小さいと、溜めの終わりに胸が戻る） */
 const ENEMY_SPIN_TURN: Record<EnemySize, number> = { small: 120, medium: 115, large: 120 };
 const enemyWindups = (size: EnemySize): ActionSpec['windups'] => ({ ...PLAYER_WINDUPS, spin: { ...PLAYER_WINDUPS.spin!, turn: ENEMY_SPIN_TURN[size] } });
+/** 大は肩が高いので、腰の高さの槍・二刀に両手が届くよう、歩く間は前へかがんで膝を曲げる（PBI-74e1） */
+const LARGE_CARRY: PoseTable = { chest: [-24, 0, 0], head: [18, 0, 0], thigh: [22, 0, 0], shin: [-40, 0, 0], foot: [18, 0, 0] };
 const WALK_LEVEL = { blendTime: 0.15, footLevel: 0.75 };
 export const ENEMY_MODEL: Record<EnemySize, { rig: RigSpec; motion: MotionSpec }> = {
   // 小 = 前かがみの獣人: 大きな耳・突き出た鼻先・たてがみ・2 節の尾
@@ -2767,8 +2777,8 @@ export const ENEMY_MODEL: Record<EnemySize, { rig: RigSpec; motion: MotionSpec }
         swing: { thigh: [26, 0, 0], arm: [-18, 0, 0], chest: [0, 7, 4], hips: [0, -4, 0] },
       },
       action: {
-        ...PLAYER_ACTION, readyTurn: ENEMY_READY_TURN, windups: enemyWindups('large'), raisedShift: [-0.4, -0.3], maxLegs: 24, // 短い脚を開きすぎると座り込んで見える
-        holds: { ...ENEMY_HOLDS, hammer: { main: 'R', grip: 0.6, off: [0.1, 0.4], offRaised: 0.6, twist: 15, pose: { thigh: [6, 0, -8], shin: [-14, 0, 0], foot: [8, 0, 8] } } },
+        ...PLAYER_ACTION, readyTurn: ENEMY_READY_TURN, windups: enemyWindups('large'), raisedShift: [-0.4, -0.3], headClear: { up: 0.15, radius: 0.42 }, maxLegs: 24, // 短い脚を開きすぎると座り込んで見える
+        holds: { ...ENEMY_HOLDS, spear: { ...ENEMY_HOLDS.spear, carry: LARGE_CARRY }, twin: { ...ENEMY_HOLDS.twin, carry: LARGE_CARRY }, hammer: { main: 'R', grip: 0.6, off: [0.1, 0.4], twist: 15, raisedTwist: -75, pose: { thigh: [6, 0, -8], shin: [-14, 0, 0], foot: [8, 0, 8] } } },
       },
     },
   },
