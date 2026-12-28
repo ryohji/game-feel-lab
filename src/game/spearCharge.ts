@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { SPEAR_CHARGE, GREATSWORD_CHARGE, LOOP } from '../tuning';
 import { layers } from '../engine/layers';
 import { currentWeapon } from '../weapons';
-import { stageHeight } from './stage';
+import { stageHeight, stageRayHit } from './stage';
 import { bodyReach, type Enemy } from './enemies';
 
 type ChargeCfg = Pick<typeof SPEAR_CHARGE, 'weaponId' | 'holdSec' | 'maxDistance' | 'minDistance' | 'speed' | 'hitHalfWidth' | 'hitFront' | 'hitBack'
@@ -187,13 +187,13 @@ export class SpearCharge {
     if (e.code === this.C.key && this.press?.kind === 'key') this.press = null;
   };
 
-  /** 画面座標 → 地面の点（当たらなければ null） */
+  /** 画面座標 → 地面の点（起伏の面。層 swStage OFF は y = 0。当たらなければ null） */
   private groundAt(x: number, y: number): THREE.Vector3 | null {
     const r = this.d.canvas.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return null;
     this.ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(this.ndc, this.d.camera);
-    return this.ray.ray.intersectPlane(this.plane, this.hitPoint);
+    return stageRayHit(this.ray.ray, this.hitPoint) ?? this.ray.ray.intersectPlane(this.plane, this.hitPoint);
   }
 
   private begin(p: Press): void {

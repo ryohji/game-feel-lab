@@ -24,7 +24,7 @@ import type { InputState } from '../engine/input';
 import { toTicks } from './defense';
 import { JumpStep } from './jumpStep';
 import type { Player } from './player';
-import { stageOn } from './stage';
+import { layOnStage, stageOn } from './stage';
 
 export class Jump {
   airborne = false;
@@ -65,6 +65,7 @@ export class Jump {
   private falling = false;
   /** 足元の影（空中だけ出す。着地点の目安） */
   private readonly shadow: THREE.Mesh;
+  private readonly shadowFlat: THREE.Quaternion;
   /** 練習用の段差（層 jumpStep）と、前の tick の終わりの位置 */
   private readonly step: JumpStep;
   private lastX: number;
@@ -82,6 +83,7 @@ export class Jump {
       new THREE.MeshBasicMaterial({ color: s.color, transparent: true, opacity: s.opacity, depthWrite: false }),
     );
     this.shadow.rotation.x = -Math.PI / 2;
+    this.shadowFlat = this.shadow.quaternion.clone();
     this.shadow.visible = false;
     scene.add(this.shadow);
     layers.subscribe((id, on) => { if (on) return; if (id === 'jump') this.reset(); else if (id === 'jumpBuffer') this.forget(); else if (id === 'jumpSlam') this.cancelSlam(); });
@@ -314,6 +316,7 @@ export class Jump {
     const ground = this.step.ground(p.x, p.z, p.y);
     const k = Math.min(1, (p.y - ground) / s.fadeHeight);
     this.shadow.position.set(p.x, ground + s.y, p.z);
+    layOnStage(this.shadow, this.shadowFlat, p.x, p.z, !this.step.supports(p.x, p.z, p.y));
     this.shadow.scale.setScalar(1 - k * (1 - s.minScale));
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = s.opacity * (1 - k * (1 - s.minOpacity));
   }

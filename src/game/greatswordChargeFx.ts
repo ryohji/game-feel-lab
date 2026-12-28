@@ -6,9 +6,12 @@
 import * as THREE from 'three';
 import { GREATSWORD_CHARGE_FX as F, GREATSWORD_CHARGE_FX_PARTS, type GreatswordChargeFxPart } from '../tuning';
 import { layers } from '../engine/layers';
+import { layOnStage, stageHeight } from './stage';
 import type { SpearCharge } from './spearCharge';
 
 const LAYER = 'swWeapon';
+/** 影の円は頂点の方を寝かせてあるので、平らな床では回さない */
+const FLAT = new THREE.Quaternion();
 
 interface Mark { shadow: THREE.Mesh; line: THREE.Mesh }
 
@@ -135,16 +138,18 @@ export class GreatswordChargeFx {
     for (let i = 0; i < this.marks.length; i++) {
       const m = this.marks[i];
       const e = list[i];
-      const y = e ? e.root.position.y : 0;
+      const ground = e ? stageHeight(e.root.position.x, e.root.position.z) : 0;
+      const y = e ? e.root.position.y - ground : 0; // 地面からの高さ
       if (!e || y <= F.lineMinY || F.strength <= 0) { m.shadow.visible = false; m.line.visible = false; continue; }
       const p = e.root.position;
       const k = THREE.MathUtils.clamp(y / F.shadowFullHeight, 0, 1);
       const r = F.shadowRadius * (1 - (1 - F.shadowRadiusMinMul) * k);
-      m.shadow.position.set(p.x, F.shadowHeight, p.z);
+      m.shadow.position.set(p.x, ground + F.shadowHeight, p.z);
+      layOnStage(m.shadow, FLAT, p.x, p.z);
       m.shadow.scale.set(r, 1, r);
       (m.shadow.material as THREE.MeshBasicMaterial).opacity = Math.min(1, F.shadowAlpha * F.strength * (1 - (1 - F.shadowAlphaMinMul) * k));
       m.shadow.visible = true;
-      m.line.position.set(p.x, 0, p.z);
+      m.line.position.set(p.x, ground, p.z);
       m.line.scale.set(F.lineWidth, y, F.lineWidth);
       (m.line.material as THREE.MeshBasicMaterial).opacity = Math.min(1, F.lineAlpha * F.strength);
       m.line.visible = true;

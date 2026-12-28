@@ -8344,6 +8344,27 @@ try {
       await hold(['KeyD'], 60); await step(60); m.fell = J.falls - falls; m.landed = P.position.y - H(P.position.x, P.position.z);
       return m;
     });
+    // PBI-75a2: 丘の点を狙った突撃の向き・距離、ジャンプの影の中心と地面、寄りの注視点と足元の地面（全部の表は scripts/stage-aim.mjs）
+    const aim = await p.evaluate(async () => {
+      const P = window.__player; const H = window.__stage.height; const S = window.__greatswordCharge; const J = window.__jump; const V = window.__cameraView; const C = window.__camera; const E = window.__enemies; const m = { deg: 0, dist: 0, shadow: 0, ticks: 0 };
+      const step = (n, each) => new Promise((res) => { const g = () => { each?.(); if (n-- > 0) window.__smokeRaf(g); else res(); }; g(); });
+      const jump = (on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code: 'KeyF', bubbles: true }));
+      if (window.__ai.enabled) window.__ai.toggle(); E.forEach((e, i) => { e.root.position.x = 30 + i * 3; e.root.position.y = H(e.root.position.x, e.root.position.z); });
+      const canvas = document.querySelector('canvas'); const b = canvas.getBoundingClientRect();
+      for (const [x, z] of [[6.3, -2.6], [3.3, 5.5]]) {
+        P.position.set(5, H(5, 2), 2); await step(60); C.updateMatrixWorld();
+        const q = P.position.clone().set(x, H(x, z), z).project(C); const n = S.charges;
+        const ev = (type) => canvas.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'mouse', button: 2, clientX: b.left + (q.x + 1) / 2 * b.width, clientY: b.top + (1 - q.y) / 2 * b.height, bubbles: true, cancelable: true }));
+        ev('pointerdown'); for (let i = 0; i < 60 && S.charges === n; i++) await step(1); ev('pointerup');
+        m.deg = Math.max(m.deg, S.charges > n ? Math.abs(S.angle - Math.atan2(2 - z, x - 5)) * 180 / Math.PI : 999); m.dist = Math.max(m.dist, Math.abs(S.planned - Math.hypot(x - 5, z - 2)));
+        await step(60);
+      }
+      jump(true); await step(30, () => { if (!J.shadow.visible) return; m.ticks++; const s = J.shadow.position; m.shadow = Math.max(m.shadow, Math.abs(s.y - H(s.x, s.z))); }); jump(false);
+      V.toggle(); await step(150); m.ground = H(P.position.x, P.position.z); m.focus = Math.abs(V.focusPoint[1] - m.ground); V.toggle(); await step(30);
+      window.__ai.toggle();
+      return m;
+    });
+    if (!(aim.deg <= 1) || !(aim.dist <= 0.1) || !aim.ticks || !(aim.shadow <= 0.1) || !(aim.ground > 0.2) || !(aim.focus <= 0.05)) errors.push(`PBI-75a2 地面の狙い・影・注視点 ${JSON.stringify(aim)}`);
     // 見た目: 丘の上・斜面（敵 AI を止めて置く）
     for (const name of ['hill', 'slope']) { // 俯瞰の固定カメラに映る範囲で一番高い所・一番急な所
       await p.evaluate(async ([name]) => {

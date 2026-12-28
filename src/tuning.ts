@@ -97,6 +97,10 @@ export const STAGE = {
   mesh: { size: 48, divisions: 96, patchStep: 2.4, roughness: 1 },
   /** 起伏と移動の速さが読めるように地面に沿わせる線: 何マスごとか（2 = 1m。平らな床の格子と同じ間隔）・持ち上げ (m)・濃さ */
   lines: { every: 2, lift: 0.015, opacity: 0.3 },
+  /** 画面の点が指す地面（PBI-75a2）: 視線をたどる刻み (m)・たどる長さの上限 (m)・面を越えた後に二分する回数 */
+  ray: { step: 0.1, reach: 48, refine: 16 },
+  /** 影の円を斜面に寝かせる: 傾きを測る幅 (m。左右・前後にこの距離ずつ)・丸い地面に縁が埋まらないための持ち上げ (m) */
+  shadow: { probe: 0.4, lift: 0.035 },
 };
 
 export interface StageKind {

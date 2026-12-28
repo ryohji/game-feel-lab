@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { GREATSWORD_SLAM_FX as G, HAMMER_SLAM_FX as F, HAMMER_SLAM_FX_PARTS, type HammerSlamFxPart } from '../tuning';
 import { layers } from '../engine/layers';
+import { layOnStage, stageHeight } from './stage';
 import type { WeaponModel } from '../weapons/types';
 
 const LAYER = 'swWeapon';
@@ -100,6 +101,7 @@ export class SlamFx {
   private readonly side: Strip;
   private readonly color = new THREE.Color();
   private readonly shadow: THREE.Mesh;
+  private readonly shadowFlat: THREE.Quaternion;
   private readonly ring: THREE.Mesh;
   private readonly fill: THREE.Mesh;
   private ringWidth = -1;
@@ -124,6 +126,7 @@ export class SlamFx {
 
     const flat = (geo: THREE.BufferGeometry, color: number): THREE.Mesh => flatMesh(scene, geo, color);
     this.shadow = flat(new THREE.CircleGeometry(1, F.segments), F.shadowColor);
+    this.shadowFlat = this.shadow.quaternion.clone();
     this.fill = flat(new THREE.CircleGeometry(1, F.segments), F.ringColor);
     this.ring = flat(new THREE.RingGeometry(1, 1, F.segments), F.ringColor);
     layers.subscribe((id, on) => {
@@ -269,10 +272,12 @@ export class SlamFx {
     const m = this.model();
     this.pivot.updateWorldMatrix(true, false);
     this.pivot.localToWorld(tmp.set(m.handleOffset + m.length, 0, 0));
-    const h = Math.max(0, tmp.y);
+    const ground = stageHeight(tmp.x, tmp.z);
+    const h = Math.max(0, tmp.y - ground);
     const r = this.dims().shadowRadius * (1 + F.shadowGrowPerMeter * h);
     const fade = 1 - (1 - F.shadowMinAlphaRatio) * Math.min(1, h / Math.max(F.shadowFadeHeight, Number.EPSILON));
-    this.shadow.position.set(tmp.x, F.shadowHeight, tmp.z);
+    this.shadow.position.set(tmp.x, ground + F.shadowHeight, tmp.z);
+    layOnStage(this.shadow, this.shadowFlat, tmp.x, tmp.z);
     this.shadow.scale.setScalar(r);
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.min(1, k * F.shadowAlpha * fade);
     this.shadow.visible = this.pivot.visible;

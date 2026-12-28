@@ -28,6 +28,44 @@ export function stageHeight(x: number, z: number): number {
   return h * k;
 }
 
+const TOP = K.waves.reduce((s, w) => s + w.height, 0);
+
+/**
+ * 視線 ray（向きは長さ 1）が最初に当たる起伏の面を out に入れて返す（PBI-75a2）。
+ * 層 OFF と、上限までに面に当たらない視線は null（呼ぶ側が y = 0 の面で決める）
+ */
+export function stageRayHit(ray: THREE.Ray, out: THREE.Vector3): THREE.Vector3 | null {
+  if (!stageOn()) return null;
+  const R = STAGE.ray;
+  const { origin: o, direction: d } = ray;
+  const above = (t: number): boolean => o.y + d.y * t > stageHeight(o.x + d.x * t, o.z + d.z * t);
+  // 一番高い丘より上は飛ばす
+  let a = o.y > TOP ? (d.y < 0 ? (TOP - o.y) / d.y : Infinity) : 0;
+  const end = a + R.reach;
+  if (!Number.isFinite(a) || !above(a)) return null;
+  while (a < end) {
+    let b = a + R.step;
+    if (above(b)) { a = b; continue; }
+    for (let i = 0; i < R.refine; i++) { const m = (a + b) / 2; if (above(m)) a = m; else b = m; }
+    return ray.at(b, out);
+  }
+  return null;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const normal = new THREE.Vector3();
+const tilt = new THREE.Quaternion();
+
+/** 地面に置いた影の円 o を (x, z) の斜面に寝かせ、少し持ち上げる（PBI-75a2。位置を決めた後に呼ぶ）。flat = 平らな床での向き。層 OFF と sloped = false（段差の天面）は flat のまま */
+export function layOnStage(o: THREE.Object3D, flat: THREE.Quaternion, x: number, z: number, sloped = true): void {
+  o.quaternion.copy(flat);
+  if (!sloped || !stageOn()) return;
+  const { probe: e, lift } = STAGE.shadow;
+  o.position.y += lift;
+  normal.set(stageHeight(x - e, z) - stageHeight(x + e, z), 2 * e, stageHeight(x, z - e) - stageHeight(x, z + e)).normalize();
+  o.quaternion.premultiply(tilt.setFromUnitVectors(UP, normal));
+}
+
 /** 地形のメッシュ: 三角形ごとに平らな面と 1 色（ローポリ）。色は高さと、三角形の番号のむらで決める（乱数を使わない） */
 function makeTerrain(): THREE.Mesh {
   const M = STAGE.mesh;
@@ -37,14 +75,13 @@ function makeTerrain(): THREE.Mesh {
   for (let i = 0; i < at.count; i++) at.setY(i, stageHeight(at.getX(i), at.getZ(i)));
   const geo = grid.toNonIndexed();
   const pos = geo.getAttribute('position');
-  const top = K.waves.reduce((s, w) => s + w.height, 0);
   const low = new THREE.Color(K.lowColor);
   const high = new THREE.Color(K.highColor);
   const c = new THREE.Color();
   const colors = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i += 3) {
     const h = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3;
-    c.copy(low).lerp(high, Math.min(1, h / top)).multiplyScalar(1 + Math.sin(i * M.patchStep) * K.patch);
+    c.copy(low).lerp(high, Math.min(1, h / TOP)).multiplyScalar(1 + Math.sin(i * M.patchStep) * K.patch);
     for (let k = i; k < i + 3; k++) c.toArray(colors, k * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));

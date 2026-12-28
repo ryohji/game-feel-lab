@@ -6,12 +6,14 @@ import * as THREE from 'three';
 import { CAMERA, CAMERA_VIEW as V, LAYER_PANEL as P } from '../tuning';
 import { mobileQuery } from '../engine/uiKind';
 import { layers } from '../engine/layers';
+import { stageHeight, stageOn } from './stage';
 
 const LAYER = 'swCamera';
 
 export type ViewMode = 'overhead' | 'close';
 
-interface Pose { pitch: number; distance: number; fx: number; fz: number; fov: number }
+/** fy = 注視点の地面の高さ（CAMERA.lookAt.y に足す） */
+interface Pose { pitch: number; distance: number; fx: number; fy: number; fz: number; fov: number }
 
 const DEG = Math.PI / 180;
 
@@ -19,7 +21,7 @@ const DEG = Math.PI / 180;
 function s011Pose(): Pose {
   const dy = CAMERA.position.y - CAMERA.lookAt.y;
   const dz = CAMERA.position.z - CAMERA.lookAt.z;
-  return { pitch: Math.atan2(dy, dz), distance: Math.hypot(dy, dz), fx: CAMERA.lookAt.x, fz: CAMERA.lookAt.z, fov: CAMERA.fov };
+  return { pitch: Math.atan2(dy, dz), distance: Math.hypot(dy, dz), fx: CAMERA.lookAt.x, fy: 0, fz: CAMERA.lookAt.z, fov: CAMERA.fov };
 }
 
 export class CameraView {
@@ -51,7 +53,7 @@ export class CameraView {
   /** 目標との差（角度ラジアン + 距離 + 注視点）。小さければ切替が落ち着いた */
   get settle(): number {
     const a = this.pose; const b = this.target;
-    return Math.abs(a.pitch - b.pitch) + Math.abs(a.distance - b.distance) + Math.hypot(a.fx - b.fx, a.fz - b.fz)
+    return Math.abs(a.pitch - b.pitch) + Math.abs(a.distance - b.distance) + Math.hypot(a.fx - b.fx, a.fy - b.fy, a.fz - b.fz)
       + Math.abs(a.fov - b.fov) * DEG;
   }
 
@@ -64,14 +66,19 @@ export class CameraView {
     p.pitch += (t.pitch - p.pitch) * k;
     p.distance += (t.distance - p.distance) * k;
     p.fx += (t.fx - p.fx) * k;
+    p.fy = stageOn() ? p.fy + (t.fy - p.fy) * k : 0;
     p.fz += (t.fz - p.fz) * k;
     p.fov += (t.fov - p.fov) * k;
     const c = this.camera;
     if (c.fov !== p.fov) { c.fov = p.fov; c.updateProjectionMatrix(); }
-    c.position.set(p.fx, CAMERA.lookAt.y + Math.sin(p.pitch) * p.distance, p.fz + Math.cos(p.pitch) * p.distance);
-    c.lookAt(p.fx, CAMERA.lookAt.y, p.fz);
+    const y = CAMERA.lookAt.y + p.fy;
+    c.position.set(p.fx, y + Math.sin(p.pitch) * p.distance, p.fz + Math.cos(p.pitch) * p.distance);
+    c.lookAt(p.fx, y, p.fz);
     this.onBase(c.position, c.quaternion);
   }
+
+  /** 注視点（smoke・測定用） */
+  get focusPoint(): [number, number, number] { return [this.pose.fx, CAMERA.lookAt.y + this.pose.fy, this.pose.fz]; }
 
   /** 現在の注視点からの距離（スモークの数値出力用） */
   get distance(): number { return this.pose.distance; }
@@ -96,6 +103,7 @@ export class CameraView {
     this.target.fov = fov;
     this.target.distance = Math.min(V.maxDistance, Math.max(fit.distance, fitH, fitV));
     this.target.fx = CAMERA.lookAt.x + (f.x - CAMERA.lookAt.x) * v.follow;
+    this.target.fy = stageHeight(f.x, f.z) * v.follow; // PBI-75a2: 足元の地面の高さ（ジャンプの高さは追わない。層 swStage OFF は 0）
     this.target.fz = CAMERA.lookAt.z + (f.z - CAMERA.lookAt.z) * v.follow;
   }
 
