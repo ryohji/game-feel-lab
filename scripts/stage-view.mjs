@@ -1,4 +1,5 @@
 // 俯瞰で自キャラ（足元〜頭の円柱）が画面の内側に収まるかを、原因の切り分けつきで測る（PBI-75b5）: node scripts/stage-view.mjs [dist/index.html] [--shots=<前置き>]
+// PBI-75b6: --rush を付けると、突撃（槍）と回避 5 連続の表だけを出す（11 点 × 4 方向。--diag で斜めも）
 // 余白 = 円柱（半径 PLAYER.radius・高さ = 体の全高）の画面上の外枠と、画面の 4 辺との最小の距離 (px。負 = 切れる)
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -29,7 +30,42 @@ const setup = ({ radius: R, length: L }) => {
 };
 const POINTS = [[0, 0], [3, 0], [4, 0], [5, 0], [5, 2], [6, 2], [6, -1], [8, 5], [10, 0], [-4, 0], [-5, 3], [-7, -2], [-10, 0], [3, 6], [0, 5], [0, 8], [0, -6], [0, -9], [15, 15], [-15, -15], [22, 0]];
 const f = (x, n = 2) => x.toFixed(n).padStart(7);
-for (const size of [{ width: 390, height: 844 }, { width: 960, height: 540 }]) {
+const SIZES = [{ width: 390, height: 844 }, { width: 960, height: 540 }];
+if (process.argv.includes('--rush')) {
+  const from = [[0, 0], [3, 0], [-3, 2], [6, 2], [8, 5], [10, 0], [-7, -2], [-10, 0], [0, 6], [0, -7], [15, 15], [-15, -15]];
+  const dirs = [['右', 0, ['KeyD']], ['奥', 90, ['KeyW']], ['左', 180, ['KeyA']], ['手前', 270, ['KeyS']]];
+  if (process.argv.includes('--diag')) dirs.push(['右奥', 45, ['KeyD', 'KeyW']], ['左奥', 135, ['KeyA', 'KeyW']], ['左手前', 225, ['KeyA', 'KeyS']], ['右手前', 315, ['KeyD', 'KeyS']]);
+  for (const size of SIZES) {
+    const page = await browser.newPage({ viewport: size });
+    page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1&weapon=spear&cameraView=overhead`);
+    await page.waitForFunction(() => window.__stage && window.__smokeRaf); await page.evaluate(setup, PLAYER);
+    const rows = await page.evaluate(async ([from, dirs]) => {
+      const { P, H, V, step, margin } = window.__sv; const S = window.__spearCharge; const out = [];
+      const key = (code, down, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, shiftKey, bubbles: true }));
+      for (const act of ['突撃', '回避']) for (const [name, deg, codes] of dirs) for (const [x, z] of from) {
+        P.position.set(x, H(x, z), z); P.facing = deg * Math.PI / 180; await step(600); // 遠くへ置き直した後、注視点が落ち着くまで（40m で約 450 tick）
+       
+        const r = { act, name, at: `${x},${z}`, min: 1e9, run: 0, move: 0, diff: 0, over: 0 }; let streak = 0; let last = V.focusPoint; let v = [0, 0]; const n0 = S.charges;
+        const each = () => {
+          const m = Math.min(...margin()); r.min = Math.min(r.min, m); streak = m < 24 ? streak + 1 : 0; r.run = Math.max(r.run, streak);
+          const q = V.focusPoint; const u = [q[0] - last[0], q[2] - last[2]]; last = q; r.move = Math.max(r.move, Math.hypot(...u)); r.diff = Math.max(r.diff, Math.hypot(u[0] - v[0], u[1] - v[1]));
+          if (u[0] * v[0] + u[1] * v[1] < 0) r.over++; v = u;
+        };
+        const s = (n) => { let first = true; return step(n, () => { if (!first) each(); first = false; }); }; // step は進む前にも 1 回呼ぶので数えない
+        if (act === '突撃') { key('KeyK', true); await s(60); key('KeyK', false); } else {
+          codes.forEach((c) => key(c, true)); for (let i = 0; i < 5; i++) { key('ShiftLeft', true, true); await s(6); key('ShiftLeft', false); key('Space', true, true); await s(3); key('Space', false, true); await s(25); } codes.forEach((c) => key(c, false));
+        }
+        await s(100); r.end = Math.min(...margin()); r.ok = act === '回避' || S.charges === n0 + 1; r.dist = Math.hypot(P.position.x - x, P.position.z - z); out.push(r);
+      }
+      return out;
+    }, [from, dirs]);
+    console.log(`\n${size.width}x${size.height}  向き: 始点ごとの 余白の最小 px / 24px 未満が続いた tick`);
+    for (const act of ['突撃', '回避']) for (const [name] of dirs) console.log(`  ${act} ${name}: ${rows.filter((r) => r.act === act && r.name === name).map((r) => `(${r.at}) ${r.min.toFixed(0)}/${r.run}`).join('  ')}`);
+    for (const act of ['突撃', '回避']) { const a = rows.filter((r) => r.act === act); const max = (k) => Math.max(...a.map((r) => r[k])); console.log(`  ${act} 計 ${a.length}: 余白の最小 ${Math.min(...a.map((r) => r.min)).toFixed(1)}px、0px 未満 ${a.filter((r) => r.min < 0).length}、続いた tick の最大 ${max('run')}、注視点 ${max('move').toFixed(4)}m/tick、前の tick との差 ${max('diff').toFixed(4)}m、向きの反転 ${max('over')} 回、終わりの余白 ${Math.min(...a.map((r) => r.end)).toFixed(0)}px、移動 ${Math.min(...a.map((r) => r.dist)).toFixed(1)}〜${max('dist').toFixed(1)}m、不発 ${a.filter((r) => !r.ok).length}`); }
+    await page.close();
+  }
+} else for (const size of SIZES) {
   const got = {};
   for (const on of [0, 1]) {
     const page = await browser.newPage({ viewport: size });

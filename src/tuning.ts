@@ -1317,7 +1317,7 @@ export const ENEMY_BATTLE = {
   ring: { inner: 1.15, outer: 1.45, segments: 32, y: 0.02 },
   /**
    * 一括実行（PBI-69e。`__battle.report()` / scripts/battle-table.mjs）: 対戦する体格の組（陣営 0 と 1。3 対 3）・乱数の種・1 回の長さ (tick)。
-   * stallSteps = step を送っても戦闘が進まない時（一時停止・比較モードの読み込み中など）に諦めるまでの数
+   * stallSteps = step を送っても戦闘が進まない時（停止・比較モードの読み込み中など）に諦めるまでの数
    */
   report: {
     matchups: [['small', 'small'], ['medium', 'medium'], ['large', 'large'], ['small', 'medium'], ['small', 'large'], ['medium', 'large']] as readonly (readonly [EnemySize, EnemySize])[],
@@ -2228,7 +2228,19 @@ export const CAMERA_VIEW = {
    * pad = 体のまわりに空ける幅 (m。画面で約 30px/m。歩いている間は追従の遅れ PLAYER.speed / blendRate の分だけ狭くなる)
    * maxSpeed = 寄せる速さの上限 (m/s。60fps の 1 tick で 0.1m 以下。視点を切り替えた直後の移動には掛けない)
    */
-  edge: { pad: 1.6, maxSpeed: 5.9 },
+  edge: {
+    pad: 1.6, maxSpeed: 5.9,
+    /**
+     * PBI-75b6: 突撃・回避で画面の端を超えそうな時だけ、寄せる速さの上限を上げる。
+     * startSpeed = 目標の動く速さがこれを超えたら急ぐ (m/s。歩きの最大は坂の分を入れて約 6)、speedTau = その速さをならす時間 (s)、
+     * startMargin = 遅くても急ぎ始める余白（画面の高さに対する割合。高さ 844px で 24px）、
+     * endSpeed = 急ぐのをやめる注視点の速さ (m/s)、rate = 急ぐ間の追従の速さ (1/s。blendRate の代わり)、
+     * maxSpeed = 急ぐ間の上限 (m/s。突撃 16m/s に追える値。60fps の 1 tick で 0.3m 以下)、
+     * accel = 注視点の加速の上限 (m/s²。60fps で前の tick との差が 0.03m 以下)、
+     * jumpDistance = 目標が 1 回でこれより動いたら位置の置き直しとみなし、急がない (m。突撃は描画が遅れても 5 step で 1.4m)
+     */
+    rush: { startSpeed: 8.5, speedTau: 0.02, startMargin: 0.0284, endSpeed: 1, rate: 21, maxSpeed: 17.98, accel: 107.9, jumpDistance: 2 },
+  },
   /** 視点・注視点の追従の速さ（1/s。指数補間。大きいほど速く切り替わる） */
   blendRate: 7,
   /** 自動距離の上限（極端な縦長画面で遠くなりすぎないように） */

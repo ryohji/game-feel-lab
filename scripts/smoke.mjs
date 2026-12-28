@@ -8382,12 +8382,21 @@ try {
       const margin = () => { C.updateMatrixWorld(); let d = 1e9; for (let i = 0; i < 8; i++) for (const y of [0, 2 * R + L]) { v.set(P.position.x + Math.cos(i * Math.PI / 4) * R, P.position.y + y, P.position.z + Math.sin(i * Math.PI / 4) * R).project(C); d = Math.min(d, (1 - Math.abs(v.x)) / 2 * c.clientWidth, (1 - Math.abs(v.y)) / 2 * c.clientHeight); } return d; };
       m.portrait = V.portrait; m.mode = V.mode; P.position.set(0, 0, 0); await step(120); m.home = Math.hypot(V.focusPoint[0], V.focusPoint[2]); m.move = 0;
       for (const [x, z] of [[6, 2], [-7, -2]]) { P.position.set(x, H(x, z), z); await step(200); m.min = Math.min(m.min, margin()); }
-      const { move } = m; window.__layers.set('swStage', false); await step(120); m.move = move; // OFF にした後の戻りは視点の切替と同じ速さなので数えない
+      // PBI-75b6: 丘の端から突撃と同じ速さ（16m/s・6m）で右へ動いても画面から出ず、注視点は 1 tick 0.3m 以下・前の tick との差 0.03m 以下で追う（突撃・回避の全部の表は scripts/stage-view.mjs --rush）
+      const { move } = m; P.position.set(6, H(6, 2), 2); await step(250); Object.assign(m, { rushMin: 1e9, rushRun: 0, rushMove: 0, rushDiff: 0 }); let run = 0; let q0 = V.focusPoint; let u0 = [0, 0];
+      for (let i = 0; i < 60; i++) {
+        if (i < 22) { P.position.x += 16 / 60; P.position.y = H(P.position.x, 2); }
+        await new Promise((res) => window.__smokeRaf(res)); const q = V.focusPoint; const u = [q[0] - q0[0], q[2] - q0[2]]; const d = margin(); run = d < 24 ? run + 1 : 0;
+        m.rushMin = Math.min(m.rushMin, d); m.rushRun = Math.max(m.rushRun, run); m.rushMove = Math.max(m.rushMove, Math.hypot(...u)); m.rushDiff = Math.max(m.rushDiff, Math.hypot(u[0] - u0[0], u[1] - u0[1])); q0 = q; u0 = u;
+      }
+      window.__layers.set('swStage', false); await step(120); m.move = move; // OFF にした後の戻りは視点の切替と同じ速さなので数えない
       m.off = Math.hypot(V.focusPoint[0], V.focusPoint[2]); window.__layers.set('swStage', true); P.position.copy(home); await step(60); window.__ai.toggle();
       return m;
     });
     await p.setViewportSize(vp0); await p.waitForFunction(() => !window.__cameraView.portrait);
     if (!edge.portrait || edge.mode !== 'overhead' || !(edge.min >= 24) || !(edge.move > 0 && edge.move <= 0.1) || !(edge.home <= 0.01) || !(edge.off <= 0.01)) errors.push(`PBI-75b5 俯瞰の端の余白・注視点 ${JSON.stringify(edge)}`);
+    if (!(edge.rushMin >= 0) || !(edge.rushRun <= 15) || !(edge.rushMove > 0.2 && edge.rushMove <= 0.3) || !(edge.rushDiff <= 0.03)) errors.push(`PBI-75b6 突撃の速さで端を越える時の余白・注視点 ${JSON.stringify(edge)}`);
+    console.log(`PBI-75b6 突撃の速さ: 余白 最小 ${edge.rushMin.toFixed(0)}px 24px 未満 ${edge.rushRun}tick 注視点 最大 ${edge.rushMove.toFixed(4)}m/tick 差 ${edge.rushDiff.toFixed(4)}m`);
     console.log(`PBI-75b5 俯瞰の端: 余白 最小 ${edge.min.toFixed(0)}px 注視点 最大 ${edge.move.toFixed(4)}m/tick OFF ${edge.off.toExponential(1)}m`);
     // PBI-75b1a: 地面に貼る輪（急降下の輪・敵の印）が起伏の面に沿う。OFF では写しを出さず板をそのまま描く（全種類の表は scripts/stage-ground.mjs）
     const drape = await p.evaluate(async () => {

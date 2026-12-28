@@ -31,6 +31,15 @@ export class CameraView {
   private active = false;
   /** 視点を切り替えた後、注視点がまだ大きく動いている間（寄せる速さの上限を掛けない） */
   private switching = false;
+  /** PBI-75b6: 突撃・回避に追いつくため、寄せる速さの上限を上げている間 */
+  private rushing = false;
+  /** 目標が一度に飛んだ後、注視点がまだ大きく動いている間 */
+  private jumping = false;
+  /** 前の回の注視点の速さ (m/s) と目標 */
+  private readonly speed = { x: 0, z: 0 };
+  private readonly lastTarget = { x: 0, z: 0 };
+  /** 目標の動く速さをならした値 (m/s) */
+  private targetSpeed = 0;
   private readonly ndc = new THREE.Vector3();
 
   constructor(
@@ -68,10 +77,10 @@ export class CameraView {
     const p = this.pose; const t = this.target;
     p.pitch += (t.pitch - p.pitch) * k;
     p.distance += (t.distance - p.distance) * k;
-    const kf = k * this.edgeLimit(k, realDt);
-    p.fx += (t.fx - p.fx) * kf;
+    const move = this.focusMove(k, realDt);
+    p.fx += move.x;
     p.fy = stageOn() ? p.fy + (t.fy - p.fy) * k : 0;
-    p.fz += (t.fz - p.fz) * kf;
+    p.fz += move.z;
     p.fov += (t.fov - p.fov) * k;
     const c = this.camera;
     if (c.fov !== p.fov) { c.fov = p.fov; c.updateProjectionMatrix(); }
@@ -112,13 +121,55 @@ export class CameraView {
     if (this.mode === 'overhead' && stageOn()) this.keepInside(f, tanV, tanH);
   }
 
-  /** 俯瞰で寄せる 1 回の移動が上限 V.edge.maxSpeed を超える時に掛ける割合（それ以外は 1） */
-  private edgeLimit(k: number, realDt: number): number {
-    if (this.mode !== 'overhead' || !stageOn()) return 1;
-    const move = Math.hypot(this.target.fx - this.pose.fx, this.target.fz - this.pose.fz) * k;
-    const max = V.edge.maxSpeed * realDt;
-    if (move <= max) { this.switching = false; return 1; }
-    return this.switching ? 1 : max / move;
+  /**
+   * 注視点のこの回の移動 (m)。起伏の上の俯瞰（端で寄せる時）だけ、速さの上限と加速の上限を掛ける。
+   * PBI-75b6: 目標が歩きより速く動くか（V.edge.rush.startSpeed）、体が画面の端に近づいたら（startMargin）、速さの上限を rush.maxSpeed へ上げて追う。
+   * 視点の切替と、目標が一度に飛んだ時（位置の置き直し）は急がず、加速の上限も掛けない。
+   */
+  private focusMove(k: number, realDt: number): { x: number; z: number } {
+    const E = V.edge; const R = E.rush;
+    const [dx, dz] = [this.target.fx - this.pose.fx, this.target.fz - this.pose.fz];
+    const lag = Math.hypot(dx, dz);
+    const moved = Math.hypot(this.target.fx - this.lastTarget.x, this.target.fz - this.lastTarget.z);
+    const jumped = moved > R.jumpDistance;
+    if (realDt > 0) this.targetSpeed += ((jumped ? 0 : moved / realDt) - this.targetSpeed) * (1 - Math.exp(-realDt / R.speedTau));
+    this.lastTarget.x = this.target.fx; this.lastTarget.z = this.target.fz;
+    const move = { x: dx * k, z: dz * k };
+    if (this.mode === 'overhead' && stageOn() && realDt > 0) {
+      const max = E.maxSpeed * realDt;
+      if (jumped) { this.jumping = true; this.rushing = false; }
+      if (lag * k <= max) { this.switching = false; this.jumping = false; }
+      const free = this.switching || this.jumping;
+      let length = this.switching ? lag * k : Math.min(lag * k, max);
+      if (!free && (this.targetSpeed > R.startSpeed || (lag > 0 && this.nearEdge(dx * (1 - length / lag), dz * (1 - length / lag))))) this.rushing = true;
+      if (this.rushing) length = Math.min(lag * (1 - Math.exp(-R.rate * realDt)), R.maxSpeed * realDt);
+      const scale = lag > 0 ? length / lag : 0;
+      move.x = dx * scale; move.z = dz * scale;
+      if (!free) {
+        const [ax, az] = [move.x - this.speed.x * realDt, move.z - this.speed.z * realDt];
+        const change = Math.hypot(ax, az); const most = R.accel * realDt * realDt;
+        if (change > most) { move.x += ax * (most / change - 1); move.z += az * (most / change - 1); }
+      }
+      if (Math.hypot(move.x, move.z) <= R.endSpeed * realDt) this.rushing = false; // 止まりかけるまでは急ぐ（回避の合間の歩きで遅れを戻さない）
+    } else this.rushing = false;
+    if (realDt > 0) { this.speed.x = move.x / realDt; this.speed.z = move.z / realDt; }
+    return move;
+  }
+
+  /** PBI-75b6: 目標から (dx, dz) だけ遅れた注視点で見て、体（足元〜頭の円柱）が画面の端から V.edge.rush.startMargin の内側へ入り込むか */
+  private nearEdge(dx: number, dz: number): boolean {
+    const f = this.focus(); const p = this.pose;
+    const x = Math.abs(f.x - (this.target.fx - dx)) + PLAYER.radius;
+    const z = f.z - (this.target.fz - dz);
+    const foot = stageHeight(f.x, f.z);
+    const head = foot + PLAYER.length + 2 * PLAYER.radius;
+    const [s, c] = [Math.sin(p.pitch), Math.cos(p.pitch)];
+    const tan = Math.tan((p.fov * DEG) / 2);
+    const depth = (y: number, q: number): number => (p.distance - y * s - q * c) * tan;
+    const up = (y: number, q: number): number => (y * c - q * s) / depth(y, q);
+    // 画面の縦・横を -1..1 とした位置。余白は画面の高さに対する割合（1 = 高さの半分 → 2 倍で引く）
+    const most = 1 - 2 * V.edge.rush.startMargin;
+    return up(head, z - PLAYER.radius) > most || -up(foot, z + PLAYER.radius) > most || x / depth(head, z) > this.camera.aspect - 2 * V.edge.rush.startMargin;
   }
 
   /**
