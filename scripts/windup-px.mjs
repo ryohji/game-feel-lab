@@ -1,4 +1,4 @@
-// 予備動作がゲームの画面でどれだけ見えるかを測る（PBI-74f）: node scripts/windup-px.mjs [dist/index.html] [--shots=<一覧の画像.png>] [--pairs] [--json=<file>]
+// 予備動作がゲームの画面でどれだけ見えるかを測る（PBI-74f）: node scripts/windup-px.mjs [dist/index.html] [--shots=<一覧の画像.png>] [--pairs] [--json=<file>] [--at=<予兆の進み。既定 0.5 = 中間>]
 // 測り方（3 体格 × 4 系統 × 2 画面。どの体格にも 4 系統の武器を持たせる）:
 //   敵は 4 方向（画面の右・奥・左・手前）からプレイヤーへ歩いてきて、3.5m で予兆に入る（的だけを敵の 1.3m 前の点に替えるので、状態・時間・姿勢はゲームのまま）
 //   基準 = 接近の最後の tick。中間 = 予兆（telegraph）の時間のちょうど半分の tick（溜めの windup は含まない）。終わり = 予兆の最後の tick
@@ -15,13 +15,14 @@ import { pathToFileURL } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const file = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'dist/index.html');
+const AT = Number(arg('at') ?? 0.5); // 中間の代わりに測る予兆の進み
 const PASS = { move: 0.35, area: 0.3 };
 const SIZES = [[960, 540], [390, 844]];
 const BODIES = { small: '小', medium: '中', large: '大' };
 const FAMILIES = { sweep: '横薙ぎ', thrust: '突き', slam: '叩きつけ', spin: '一周' };
 const errors = [];
 
-const setup = () => {
+const setup = (AT) => {
   const A = window.__ai; const E = window.__enemies; const P = window.__player; const cam = window.__camera; const D = 180 / Math.PI;
   window.__hurt.hit = () => false;
   const byId = Object.fromEntries(E.slice(0, 3).map((e) => { const w = A.firstSwing(A.states.get(e.id)).weapon; return [w.id, w]; }));
@@ -104,7 +105,7 @@ const setup = () => {
       step(); if (s.state !== 'telegraph') { if (s.state !== 'attack' || after++ >= 6) break; deep = Math.max(deep, sink(e)); continue; }
       tele ||= s.swing.tuned?.telegraphTime ?? 0.8; deep = Math.max(deep, sink(e)); grab = e.body.motion.handGap(e.body.rig).map((x, k) => Math.max(x, grab[k]));
       e.root.updateMatrixWorld(true); const q = e.body.rig.bones.get('chest').matrixWorld.elements; const y = Math.atan2(-q[2], q[0]) - s.facing; w0.push(Math.atan2(Math.sin(y), Math.cos(y)) * D);
-      if (!mid && s.t >= tele / 2 - 1e-6) { mid = snap(e); if (stop === 'mid') return mid.mid; }
+      if (!mid && s.t >= tele * AT - 1e-6) { mid = snap(e); if (stop === 'mid') return mid.mid; }
     }
     A.target = () => null;
     seen[`${size} ${fam} ${dir}`] = mid;
@@ -125,7 +126,7 @@ const open = async ([width, height]) => {
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=0&weapon=spear`);
   await page.evaluate(() => new Promise((r) => { let n = 5; const f = () => (n-- ? window.__smokeRaf(f) : r()); f(); }));
-  await page.evaluate(setup);
+  await page.evaluate(setup, AT);
   return page;
 };
 const out = {};

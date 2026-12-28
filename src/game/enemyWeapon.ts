@@ -120,8 +120,9 @@ export class EnemySwing {
       const ready = W.slamReadyDeg * DEG;
       return { yaw: this.startAngle, pitch: ready + ((this.step.motion.raise ?? 0) - ready) * Math.pow(ratio, W.slamRaiseEase) };
     }
-    const back = (model ? W.modelBackDeg[swingFamily(this.step.motion)] : undefined) ?? W.telegraphBackDeg;
-    return this.pulled(this.step.motion.windup ? 0 : ratio * back * DEG);
+    const own = model ? W.modelBack[swingFamily(this.step.motion)] : undefined;
+    const back = own ? (1 - Math.pow(1 - ratio, own.ease)) * own.deg : ratio * W.telegraphBackDeg;
+    return this.pulled(this.step.motion.windup ? 0 : back * DEG);
   }
 
   /** 予兆が終わってから t 秒の見た目の角度（combat の pullBack・振りと同じ動き） */

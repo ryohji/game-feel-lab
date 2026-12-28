@@ -24,6 +24,7 @@
 //   付けなければ、プレイヤーの体（カプセル・目印・モデル）の行列と材質だけを除いて比べる（表示・透かしの有無・残像の数と位置は比べる）。モデルを作る分だけ乱数を使うので、読み込み後に種をそろえる
 // PBI-74c: 付けない時は敵 6 体の体（カプセルとモデル）の行列・材質も除く（位置・傾き・つぶれと、カプセルの材質の光りは比べる）
 // PBI-74e1: 付けない時に角度を除く敵の武器は、縦振り（大のハンマー）の構え・予兆だけ（PBI-74d2 は縦振りの全 tick、PBI-74f は二刀の予兆も除いていた）。振りの間・連撃の受付中と、ほかの武器は全 tick 比べる。除いた数と比べた数を出す
+// PBI-74e2: 二刀の予兆（telegraph の tick だけ）の角度も除く（引き方を変えたため）。二刀の待機・接近・攻撃・硬直は比べる
 // 引数 3 に battle を付けると、全部 ON（モデルあり）と swModel=0 で、敵同士の戦闘 6 組 × seed 4〜6 だけを比べる
 // PBI-75a1: どの構成も swStage=0（平らな床）で比べる。地形ありの足元の高さは smoke の PBI-75a1 の節が見る
 // 環境変数 TC_ONLY=<文字> で、名前にその文字を含む構成だけを比べる（MODE が switch の時の途中確認用）
@@ -104,8 +105,8 @@ try {
       const [body, , marker] = P.root.children;
       const capsules = window.__enemies.map((e) => e.root.children[0]); // PBI-74c: 敵の体も除く（カプセルの材質の光りは hitFeel が比べる）
       // PBI-74e1: 縦振りの敵の武器は、構え・予兆（振り以外で、連撃の受付中でない）の角度だけ変わる。ほかの tick と武器は比べる
-      const lowered = (o) => { for (const s of window.__ai.states.values()) if (s.view.pivot === o) { const skip = s.view.held.slam && s.state !== 'attack' && !s.link; count[skip ? 'skip' : 'seen']++; return skip; } return false; };
-      const count = window.__angleCount = { skip: 0, seen: 0 }; // 武器の角度を除いた / 比べた数（敵 1 体の 1 tick = 1）
+      const lowered = (o) => { for (const s of window.__ai.states.values()) if (s.view.pivot === o) { const skip = s.view.held.slam && s.state !== 'attack' && !s.link; const pull = s.view.held.id === 'twin' && s.state === 'telegraph'; count[skip ? 'skip' : pull ? 'pull' : 'seen']++; return skip || pull; } return false; };
+      const count = window.__angleCount = { skip: 0, pull: 0, seen: 0 }; // 武器の角度を除いた / 比べた数（敵 1 体の 1 tick = 1）
       window.__lookSkip = (o) => { if (lowered(o)) return true; for (let a = o; a; a = a.parent) if (a === body || a === marker || a.name === 'bodyModel' || capsules.includes(a)) return true; return false; };
       window.__reseed();
       return !!P.body?.rig;
@@ -250,7 +251,7 @@ try {
     const [a, b] = [await playTrace(builds[0], q, base, swap, toggle, sw, viewport), await playTrace(builds[1], q, base, swap, toggle, sw, viewport)];
     const same = a.marks.join() === b.marks.join();
     if (!same) errors.push(`操作 ${name}: 不一致`);
-    console.log(`${same ? '一致' : '不一致'}: 操作 ${name} ${a.g.tick} tick 振り ${a.g.swings} 当たり ${a.g.hits} 被弾 ${a.g.playerHits} 最後の武器 ${a.g.weapon}${blastText(a.blast)}${laserText(b.blast)}${cameraText(b.blast)}${hitText(b.blast)}${defText(b.g, b.blast)}${b.angle ? ` 敵の武器の角度 除外 ${b.angle.skip}t 比較 ${b.angle.seen}t` : ''}`);
+    console.log(`${same ? '一致' : '不一致'}: 操作 ${name} ${a.g.tick} tick 振り ${a.g.swings} 当たり ${a.g.hits} 被弾 ${a.g.playerHits} 最後の武器 ${a.g.weapon}${blastText(a.blast)}${laserText(b.blast)}${cameraText(b.blast)}${hitText(b.blast)}${defText(b.g, b.blast)}${b.angle ? ` 敵の武器の角度 除外 縦振り ${b.angle.skip}t 二刀の予兆 ${b.angle.pull}t 比較 ${b.angle.seen}t` : ''}`);
   }
 } finally {
   await browser.close();

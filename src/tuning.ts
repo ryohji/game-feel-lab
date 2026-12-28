@@ -1253,8 +1253,8 @@ export const ENEMY_WEAPON = {
   bySize: { small: 'twin', medium: 'sword', large: 'hammer' } as Record<EnemySize, string>,
   /** 予兆の間に武器を後ろへ引く角度（度。見た目だけ）。溜め（windup）のある武器は溜めの windupBack を使うので引かない */
   telegraphBackDeg: 40,
-  /** 体がモデルの時だけ telegraphBackDeg の代わりに使う、系統ごとの角度（見た目だけ。PBI-74f）。一周は刃 2 本が反対向きで動きが目立たないので大きく引く。省略 = telegraphBackDeg */
-  modelBackDeg: { spin: 80 } as Partial<Readonly<Record<SwingFamily, number>>>,
+  /** 体がモデルの時だけ telegraphBackDeg の代わりに使う、系統ごとの角度（見た目だけ。PBI-74f）。deg = 引き切る角度（振り始めの 1 tick でこの角度だけ戻るので、大きくすると武器が飛んで見える）、ease = 早めに引く強さ（1 = 一定の速さ）。一周は刃 2 本が反対向きで動きが目立たないので、予兆の前半で引き切って構えたまま止める。省略 = telegraphBackDeg を一定の速さで */
+  modelBack: { spin: { deg: 39, ease: 4 } } as Partial<Readonly<Record<SwingFamily, { deg: number; ease: number }>>>,
   /** 体がモデルの時の縦振りの武器（見た目だけ。PBI-74d2）: 待機・接近中の柄の角度（度。水平前方 0）と、予兆の進みの何乗で頭上へ上げるか */
   slamReadyDeg: 15,
   slamRaiseEase: 0.8,
@@ -2611,8 +2611,8 @@ export const PLAYER_MOTION: MotionSpec = {
 /** 敵がふだんの武器以外を持った時の持ち方（予備動作は系統ごとなので、どの体格にどの武器を持たせても読めるようにする。PBI-74d1） */
 const ENEMY_HOLDS: ActionSpec['holds'] = { sword: PLAYER_ACTION.holds.sword, spear: PLAYER_ACTION.holds.spear, hammer: { ...PLAYER_ACTION.holds.hammer, grip: 0, off: [0.12, 0.2] }, twin: PLAYER_ACTION.holds.twin };
 const ENEMY_READY_TURN = 15;
-/** 敵の一周は武器を modelBackDeg まで引く。胸は武器の向きを追うので、増えた分をひねりに足して胸の向きを保つ（PBI-74f）。中は回しすぎると左手が柄から離れるので少なめ（modelBackDeg ÷ windEase より小さいと、溜めの終わりに胸が戻る） */
-const ENEMY_SPIN_TURN: Record<EnemySize, number> = { small: 120, medium: 115, large: 120 };
+/** 敵の一周の胴のひねり（度）。大きくすると、振り始めの 1 tick に腰が逆へ大きく回って見える。中は小さいと刃が頭に触れるので少し多め */
+const ENEMY_SPIN_TURN: Record<EnemySize, number> = { small: 80, medium: 96, large: 80 };
 const enemyWindups = (size: EnemySize): ActionSpec['windups'] => ({ ...PLAYER_WINDUPS, spin: { ...PLAYER_WINDUPS.spin!, turn: ENEMY_SPIN_TURN[size] } });
 /** 大は肩が高いので、腰の高さの槍・二刀に両手が届くよう、歩く間は前へかがんで膝を曲げる（PBI-74e1） */
 const LARGE_CARRY: PoseTable = { chest: [-24, 0, 0], head: [18, 0, 0], thigh: [22, 0, 0], shin: [-40, 0, 0], foot: [18, 0, 0] };
