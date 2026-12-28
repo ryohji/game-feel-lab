@@ -1,10 +1,11 @@
-// 添える手と柄・弦の距離、頭と武器の距離を毎 tick 測る（PBI-74e1）: node scripts/grip-gap.mjs [dist/index.html] [--states] [--only=player|enemy]
+// 添える手と柄・弦の距離、頭と武器の距離を毎 tick 測る（PBI-74e1）: node scripts/grip-gap.mjs [dist/index.html] [--states] [--only=player|enemy] [--stage]
 // 測り方（どれもワールド座標。体の骨・頭の頂点・武器のメッシュから測り、体の側が狙った点は使わない）:
 //   手 = 前腕の骨から見た手の中心。添える手 = 両手持ちは武器のメッシュの柄の範囲 holds.off の一番近い点まで、弓は弦をつまむ点まで、二刀は 2 本目の刃のメッシュの柄まで
 //   柄 = 添える手から柄の中心線のどこか一番近い点まで（holds.off の範囲を変えても比べられる値。両手持ちだけ）。主 = 主の手から握り位置まで
 //   頭 = 頭の骨に付く頂点と、頭の面を細かく分けた点（辺の 1/4 ごと）から、武器の箱（柄・槌・2 本目の刃）までの最小距離（0 = 中に入っている）
 //   敵: 3 体格 × 4 系統（どの体格にも 4 系統の武器を持たせる）。5m 先から近づき、予兆 → 攻撃 → 硬直を 3 回。武器が見えている全 tick
 //   プレイヤー: 両手持ちの武器（槍は止まった所からの突撃も）。止まって / 走りながら / 振りの途中で跳ぶ、短押し 3 回・長押し（溜め切り）・その後 60 tick
+//   --stage = 平らな床でなく起伏の斜面 SLOPES の順に立って測る（PBI-75b3。坂で持ち上げた柄から手が離れないか）
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,8 +15,11 @@ const file = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? '
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
 const LIMIT = 0.15;
 const errors = [];
+const STAGE = process.argv.includes('--stage');
+const SLOPES = [[2.5, -4], [2, -0.5], [-1, 2], [2.5, 2]];
 
-const setup = () => {
+const setup = (slopes) => {
+  const spot = (k) => (slopes ? slopes[k % slopes.length] : [0, 0]);
   const P = window.__player; const E = window.__enemies; const v = P.position.clone(); const g = v.clone();
   const inBox = (p, inv, b) => { const q = p.clone().applyMatrix4(inv); const d = [Math.abs(q.x) - b.width / 2, Math.abs(q.y) - b.height / 2, Math.abs(q.z) - b.depth / 2]; return [Math.hypot(...d.map((x) => Math.max(0, x))), Math.max(0, -Math.max(...d))]; };
   const cache = new Map();
@@ -61,13 +65,14 @@ const setup = () => {
     const key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'Space', bubbles: true })); key('keydown'); step(3); key('keyup'); step(90);
     const weapons = { sweep: byId.sword, thrust: window.__combat.weapon, slam: byId.hammer, spin: byId.twin };
     if (weapons.thrust.id !== 'spear') throw new Error('槍がない');
-    const Swing = A.firstSwing(A.states.get(E[0].id)).constructor; let family;
+    const Swing = A.firstSwing(A.states.get(E[0].id)).constructor; let family; let turn = 0;
     A.firstSwing = (s) => new Swing(weapons[family], true, 0, A.hooks.tuned?.(s.enemy) ?? null);
     for (const size of ['small', 'medium', 'large']) for (family of Object.keys(weapons)) {
+      if (slopes) { const [x, z] = spot(turn++); P.position.set(x, 0, z); window.__jump.snap(); }
       const i = E.findIndex((_, k) => window.__enemyBody(k).size === size); const e = E[i]; const s = A.states.get(e.id); const o = P.position;
       A.target = (x) => (x === e ? { position: o, body: 0 } : null);
       E.forEach((x, k) => { if (x !== e) x.root.position.set(o.x + 60 + k * 5, 0, o.z + 60); });
-      A.enter(s, 'idle'); s.attacks = 0; s.link = null; e.root.position.set(o.x + 5, 0, o.z); s.wait = 0; const rows = [];
+      A.enter(s, 'idle'); s.attacks = 0; s.link = null; e.root.position.set(o.x + 5, 0, o.z); window.__stage.settleEnemies(); s.wait = 0; const rows = [];
       for (let n = 0; n < 900 && !(s.attacks >= 3 && s.state === 'idle' && s.wait - s.t < 0.05); n++) { step(1); if (s.view.visible) rows.push([s.state === 'attack' && s.t < (s.swing?.step.motion.windup ?? 0) ? 'windup' : s.state, ...window.__grip(e.body, e.root, s.view.mesh, s.view.held.id)]); }
       A.target = () => null; out.push([`敵 ${size} ${weapons[family].id}`, rows]);
     }
@@ -80,6 +85,7 @@ const setup = () => {
       const S = window.__spearChargeFx?.stance;
       const watch = () => { if (S?.visible) { const w = S.getObjectByProperty('isMesh', true); rows.push(['dash', ...window.__grip(P.body, P.root, w, 'spear')]); } else if (P.swordPivot.visible) rows.push([window.__combat.isCharging ? 'charge' : 'swing', ...window.__grip(P.body, P.root, P.sword, id)]); };
       ['KeyD', 'KeyW', 'KeyA', 'KeyS'].forEach((dir, k) => {
+        if (slopes) { const [x, z] = spot(k); P.position.set(x, 0, z); window.__jump.snap(); }
         if (mode === '走') key(dir, true); step(mode === '走' ? 12 : 1);
         for (const hold of k % 2 ? [50] : [3, 3, 3]) {
           key('Space', true); step(hold, watch); if (mode === '跳') { key('KeyF', true); step(3, watch); key('KeyF', false); } key('Space', false); step(hold > 3 ? 70 : 14, watch);
@@ -111,9 +117,9 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 const open = async (weapon, more = '') => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=0&weapon=${weapon}${more}`);
+  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=${STAGE ? 1 : 0}&weapon=${weapon}${more}`);
   await page.evaluate(() => new Promise((r) => { let n = 5; const f = () => (n-- ? window.__smokeRaf(f) : r()); f(); }));
-  await page.evaluate(setup);
+  await page.evaluate(setup, STAGE ? SLOPES : null);
   return page;
 };
 try {

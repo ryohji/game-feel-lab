@@ -32,6 +32,7 @@ import { EnemyBattle } from './game/enemyBattle';
 import type { AttackTarget } from './game/enemyWeapon';
 import { startBodyModels } from './game/bodyLook';
 import { stageHeight, stageOn, startStage } from './game/stage';
+import { WeaponLift } from './game/weaponLift';
 import { updateDrapes } from './game/stageDrape';
 import { makePlayerAct } from './game/playerAct';
 import { PlayerHitFlash } from './game/playerHitFlash';
@@ -514,7 +515,14 @@ const slamLand = jump.onSlamLand;
 jump.onSlamLand = () => { slamLand(); rumble.request('land'); };
 Object.assign(window, { __padRumble: rumble });
 
+// PBI-75b3: 坂で埋まる武器を持ち上げる（見た目だけ）。描画の始めに足し、次の tick の始めに戻す
+const playerLift = new WeaponLift(() => ({ root: player.root, pivot: player.swordPivot, mesh: player.sword }));
+const stanceLift = new WeaponLift(() => ({ root: player.root, pivot: spearChargeFx.stance, mesh: spearChargeFx.spear }));
+const lifts = [playerLift, ...enemies.map((e) => new WeaponLift(() => ai.liftableOf(e.id)))];
+trail.tilt = twinTrail.tilt = () => playerLift.tilt;
+
 const update = (dt: number): void => {
+    for (const l of lifts) l.remove();
     if (!replay.playing) pad.update(); // 再生中はライブのパッドを読まない（移動は録画の p を入れる）
     if (!isCompareB) rumble.update(); // B（比較モード）はパッドを震わせない
     // ヒットストップ中: 'all' はシミュレーション全体を止める（入力も溜めたまま次の step へ）。
@@ -663,6 +671,7 @@ const render = (_alpha: number, draw: boolean): void => {
     const now = performance.now();
     const realDt = fixedClock ? LOOP.fixedDt : Math.min((now - lastRender) / 1000, LOOP.fixedDt * LOOP.maxStepsPerFrame);
     lastRender = now;
+    for (const l of lifts) l.apply();
     if (!debug.freezeFx) sparks.update(realDt);
     debug.sparks = sparks.active;
     magicFx.update(realDt, debug.freezeFx);
@@ -680,6 +689,7 @@ const render = (_alpha: number, draw: boolean): void => {
     slamFx.update(realDt, debug.freezeFx);
     spearChargeFx.update(realDt, debug.freezeFx);
     greatswordChargeFx.update(realDt, debug.freezeFx);
+    stanceLift.apply(); // 構えの角度は spearChargeFx が毎回決める
     player.body.refresh(); // PBI-74b: 武器の見た目が決まった後に手を合わせる
     enemyBodies.refresh();
     debug.trailOuter = trail.outerRadius;

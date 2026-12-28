@@ -8383,10 +8383,14 @@ try {
       const X = window.__hitSparks; const low = () => { for (const s of X.pool) if (s.life > 0) { const q = s.mesh.position; m.spark = Math.min(m.spark, q.y - H(q.x, q.z)); m.sparks++; } };
       m.spark = 9; m.sparks = 0; X.emit({ x: 5, y: H(5, 2) - window.__T.HIT_SPARK.offsetY, z: 2 }); low(); for (let i = 0; i < 6; i++) { await step(1); low(); }
       const F = window.__guardFx; const P = window.__player; F.trigger('chargeCounter', E.root.position); const q = F.flashMesh.position; m.flash = Math.abs(q.y - H(P.position.x, P.position.z) - window.__T.GUARD_FX.flash.y);
-      window.__layers.set('swStage', false); await step(1); m.off = meshes.every((o) => o.layers.mask === 1 && !copy(o)?.visible); m.offY = window.__propGap().ys; window.__layers.set('swStage', true); await step(60); window.__ai.toggle();
+      // PBI-75b3: 斜面へ水平に出した武器の頂点が 0.15m より深く埋まらず、OFF では持ち上げない（全武器・敵・毎 tick の表は scripts/stage-weapon.mjs）
+      const pv = P.swordPivot; const home = P.position.clone(); const deep = () => { let d = -9; const g = P.sword.geometry.getAttribute('position'); P.sword.updateWorldMatrix(true, false); for (let i = 0; i < g.count; i++) { v.fromBufferAttribute(g, i).applyMatrix4(P.sword.matrixWorld); d = Math.max(d, H(v.x, v.z) - v.y); } return d; };
+      P.position.set(2, H(2, -0.5), -0.5); pv.visible = true; pv.rotation.set(0, 0, 0); await step(1); m.weapon = deep(); m.tilt = pv.rotation.z; pv.rotation.z = 0; m.buried = deep(); await step(1);
+      window.__layers.set('swStage', false); await step(1); m.off = meshes.every((o) => o.layers.mask === 1 && !copy(o)?.visible); m.offY = window.__propGap().ys; m.flat = pv.rotation.z; pv.visible = false; P.position.copy(home); window.__layers.set('swStage', true); await step(60); window.__ai.toggle();
       return m;
     });
     if (drape.seen !== 2 || !(drape.lo > 0) || !(drape.hi <= 0.1) || !(drape.ground > 0.2) || !drape.off || !drape.sparks || !(drape.spark > 0) || !(drape.flash <= 0.05) || !(Math.abs(drape.offY) < 1e-9)) errors.push(`PBI-75b1a・75b1b 地面に貼る輪・火花・閃光・プロップ ${JSON.stringify(drape)}`);
+    if (!(drape.weapon <= 0.15) || !(drape.buried > 0.15) || !(drape.tilt > 0) || drape.flat !== 0) errors.push(`PBI-75b3 坂の武器 ${JSON.stringify([drape.weapon, drape.buried, drape.tilt, drape.flat])}`);
     // 見た目: 丘の上・斜面（敵 AI を止めて置く）
     for (const name of ['hill', 'slope']) { // 俯瞰の固定カメラに映る範囲で一番高い所・一番急な所
       await p.evaluate(async ([name]) => {
@@ -8408,7 +8412,7 @@ try {
     for (const q of ['&swStage=0', '&base=off', '&base=off&swStage=1']) { await open(q); modes.push(await mode()); }
     if (modes.join() !== '地形・高い,床,地形・高い,床・作っていない,床・作っていない,地形・高い') errors.push(`PBI-75a1 切替 ${modes}`);
     await p.close();
-    console.log(`smoke: PBI-75a1 高低差 ${r.top.toFixed(2)}m 面と式の差 ${r.mesh.toFixed(3)}m プロップの足元の差 ${r.props.gap.toFixed(3)}m（地面 最大 ${r.props.top.toFixed(2)}m） ${r.ticks}t 足元の差 プレイヤー ${r.player.toFixed(4)}m（最高 ${r.pMax.toFixed(2)}m、空中 ${r.air}t）敵 ${r.enemy.toFixed(4)}m（最高 ${r.eMax.toFixed(2)}m、打ち上げ ${r.launched}）当たり ${r.hits} 回避 ${r.evades} 斜面の撮影点の傾き ${(Math.atan(r.slope[2]) * 180 / Math.PI).toFixed(0)}° / ${modes.join(' → ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+    console.log(`smoke: PBI-75a1 高低差 ${r.top.toFixed(2)}m 面と式の差 ${r.mesh.toFixed(3)}m プロップの足元の差 ${r.props.gap.toFixed(3)}m（地面 最大 ${r.props.top.toFixed(2)}m） ${r.ticks}t 足元の差 プレイヤー ${r.player.toFixed(4)}m（最高 ${r.pMax.toFixed(2)}m、空中 ${r.air}t）敵 ${r.enemy.toFixed(4)}m（最高 ${r.eMax.toFixed(2)}m、打ち上げ ${r.launched}）当たり ${r.hits} 回避 ${r.evades} 斜面の撮影点の傾き ${(Math.atan(r.slope[2]) * 180 / Math.PI).toFixed(0)}° 武器の深さ ${drape.buried.toFixed(2)} → ${drape.weapon.toFixed(2)}m / ${modes.join(' → ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   // PBI-73c2: 390x700 で「層 ▼」の列を開いても、録画の欄は畳まれていて右下をふさがない（右下の 1/4 を 25x25 に割った 625 点のうちキャンバスが 350 以上。PBI-74a で 5x5 から細かくした: 点が粗いとボタン 1 個分の行のずれで数が大きく変わる）。見出しで開閉できる
   T(async () => {

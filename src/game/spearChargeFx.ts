@@ -21,7 +21,7 @@ export class SpearChargeFx {
     (Object.keys(SPEAR_CHARGE_FX_PARTS) as SpearChargeFxPart[]).map((k) => [k, SPEAR_CHARGE_FX_PARTS[k].defaultOn]),
   );
   readonly stance = new THREE.Group();
-  private readonly spear: THREE.Mesh;
+  readonly spear: THREE.Mesh;
   private readonly puffs: Puff[] = [];
   private readonly streak: THREE.Mesh;
   /** PBI-47b: 後ろほど薄い帯（頂点アルファ。streakFade ON の時だけ streak の代わりに出す） */

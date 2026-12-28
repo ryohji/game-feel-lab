@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { WHIP, WHIP_FX as F, WHIP_VISUAL } from '../tuning';
 import { layers } from '../engine/layers';
+import { liftOver } from './weaponLift';
 
 export interface WhipPose {
   radius: number;
@@ -107,7 +108,9 @@ export class WhipFx {
     for (let i = 0; i <= n; i++) {
       const d = h + ((pose.radius - h) * i) / n;
       const a = a0 + (pose.angleAt(d) - a0) * mul;
-      this.pts[i].set(d * Math.cos(a), 0, -d * Math.sin(a));
+      const [x, z] = [d * Math.cos(a), -d * Math.sin(a)];
+      const o = this.pivot.getWorldPosition(this.tmp);
+      this.pts[i].set(x, liftOver(o.x + x, o.y, o.z + z, i === n ? F.tipRadius : F.thickness / 2), z); // PBI-75b3: 坂では節ごとに地面の上へ
       if (i === 0) this.rootDeg = a * RAD2DEG;
       if (i === n) this.tipDeg = a * RAD2DEG;
     }
@@ -117,11 +120,12 @@ export class WhipFx {
       const q = this.pts[i + 1];
       const dx = q.x - p.x;
       const dz = q.z - p.z;
-      const len = Math.max(Math.hypot(dx, dz), F.minSegment) + F.overlap;
+      const dy = q.y - p.y;
+      const len = Math.max(Math.hypot(dx, dy, dz), F.minSegment) + F.overlap;
       const w = F.rootWidth + ((F.tipWidth - F.rootWidth) * (i + 0.5)) / n;
       const m = this.segs[i];
-      m.position.set((p.x + q.x) / 2, 0, (p.z + q.z) / 2);
-      m.rotation.y = Math.atan2(-dz, dx);
+      m.position.set((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2);
+      m.rotation.set(0, Math.atan2(-dz, dx), Math.atan2(dy, Math.hypot(dx, dz)), 'YZX');
       m.scale.set(len, F.thickness, w);
     }
     this.tip.position.copy(this.pts[n]);

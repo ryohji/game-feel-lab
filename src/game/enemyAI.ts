@@ -14,6 +14,7 @@ import { swingFamily, type BodyWeapon, type BodyWind } from './bodyAction';
 import type { Enemy } from './enemies';
 import { lungeStep, type TimingTuning } from './enemyTiming';
 import { EnemyLink, EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarget } from './enemyWeapon';
+import type { Liftable } from './weaponLift';
 
 const WEAPON_LAYER = 'enemyWeapon';
 const CHAIN_LAYER = 'enemyChain';
@@ -150,6 +151,11 @@ export class EnemyAI {
   /** 体の見た目の向き (rad)。null = まだ的を見ていない（今の向きのまま） */
   lookOf(id: string): number | null {
     return this.states.get(id)?.look ?? null;
+  }
+
+  /** 坂で持ち上げる武器（出していなければ null。PBI-75b3） */
+  liftableOf(id: string): Liftable | null {
+    return this.states.get(id)?.view.liftable ?? null;
   }
 
   /** 手に出している武器（体の見た目用）。なければ null */

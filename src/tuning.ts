@@ -105,6 +105,8 @@ export const STAGE = {
   drape: { cell: 0.5, maxSplit: 16, lift: 0.03 },
   /** 樽・木箱を斜面に寝かせる時に傾きを測る幅 (m。左右・前後にこの距離ずつ。底の半分くらい。PBI-75b1b) */
   prop: { probe: 0.25 },
+  /** 武器が埋まる分だけ先を持ち上げる（PBI-75b3。game/weaponLift.ts）: 面から空ける高さ (m。描いた面と式の差の分)・箱の長さを分けて見る数・角度を決め直す回数の上限・前の回との差がこれより小さければ終わる (rad)・深さの傾きを見る角度の幅 (rad)・1 回に変える角度の上限 (rad) */
+  weapon: { clear: 0.03, along: 4, passes: 12, settled: 1e-4, probe: 1e-3, maxStep: 0.5 },
 };
 
 export interface StageKind {

@@ -22,6 +22,8 @@ interface Sample {
   age: number;
   /** 突きの判定の先端距離（回転軸から）。-1 = 振り（円弧の帯） */
   reach: number;
+  /** 坂で刃を持ち上げた角度 (rad。PBI-75b3)。帯も同じだけ傾ける */
+  tilt: number;
   /** 突きの帯の半幅 */
   halfWidth: number;
 }
@@ -45,6 +47,8 @@ export class SwordTrail {
   style: () => { widthMul: number; color?: number } = () => ({ widthMul: 1 });
   /** 最後に描いた帯の幅 (m)（スモーク確認用） */
   bandWidth = 0;
+  /** 坂で刃を持ち上げている角度（rad。main がつなぐ。PBI-75b3） */
+  tilt: () => number = () => 0;
 
   /** model = 今表示している武器の見た目を返す（振りの途中の切替でも見た目と軌跡を揃える） */
   /** thrust = 突きの途中なら判定の今の長さと幅（それ以外 null）。省略 = 突きなし（従来の帯だけ） */
@@ -117,7 +121,7 @@ export class SwordTrail {
     }
     this.lastAngle = this.pivot.rotation.y;
     if (this.samples.length >= T.maxSamples) this.samples.shift();
-    this.samples.push({ x: tmpPos.x, y: tmpPos.y + T.offsetY, z: tmpPos.z, angle, age: 0, reach, halfWidth });
+    this.samples.push({ x: tmpPos.x, y: tmpPos.y + T.offsetY, z: tmpPos.z, angle, age: 0, reach, halfWidth, tilt: this.tilt() });
   }
 
   private rebuild(): void {
@@ -151,18 +155,20 @@ export class SwordTrail {
         const alpha = line
           ? T.lineAlpha * Math.pow(Math.max(0, 1 - age / T.lineLife), T.lineFadePower)
           : T.headAlpha * Math.pow(Math.max(0, 1 - age / T.life), T.fadePower);
-        const cx = Math.cos(a), cz = -Math.sin(a);
+        const tilt = s0.tilt + (s1.tilt - s0.tilt) * t;
+        const flat = Math.cos(tilt), up = Math.sin(tilt) * Math.cos(this.angleOffset);
+        const cx = Math.cos(a) * flat, cz = -Math.sin(a) * flat;
         if (line) {
           // 突き: 先端（判定の伸び）を中心に、向きと直角へ半幅ずつ広げる
           const reach = s0.reach + (s1.reach - s0.reach) * t;
           const hw = s0.halfWidth + (s1.halfWidth - s0.halfWidth) * t;
           const px = x + cx * reach, pz = z + cz * reach;
-          this.writeVert(v++, px - cz * hw, y, pz + cx * hw, r, g, b, alpha);
-          this.writeVert(v++, px + cz * hw, y, pz - cx * hw, r, g, b, alpha);
+          this.writeVert(v++, px - cz * hw, y + reach * up, pz + cx * hw, r, g, b, alpha);
+          this.writeVert(v++, px + cz * hw, y + reach * up, pz - cx * hw, r, g, b, alpha);
           continue;
         }
-        this.writeVert(v++, x + cx * innerRadius, y, z + cz * innerRadius, r, g, b, alpha * T.innerAlphaScale);
-        this.writeVert(v++, x + cx * outerRadius, y, z + cz * outerRadius, r, g, b, alpha);
+        this.writeVert(v++, x + cx * innerRadius, y + innerRadius * up, z + cz * innerRadius, r, g, b, alpha * T.innerAlphaScale);
+        this.writeVert(v++, x + cx * outerRadius, y + outerRadius * up, z + cz * outerRadius, r, g, b, alpha);
       }
     }
     this.geo.setDrawRange(0, (v / 2 - 1) * 6);

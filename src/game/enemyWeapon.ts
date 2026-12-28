@@ -9,6 +9,7 @@ import type { AttackStep, WeaponChain, WeaponModel } from '../weapons/types';
 import { swingFamily, type BodyWeapon } from './bodyAction';
 import { bodySizeOf, reachAngle, type Enemy } from './enemies';
 import { shapeTouches } from './weaponHit';
+import type { Liftable } from './weaponLift';
 import { disposeWeaponMesh, makeWeaponMesh } from './weaponMesh';
 
 const TAU = Math.PI * 2;
@@ -187,6 +188,11 @@ export class EnemyWeaponView {
 
   hide(): void {
     if (this.pivot) this.pivot.visible = false;
+  }
+
+  /** 坂で持ち上げる物（PBI-75b3）。出していなければ null */
+  get liftable(): Liftable | null {
+    return this.pivot?.visible && this.mesh ? { root: this.enemy.root, pivot: this.pivot, mesh: this.mesh } : null;
   }
 
   /** 今見えている武器の位置と向き（root から見た値）。出していなければ null */
