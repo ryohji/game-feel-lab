@@ -14,6 +14,7 @@ import { swingFamily, type BodyWeapon, type BodyWind } from './bodyAction';
 import type { Enemy } from './enemies';
 import { lungeStep, type TimingTuning } from './enemyTiming';
 import { EnemyLink, EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarget } from './enemyWeapon';
+import { meleeLevel } from './stage';
 import type { Liftable } from './weaponLift';
 
 const WEAPON_LAYER = 'enemyWeapon';
@@ -325,7 +326,7 @@ export class EnemyAI {
       if (s.log.active === 0) { s.log.lead = s.log.ticks - (w.stepIndex > 0 ? s.log.steps[s.log.steps.length - 1] : 0); this.restoreColor(s); } // PBI-79: 判定が出たら元の色（赤は被弾に見える）
       s.log.active++;
       const p = s.enemy.root.position;
-      if (!w.spent && w.touches(p.x, p.z, target)) {
+      if (!w.spent && w.touches(p.x, p.z, target) && meleeLevel(p, target.position)) {
         w.spent = true;
         this.land(s, target);
       }
@@ -388,7 +389,7 @@ export class EnemyAI {
 
   /** 攻撃の持続中、届く距離にいれば 1 回だけ当てる */
   private tryLand(s: AiState, dist: number, target: AttackTarget): void {
-    if (s.landed || dist > ENEMY_AI.attackReach) return;
+    if (s.landed || dist > ENEMY_AI.attackReach || !meleeLevel(s.enemy.root.position, target.position)) return;
     this.land(s, target);
   }
 

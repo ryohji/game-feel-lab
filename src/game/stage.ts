@@ -28,6 +28,14 @@ export function stageHeight(x: number, z: number): number {
   return h * k;
 }
 
+/**
+ * 近接が届く高低差か（PBI-75b2b）。振る側 a と的 b の足元の地面の差が STAGE.melee.maxRise 以内。層 OFF は常に true。
+ * 見るのは地面だけ: ジャンプ中・打ち上げ中・段差の上の高さは、層 OFF と同じく当たりに関わらない
+ */
+export function meleeLevel(a: { x: number; z: number }, b: { x: number; z: number }): boolean {
+  return Math.abs(stageHeight(a.x, a.z) - stageHeight(b.x, b.z)) <= STAGE.melee.maxRise;
+}
+
 const TOP = K.waves.reduce((s, w) => s + w.height, 0);
 
 /**

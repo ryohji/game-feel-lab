@@ -8463,6 +8463,26 @@ try {
     });
     if (!(lines.gap <= 0.1) || !(lines.cut > 0) || !(lines.side > 0)) errors.push(`PBI-75b2c 弓の照準線と矢の距離 ${JSON.stringify(lines)}`);
     console.log(`PBI-75b2c 弓の照準線（坂・溜め 0〜100%）: ${lines.n} 組 矢の距離との差の最大 ${lines.gap.toFixed(3)}m・矢が地形で止まる ${lines.cut} 組（うち線 2 本 ${lines.side}）`);
+    // PBI-75b2b: 近接は足元の高低差が STAGE.melee.maxRise 以下なら当たり、超えると外れる（自→敵 / 敵→自 / 敵→敵。全部の武器・攻撃の表は scripts/stage-melee.mjs）。層 OFF は高低差なしで当たる
+    const melee = await p.evaluate((max) => {
+      const P = window.__player; const E = window.__enemies; const S = window.__stage; const A = window.__ai; const B = window.__battle; const C = window.__combat; const step = B.deps.step; const L = window.__layers;
+      const home = [P.position.clone(), P.facing, E.map((e) => e.root.position.clone())]; const waves = S.waves.slice(); const battleOn = L.isOn('enemyBattle'); const key = (t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'Space', key: ' ', bubbles: true }));
+      const [X, Z, d] = [9, 9, 1.3]; const K = Math.PI; if (!A.enabled) A.toggle();
+      const hill = (dh) => { const w = (n) => ({ height: (Math.abs(dh) * 9) / 8 / (n * n), kx: (n * K) / d, kz: 0, phase: n * ((dh >= 0 ? -K / 2 : K / 2) - (K / d) * X) }); S.waves.splice(0, S.waves.length, w(1), w(3)); };
+      const run = (n, a, b) => { for (let i = 0; i < n; i++) { [P, ...E.map((e) => e.root)].forEach((o, i) => { const p = o.position; const at = o === a ? [X, Z] : o === b ? [X + d, Z] : [-12 + i, -13]; p.x = at[0]; p.z = at[1]; }); step(); } };
+      const one = (dh) => {
+        hill(dh); const n = [];
+        L.set('enemyBattle', false); A.toggle(); run(90, P, E[0].root); P.facing = 0; let h = C.hits; for (let i = 0; i < 3; i++) { key('keydown'); run(3, P, E[0].root); key('keyup'); run(30, P, E[0].root); } n.push(C.hits - h);
+        run(60, P, E[0].root); A.toggle(); h = A.playerHits; run(300, E[0].root, P); n.push(A.playerHits - h);
+        L.set('enemyBattle', true); B.configure({ seed: 1, lineup: [{ size: 'medium', team: 0 }, { size: 'large', team: 1 }] }); run(300, E[0].root, E[1].root); n.push(B.hits.length);
+        return n.map((v) => (v > 0 ? '当' : '外')).join('');
+      };
+      const on = [0, max - 0.01, 0.01 - max, max + 0.01, -max - 0.01, 2].map(one).join(' '); L.set('swStage', false); const off = one(2); L.set('swStage', true);
+      S.waves.splice(0, S.waves.length, ...waves); B.configure({ seed: 1 }); L.set('enemyBattle', battleOn); P.position.copy(home[0]); P.facing = home[1]; E.forEach((e, i) => e.root.position.copy(home[2][i])); S.settleEnemies();
+      return { on, off };
+    }, TUNING.STAGE.melee.maxRise);
+    if (melee.on !== '当当当 当当当 当当当 外外外 外外外 外外外' || melee.off !== '当当当') errors.push(`PBI-75b2b 坂の近接 ${JSON.stringify(melee)}`);
+    console.log(`PBI-75b2b 坂の近接（自→敵・敵→自・敵→敵 × 高低差 0・±しきい値の直下・±直上・2m）: ${melee.on} OFF ${melee.off}`);
     // 見た目: 丘の上・斜面（敵 AI を止めて置く）
     for (const name of ['hill', 'slope']) { // 俯瞰の固定カメラに映る範囲で一番高い所・一番急な所
       await p.evaluate(async ([name]) => {

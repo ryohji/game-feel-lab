@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, INPUT_TAPE, WEAPON, FLOOR, LAYER_DEFAULT, LAYER_SWITCH, LIGHT, LOOP, PLAYER, PLAYER_HURT, RENDER, HIT_STOP, KNOCKBACK, CAMERA_SHAKE, SMOKE_RUN, SMOKE_TICKS, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
+import { CAMERA, CAMERA_VIEW, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, INPUT_TAPE, WEAPON, FLOOR, LAYER_DEFAULT, LAYER_SWITCH, LIGHT, LOOP, PLAYER, STAGE, STAGE_KINDS, PLAYER_HURT, RENDER, HIT_STOP, KNOCKBACK, CAMERA_SHAKE, SMOKE_RUN, SMOKE_TICKS, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
 import { CompareSim, configName, isCompareB, type CompareB } from './engine/compareSim'; // PBI-09b1: 先に評価（main が DOM を足す前の HTML を控える）
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
@@ -27,11 +27,11 @@ import { CameraShake } from './game/cameraShake';
 import { CameraZoom } from './game/cameraZoom';
 import { CameraView, createViewSwitcher } from './game/cameraView';
 import { EnemyBodies } from './game/enemyBodies';
-import { EnemyAI } from './game/enemyAI';
+import { EnemyAI, type EnemyThreat } from './game/enemyAI';
 import { EnemyBattle } from './game/enemyBattle';
 import type { AttackTarget } from './game/enemyWeapon';
 import { startBodyModels } from './game/bodyLook';
-import { drawnHeight, stageHeight, stageOn, startStage } from './game/stage';
+import { drawnHeight, meleeLevel, stageHeight, stageOn, startStage } from './game/stage';
 import { WeaponLift } from './game/weaponLift';
 import { updateDrapes } from './game/stageDrape';
 import { makePlayerAct } from './game/playerAct';
@@ -247,7 +247,7 @@ Object.assign(window, { __hurt: hurt });
 const defense = new Defense(player, combat, () => hurt.stunned, () => tick);
 input.setDefenseEnabled(() => layers.isOn('swDefense'));
 Object.assign(window, { __defense: defense });
-// 層 jump / jumpVariable（PBI-10a1）: ジャンプ（F / ジャンプボタン）。空中は横移動だけ（攻撃・防御の入力は捨てる。層 jumpSlam なら攻撃で急降下）。敵の攻撃の当たりは高さを見ない。OFF = 跳ばない
+// 層 jump / jumpVariable（PBI-10a1）: ジャンプ（F / ジャンプボタン）。空中は横移動だけ（攻撃・防御の入力は捨てる。層 jumpSlam なら攻撃で急降下）。敵の攻撃の当たりは跳んだ高さを見ない。OFF = 跳ばない
 const jump = new Jump(scene, player);
 const slamStop = new JumpSlamStop();
 const slamSink = new JumpSlamSink();
@@ -273,6 +273,8 @@ layers.subscribe((id, on) => { if (id === 'jumpBuffer' && !on) forgetJump(); });
 // 層 swDefense（PBI-42）: 回避の無敵（見た目より長い）・すり抜け・ジャスト回避（スロー + 残像）
 const justEvade = new JustEvade(scene, player.body, () => player.position, () => tick);
 let lastEvades = 0;
+/** 高低差で届かない敵の攻撃（PBI-75b2b）は避ける相手に数えない */
+const levelThreats = (): EnemyThreat[] => ai.threats().filter((t) => enemies.some((e) => e.id === t.enemyId && meleeLevel(e.root.position, player.position)));
 Object.assign(window, { __justEvade: justEvade });
 // 層 swDefense（PBI-44）: ガードで受けると被弾せず（削りなし）、敵が大きくのけぞる + 弾きのヒットストップ
 const guardBounce = new GuardBounce(scene, () => player.position, () => player.facing, () => defense.state === 'guard',
@@ -455,7 +457,7 @@ const settleEnemies = (): void => {
   }
 };
 startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); for (const p of [propSway, propHang, propRoll]) p.settle(); }); // PBI-75a1: 層 swStage（URL を反映した後）
-Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
+Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies, waves: STAGE_KINDS[STAGE.kind].waves } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 // PBI-73c2: 武器切替で変わる手応えの値（読むだけ。smoke が各武器の既定になっているかを見る）
 Object.assign(window, { __weaponFeel: () => ({
@@ -566,7 +568,7 @@ const update = (dt: number): void => {
     // 防御中/判定待ちはヒットストップ中に溜めた攻撃入力も防御のバッファへ回す（攻撃と防御は排他）
     const state = defense.update(dt, defense.on && pendingAttack ? { ...raw, attackPressed: true, attackTarget: raw.attackPressed ? raw.attackTarget : pendingTarget } : raw);
     if (defense.on) { pendingAttack = false; pendingTarget = null; }
-    if (defense.evades !== lastEvades) { lastEvades = defense.evades; debug.evadeTick = tick; if (justEvade.onEvadeStart(ai.threats())) guardFx.trigger('justEvade'); }
+    if (defense.evades !== lastEvades) { lastEvades = defense.evades; debug.evadeTick = tick; if (justEvade.onEvadeStart(levelThreats())) guardFx.trigger('justEvade'); }
     // PBI-46: 突撃中は移動・新しい攻撃入力を捨てる（層 swWeapon OFF なら charging は常に false）
     const charging = spearCharge.charging || greatswordCharge.charging;
     player.update(dt, charging ? { ...state, moveX: 0, moveY: 0 } : state, forcedMove());

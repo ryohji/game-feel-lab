@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { SPEAR_CHARGE, GREATSWORD_CHARGE, LOOP } from '../tuning';
 import { layers } from '../engine/layers';
 import { currentWeapon } from '../weapons';
-import { stageHeight, stageRayHit } from './stage';
+import { meleeLevel, stageHeight, stageRayHit } from './stage';
 import { drapeOnStage } from './stageDrape';
 import { bodyReach, type Enemy } from './enemies';
 
@@ -260,6 +260,7 @@ export class SpearCharge {
       const lat = rx * nx + rz * nz;
       const body = bodyReach(e); // PBI-69a
       if (along + body < -C.hitBack || along - body > C.hitFront || Math.abs(lat) - body > C.hitHalfWidth) continue;
+      if (!meleeLevel(pos, e.root.position)) continue; // PBI-75b2b: 進むうちに高低差が縮めば、その時に当たる
       this.hitIds.add(e.id);
       if (this.m.mode === 'skewer') { this.skewer(e, lat); continue; }
       const S = SPEAR_CHARGE;

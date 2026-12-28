@@ -40,6 +40,7 @@ import { angleDiff, chooseAimTarget, type AimScore } from './softAim';
 import type { ChainStepFeel } from '../weapons/types';
 import type { Player } from './player';
 import { bodyAngle, bodyReach, type Enemy } from './enemies';
+import { meleeLevel } from './stage';
 import { shapeTouches, type SweepArea } from './weaponHit';
 import type { MagicRapid } from './magicRapid';
 import type { BowShot } from './bowShot';
@@ -992,8 +993,9 @@ export class Combat {
       // PBI-69a: 体格の補正（層 enemyBody。中・OFF は 0）。距離は体の半径の差、扇の角度は両端へ slack ずつ
       const body = bodyReach(e);
       const slack = bodyAngle(e, Math.hypot(ux, uy));
-      // パリィの反撃は必ず当たる（層 swDefense）
+      // パリィの反撃は必ず当たる（層 swDefense）。高低差が大きい敵には、どちらも届かない（PBI-75b2b）
       if (!this.forceHit(e.id) && !shapeTouches(shape, ux, uy, body, slack, area)) continue;
+      if (!meleeLevel(p, e.root.position)) continue;
       if (bind) {
         const d = Math.hypot(ux, uy);
         if (d < nearestD) {
@@ -1094,13 +1096,13 @@ export class Combat {
     });
   }
 
-  /** ジャンプ叩きつけの着地（PBI-19a2）: 足元の半径内の敵へ 1 回ずつ当てる。高さの差は見ない（checkHits と同じく x/z だけ）。振りではないので振りの倍率は掛けない */
+  /** ジャンプ叩きつけの着地（PBI-19a2）: 足元の半径内の敵へ 1 回ずつ当てる。高さは地面の高低差だけ見る（checkHits と同じ。meleeLevel）。振りではないので振りの倍率は掛けない */
   slamHit(): number {
     this.startAngle = this.player.facing + (this.step?.motion.startOffset ?? 0); // attackFacing（押す向きの前方寄せ）= 今の向き
     const p = this.player.position;
     let n = 0;
     for (const e of this.enemies) {
-      if (Math.hypot(e.root.position.x - p.x, e.root.position.z - p.z) - bodyReach(e) <= JUMP_SLAM.radius) { this.registerExternalHit(e, JUMP_SLAM.damage, false); n++; }
+      if (Math.hypot(e.root.position.x - p.x, e.root.position.z - p.z) - bodyReach(e) <= JUMP_SLAM.radius && meleeLevel(p, e.root.position)) { this.registerExternalHit(e, JUMP_SLAM.damage, false); n++; }
     }
     return n;
   }
