@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { BOW, BOW_FX as F, BOW_SHOT, HIT_SPARK } from '../tuning';
 import { layers } from '../engine/layers';
+import { stageHeight } from './stage';
+import { drapeOnStage } from './stageDrape';
 import { HitSparks } from './hitFeedback';
 import type { ArrowImpact, BowShot } from './bowShot';
 import type { Player } from './player';
@@ -51,7 +53,7 @@ export class BowFx {
     private readonly push: (id: string, dx: number, dz: number, speed: number, maxDist: number) => void,
   ) {
     const s = F.stage;
-    const box = new THREE.BoxGeometry(1, 1, 1);
+    const box = new THREE.BoxGeometry(1, 1, 1, s.aimSegments);
     this.mat = new THREE.MeshBasicMaterial({ color: s.colors[0] });
     this.aimMat = new THREE.MeshBasicMaterial({ color: s.colors[0], transparent: true, opacity: s.aimAlpha, depthWrite: false });
     const part = (): THREE.Mesh => { const m = new THREE.Mesh(box, this.mat); this.shape.add(m); return m; };
@@ -60,7 +62,7 @@ export class BowFx {
       this.strings.push(part());
       const aim = new THREE.Mesh(box, this.aimMat);
       aim.visible = false;
-      scene.add(aim);
+      scene.add(drapeOnStage(aim));
       this.aims.push(aim);
     }
     this.nocked = part();
@@ -222,7 +224,9 @@ export class BowFx {
       if (!m.visible) return;
       const a = f + THREE.MathUtils.degToRad(this.aimDeg) * (i * 2 - 1);
       const mid = BOW_SHOT.forward + len / 2;
-      m.position.set(p.x + Math.cos(a) * mid, s.aimHeight, p.z - Math.sin(a) * mid);
+      const x = p.x + Math.cos(a) * mid;
+      const z = p.z - Math.sin(a) * mid;
+      m.position.set(x, stageHeight(x, z) + s.aimHeight, z);
       m.rotation.y = a;
       m.scale.set(len, s.aimHeight, w);
     });

@@ -101,6 +101,8 @@ export const STAGE = {
   ray: { step: 0.1, reach: 48, refine: 16 },
   /** 影の円を斜面に寝かせる: 傾きを測る幅 (m。左右・前後にこの距離ずつ)・丸い地面に縁が埋まらないための持ち上げ (m) */
   shadow: { probe: 0.4, lift: 0.035 },
+  /** 地面に貼る輪・予兆円・印・軌跡・焦げ跡を面に沿わせる（PBI-75b1a。game/stageDrape.ts）: 三角形の辺の上限 (m)・1 辺を分ける数の上限・面に埋まらないための持ち上げ (m) */
+  drape: { cell: 0.5, maxSplit: 16, lift: 0.03 },
 };
 
 export interface StageKind {
@@ -865,6 +867,8 @@ export const BOW_FX = {
     /** 照準線: 溜め 0 の開き（度。左右それぞれ）・太さ（m）・溜め切りの太さ（m）・地面からの高さ（m）・濃さ・溜め切りの濃さ */
     spreadDeg: 24,
     aimWidth: 0.06,
+    /** 線の長さ方向の分割数（起伏に沿わせるため。1 つが STAGE.drape.cell より短くなる数） */
+    aimSegments: 32,
     aimFullWidth: 0.12,
     aimHeight: 0.03,
     aimAlpha: 0.55,

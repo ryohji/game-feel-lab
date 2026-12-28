@@ -7,6 +7,8 @@
 import * as THREE from 'three';
 import { BLAST, HIT_SPARK, LOOP } from '../tuning';
 import { layers } from '../engine/layers';
+import { stageHeight } from './stage';
+import { drapeOnStage } from './stageDrape';
 import { HitSparks } from './hitFeedback';
 import type { Blast, BlastBurst } from './blast';
 import { bodyReach, type Enemy } from './enemies';
@@ -39,14 +41,14 @@ export interface Landing {
 class FloorRing {
   readonly mesh: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
 
-  constructor(scene: THREE.Scene, private readonly segments: number, color: number, height: number) {
+  constructor(scene: THREE.Scene, private readonly segments: number, color: number, private readonly height: number) {
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide, depthWrite: false });
     this.mesh = new THREE.Mesh(new THREE.RingGeometry(0, 1, segments, 1), mat);
     this.mesh.rotation.x = -Math.PI / 2;
     this.mesh.position.y = height;
     this.mesh.frustumCulled = false; // 頂点を書き換えるので境界球は当てにしない
     this.mesh.visible = false;
-    scene.add(this.mesh);
+    scene.add(drapeOnStage(this.mesh));
   }
 
   show(x: number, z: number, outer: number, width: number, opacity: number): void {
@@ -60,8 +62,7 @@ class FloorRing {
       pos.setXY(this.segments + 1 + i, Math.cos(a) * outer, Math.sin(a) * outer);
     }
     pos.needsUpdate = true;
-    this.mesh.position.x = x;
-    this.mesh.position.z = z;
+    this.mesh.position.set(x, stageHeight(x, z) + this.height, z);
     this.mesh.material.opacity = opacity;
   }
 

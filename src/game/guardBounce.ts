@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import { GUARD_BOUNCE as G } from '../tuning';
 import { layers } from '../engine/layers';
 import type { Enemy } from './enemies';
+import { stageHeight } from './stage';
+import { drapeOnStage } from './stageDrape';
 
 const DEG = Math.PI / 180;
 
@@ -94,7 +96,7 @@ export class GuardBounce {
     if (!show) { this.flash = 0; return; }
     if (this.builtHalf !== G.visualHalfAngleDeg) this.build();
     const p = this.playerPos();
-    this.group.position.set(p.x, G.arc.y, p.z);
+    this.group.position.set(p.x, stageHeight(p.x, p.z) + G.arc.y, p.z);
     this.group.rotation.y = this.facing();
     this.flash = Math.max(0, this.flash - realDt);
     const k = this.flash / Math.max(G.arc.flashTime, Number.EPSILON);
@@ -108,7 +110,7 @@ export class GuardBounce {
     const geo = new THREE.RingGeometry(G.arc.inner, G.arc.outer, G.arc.segments, 1, -half, 2 * half);
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.rotation.x = -Math.PI / 2;
-    this.group.add(this.mesh);
+    this.group.add(drapeOnStage(this.mesh));
     this.builtHalf = G.visualHalfAngleDeg;
   }
 

@@ -6,6 +6,7 @@ import { ENEMY_BATTLE as B, ENEMY_TARGET, ENEMY_TIMING, ENEMY_TUNED, LOOP, type 
 import { layers } from '../engine/layers';
 import { seededRandom } from '../engine/rng';
 import { bodyOf, bodyReach, bodySizeOf, type Enemy } from './enemies';
+import { drapeOnStage } from './stageDrape';
 import { angleDiff, type AiStateName } from './enemyAI';
 import { pickTarget, type TargetTuning } from './enemyTarget';
 import type { TimingTuning } from './enemyTiming';
@@ -262,7 +263,7 @@ export class EnemyBattle {
       const { inner, outer, segments, y } = B.ring;
       f.ring = new THREE.Mesh(new THREE.RingGeometry(inner, outer, segments).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial());
       f.ring.position.y = y;
-      f.enemy.root.add(f.ring);
+      f.enemy.root.add(drapeOnStage(f.ring));
     }
     (f.ring.material as THREE.MeshBasicMaterial).color.setHex(B.teamColors[f.team % B.teamColors.length]);
     f.ring.visible = true;

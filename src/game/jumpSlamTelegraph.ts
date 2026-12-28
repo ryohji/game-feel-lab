@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { JUMP_SLAM, JUMP_SLAM_TELEGRAPH as T } from '../tuning';
 import { layers } from '../engine/layers';
+import { drapeOnStage } from './stageDrape';
 import { flatMesh } from './slamFx';
 import type { Jump } from './jump';
 import type { Player } from './player';
@@ -21,8 +22,8 @@ export class JumpSlamTelegraph {
   private drawnRadius = -1;
 
   constructor(scene: THREE.Scene, private jump: Jump, private player: Player) {
-    this.fill = flatMesh(scene, new THREE.CircleGeometry(1, T.segments), T.color);
-    this.edge = flatMesh(scene, new THREE.RingGeometry(0, 1, T.segments), T.color);
+    this.fill = drapeOnStage(flatMesh(scene, new THREE.CircleGeometry(1, T.segments), T.color));
+    this.edge = drapeOnStage(flatMesh(scene, new THREE.RingGeometry(0, 1, T.segments), T.color));
     layers.subscribe((id, on) => { if (id === LAYER && !on) this.hide(); });
   }
 

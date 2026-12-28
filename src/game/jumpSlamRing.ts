@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { JUMP_SLAM, JUMP_SLAM_RING as R, SHOCKWAVE as W } from '../tuning';
 import { layers } from '../engine/layers';
+import { drapeOnStage } from './stageDrape';
 import { ringFadeOpacity } from './shockwave';
 import { flatMesh } from './slamFx';
 
@@ -27,7 +28,7 @@ export class JumpSlamRing {
   private t = -1;
 
   constructor(scene: THREE.Scene) {
-    this.mesh = flatMesh(scene, new THREE.RingGeometry(0, 1, W.ringSegments), W.ringColor);
+    this.mesh = drapeOnStage(flatMesh(scene, new THREE.RingGeometry(0, 1, W.ringSegments), W.ringColor));
     layers.subscribe((id, on) => { if (id === LAYER && !on) this.clear(); });
   }
 

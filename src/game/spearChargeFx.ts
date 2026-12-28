@@ -8,6 +8,8 @@
 import * as THREE from 'three';
 import { SPEAR, SPEAR_CHARGE_FX as F, SPEAR_CHARGE_FX_PARTS, type SpearChargeFxPart } from '../tuning';
 import { layers } from '../engine/layers';
+import { stageHeight } from './stage';
+import { drapeOnStage } from './stageDrape';
 import type { SpearCharge } from './spearCharge';
 
 const LAYER = 'swWeapon';
@@ -55,7 +57,7 @@ export class SpearChargeFx {
     for (let i = 0; i < F.dustMax; i++) {
       const mesh = new THREE.Mesh(dustGeo, new THREE.MeshBasicMaterial({ color: F.dustColor, transparent: true, opacity: 0, depthWrite: false }));
       mesh.visible = false;
-      scene.add(mesh);
+      scene.add(drapeOnStage(mesh));
       this.puffs.push({ mesh, age: 0, alive: false });
     }
     const streakGeo = new THREE.PlaneGeometry(1, 1);
@@ -63,7 +65,7 @@ export class SpearChargeFx {
     streakGeo.translate(0.5, 0, 0); // 始点 = 原点、+X へ長さ 1
     this.streak = new THREE.Mesh(streakGeo, new THREE.MeshBasicMaterial({ color: F.streakColor, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
     this.streak.visible = false;
-    scene.add(this.streak);
+    scene.add(drapeOnStage(this.streak));
     const gradGeo = new THREE.PlaneGeometry(1, 1, F.streakFadeSegments, 1);
     gradGeo.rotateX(-Math.PI / 2);
     gradGeo.translate(0.5, 0, 0);
@@ -72,7 +74,7 @@ export class SpearChargeFx {
     gradGeo.setAttribute('color', this.gradAlpha);
     this.streakGrad = new THREE.Mesh(gradGeo, new THREE.MeshBasicMaterial({ color: F.streakColor, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
     this.streakGrad.visible = false;
-    scene.add(this.streakGrad);
+    scene.add(drapeOnStage(this.streakGrad));
     layers.subscribe((id, on) => { if (id === LAYER && !on) this.clear(); });
   }
 
@@ -133,7 +135,7 @@ export class SpearChargeFx {
       if (t >= 1) { p.alive = false; p.mesh.visible = false; continue; }
       const r = F.dustRadiusStart + (F.dustRadiusEnd - F.dustRadiusStart) * t;
       p.mesh.scale.set(r, 1, r);
-      p.mesh.position.y = F.dustHeight + F.dustRise * t;
+      p.mesh.position.y = stageHeight(p.mesh.position.x, p.mesh.position.z) + F.dustHeight + F.dustRise * t;
       const alpha = Math.min(1, F.dustAlpha * F.strength * Math.pow(1 - t, F.dustFadePower));
       (p.mesh.material as THREE.MeshBasicMaterial).opacity = alpha;
       p.mesh.visible = alpha > 0;
@@ -157,7 +159,7 @@ export class SpearChargeFx {
     this.streakFrontAlpha = grad ? sa * this.fadeAt(1) : this.streakAlpha;
     if (!show) return;
     if (grad) this.updateGrad();
-    m.position.set(s.x, F.streakHeight, s.z);
+    m.position.set(s.x, stageHeight(s.x, s.z) + F.streakHeight, s.z);
     m.rotation.y = a;
     m.scale.set(len, 1, F.streakWidth);
     (m.material as THREE.MeshBasicMaterial).opacity = sa;

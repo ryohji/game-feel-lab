@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { TAP_ATTACK as T } from '../tuning';
 import { layers } from '../engine/layers';
+import { stageHeight } from './stage';
+import { drapeOnStage } from './stageDrape';
 import { bodyHeight, bodyReach, type Enemy } from './enemies';
 
 /** 敵の縦軸の高さ（カプセルの全高 = 胴の長さ + 半径 x 2） */
@@ -27,7 +29,7 @@ export class TapAttack {
     this.marker = new THREE.Mesh(new THREE.RingGeometry(T.marker.innerRadius, T.marker.outerRadius, T.marker.segments), this.material);
     this.marker.rotation.x = -Math.PI / 2;
     this.marker.visible = false;
-    scene.add(this.marker);
+    scene.add(drapeOnStage(this.marker));
   }
 
   /** 画面座標の敵を拾う（層 OFF なら null） */
@@ -81,7 +83,7 @@ export class TapAttack {
     this.marker.visible = on;
     if (!on || !e) return;
     const k = 1 - this.markerT / Math.max(T.marker.life, Number.EPSILON);
-    this.marker.position.set(e.root.position.x, T.marker.y, e.root.position.z);
+    this.marker.position.set(e.root.position.x, stageHeight(e.root.position.x, e.root.position.z) + T.marker.y, e.root.position.z);
     this.marker.scale.setScalar(1 + (T.marker.growScale - 1) * k);
     this.material.opacity = T.marker.opacity * (1 - k);
   }

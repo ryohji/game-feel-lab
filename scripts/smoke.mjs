@@ -8365,6 +8365,17 @@ try {
       return m;
     });
     if (!(aim.deg <= 1) || !(aim.dist <= 0.1) || !aim.ticks || !(aim.shadow <= 0.1) || !(aim.ground > 0.2) || !(aim.focus <= 0.05)) errors.push(`PBI-75a2 地面の狙い・影・注視点 ${JSON.stringify(aim)}`);
+    // PBI-75b1a: 地面に貼る輪（急降下の輪・敵の印）が起伏の面に沿う。OFF では写しを出さず板をそのまま描く（全種類の表は scripts/stage-ground.mjs）
+    const drape = await p.evaluate(async () => {
+      const H = window.__stage.height; const E = window.__enemies[0]; const v = E.root.position.clone(); const m = { lo: 9, hi: -9, ground: 0, seen: 0 };
+      const step = (n) => new Promise((res) => { const g = () => { if (n-- > 0) window.__smokeRaf(g); else res(); }; g(); });
+      window.__ai.toggle(); E.root.position.set(6, H(6, 4), 4); window.__slamRing.land(5, H(5, 2), 2); window.__tapAttack.showMarker(E); await step(8);
+      const meshes = [window.__slamRing.mesh, window.__tapAttack.marker]; const copy = (o) => o.children.find((c) => c.name === 'drape');
+      for (const o of meshes) { const c = copy(o); if (!o.visible || !c?.visible || o.layers.mask) continue; m.seen++; const g = c.geometry.getAttribute('position'); for (let i = 0; i < g.count; i++) { v.fromBufferAttribute(g, i).applyMatrix4(c.matrixWorld); const h = H(v.x, v.z); m.lo = Math.min(m.lo, v.y - h); m.hi = Math.max(m.hi, v.y - h); m.ground = Math.max(m.ground, h); } }
+      window.__layers.set('swStage', false); await step(1); m.off = meshes.every((o) => o.layers.mask === 1 && !copy(o)?.visible); window.__layers.set('swStage', true); await step(60); window.__ai.toggle();
+      return m;
+    });
+    if (drape.seen !== 2 || !(drape.lo > 0) || !(drape.hi <= 0.1) || !(drape.ground > 0.2) || !drape.off) errors.push(`PBI-75b1a 地面に貼る輪 ${JSON.stringify(drape)}`);
     // 見た目: 丘の上・斜面（敵 AI を止めて置く）
     for (const name of ['hill', 'slope']) { // 俯瞰の固定カメラに映る範囲で一番高い所・一番急な所
       await p.evaluate(async ([name]) => {

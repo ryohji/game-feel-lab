@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { ENEMIES, WHIP_HOLD as H } from '../tuning';
 import { layers } from '../engine/layers';
+import { drapeOnStage } from './stageDrape';
 
 const LAYER = 'swWeapon';
 
@@ -21,7 +22,7 @@ export class WhipHoldMark {
     this.mat = new THREE.MeshBasicMaterial({ color: H.markColor, transparent: true, depthWrite: false, side: THREE.DoubleSide });
     this.mesh = new THREE.Mesh(ring, this.mat);
     this.mesh.visible = false;
-    scene.add(this.mesh);
+    scene.add(drapeOnStage(this.mesh));
   }
 
   /** 描画フレームごと。target = 拘束中の敵の root（なければ null）、hold = 残り(秒)・経過(秒) */

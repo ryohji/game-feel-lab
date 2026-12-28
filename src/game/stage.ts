@@ -66,6 +66,23 @@ export function layOnStage(o: THREE.Object3D, flat: THREE.Quaternion, x: number,
   o.quaternion.premultiply(tilt.setFromUnitVectors(UP, normal));
 }
 
+/** 描いた地形の格子点の高さ（奥の左から横へ順に） */
+let drawn: Float32Array | null = null;
+
+/** (x, z) の、描いている地形の面の高さ（三角形の上。式の stageHeight とは数 cm ずれる）。面に貼る見た目用（PBI-75b1a）。層 OFF は 0、メッシュの外は stageHeight */
+export function drawnHeight(x: number, z: number): number {
+  const { size, divisions: n } = STAGE.mesh;
+  const u = (x / size + 0.5) * n;
+  const w = (z / size + 0.5) * n;
+  if (!drawn || !stageOn() || !(u >= 0 && w >= 0 && u < n && w < n)) return stageHeight(x, z);
+  const [ix, iz] = [Math.floor(u), Math.floor(w)];
+  const [fu, fw] = [u - ix, w - iz];
+  const i = iz * (n + 1) + ix;
+  const j = i + n + 1;
+  // 1 マス = 三角形 (奥左, 手前左, 奥右) と (手前左, 手前右, 奥右)（PlaneGeometry の分け方）
+  return fu + fw <= 1 ? drawn[i] * (1 - fu - fw) + drawn[j] * fw + drawn[i + 1] * fu : drawn[j + 1] * (fu + fw - 1) + drawn[j] * (1 - fu) + drawn[i + 1] * (1 - fw);
+}
+
 /** 地形のメッシュ: 三角形ごとに平らな面と 1 色（ローポリ）。色は高さと、三角形の番号のむらで決める（乱数を使わない） */
 function makeTerrain(): THREE.Mesh {
   const M = STAGE.mesh;
@@ -73,6 +90,7 @@ function makeTerrain(): THREE.Mesh {
   grid.rotateX(-Math.PI / 2);
   const at = grid.getAttribute('position');
   for (let i = 0; i < at.count; i++) at.setY(i, stageHeight(at.getX(i), at.getZ(i)));
+  drawn = Float32Array.from({ length: at.count }, (_, i) => at.getY(i));
   const geo = grid.toNonIndexed();
   const pos = geo.getAttribute('position');
   const low = new THREE.Color(K.lowColor);

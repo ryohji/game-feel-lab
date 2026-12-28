@@ -10,6 +10,8 @@ import { DEFENSE, JUST_EVADE, LOOP, PARRY as P } from '../tuning';
 import { layers } from '../engine/layers';
 import { onSwing } from '../engine/events';
 import type { Enemy } from './enemies';
+import { stageHeight } from './stage';
+import { drapeOnStage } from './stageDrape';
 
 const toTicks = (sec: number): number => Math.max(0, Math.ceil(sec / LOOP.fixedDt - DEFENSE.tickEpsilon));
 
@@ -40,7 +42,7 @@ export class Parry {
       new THREE.MeshBasicMaterial({ color: P.ring.color, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.visible = false;
-    scene.add(this.ring);
+    scene.add(drapeOnStage(this.ring));
     onSwing(() => {
       if (!this.on || this.counterLeft <= 0 || !this.target) return;
       this.counterSwing = this.swings();
@@ -136,7 +138,7 @@ export class Parry {
     const k = 1 - this.ringLife / Math.max(P.ring.life, Number.EPSILON);
     const p = this.playerPos();
     this.ring.visible = true;
-    this.ring.position.set(p.x, P.ring.y, p.z);
+    this.ring.position.set(p.x, stageHeight(p.x, p.z) + P.ring.y, p.z);
     this.ring.scale.setScalar(Math.max(Number.EPSILON, P.ring.radius * (P.ring.startScale + (1 - P.ring.startScale) * k)));
     (this.ring.material as THREE.MeshBasicMaterial).opacity = P.ring.opacity * (1 - k);
   }

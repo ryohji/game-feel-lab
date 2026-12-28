@@ -7,6 +7,7 @@ import { SPEAR_CHARGE, GREATSWORD_CHARGE, LOOP } from '../tuning';
 import { layers } from '../engine/layers';
 import { currentWeapon } from '../weapons';
 import { stageHeight, stageRayHit } from './stage';
+import { drapeOnStage } from './stageDrape';
 import { bodyReach, type Enemy } from './enemies';
 
 type ChargeCfg = Pick<typeof SPEAR_CHARGE, 'weaponId' | 'holdSec' | 'maxDistance' | 'minDistance' | 'speed' | 'hitHalfWidth' | 'hitFront' | 'hitBack'
@@ -99,7 +100,7 @@ export class SpearCharge {
     );
     this.marker.rotation.x = -Math.PI / 2;
     this.marker.visible = false;
-    scene.add(this.marker);
+    scene.add(drapeOnStage(this.marker));
     d.canvas.addEventListener('contextmenu', (e) => { if (this.active) e.preventDefault(); });
     window.addEventListener('pointermove', this.onMove);
     window.addEventListener('pointerup', this.onUp);
@@ -225,7 +226,9 @@ export class SpearCharge {
     this.carryClock = 0;
     this.start.copy(pos);
     this.charges++;
-    this.marker.position.set(pos.x + this.dirX * dist, C.marker.y, pos.z + this.dirZ * dist);
+    const mx = pos.x + this.dirX * dist;
+    const mz = pos.z + this.dirZ * dist;
+    this.marker.position.set(mx, stageHeight(mx, mz) + C.marker.y, mz);
     this.marker.visible = true;
   }
 

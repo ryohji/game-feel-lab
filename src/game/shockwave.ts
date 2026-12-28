@@ -8,6 +8,8 @@ import { SHOCKWAVE as S } from '../tuning';
 import { baseOff, layers } from '../engine/layers';
 import { onImpact } from '../engine/events';
 import { bodyReach, type Enemy } from './enemies';
+import { stageHeight } from './stage';
+import { drapeOnStage } from './stageDrape';
 
 const LAYER = 'swWeapon';
 /** カメラの沈み込みだけが従う層（輪・押しは従わない） */
@@ -65,9 +67,9 @@ export class Shockwave {
         new THREE.MeshBasicMaterial({ color: S.ringColor, transparent: true, opacity: S.ringOpacity, side: THREE.DoubleSide, depthWrite: false }),
       );
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(point.x, S.ringHeight, point.z);
+      mesh.position.set(point.x, stageHeight(point.x, point.z) + S.ringHeight, point.z);
       mesh.visible = false;
-      this.scene.add(mesh);
+      this.scene.add(drapeOnStage(mesh));
       this.waves.push({ x: point.x, z: point.z, ax: this.attacker().x, az: this.attacker().z, t: 0, scale, mesh, pending: new Set(this.enemies.map((e) => e.id)) });
       if (!layers.isOn(CAMERA_LAYER)) return;
       this.camT = 0;

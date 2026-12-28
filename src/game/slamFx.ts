@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { GREATSWORD_SLAM_FX as G, HAMMER_SLAM_FX as F, HAMMER_SLAM_FX_PARTS, type HammerSlamFxPart } from '../tuning';
 import { layers } from '../engine/layers';
 import { layOnStage, stageHeight } from './stage';
+import { drapeOnStage } from './stageDrape';
 import type { WeaponModel } from '../weapons/types';
 
 const LAYER = 'swWeapon';
@@ -127,8 +128,8 @@ export class SlamFx {
     const flat = (geo: THREE.BufferGeometry, color: number): THREE.Mesh => flatMesh(scene, geo, color);
     this.shadow = flat(new THREE.CircleGeometry(1, F.segments), F.shadowColor);
     this.shadowFlat = this.shadow.quaternion.clone();
-    this.fill = flat(new THREE.CircleGeometry(1, F.segments), F.ringColor);
-    this.ring = flat(new THREE.RingGeometry(1, 1, F.segments), F.ringColor);
+    this.fill = drapeOnStage(flat(new THREE.CircleGeometry(1, F.segments), F.ringColor));
+    this.ring = drapeOnStage(flat(new THREE.RingGeometry(1, 1, F.segments), F.ringColor));
     layers.subscribe((id, on) => {
       if (id === LAYER && !on) this.clear();
       // カメラは swCamera の OFF で基準へ置き直される（CameraView）ので、掛けた分は外さずに忘れる
@@ -290,12 +291,13 @@ export class SlamFx {
       this.ring.geometry = new THREE.RingGeometry(inner, 1, F.segments);
       this.ringWidth = rw;
     }
-    this.ring.position.set(pv.x, F.ringHeight, pv.z);
+    const ringY = stageHeight(pv.x, pv.z) + F.ringHeight;
+    this.ring.position.set(pv.x, ringY, pv.z);
     this.ring.scale.setScalar(pv.radius);
     (this.ring.material as THREE.MeshBasicMaterial).opacity = Math.min(1, k * (F.ringAlphaStart + (F.ringAlphaEnd - F.ringAlphaStart) * pv.progress));
     this.ring.visible = true;
     const fr = pv.radius * pv.progress;
-    this.fill.position.set(pv.x, F.ringHeight, pv.z);
+    this.fill.position.set(pv.x, ringY, pv.z);
     this.fill.scale.setScalar(Math.max(fr, Number.EPSILON));
     (this.fill.material as THREE.MeshBasicMaterial).opacity = Math.min(1, k * F.fillAlpha);
     this.fill.visible = fr > 0;

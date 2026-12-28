@@ -32,6 +32,7 @@ import { EnemyBattle } from './game/enemyBattle';
 import type { AttackTarget } from './game/enemyWeapon';
 import { startBodyModels } from './game/bodyLook';
 import { stageHeight, stageOn, startStage } from './game/stage';
+import { updateDrapes } from './game/stageDrape';
 import { makePlayerAct } from './game/playerAct';
 import { PlayerHitFlash } from './game/playerHitFlash';
 import { PlayerHurt } from './game/playerHurt';
@@ -718,6 +719,7 @@ const render = (_alpha: number, draw: boolean): void => {
     combo.update(realDt, debug.freezeFx);
     debug.combo = combo.visible;
     debug.comboBreaks = combo.breaks;
+    updateDrapes(); // PBI-75b1a: 地面に貼る見た目を起伏に沿わせる（位置と形が全部決まった後）
     if (draw && !(cmpOn && cmp.showingB)) renderer.render(scene, camera); // 比較中に B を全面に表示している間は A を描かない（分割は両方描く）
     else { scene.updateMatrixWorld(); camera.updateMatrixWorld(); } // 描画を省くフレームでも行列は render と同じく更新する
     if (cmpOn) cmp.render(draw); // PBI-09b1: B の見た目（火花・カメラなど）も A の描画フレームごとに進める
