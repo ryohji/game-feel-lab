@@ -3,7 +3,7 @@
 // 層 OFF の間はカメラに一切触れない。OFF にした瞬間に S011 の CAMERA へ即戻す（位置・回転とも同じ計算）。
 // シェイクは基準位置を持つので、視点を動かすたびに setBase で基準を渡す。
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW as V, LAYER_PANEL as P } from '../tuning';
+import { CAMERA, CAMERA_VIEW as V, LAYER_PANEL as P, PLAYER } from '../tuning';
 import { mobileQuery } from '../engine/uiKind';
 import { layers } from '../engine/layers';
 import { stageHeight, stageOn } from './stage';
@@ -29,6 +29,8 @@ export class CameraView {
   private pose: Pose = s011Pose();
   private target: Pose = s011Pose();
   private active = false;
+  /** 視点を切り替えた後、注視点がまだ大きく動いている間（寄せる速さの上限を掛けない） */
+  private switching = false;
   private readonly ndc = new THREE.Vector3();
 
   constructor(
@@ -47,6 +49,7 @@ export class CameraView {
 
   toggle(): void {
     this.mode = this.mode === 'overhead' ? 'close' : 'overhead';
+    this.switching = true;
     for (const fn of this.listeners) fn();
   }
 
@@ -65,9 +68,10 @@ export class CameraView {
     const p = this.pose; const t = this.target;
     p.pitch += (t.pitch - p.pitch) * k;
     p.distance += (t.distance - p.distance) * k;
-    p.fx += (t.fx - p.fx) * k;
+    const kf = k * this.edgeLimit(k, realDt);
+    p.fx += (t.fx - p.fx) * kf;
     p.fy = stageOn() ? p.fy + (t.fy - p.fy) * k : 0;
-    p.fz += (t.fz - p.fz) * k;
+    p.fz += (t.fz - p.fz) * kf;
     p.fov += (t.fov - p.fov) * k;
     const c = this.camera;
     if (c.fov !== p.fov) { c.fov = p.fov; c.updateProjectionMatrix(); }
@@ -105,6 +109,36 @@ export class CameraView {
     this.target.fx = CAMERA.lookAt.x + (f.x - CAMERA.lookAt.x) * v.follow;
     this.target.fy = stageHeight(f.x, f.z) * v.follow; // PBI-75a2: 足元の地面の高さ（ジャンプの高さは追わない。層 swStage OFF は 0）
     this.target.fz = CAMERA.lookAt.z + (f.z - CAMERA.lookAt.z) * v.follow;
+    if (this.mode === 'overhead' && stageOn()) this.keepInside(f, tanV, tanH);
+  }
+
+  /** 俯瞰で寄せる 1 回の移動が上限 V.edge.maxSpeed を超える時に掛ける割合（それ以外は 1） */
+  private edgeLimit(k: number, realDt: number): number {
+    if (this.mode !== 'overhead' || !stageOn()) return 1;
+    const move = Math.hypot(this.target.fx - this.pose.fx, this.target.fz - this.pose.fz) * k;
+    const max = V.edge.maxSpeed * realDt;
+    if (move <= max) { this.switching = false; return 1; }
+    return this.switching ? 1 : max / move;
+  }
+
+  /**
+   * PBI-75b5: 足元の地面に立つ体（半径 + V.edge.pad、足元〜頭）が画面に収まる一番近い所へ、目標の注視点を寄せる。収まっていれば動かさない。
+   * 注視点から見た体の位置を (x, y, z) とすると、奥行き = 距離 − y·sin − z·cos、画面の縦 = (y·cos − z·sin) / 奥行き、横 = x / 奥行き
+   */
+  private keepInside(f: THREE.Vector3, tanV: number, tanH: number): void {
+    const t = this.target;
+    const [s, c] = [Math.sin(t.pitch), Math.cos(t.pitch)];
+    const r = PLAYER.radius + V.edge.pad;
+    const foot = stageHeight(f.x, f.z);
+    const head = foot + PLAYER.length + 2 * PLAYER.radius;
+    const near = (y: number): number => t.distance - y * s;
+    // 奥の端は頭、手前の端は足元で決まる
+    const back = (head * c - tanV * near(head)) / (s - tanV * c) + r;
+    const front = (foot * c + tanV * near(foot)) / (s + tanV * c) - r;
+    t.fz = f.z - THREE.MathUtils.clamp(f.z - t.fz, back, front);
+    // 横は一番カメラに近い頭の高さで決まる
+    const side = Math.max(0, tanH * (near(head) - (f.z - t.fz) * c) - r);
+    t.fx = f.x - THREE.MathUtils.clamp(f.x - t.fx, -side, side);
   }
 
   private restoreS011(): void {

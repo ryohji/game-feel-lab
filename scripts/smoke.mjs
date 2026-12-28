@@ -8373,6 +8373,22 @@ try {
       return m;
     });
     if (!(aim.deg <= 1) || !(aim.dist <= 0.1) || !aim.ticks || !(aim.shadow <= 0.1) || !(aim.ground > 0.2) || !(aim.focus <= 0.05)) errors.push(`PBI-75a2 地面の狙い・影・注視点 ${JSON.stringify(aim)}`);
+    // PBI-75b5: 縦画面の俯瞰で、丘の上の端に立っても頭から足元までが画面の内側 24px 以上。注視点は 1 tick 0.1m 以下で寄り、中央では原点、OFF では寄せない（全部の表は scripts/stage-view.mjs）
+    const vp0 = p.viewportSize(); await p.setViewportSize({ width: 390, height: 844 }); await p.waitForFunction(() => window.__cameraView.portrait); // 画面の大きさの変化は遅れて届く
+    const edge = await p.evaluate(async () => {
+      const P = window.__player; const H = window.__stage.height; const V = window.__cameraView; const C = window.__camera; const home = P.position.clone(); const v = home.clone(); const m = { min: 1e9, move: 0 }; let last = V.focusPoint;
+      const step = (n) => new Promise((res) => { const g = () => { const q = V.focusPoint; m.move = Math.max(m.move, Math.hypot(q[0] - last[0], q[2] - last[2])); last = q; if (n-- > 0) window.__smokeRaf(g); else res(); }; g(); });
+      const { radius: R, length: L } = window.__T.PLAYER; const c = document.querySelector('canvas'); window.__ai.toggle();
+      const margin = () => { C.updateMatrixWorld(); let d = 1e9; for (let i = 0; i < 8; i++) for (const y of [0, 2 * R + L]) { v.set(P.position.x + Math.cos(i * Math.PI / 4) * R, P.position.y + y, P.position.z + Math.sin(i * Math.PI / 4) * R).project(C); d = Math.min(d, (1 - Math.abs(v.x)) / 2 * c.clientWidth, (1 - Math.abs(v.y)) / 2 * c.clientHeight); } return d; };
+      m.portrait = V.portrait; m.mode = V.mode; P.position.set(0, 0, 0); await step(120); m.home = Math.hypot(V.focusPoint[0], V.focusPoint[2]); m.move = 0;
+      for (const [x, z] of [[6, 2], [-7, -2]]) { P.position.set(x, H(x, z), z); await step(200); m.min = Math.min(m.min, margin()); }
+      const { move } = m; window.__layers.set('swStage', false); await step(120); m.move = move; // OFF にした後の戻りは視点の切替と同じ速さなので数えない
+      m.off = Math.hypot(V.focusPoint[0], V.focusPoint[2]); window.__layers.set('swStage', true); P.position.copy(home); await step(60); window.__ai.toggle();
+      return m;
+    });
+    await p.setViewportSize(vp0); await p.waitForFunction(() => !window.__cameraView.portrait);
+    if (!edge.portrait || edge.mode !== 'overhead' || !(edge.min >= 24) || !(edge.move > 0 && edge.move <= 0.1) || !(edge.home <= 0.01) || !(edge.off <= 0.01)) errors.push(`PBI-75b5 俯瞰の端の余白・注視点 ${JSON.stringify(edge)}`);
+    console.log(`PBI-75b5 俯瞰の端: 余白 最小 ${edge.min.toFixed(0)}px 注視点 最大 ${edge.move.toFixed(4)}m/tick OFF ${edge.off.toExponential(1)}m`);
     // PBI-75b1a: 地面に貼る輪（急降下の輪・敵の印）が起伏の面に沿う。OFF では写しを出さず板をそのまま描く（全種類の表は scripts/stage-ground.mjs）
     const drape = await p.evaluate(async () => {
       const H = window.__stage.height; const E = window.__enemies[0]; const v = E.root.position.clone(); const m = { lo: 9, hi: -9, ground: 0, seen: 0 };

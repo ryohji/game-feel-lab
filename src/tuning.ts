@@ -2203,7 +2203,7 @@ export const CAMERA_VIEW = {
   keyHint: ' [V]',
   /** 画面ボタンの位置（武器ボタン top 132px + 高さ 32px の下） */
   ui: { left: '8px', top: '172px' },
-  /** 俯瞰: 高い角度から広く。注視点は原点固定（follow 0） */
+  /** 俯瞰: 高い角度から広く。注視点は原点固定（follow 0）。起伏の上（層 swStage）では edge の分だけ寄せる */
   overhead: {
     /** 見下ろし角（度。90 = 真上, S011 は 45） */
     pitchDeg: 68,
@@ -2223,6 +2223,12 @@ export const CAMERA_VIEW = {
   },
   /** fitRadius の判定に掛ける余白（1 = ちょうど画面端） */
   fitMargin: 1.15,
+  /**
+   * 俯瞰で自キャラが画面の端に近づいたら、はみ出す分だけ注視点を寄せる（PBI-75b5。層 swStage が ON の時だけ。中央付近では原点のまま）。
+   * pad = 体のまわりに空ける幅 (m。画面で約 30px/m。歩いている間は追従の遅れ PLAYER.speed / blendRate の分だけ狭くなる)
+   * maxSpeed = 寄せる速さの上限 (m/s。60fps の 1 tick で 0.1m 以下。視点を切り替えた直後の移動には掛けない)
+   */
+  edge: { pad: 1.6, maxSpeed: 5.9 },
   /** 視点・注視点の追従の速さ（1/s。指数補間。大きいほど速く切り替わる） */
   blendRate: 7,
   /** 自動距離の上限（極端な縦長画面で遠くなりすぎないように） */

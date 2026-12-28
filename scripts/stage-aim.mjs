@@ -56,7 +56,7 @@ const aim = (id) => {
   const { P, step, park, put, truth, point, canvas, face } = window.__sa; const S = window[id];
   return (async () => {
     const out = []; const r = canvas.getBoundingClientRect(); park();
-    for (const [x, z] of [[0, 0], [5, 2], [-5, 3]]) for (const [u, v] of [[0.25, 0.3], [0.5, 0.25], [0.75, 0.3], [0.3, 0.6], [0.7, 0.6], [0.35, 0.8], [0.65, 0.8]]) {
+    for (const [x, z] of [[0, 0], [5, 2], [-5, 3], [8, 5], [0, 8], [-10, 0]]) for (const [u, v] of [[0.25, 0.3], [0.5, 0.25], [0.75, 0.3], [0.3, 0.6], [0.7, 0.6], [0.35, 0.8], [0.65, 0.8]]) {
       await put(x, z);
       const sx = r.left + r.width * u; const sy = r.top + r.height * v; const g = truth(sx, sy);
       if (!g) continue;
