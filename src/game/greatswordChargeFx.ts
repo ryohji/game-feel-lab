@@ -90,7 +90,7 @@ export class GreatswordChargeFx {
         this.arcAlive = true;
         this.arcAge = 0;
         this.arcGroup.position.copy(c.launchPos);
-        this.arcGroup.position.y = 0;
+        this.arcGroup.position.y = stageHeight(c.launchPos.x, c.launchPos.z);
         this.arcGroup.rotation.y = this.facingYaw(c.launchAngle);
       }
     }

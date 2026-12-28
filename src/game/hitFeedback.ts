@@ -6,6 +6,7 @@ import { powerScale } from './chargeFeel';
 import { onHit, onSwing } from '../engine/events';
 import { hitFeedbackParts } from './hitFeedbackParts';
 import { seededRandom } from '../engine/rng';
+import { liftFromStage } from './stage';
 
 /** ヒットストップ: シミュレーション step を止める残り数を管理する */
 export class HitStop {
@@ -122,6 +123,7 @@ export class HitSparks {
       s.mesh.position.set(p.x, p.y + HIT_SPARK.offsetY, p.z).addScaledVector(tmpDir, HIT_SPARK.spawnRadius);
       s.mesh.quaternion.setFromUnitVectors(Z_AXIS, tmpDir);
       s.mesh.scale.setScalar(1);
+      liftFromStage(s.mesh, tmpDir, HIT_SPARK.length, HIT_SPARK.thickness);
       s.mesh.visible = true;
     }
   }
@@ -140,7 +142,9 @@ export class HitSparks {
       }
       s.vel.multiplyScalar(drag);
       s.mesh.position.addScaledVector(s.vel, dt);
-      s.mesh.scale.setScalar(s.life / s.maxLife);
+      const k = s.life / s.maxLife;
+      s.mesh.scale.setScalar(k);
+      liftFromStage(s.mesh, tmpDir.copy(s.vel).normalize(), HIT_SPARK.length * k, HIT_SPARK.thickness * k); // PBI-75b1b: 斜面に埋まらない
     }
   }
 

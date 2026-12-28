@@ -9,6 +9,7 @@ import { currentWeapon } from '../weapons';
 import type { Player } from './player';
 import { bodyOf, type Enemy } from './enemies';
 import { angleDiff } from './softAim';
+import { stageHeight } from './stage';
 
 const LAYER = 'swWeapon';
 
@@ -172,7 +173,7 @@ export class LaserSweep {
   private hit(enemy: Enemy, x: number, z: number, dx: number, dz: number): void {
     this.hits++;
     this.onBeamHit(enemy);
-    this.onImpact({ enemy, x, y: L.height, z, dx, dz });
+    this.onImpact({ enemy, x, y: stageHeight(x, z) + L.height, z, dx, dz }); // PBI-75b1b: 当たりの点は地面から（飛んでいる見た目の高さは PBI-75b2）
   }
 
   private drawBeam(): void {

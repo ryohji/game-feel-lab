@@ -1,5 +1,5 @@
 // 地形（PBI-75a1。層 swStage、値は STAGE）: 地面の高さの口 stageHeight(x, z) 1 つと、同じ高さから作る地形のメッシュ。
-// - 高さ = sin の波の和（どこも 0 以上）× 平らな場所の割合（flats。演出・プロップ・段差がまだ高さ 0 を前提にしている所。75b1 で縮める）。
+// - 高さ = sin の波の和（どこも 0 以上）× 平らな場所の割合（flats。初期位置と段差の足元だけ。PBI-75b1b で縮めた）。
 // - OFF = 平らな床と格子（高さは常に 0）。OFF で開いた時はメッシュを作らない（three.js の生成は Math.random を使い、以後の乱数の列がずれるため）。
 import * as THREE from 'three';
 import { STAGE, STAGE_KINDS } from '../tuning';
@@ -11,10 +11,10 @@ const K = STAGE_KINDS[STAGE.kind];
 
 export const stageOn = (): boolean => layers.isOn(LAYER);
 
-/** 平らな場所なら 0、外側の縁 fade を越えたら 1 */
+/** 平らな場所なら 0、どの場所からも縁 fade より外なら 1。掛け合わせる（小さい方を取ると、縁の重なる所に折れ目ができて面と式がずれる） */
 function hilliness(x: number, z: number): number {
   let k = 1;
-  for (const f of K.flats) k = Math.min(k, THREE.MathUtils.smoothstep(Math.hypot(x - f.x, z - f.z), f.radius, f.radius + f.fade));
+  for (const f of K.flats) k *= THREE.MathUtils.smoothstep(Math.hypot(x - f.x, z - f.z), f.radius, f.radius + f.fade);
   return k;
 }
 
@@ -81,6 +81,27 @@ export function drawnHeight(x: number, z: number): number {
   const j = i + n + 1;
   // 1 マス = 三角形 (奥左, 手前左, 奥右) と (手前左, 手前右, 奥右)（PlaneGeometry の分け方）
   return fu + fw <= 1 ? drawn[i] * (1 - fu - fw) + drawn[j] * fw + drawn[i + 1] * fu : drawn[j + 1] * (fu + fw - 1) + drawn[j] * (1 - fu) + drawn[i + 1] * (1 - fw);
+}
+
+/**
+ * 物 o（中心から底まで half）を (x, z) の描いた面に、斜面に合わせて傾けて立たせる（PBI-75b1b。樽・木箱）。o の向きは平らな床での向きにしてから呼ぶ。
+ * 層 OFF は傾けず高さ half
+ */
+export function standOnStage(o: THREE.Object3D, x: number, z: number, half: number): void {
+  if (!stageOn()) { o.position.set(x, half, z); return; }
+  const e = STAGE.prop.probe;
+  normal.set(drawnHeight(x - e, z) - drawnHeight(x + e, z), 2 * e, drawnHeight(x, z - e) - drawnHeight(x, z + e)).normalize();
+  o.position.set(x, drawnHeight(x, z) + half / normal.y, z);
+  o.quaternion.premultiply(tilt.setFromUnitVectors(UP, normal));
+}
+
+/** 細長い破片 o（長さの向き dir、長さ length・太さ thickness）の両端と中心が面に埋まる分だけ持ち上げる（PBI-75b1b。火花）。層 OFF は何もしない */
+export function liftFromStage(o: THREE.Object3D, dir: THREE.Vector3, length: number, thickness: number): void {
+  if (!stageOn()) return;
+  const p = o.position;
+  let up = 0;
+  for (const k of [-length / 2, 0, length / 2]) up = Math.max(up, drawnHeight(p.x + dir.x * k, p.z + dir.z * k) + thickness / 2 - p.y - dir.y * k);
+  p.y += up;
 }
 
 /** 地形のメッシュ: 三角形ごとに平らな面と 1 色（ローポリ）。色は高さと、三角形の番号のむらで決める（乱数を使わない） */

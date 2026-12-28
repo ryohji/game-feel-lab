@@ -135,7 +135,7 @@ export class BlastFx {
     if (this.bursts.length >= V.maxBursts) this.bursts.shift();
     this.bursts.push({ burst, age: 0, front: 0, faded: 0 });
     this.shown++;
-    this.sparks.emit({ x: burst.x, y: V.coreHeight - HIT_SPARK.offsetY, z: burst.z }, V.sparkCount, V.sparkColor);
+    this.sparks.emit({ x: burst.x, y: stageHeight(burst.x, burst.z) + V.coreHeight - HIT_SPARK.offsetY, z: burst.z }, V.sparkCount, V.sparkColor);
   }
 
   private clear(): void {
@@ -177,7 +177,7 @@ export class BlastFx {
     const k = V.coreTime > 0 ? b.age / V.coreTime : 1;
     core.visible = k < 1;
     if (core.visible) {
-      core.position.set(b.burst.x, V.coreHeight, b.burst.z);
+      core.position.set(b.burst.x, stageHeight(b.burst.x, b.burst.z) + V.coreHeight, b.burst.z);
       core.scale.setScalar(V.coreRadius * (V.coreStart + (1 - V.coreStart) * k));
       core.material.opacity = V.coreOpacity * dim * (1 - k * k);
     }

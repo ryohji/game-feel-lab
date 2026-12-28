@@ -13,6 +13,7 @@ import { layers } from '../engine/layers';
 import { bladeSegs, sweepDir, sweptDist, type Seg } from './propSway';
 import type { Player } from './player';
 import { bodyOf, type Enemy } from './enemies';
+import { drawnHeight, stageHeight, standOnStage } from './stage';
 
 const LAYER = 'propRoll';
 const BREAK = 'propBreak';
@@ -254,7 +255,8 @@ export class PropRoll {
     const crates = this.barrels.filter((b) => b.kind && !b.broken);
     for (const [p, r, key] of this.blockBodies()) {
       const pv = this.prevBlock.get(key);
-      if (p.y < R.crateSize) for (const b of crates) {
+      for (const b of crates) {
+        if (p.y - stageHeight(b.x, b.z) >= R.crateSize) continue;
         const dx = p.x - b.x, dz = p.z - b.z;
         const ox = dx - THREE.MathUtils.clamp(dx, -h, h), oz = dz - THREE.MathUtils.clamp(dz, -h, h);
         const d = Math.hypot(ox, oz);
@@ -278,7 +280,7 @@ export class PropRoll {
     for (const b of this.barrels) {
       if (!b.kind || b.broken) continue;
       for (const [p, r, key] of this.blockBodies()) {
-        if (p.y >= R.crateSize) continue;
+        if (p.y - stageHeight(b.x, b.z) >= R.crateSize) continue;
         const dx = Math.abs(p.x - b.x) - h, dz = Math.abs(p.z - b.z) - h;
         const d = dx > 0 || dz > 0 ? Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) : Math.max(dx, dz);
         if (d <= 0) inside++;
@@ -296,7 +298,7 @@ export class PropRoll {
     const n = b.debris?.length ?? 0;
     b.debris?.forEach((d, i) => {
       const a = (i / n) * Math.PI * 2;
-      d.x = b.x + Math.cos(a) * R.crateSize * K.debrisRingFrac; d.z = b.z - Math.sin(a) * R.crateSize * K.debrisRingFrac; d.y = R.crateSize / 2;
+      d.x = b.x + Math.cos(a) * R.crateSize * K.debrisRingFrac; d.z = b.z - Math.sin(a) * R.crateSize * K.debrisRingFrac; d.y = drawnHeight(d.x, d.z) + R.crateSize / 2;
       d.vx = b.dirX * K.debrisSpeed + Math.cos(a) * K.debrisSpread;
       d.vz = b.dirZ * K.debrisSpeed - Math.sin(a) * K.debrisSpread;
       d.vy = K.debrisUp * (i % 2 ? 1 : K.debrisUpAlt);
@@ -308,13 +310,13 @@ export class PropRoll {
 
   /** PBI-08b2: 破片を進める。重力で落ち地面で跳ね、debrisLife 秒で消える（最後の debrisShrink 秒で縮む） */
   private updateDebris(dt: number): void {
-    const floor = K.debrisSize / 2;
     for (const b of this.barrels) for (const d of b.debris ?? []) {
       if (!d.alive) continue;
       d.age += dt;
       if (d.age >= K.debrisLife - 1e-9) { d.alive = false; d.mesh.visible = false; continue; }
       d.vy -= K.gravity * dt;
       d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+      const floor = drawnHeight(d.x, d.z) + K.debrisSize / 2;
       if (d.y < floor) {
         d.y = floor;
         if (d.vy < 0) { d.vy = -K.debrisBounce * d.vy; d.vx *= K.debrisGroundFriction; d.vz *= K.debrisGroundFriction; }
@@ -333,7 +335,7 @@ export class PropRoll {
     const add = (key: object, p: THREE.Vector3, r: number): void => {
       const pv = this.prevBody.get(key);
       this.prevBody.set(key, [p.x, p.z]);
-      if (p.y >= R.bodyHeight) return;
+      if (p.y - stageHeight(p.x, p.z) >= R.bodyHeight) return;
       let ux = 0, uz = 0;
       if (pv && dt > 0) {
         ux = (p.x - pv[0]) / dt; uz = (p.z - pv[1]) / dt;
@@ -468,7 +470,7 @@ export class PropRoll {
   overlaps(): { bb: number; be: number; bp: number; edge: number; step: number; out: number; inStep: number } {
     const bs = this.barrels.filter((b) => !b.broken); let bb = -Infinity, be = -Infinity, bp = -Infinity, edge = -Infinity, st = -Infinity, out = 0, inStep = 0;
     for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) bb = Math.max(bb, R.bodyRadius[bs[i].kind] + R.bodyRadius[bs[j].kind] - Math.hypot(bs[i].x - bs[j].x, bs[i].z - bs[j].z));
-    const pen = (b: Barrel, p: THREE.Vector3, r: number): number => (p.y >= R.bodyHeight ? -Infinity : r + R.bodyRadius[b.kind] - Math.hypot(b.x - p.x, b.z - p.z));
+    const pen = (b: Barrel, p: THREE.Vector3, r: number): number => (p.y - stageHeight(p.x, p.z) >= R.bodyHeight ? -Infinity : r + R.bodyRadius[b.kind] - Math.hypot(b.x - p.x, b.z - p.z));
     const step = layers.isOn('jumpStep');
     for (const b of bs) {
       const r = R.bodyRadius[b.kind];
@@ -498,14 +500,19 @@ export class PropRoll {
     if (!b.kind) b.roll += dist / R.barrelRadius;
   }
 
-  /** メッシュを置く。樽は軸（局所 z）を進む向きに直交させ、軸まわりに転がす */
+  /** 今の場所の地面に置き直す（PBI-75b1b。地形を作った後と、層 swStage の切替で呼ぶ） */
+  settle(): void {
+    for (const b of this.sceneBarrels) this.pose(b);
+  }
+
+  /** メッシュを描いた地面に置く（斜面では傾ける。坂では転がらない = x/z の動きは平らな床と同じ）。樽は軸（局所 z）を進む向きに直交させ、軸まわりに転がす */
   private pose(b: Barrel): void {
     if (!b.obj) return;
-    b.obj.position.set(b.x, b.kind ? R.crateSize / 2 : R.barrelRadius, b.z);
-    if (b.kind) { b.obj.quaternion.identity(); return; }
+    if (b.kind) { b.obj.quaternion.identity(); standOnStage(b.obj, b.x, b.z, R.crateSize / 2); return; }
     // 局所 x を進む向きへ（y 回転 = heading）。局所 z（軸）まわりに −roll で前へ転がる
     qYaw.setFromAxisAngle(yAxis, b.heading);
     qRoll.setFromAxisAngle(zAxis, -b.roll);
     b.obj.quaternion.copy(qYaw).multiply(qRoll);
+    standOnStage(b.obj, b.x, b.z, R.barrelRadius);
   }
 }

@@ -153,6 +153,7 @@ const debug = { hits: 0, swings: 0, sparks: 0, trail: 0, stoppedSteps: 0, flashi
 // --- 層1: 攻撃フィードバック（層 swHit が ON のときだけ反応） ---
 const hitStop = new HitStop();
 const sparks = new HitSparks(scene);
+Object.assign(window, { __hitSparks: sparks });
 // PBI-17a2: 鞭のしなりの見た目が出ている間は汎用の軌跡を止める（先端の短い残像だけにする）
 const trail = new SwordTrail(scene, player.swordPivot, () => player.weaponModel, () => combat.thrustReach, 0, () => !whipFx.active);
 // 二刀（PBI-16a）の 2 本目の刃の軌跡: model.twin の角度だけずらした帯（twin のない武器では出ない）
@@ -452,7 +453,7 @@ const settleEnemies = (): void => {
     if (!spearCharge.isAirborne(e) && !greatswordCharge.isAirborne(e)) e.root.position.y = stageHeight(e.root.position.x, e.root.position.z);
   }
 };
-startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); }); // PBI-75a1: 層 swStage（URL を反映した後）
+startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); for (const p of [propSway, propHang, propRoll]) p.settle(); }); // PBI-75a1: 層 swStage（URL を反映した後）
 Object.assign(window, { __stage: { height: stageHeight, settleEnemies } }); // smoke: 足元と地面の差を見る
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 // PBI-73c2: 武器切替で変わる手応えの値（読むだけ。smoke が各武器の既定になっているかを見る）

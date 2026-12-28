@@ -6,6 +6,7 @@ import { GUARD_FX as G, type GuardFxKind } from '../tuning';
 import { layers } from '../engine/layers';
 import { HitSparks } from './hitFeedback';
 import type { Sfx } from './sfx';
+import { stageHeight } from './stage';
 
 const LAYER = 'swDefense' as const;
 const KINDS: GuardFxKind[] = ['guardBounce', 'justEvade', 'parry', 'chargeCounter'];
@@ -44,7 +45,8 @@ export class GuardFx {
     if (!this.on) return;
     const p = this.playerPos();
     const k = from ? G.sparkAlong : 0;
-    const at = { x: p.x + ((from?.x ?? p.x) - p.x) * k, y: G.sparkY, z: p.z + ((from?.z ?? p.z) - p.z) * k };
+    const [x, z] = [p.x + ((from?.x ?? p.x) - p.x) * k, p.z + ((from?.z ?? p.z) - p.z) * k];
+    const at = { x, y: stageHeight(x, z) + G.sparkY, z };
     const s = G.sparks[kind];
     const before = this.sparks.emitted;
     this.sparks.emit(at, s.count, s.color);
@@ -64,7 +66,7 @@ export class GuardFx {
   private placeFlash(): void {
     const p = this.playerPos();
     const t = 1 - this.flashLife / Math.max(G.flash.life, Number.EPSILON);
-    this.flashMesh.position.set(p.x, G.flash.y, p.z);
+    this.flashMesh.position.set(p.x, stageHeight(p.x, p.z) + G.flash.y, p.z);
     this.flashMesh.scale.setScalar(G.flash.radiusStart + (G.flash.radiusEnd - G.flash.radiusStart) * t);
     this.flashMat.opacity = G.flash.opacity * (1 - t);
   }

@@ -8,6 +8,7 @@ import { layers } from '../engine/layers';
 import type { Player } from './player';
 import { bodyReach, type Enemy } from './enemies';
 import type { Flight } from './blastFx';
+import { stageHeight } from './stage';
 
 const LAYER = 'swWeapon';
 
@@ -170,7 +171,8 @@ export class BowShot {
         this.remove(i);
         this.hits++;
         this.onArrowHit(best, a.damage, a.x + a.dx * bestT, a.z + a.dz * bestT);
-        this.onImpact({ enemy: best, x: a.x + a.dx * bestT, y: B.height, z: a.z + a.dz * bestT, dx: a.dx, dz: a.dz, traveled: a.traveled + bestT });
+        const [x, z] = [a.x + a.dx * bestT, a.z + a.dz * bestT];
+        this.onImpact({ enemy: best, x, y: stageHeight(x, z) + B.height, z, dx: a.dx, dz: a.dz, traveled: a.traveled + bestT });
         continue;
       }
       a.x += a.dx * step;

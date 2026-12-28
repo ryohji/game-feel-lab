@@ -7,6 +7,7 @@ import { PROP_SWAY as S } from '../tuning';
 import { layers } from '../engine/layers';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
+import { drawnHeight } from './stage';
 
 const LAYER = 'propSway';
 
@@ -171,6 +172,11 @@ export class PropSway {
   reset(): void {
     for (const t of this.tufts) { t.amp = 0; t.t = -1; this.pose(t, 0); }
     this.prev = null;
+  }
+
+  /** 根元を描いた地面に置く（PBI-75b1b。地形を作った後と、層 swStage の切替で呼ぶ） */
+  settle(): void {
+    for (const t of this.sceneTufts) t.obj?.position.setY(drawnHeight(t.x, t.z));
   }
 
   /** smoke 用: 試験用の点（メッシュなし）に置き換える。null で元の草むらへ */

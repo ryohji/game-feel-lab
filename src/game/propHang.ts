@@ -10,6 +10,7 @@ import { PROP_HANG as H, JUMP_SLAM } from '../tuning';
 import { layers } from '../engine/layers';
 import { bladeSegs, sweepDir, sweptDist, type Seg } from './propSway';
 import type { Player } from './player';
+import { drawnHeight } from './stage';
 
 const LAYER = 'propHang';
 const axis = new THREE.Vector3();
@@ -68,6 +69,8 @@ export function propHangPush(d: number): number {
 export class PropHang {
   private readonly group = new THREE.Group();
   private sceneLanterns: Lantern[] = [];
+  /** 吊り下げ物ごとの柱・腕・吊り点（柱の根元の地面の高さに合わせて一緒に上げる。PBI-75b1b） */
+  private stands: { pole: THREE.Mesh; arm: THREE.Mesh; pivot: THREE.Group; lantern: Lantern }[] = [];
   /** 今のランタン（smoke の setTest 中は試験用の点。メッシュなし） */
   lanterns: Lantern[] = [];
   private prev: Seg[] | null = null;
@@ -106,7 +109,9 @@ export class PropHang {
       pivot.position.set(x, H.pivotY, z);
       pivot.add(new THREE.Mesh(ropeGeo, poleMat), new THREE.Mesh(lampGeo, lampMat));
       this.group.add(pole, arm, pivot);
-      this.sceneLanterns.push(this.newLantern(x, z, propHangRestY(), pivot));
+      const lantern = this.newLantern(x, z, propHangRestY(), pivot);
+      this.sceneLanterns.push(lantern);
+      this.stands.push({ pole, arm, pivot, lantern });
     }
     this.lanterns = this.sceneLanterns;
     this.group.visible = layers.isOn(LAYER);
@@ -116,6 +121,16 @@ export class PropHang {
 
   private newLantern(x: number, z: number, y: number, obj: THREE.Object3D | null): Lantern {
     return { x, z, y, ax: 0, az: 0, vx: 0, vz: 0, moving: false, since: 0, sweep: -1, sweepAmp: 0, peak: 0, pushes: 0, stopSec: -1, obj };
+  }
+
+  /** 柱の根元を描いた地面に置き、腕・吊り点・ランタンの高さも同じだけ上げる（PBI-75b1b。地形を作った後と、層 swStage の切替で呼ぶ） */
+  settle(): void {
+    for (const { pole, arm, pivot, lantern } of this.stands) {
+      const y = drawnHeight(pole.position.x, pole.position.z);
+      pole.position.y = y;
+      arm.position.y = pivot.position.y = y + H.pivotY;
+      lantern.y = y + propHangRestY();
+    }
   }
 
   /** 静止に戻し、刃の記録を捨てる */

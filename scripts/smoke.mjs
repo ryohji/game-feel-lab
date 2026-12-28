@@ -8314,12 +8314,19 @@ try {
       const P = window.__player; const E = window.__enemies; const J = window.__jump; const G = window.__gfl; const S = window.__greatswordCharge; const H = window.__stage.height;
       let scene = P.root; while (scene.parent) scene = scene.parent;
       const T = scene.getObjectByName('terrain'); const a = T.geometry.getAttribute('position');
-      const m = { mesh: 0, top: 0, ticks: 0, player: 0, enemy: 0, n: 0, pMax: 0, eMax: 0, rise: 0, air: 0, launched: 0, hits: 0, evades: 0, landed: 0, props: 0 };
+      const m = { mesh: 0, top: 0, ticks: 0, player: 0, enemy: 0, n: 0, pMax: 0, eMax: 0, rise: 0, air: 0, launched: 0, hits: 0, evades: 0, landed: 0 };
       for (let i = 0; i < a.count; i++) m.top = Math.max(m.top, a.getY(i));
       for (let i = 0; i < a.count; i += 3) { const c = ['getX', 'getY', 'getZ'].map((g) => (a[g](i) + a[g](i + 1) + a[g](i + 2)) / 3); m.mesh = Math.max(m.mesh, Math.abs(c[1] - H(c[0], c[2]))); }
-      // プロップはまだ高さ 0 のまま（75b1）。初期位置の地面の盛り上がりは 0.15m まで（埋まりの上限）
-      scene.updateMatrixWorld(true);
-      for (const id of ['__propSway', '__propHang', '__propRoll']) window[id].group.traverse((d) => { if (d.isMesh) m.props = Math.max(m.props, H(d.matrixWorld.elements[12], d.matrixWorld.elements[14])); });
+      // PBI-75b1b: プロップの足元と地面の差（草・柱の根元、樽・木箱は中心 − 底までの高さ。全種類の表は scripts/stage-fx.mjs）
+      const R = window.__T.PROP_ROLL;
+      window.__propGap = () => {
+        const g = { gap: 0, top: 0, ys: 0 }; const see = (q, half) => { const h = H(q.x, q.z); g.gap = Math.max(g.gap, Math.abs(q.y - half - h)); g.top = Math.max(g.top, h); g.ys = Math.max(g.ys, q.y - half); };
+        for (const t of window.__propSway.sceneTufts) see(t.obj.position, 0);
+        for (const t of window.__propHang.stands) { see(t.pole.position, 0); g.gap = Math.max(g.gap, Math.abs(t.pivot.position.y - t.pole.position.y - window.__T.PROP_HANG.pivotY)); }
+        for (const b of window.__propRoll.sceneBarrels) see(b.obj.position, b.kind ? R.crateSize / 2 : R.barrelRadius);
+        return g;
+      };
+      m.props = window.__propGap();
       const watch = () => {
         m.ticks++;
         if (J.airborne) m.air++; else { m.player = Math.max(m.player, Math.abs(P.position.y - J.groundBelow())); m.pMax = Math.max(m.pMax, P.position.y); }
@@ -8372,10 +8379,14 @@ try {
       window.__ai.toggle(); E.root.position.set(6, H(6, 4), 4); window.__slamRing.land(5, H(5, 2), 2); window.__tapAttack.showMarker(E); await step(8);
       const meshes = [window.__slamRing.mesh, window.__tapAttack.marker]; const copy = (o) => o.children.find((c) => c.name === 'drape');
       for (const o of meshes) { const c = copy(o); if (!o.visible || !c?.visible || o.layers.mask) continue; m.seen++; const g = c.geometry.getAttribute('position'); for (let i = 0; i < g.count; i++) { v.fromBufferAttribute(g, i).applyMatrix4(c.matrixWorld); const h = H(v.x, v.z); m.lo = Math.min(m.lo, v.y - h); m.hi = Math.max(m.hi, v.y - h); m.ground = Math.max(m.ground, h); } }
-      window.__layers.set('swStage', false); await step(1); m.off = meshes.every((o) => o.layers.mask === 1 && !copy(o)?.visible); window.__layers.set('swStage', true); await step(60); window.__ai.toggle();
+      // PBI-75b1b: 斜面で出した火花が埋まらず、返し技の閃光が地面からの高さに出る。OFF ではプロップが高さ 0 に戻る
+      const X = window.__hitSparks; const low = () => { for (const s of X.pool) if (s.life > 0) { const q = s.mesh.position; m.spark = Math.min(m.spark, q.y - H(q.x, q.z)); m.sparks++; } };
+      m.spark = 9; m.sparks = 0; X.emit({ x: 5, y: H(5, 2) - window.__T.HIT_SPARK.offsetY, z: 2 }); low(); for (let i = 0; i < 6; i++) { await step(1); low(); }
+      const F = window.__guardFx; const P = window.__player; F.trigger('chargeCounter', E.root.position); const q = F.flashMesh.position; m.flash = Math.abs(q.y - H(P.position.x, P.position.z) - window.__T.GUARD_FX.flash.y);
+      window.__layers.set('swStage', false); await step(1); m.off = meshes.every((o) => o.layers.mask === 1 && !copy(o)?.visible); m.offY = window.__propGap().ys; window.__layers.set('swStage', true); await step(60); window.__ai.toggle();
       return m;
     });
-    if (drape.seen !== 2 || !(drape.lo > 0) || !(drape.hi <= 0.1) || !(drape.ground > 0.2) || !drape.off) errors.push(`PBI-75b1a 地面に貼る輪 ${JSON.stringify(drape)}`);
+    if (drape.seen !== 2 || !(drape.lo > 0) || !(drape.hi <= 0.1) || !(drape.ground > 0.2) || !drape.off || !drape.sparks || !(drape.spark > 0) || !(drape.flash <= 0.05) || !(Math.abs(drape.offY) < 1e-9)) errors.push(`PBI-75b1a・75b1b 地面に貼る輪・火花・閃光・プロップ ${JSON.stringify(drape)}`);
     // 見た目: 丘の上・斜面（敵 AI を止めて置く）
     for (const name of ['hill', 'slope']) { // 俯瞰の固定カメラに映る範囲で一番高い所・一番急な所
       await p.evaluate(async ([name]) => {
@@ -8390,14 +8401,14 @@ try {
       r[name] = await p.evaluate(() => window.__stageBest);
       await p.screenshot({ path: resolve(root, `screenshots/smoke-stage-${name}.png`) });
     }
-    if (!(r.mesh <= 0.05) || !(r.top >= 1.5) || !(r.player <= 0.05) || !(r.enemy <= 0.05) || !(r.pMax >= 1) || !(r.eMax >= 1) || !r.launched || !r.hits || !r.evades || r.props > 0.15 || r.stood !== TUNING.JUMP_STEP.height || r.fell !== 1 || Math.abs(r.landed) > 1e-9) errors.push(`PBI-75a1 地形 ${JSON.stringify(r)}`);
+    if (!(r.mesh <= 0.05) || !(r.top >= 1.5) || !(r.player <= 0.05) || !(r.enemy <= 0.05) || !(r.pMax >= 1) || !(r.eMax >= 1) || !r.launched || !r.hits || !r.evades || !(r.props.gap <= 0.05) || !(r.props.top >= 0.3) || r.stood !== TUNING.JUMP_STEP.height || r.fell !== 1 || Math.abs(r.landed) > 1e-9) errors.push(`PBI-75a1 地形 ${JSON.stringify(r)}`);
     const mode = () => p.evaluate(() => { let s = window.__player.root; while (s.parent) s = s.parent; const t = s.getObjectByName('terrain'); const y = Math.max(window.__player.position.y, ...window.__enemies.map((e) => e.root.position.y)); return `${t ? (t.visible ? '地形' : '床') : '床・作っていない'}${y > 0.5 ? '・高い' : ''}`; });
     const modes = [await mode()];
     for (const on of [false, true]) { await p.evaluate((on) => window.__layers.set('swStage', on), on); modes.push(await mode()); }
     for (const q of ['&swStage=0', '&base=off', '&base=off&swStage=1']) { await open(q); modes.push(await mode()); }
-    if (modes.join() !== '地形・高い,床,地形・高い,床・作っていない,床・作っていない,地形') errors.push(`PBI-75a1 切替 ${modes}`);
+    if (modes.join() !== '地形・高い,床,地形・高い,床・作っていない,床・作っていない,地形・高い') errors.push(`PBI-75a1 切替 ${modes}`);
     await p.close();
-    console.log(`smoke: PBI-75a1 高低差 ${r.top.toFixed(2)}m 面と式の差 ${r.mesh.toFixed(3)}m プロップの足元 ${r.props.toFixed(2)}m ${r.ticks}t 足元の差 プレイヤー ${r.player.toFixed(4)}m（最高 ${r.pMax.toFixed(2)}m、空中 ${r.air}t）敵 ${r.enemy.toFixed(4)}m（最高 ${r.eMax.toFixed(2)}m、打ち上げ ${r.launched}）当たり ${r.hits} 回避 ${r.evades} 斜面の撮影点の傾き ${(Math.atan(r.slope[2]) * 180 / Math.PI).toFixed(0)}° / ${modes.join(' → ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+    console.log(`smoke: PBI-75a1 高低差 ${r.top.toFixed(2)}m 面と式の差 ${r.mesh.toFixed(3)}m プロップの足元の差 ${r.props.gap.toFixed(3)}m（地面 最大 ${r.props.top.toFixed(2)}m） ${r.ticks}t 足元の差 プレイヤー ${r.player.toFixed(4)}m（最高 ${r.pMax.toFixed(2)}m、空中 ${r.air}t）敵 ${r.enemy.toFixed(4)}m（最高 ${r.eMax.toFixed(2)}m、打ち上げ ${r.launched}）当たり ${r.hits} 回避 ${r.evades} 斜面の撮影点の傾き ${(Math.atan(r.slope[2]) * 180 / Math.PI).toFixed(0)}° / ${modes.join(' → ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   // PBI-73c2: 390x700 で「層 ▼」の列を開いても、録画の欄は畳まれていて右下をふさがない（右下の 1/4 を 25x25 に割った 625 点のうちキャンバスが 350 以上。PBI-74a で 5x5 から細かくした: 点が粗いとボタン 1 個分の行のずれで数が大きく変わる）。見出しで開閉できる
   T(async () => {

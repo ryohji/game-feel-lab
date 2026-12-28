@@ -103,12 +103,14 @@ export const STAGE = {
   shadow: { probe: 0.4, lift: 0.035 },
   /** 地面に貼る輪・予兆円・印・軌跡・焦げ跡を面に沿わせる（PBI-75b1a。game/stageDrape.ts）: 三角形の辺の上限 (m)・1 辺を分ける数の上限・面に埋まらないための持ち上げ (m) */
   drape: { cell: 0.5, maxSplit: 16, lift: 0.03 },
+  /** 樽・木箱を斜面に寝かせる時に傾きを測る幅 (m。左右・前後にこの距離ずつ。底の半分くらい。PBI-75b1b) */
+  prop: { probe: 0.25 },
 };
 
 export interface StageKind {
   /** 波 (高さ m・x と z の波数 rad/m・位相 rad)。高さの和が一番高い丘。傾きの最大 ≈ Σ 高さ × 波数 / 2 */
   waves: readonly { height: number; kx: number; kz: number; phase: number }[];
-  /** 高さ 0 の平らな場所（中心・半径・丘へつながる幅 m）。広場 = プロップと敵の初期位置、奥 = 練習用の段差 JUMP_STEP */
+  /** 高さ 0 の平らな場所（中心・半径・丘へつながる幅 m。全部の割合を掛ける）。広場 = プレイヤーの初期位置、奥 = 練習用の段差 JUMP_STEP（角の地面は 0.05m 以下） */
   flats: readonly { x: number; z: number; radius: number; fade: number }[];
   lowColor: number;
   highColor: number;
@@ -125,7 +127,7 @@ export const STAGE_KINDS = {
       { height: 0.8, kx: -0.12, kz: 0.3, phase: 1.61 },
       { height: 0.2, kx: 0.5, kz: -0.42, phase: 6.14 },
     ],
-    flats: [{ x: 0, z: 0, radius: 3.7, fade: 5.6 }, { x: 0, z: -6, radius: 2.6, fade: 5.6 }],
+    flats: [{ x: 0, z: 0, radius: 0.5, fade: 7.3 }, { x: 0, z: -6, radius: 1.5, fade: 5.6 }],
     lowColor: 0x35633a, highColor: 0xc3cf6a, patch: 0.09, lineColor: 0x1f3d26,
   },
 } satisfies Record<string, StageKind>;

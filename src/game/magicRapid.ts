@@ -11,6 +11,7 @@ import type { Player } from './player';
 import { bodyReach, type Enemy } from './enemies';
 import type { Flight } from './blastFx';
 import { angleDiff } from './softAim';
+import { stageHeight } from './stage';
 
 const LAYER = 'swWeapon';
 
@@ -218,7 +219,8 @@ export class MagicRapid {
         if (t < bestT) { bestT = t; best = e; }
       }
       if (best) {
-        this.onImpact(b.x + b.dx * bestT, M.height, b.z + b.dz * bestT);
+        const [x, z] = [b.x + b.dx * bestT, b.z + b.dz * bestT];
+        this.onImpact(x, stageHeight(x, z) + M.height, z); // PBI-75b1b: 当たりの点は地面から（飛んでいる見た目の高さは PBI-75b2）
         this.remove(i);
         this.hits++;
         this.onBoltHit(best, b.x + b.dx * bestT, b.z + b.dz * bestT);
