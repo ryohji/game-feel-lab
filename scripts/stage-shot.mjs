@@ -15,13 +15,16 @@ const now = resolve(import.meta.dirname, '../dist/index.html');
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
 const setup = () => {
-  const P = window.__player; const E = window.__enemies; const H = window.__stage.height; const face = window.__stage.drawn; const v = P.position.clone();
+  const P = window.__player; const E = window.__enemies; const H = window.__stage.height; const drawn = window.__stage.drawn; const v = P.position.clone();
+  // PBI-75c1: 崖の面では高さが一度に変わるので、面に横から WALL m までしか入っていない点は、出てきた側の面で測る（弾の角・ビームの脇が面をかする分。深く入れば面の上との差 = 負になる）
+  const WALL = 0.2; const cliffs = window.__stage.cliffs ?? [];
+  const face = (x, z) => { const c = cliffs.find((k) => { const n = (x - k.x) * k.nx + (z - k.z) * k.nz; return n <= 0 && n > -WALL && Math.abs((z - k.z) * k.nx - (x - k.x) * k.nz) < k.half + k.taper; }); return c ? drawn(x, z, x + c.nx * WALL, z + c.nz * WALL) : drawn(x, z); };
   const low = (m) => { m.updateWorldMatrix(true, false); const g = m.geometry.getAttribute('position'); let d = 9; const n = g.count; const c = [];
     for (let i = 0; i < n; i++) { v.fromBufferAttribute(g, i).applyMatrix4(m.matrixWorld); d = Math.min(d, v.y - face(v.x, v.z)); c.push([v.x, v.y, v.z]); }
     if (n === 24) for (let i = 0; i < 4; i++) for (let j = 20; j < 24; j++) for (let k = 0; k <= 60; k++) { const [a, b] = [c[i], c[4 + (j - 20)]]; const q = [0, 1, 2].map((t) => a[t] + ((b[t] - a[t]) * k) / 60); d = Math.min(d, q[1] - face(q[0], q[2])); } // 箱: 長さ方向（+x の面と -x の面）の途中も
     return d; };
   const shots = () => [...window.__magic.bolts, ...window.__bow.arrows, ...window.__laser.bolts].map((b) => b.mesh).concat(window.__laser.beam.visible ? [window.__laser.beam] : []);
-  Object.assign(window, { __sh: { P, E, H, face, low, shots } });
+  Object.assign(window, { __sh: { P, E, H, face: drawn, low, shots } });
 };
 const open = async (file, q) => {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });

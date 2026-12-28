@@ -4,6 +4,7 @@
 // - 二刀は回転軸を挟んで前後に刃があり、軸で傾けると片方を上げた分だけもう片方の先が下がる。被弾で体が縮む (scale.y 0.7)・傾く間は要る傾きが 1 tick で最大 約 0.7 rad 変わり、
 //   先が跳ねていた（PBI-75b4）。傾けるのは両端の動きが W.tipSpare に収まる所まで。残りは埋まった側だけを上げる（反対側の先は動かさず、傾きと手元の高さを変える）ので、深さは毎 tick 守る。
 // - 突撃の構えは速く走りながら出すので、足元の高さが変わるたびに先が動いていた（PBI-75b4）。進む向きの前後の場所で要る傾きも見て、早めに上げ・遅めに下ろす（前の tick は覚えない）。
+// - 崖（PBI-75c1）: 面の上に掛かった刃は縁の上まで上げる（面の中に隠れない）。縁に掛かる・離れる tick には先が 0.1m より余分に動くことがある。
 // - 物を作ると乱数の列が変わるので、three.js の Object3D は足さない。
 import * as THREE from 'three';
 import { STAGE } from '../tuning';
@@ -12,8 +13,9 @@ import { sideHeight, stageHeight, stageOn } from './stage';
 const W = STAGE.weapon;
 /** 地面より上に出したい高さ (m) */
 const above = (x: number, z: number): number => stageHeight(x, z) + W.clear;
-/** 同じく、足元 (body) と同じ側の面で（崖の縁を刃が越えるたびに先が跳ねないように。面に入った刃は地形に隠れる。PBI-75c1） */
-const aboveHere = (x: number, z: number): number => sideHeight(x, z, body.elements[12], body.elements[14]) + W.clear;
+const feet = { x: 0, z: 0 };
+/** 突撃の構え用: 足元 (feet) と同じ側の面で（前の場所まで見るので、崖の縁で構えが一度に跳ね上がらないように。面に当たれば突撃は終わる。PBI-75c1） */
+const aboveSide = (x: number, z: number): number => sideHeight(x, z, feet.x, feet.z) + W.clear;
 
 /** 持ち上げる武器: root（足元）の子の回転軸と、その子の箱（柄。頭・2 本目の刃はその子） */
 export interface Liftable { root: THREE.Object3D; pivot: THREE.Object3D; mesh: THREE.Mesh;
@@ -30,6 +32,7 @@ const pose = (): { seen: boolean; turn: number; plain: Ends; lifted: Ends } => (
 export class WeaponLift {
   /** 足した仰角 (rad) */
   tilt = 0;
+  private floor = above;
   private held: { pivot: THREE.Object3D; z: number; y: number; setZ: number; setY: number } | null = null;
   /** 箱ごとの [回転軸から見た端の位置 2 つ, 厚みの半分, 幅の半分] */
   private readonly boxes: [number, number, number, number][] = [];
@@ -65,6 +68,8 @@ export class WeaponLift {
     const it = stageOn() ? this.item() : null;
     if (!it?.pivot.visible) return;
     const { root, pivot, mesh } = it;
+    feet.x = root.position.x; feet.z = root.position.z;
+    this.floor = it.run ? aboveSide : above;
     this.measure(mesh);
     body.compose(root.position, root.quaternion, root.scale);
     const base = pivot.rotation.z;
@@ -201,7 +206,7 @@ export class WeaponLift {
       const x = from + ((to - from) * i) / W.along;
       const u = x * c + t * s;
       p.set(o.x + u * cy + w * sy, o.y + x * s - t * c, o.z - u * sy + w * cy).applyMatrix4(body);
-      f(x, aboveHere(p.x, p.z) - p.y);
+      f(x, this.floor(p.x, p.z) - p.y);
     }
   }
 

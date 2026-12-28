@@ -54,7 +54,7 @@ const setup = (N0) => {
     const f = window.__guardFx.flashMesh; if (f.visible) add('返し技の閃光の高さ', f.position.y - face(f.position.x, f.position.z) - N0.flash, f.position.x, f.position.z);
     props();
     if (!J.airborne && Math.abs(J.groundBelow() - H(P.position.x, P.position.z)) < 1e-9) add('足元 プレイヤー', P.position.y - face(P.position.x, P.position.z), P.position.x, P.position.z);
-    for (const e of E) if (!window.__spearCharge.isAirborne(e) && !window.__greatswordCharge.isAirborne(e)) add('足元 敵', e.root.position.y - face(e.root.position.x, e.root.position.z), e.root.position.x, e.root.position.z);
+    for (const e of E) if (!window.__stage.feet?.falling(e) && !window.__spearCharge.isAirborne(e) && !window.__greatswordCharge.isAirborne(e)) add('足元 敵', e.root.position.y - face(e.root.position.x, e.root.position.z), e.root.position.x, e.root.position.z);
   };
   const place = (x, z) => { P.position.set(x, H(x, z), z); E.forEach((e, i) => { const a = i * 1.05 + 0.3; const r = 2 + (i % 3) * 0.7; e.root.position.set(x + Math.cos(a) * r, 0, z + Math.sin(a) * r); }); window.__stage.settleEnemies(); };
   for (const t of window.__propSway.sceneTufts) base(t.obj, '草の根元');

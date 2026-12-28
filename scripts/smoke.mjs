@@ -8331,7 +8331,7 @@ try {
       const watch = () => {
         m.ticks++;
         if (J.airborne) m.air++; else { m.player = Math.max(m.player, Math.abs(P.position.y - J.groundBelow())); m.pMax = Math.max(m.pMax, P.position.y); }
-        for (const e of E) { const q = e.root.position; if (S.isAirborne(e)) { m.launched++; continue; } m.n++; m.enemy = Math.max(m.enemy, Math.abs(q.y - H(q.x, q.z))); m.eMax = Math.max(m.eMax, q.y); }
+        for (const e of E) { const q = e.root.position; if (S.isAirborne(e)) { m.launched++; continue; } if (window.__stage.feet.falling(e)) continue; m.n++; m.enemy = Math.max(m.enemy, Math.abs(q.y - H(q.x, q.z))); m.eMax = Math.max(m.eMax, q.y); }
       };
       const step = (n) => new Promise((res) => { const g = () => { if (m.on) watch(); if (n-- > 0) window.__smokeRaf(g); else res(); }; g(); });
       const key = (code, on, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, shiftKey, bubbles: true }));
@@ -8483,12 +8483,48 @@ try {
     }, TUNING.STAGE.melee.maxRise);
     if (melee.on !== '当当当 当当当 当当当 外外外 外外外 外外外' || melee.off !== '当当当') errors.push(`PBI-75b2b 坂の近接 ${JSON.stringify(melee)}`);
     console.log(`PBI-75b2b 坂の近接（自→敵・敵→自・敵→敵 × 高低差 0・±しきい値の直下・±直上・2m）: ${melee.on} OFF ${melee.off}`);
+    // PBI-75c1: 崖。歩き・回避・突撃・敵の押しが下から面を抜けず、誰の足元も地面より下へ行かない。跳べば乗れ、歩いて出れば落ちる。崖を挟んだ敵が同じ場所で押し続けない。OFF では面がない（角度・武器を増やした表は scripts/stage-cliff.mjs）
+    const cliff = await p.evaluate(async ([radius]) => {
+      const P = window.__player; const E = window.__enemies; const S = window.__stage; const J = window.__jump; const A = window.__ai; const H = S.height; const tick = window.__battle.deps.step; const L = window.__layers;
+      const key = (code, on, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: code, shiftKey, bubbles: true }));
+      const home = [P.position.clone(), P.facing, E.map((e) => e.root.position.clone())]; const put = (q, x, z) => { q.x = x; q.z = z; q.y = H(x, z); };
+      const m = { sunk: 0, through: 0, near: 9, up: 0, falls: 0, air: 0, still: 0, far: 0, hits: 0, off: 0 };
+      const at = (c, u, n) => [c.x - u * c.nz + n * c.nx, c.z + u * c.nx + n * c.nz]; const away = (c, q) => (q.x - c.x) * c.nx + (q.z - c.z) * c.nz; const side = (c, q) => (q.z - c.z) * c.nx - (q.x - c.x) * c.nz;
+      const run = (n, each) => { for (let i = 0; i < n; i++) { tick(); for (const q of [P.position, ...E.map((e) => e.root.position)]) m.sunk = Math.max(m.sunk, H(q.x, q.z) - q.y); each?.(i); } };
+      const stop = () => { for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyF', 'KeyK']) key(k, false); };
+      const park = (skip) => E.forEach((e, i) => { if (i >= skip) put(e.root.position, -14 + i, -13); });
+      const into = (c, on = true) => key(c.nx < 0 ? 'KeyD' : c.nx > 0 ? 'KeyA' : c.nz > 0 ? 'KeyW' : 'KeyS', on); const out = (c) => into({ nx: -c.nx, nz: -c.nz });
+      if (A.enabled) A.toggle();
+      for (const c of S.cliffs) {
+        const face = Math.atan2(c.nz, -c.nx);
+        for (const act of ['walk', 'evade', 'charge', 'foe']) for (const turn of [-0.6, 0, 0.6]) {
+          stop(); park(1); put(E[0].root.position, ...(act === 'foe' ? at(c, 0, 1) : [-14, -13])); put(P.position, ...(act === 'foe' ? [-12, 12] : at(c, 0, 1.5))); S.settleEnemies(); run(20); P.facing = face + turn; const who = act === 'foe' ? E[0].root.position : P.position;
+          const see = () => { if (Math.abs(side(c, who)) < c.half) { const n = away(c, who); m.near = Math.min(m.near, n); if (n <= 0) m.through++; } };
+          if (act === 'walk') { into(c); if (turn) key(c.nx ? (turn > 0 ? 'KeyW' : 'KeyS') : turn > 0 ? 'KeyA' : 'KeyD', true); run(30, see); }
+          if (act === 'evade') { into(c); for (let i = 0; i < 2; i++) { key('Space', true, true); run(2, see); key('Space', false, true); run(18, see); } }
+          if (act === 'charge') { key('KeyK', true); run(35, see); key('KeyK', false); run(40, see); }
+          if (act === 'foe') { window.__reaction.push(E[0].id, Math.cos(face + turn), -Math.sin(face + turn), 16, 5); run(40, see); }
+        }
+        // 面に押し付けて跳ぶ → 乗る → 歩いて出る → 落ちる
+        stop(); run(60); put(P.position, ...at(c, 0, radius)); run(5); into(c); run(10); key('KeyF', true); run(30); key('KeyF', false); run(30); stop(); run(20); if (away(c, P.position) < 0 && P.position.y === H(P.position.x, P.position.z)) m.up++;
+        put(P.position, ...at(c, 0, -0.6)); run(2); const f0 = J.falls; out(c); run(50, () => { if (J.airborne) m.air++; }); stop(); run(20); m.falls += J.falls - f0;
+      }
+      // 崖の上のプレイヤーへ、下の敵 6 体が 600 tick
+      const c = S.cliffs[0]; const spot = at(c, 0, -1); put(P.position, ...spot); E.forEach((e, i) => put(e.root.position, ...at(c, (i - 2.5) * 0.8, 1.5 + (i % 2)))); S.settleEnemies(); A.toggle();
+      const last = E.map((e) => ({ x: e.root.position.x, z: e.root.position.z, n: 0 })); const h0 = A.playerHits;
+      run(600, () => { P.position.x = spot[0]; P.position.z = spot[1]; E.forEach((e, i) => { const q = e.root.position; const l = last[i]; if (A.stateOf(e.id) !== 'approach' || Math.hypot(q.x - l.x, q.z - l.z) > 0.1) last[i] = { x: q.x, z: q.z, n: 0 }; else m.still = Math.max(m.still, ++l.n); }); });
+      m.hits = A.playerHits - h0; m.far = Math.max(...E.map((e) => Math.hypot(e.root.position.x - spot[0], e.root.position.z - spot[1]))); A.toggle(); run(120);
+      L.set('swStage', false); put(P.position, ...at(c, 0, 1)); run(2); into(c); run(40); stop(); m.off = away(c, P.position); run(20); L.set('swStage', true);
+      P.position.copy(home[0]); P.facing = home[1]; E.forEach((e, i) => e.root.position.copy(home[2][i])); S.settleEnemies(); run(30); return { ...m, cliffs: S.cliffs.length };
+    }, [TUNING.PLAYER.radius]);
+    if (!cliff.cliffs || cliff.sunk > 1e-6 || cliff.through || cliff.near < 0.25 || cliff.up !== cliff.cliffs || cliff.falls !== cliff.cliffs || cliff.air < 10 || cliff.still > 30 || !cliff.hits || cliff.far > 3 || cliff.off > -1) errors.push(`PBI-75c1 崖 ${JSON.stringify(cliff)}`);
+    console.log(`PBI-75c1 崖 ${cliff.cliffs} 枚: 下から抜けた tick ${cliff.through}・面との最小の距離 ${cliff.near.toFixed(2)}m・地面より下 ${cliff.sunk.toFixed(4)}m・跳んで乗る ${cliff.up}・歩いて落ちる ${cliff.falls}（空中 ${cliff.air}t）・敵の動かない接近 最長 ${cliff.still}t・600t で一番遠い敵 ${cliff.far.toFixed(1)}m・OFF で面の奥 ${(-cliff.off).toFixed(1)}m`);
     // 見た目: 丘の上・斜面（敵 AI を止めて置く）
     for (const name of ['hill', 'slope']) { // 俯瞰の固定カメラに映る範囲で一番高い所・一番急な所
       await p.evaluate(async ([name]) => {
         const P = window.__player; const H = window.__stage.height; const E = window.__enemies; if (window.__ai.enabled) window.__ai.toggle();
         let best = [0, 0, -1];
-        for (let x = -7; x <= 7; x += 0.5) for (let z = -2; z <= 5.5; z += 0.5) { const h = H(x, z); const v = name === 'hill' ? h : Math.hypot(H(x + 0.2, z) - H(x - 0.2, z), H(x, z + 0.2) - H(x, z - 0.2)) / 0.4; if (v > best[2]) best = [x, z, v]; }
+        for (let x = -7; x <= 7; x += 0.5) for (let z = -2; z <= 5.5; z += 0.5) { if (window.__stage.cliffs.some((c) => Math.abs((x - c.x) * c.nx + (z - c.z) * c.nz) < 0.3)) continue; const h = H(x, z); const v = name === 'hill' ? h : Math.hypot(H(x + 0.2, z) - H(x - 0.2, z), H(x, z + 0.2) - H(x, z - 0.2)) / 0.4; if (v > best[2]) best = [x, z, v]; }
         P.position.set(best[0], 0, best[1]);
         E.forEach((e, i) => { const a = (i / E.length) * Math.PI * 2 + 0.5; e.root.position.set(best[0] + Math.cos(a) * (1.6 + (i % 3) * 0.8), 0, best[1] + Math.sin(a) * (1.6 + (i % 3) * 0.8)); });
         window.__stageBest = best;
