@@ -3,13 +3,14 @@
 // 触れている間は敵ごとに hitInterval 秒おきに当たり続ける。離す・duration 経過・武器の切替・層 OFF で終わり、recovery 秒の硬直。
 // 層 OFF = 1 押しで単発の直線弾（最初に当たった敵 1 体で消える）。値はすべて tuning.ts の LASER_SWEEP（毎回読む）。
 import * as THREE from 'three';
-import { LASER_SWEEP as L } from '../tuning';
+import { LASER_FX, LASER_SWEEP as L, STAGE } from '../tuning';
 import { layers } from '../engine/layers';
 import { currentWeapon } from '../weapons';
 import type { Player } from './player';
 import { bodyOf, type Enemy } from './enemies';
 import { angleDiff } from './softAim';
-import { stageHeight } from './stage';
+import { stageOn } from './stage';
+import { shotClearTo, shotHeight, ShotPath, shotReach, shotSlope, shotTouches, type ShotSpec } from './shotPath';
 
 const LAYER = 'swWeapon';
 
@@ -23,8 +24,13 @@ export interface LaserHit {
   dz: number;
 }
 
+/** ビームの形（弾道用。太さは脈動の一番太い時）と、層 OFF の弾の形 */
+const BEAM: ShotSpec = { forward: L.forward, range: L.range, height: L.height, radius: (L.width / 2) * (1 + LASER_FX.pulse.amount), nose: 0, touch: (e) => L.width / 2 + bodyOf(e).radius };
+const BOLT: ShotSpec = { ...BEAM, radius: L.width / 2 };
+
 interface Bolt {
   mesh: THREE.Mesh;
+  path: ShotPath;
   x: number;
   z: number;
   dx: number;
@@ -48,6 +54,9 @@ export class LaserSweep {
   elapsed = 0;
   /** ビームの見た目の太さの倍率（PBI-27c の脈動の差し込み口。判定の太さは変えない） */
   private widthScale = 1;
+  /** 今（または直前）のビームの上下の向き（rad）と長さ（水平 m。地面に当たる所まで）。PBI-75b2a。平らな床では 0 と range */
+  private pitch = 0;
+  length = L.range;
   private firing = false;
   private recoveryLeft = 0;
   /** 敵ごとの次に当たれる時刻（照射の経過秒） */
@@ -83,7 +92,7 @@ export class LaserSweep {
   /** 見た目の太さの倍率を変える（1 = 判定と同じ太さ） */
   setWidthScale(s: number): void {
     this.widthScale = s;
-    this.beam.scale.set(L.range, L.width * s, L.width * s);
+    this.beam.scale.set(this.length * Math.hypot(1, Math.tan(this.pitch)), L.width * s, L.width * s);
   }
 
   /** 1 回の当たりのダメージ（倍率なし） */
@@ -108,7 +117,18 @@ export class LaserSweep {
     }
     this.firing = true;
     this.elapsed = 0;
+    this.pitch = this.pitchTo();
     this.nextHit.clear();
+  }
+
+  /** 地形にさえぎられずに届く敵か（狙う相手選び用） */
+  canReach(e: Enemy): boolean {
+    return shotClearTo(this.player.position, BEAM, e);
+  }
+
+  /** 今の向きで合わせたい上下の向き（rad）。薙ぐ先の敵には触れる前から合わせ始める */
+  private pitchTo(): number {
+    return Math.atan(shotSlope(this.player.position, Math.cos(this.angle), -Math.sin(this.angle), BEAM, this.enemies, THREE.MathUtils.degToRad(STAGE.shot.leadDeg)));
   }
 
   /** 照射を打ち切る（被弾・防御へのキャンセル）。飛んでいる弾はそのまま */
@@ -140,6 +160,8 @@ export class LaserSweep {
   private sweep(dt: number): void {
     const max = THREE.MathUtils.degToRad(L.turnSpeedDeg) * dt;
     const turn = THREE.MathUtils.clamp(angleDiff(this.angle, this.player.facing), -max, max);
+    const tilt = THREE.MathUtils.degToRad(STAGE.shot.pitchSpeedDeg) * dt;
+    this.pitch = stageOn() ? this.pitch + THREE.MathUtils.clamp(this.pitchTo() - this.pitch, -tilt, tilt) : 0;
     const n = Math.max(1, Math.ceil(Math.abs(turn) / THREE.MathUtils.degToRad(L.maxStepDeg)));
     for (let i = 0; i < n; i++) {
       this.angle += turn / n;
@@ -153,12 +175,15 @@ export class LaserSweep {
     const dz = -Math.sin(this.angle);
     const x = this.player.position.x + dx * L.forward;
     const z = this.player.position.z + dz * L.forward;
+    const p = this.player.position;
+    const slope = Math.tan(this.pitch);
+    this.length = shotReach(p, dx, dz, BEAM, slope);
     for (const e of this.enemies) {
       if (this.elapsed + L.timeEpsilon < (this.nextHit.get(e.id) ?? 0)) continue;
-      const t = LaserSweep.touch(e, x, z, dx, dz, L.range);
-      if (t === null) continue;
+      const t = LaserSweep.touch(e, x, z, dx, dz, this.length);
+      if (t === null || !shotTouches(e, BEAM, shotHeight(p, BEAM, slope, t))) continue;
       this.nextHit.set(e.id, this.elapsed + L.hitInterval);
-      this.hit(e, x + dx * t, z + dz * t, dx, dz);
+      this.hit(e, x + dx * t, shotHeight(p, BEAM, slope, t), z + dz * t, dx, dz);
     }
   }
 
@@ -170,17 +195,18 @@ export class LaserSweep {
     return Math.hypot(ex - dx * t, ez - dz * t) <= L.width / 2 + bodyOf(e).radius ? t : null;
   }
 
-  private hit(enemy: Enemy, x: number, z: number, dx: number, dz: number): void {
+  private hit(enemy: Enemy, x: number, y: number, z: number, dx: number, dz: number): void {
     this.hits++;
     this.onBeamHit(enemy);
-    this.onImpact({ enemy, x, y: stageHeight(x, z) + L.height, z, dx, dz }); // PBI-75b1b: 当たりの点は地面から（飛んでいる見た目の高さは PBI-75b2）
+    this.onImpact({ enemy, x, y, z, dx, dz });
   }
 
   private drawBeam(): void {
-    const d = L.forward + L.range / 2;
+    // sweep の最後の刻みの長さ（向き・位置はそこから変わっていない）
+    const d = L.forward + this.length / 2;
     const p = this.player.position;
-    this.beam.position.set(p.x + Math.cos(this.angle) * d, L.height, p.z - Math.sin(this.angle) * d);
-    this.beam.rotation.y = this.angle;
+    this.beam.position.set(p.x + Math.cos(this.angle) * d, shotHeight(p, BEAM, Math.tan(this.pitch), this.length / 2), p.z - Math.sin(this.angle) * d);
+    this.beam.rotation.set(0, this.angle, this.pitch);
     this.setWidthScale(this.widthScale);
     this.beam.visible = true;
   }
@@ -191,8 +217,9 @@ export class LaserSweep {
     const p = this.player.position;
     const mesh = new THREE.Mesh(this.boltGeo, this.mat);
     mesh.scale.setScalar(L.width / 2);
-    const b: Bolt = { mesh, x: p.x + dx * L.forward, z: p.z + dz * L.forward, dx, dz, traveled: 0 };
-    mesh.position.set(b.x, L.height, b.z);
+    const path = new ShotPath(p, dx, dz, BOLT, this.enemies);
+    const b: Bolt = { mesh, path, x: p.x + dx * L.forward, z: p.z + dz * L.forward, dx, dz, traveled: 0 };
+    mesh.position.set(b.x, path.height(0), b.z);
     this.scene.add(mesh);
     this.bolts.push(b);
   }
@@ -201,21 +228,22 @@ export class LaserSweep {
   private updateBolts(dt: number): void {
     for (let i = this.bolts.length - 1; i >= 0; i--) {
       const b = this.bolts[i];
-      const step = Math.min(L.boltSpeed * dt, Math.max(0, L.range - b.traveled));
+      const step = Math.min(L.boltSpeed * dt, Math.max(0, b.path.reach - b.traveled));
       let best: Enemy | null = null;
       let bestT = Infinity;
       for (const e of this.enemies) {
         const t = LaserSweep.touch(e, b.x, b.z, b.dx, b.dz, step);
-        if (t !== null && t < bestT) { bestT = t; best = e; }
+        if (t !== null && t < bestT && b.path.touches(e, b.traveled + t)) { bestT = t; best = e; }
       }
+      const hitY = b.path.height(b.traveled + bestT);
       b.x += b.dx * step;
       b.z += b.dz * step;
       b.traveled += step;
-      b.mesh.position.set(b.x, L.height, b.z);
-      if (!best && b.traveled < L.range - Number.EPSILON) continue;
+      b.mesh.position.set(b.x, b.path.height(b.traveled), b.z);
+      if (!best && b.traveled < b.path.reach - Number.EPSILON) continue;
       this.scene.remove(b.mesh);
       this.bolts.splice(i, 1);
-      if (best) this.hit(best, b.x + b.dx * (bestT - step), b.z + b.dz * (bestT - step), b.dx, b.dz);
+      if (best) this.hit(best, b.x + b.dx * (bestT - step), hitY, b.z + b.dz * (bestT - step), b.dx, b.dz);
     }
   }
 }

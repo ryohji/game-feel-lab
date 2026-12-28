@@ -42,6 +42,8 @@ export interface AimContext {
   recent: Enemy | null;
   /** 出す段（巻き込み数の判定形状） */
   step: AttackStep | null;
+  /** 飛び道具: 地形にさえぎられずに届く敵か（PBI-75b2a。届かない敵はタップした時だけ狙う）。null = 見ない */
+  canReach: ((e: Enemy) => boolean) | null;
 }
 
 /** 向き facing の段 step の判定形状（伸び切り・掃き切り）に、数学平面の相対位置 (ux, uy) が入るか */
@@ -80,7 +82,7 @@ export function chooseAimTarget(c: AimContext): AimChoice {
     const a = Math.atan2(uy, ux);
     const off = angleDiff(c.facing, a);
     const tapped = e === c.tapped;
-    if (!tapped && (dist > S.range || Math.abs(off) > maxAngle)) continue;
+    if (!tapped && (dist > S.range || Math.abs(off) > maxAngle || (c.canReach && !c.canReach(e)))) continue;
     const recent = e === c.recent;
     let crowd = 0;
     if (c.step) {

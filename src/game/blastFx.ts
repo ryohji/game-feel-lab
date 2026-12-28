@@ -12,6 +12,7 @@ import { drapeOnStage } from './stageDrape';
 import { HitSparks } from './hitFeedback';
 import type { Blast, BlastBurst } from './blast';
 import { bodyReach, type Enemy } from './enemies';
+import type { ShotPath } from './shotPath';
 
 const LAYER = 'swWeapon';
 const V = BLAST.visual;
@@ -24,7 +25,8 @@ export interface Flight {
   dx: number;
   dz: number;
   traveled: number;
-  range: number;
+  /** 弾道（進める距離と、敵の体の高さを通るか。PBI-75b2a） */
+  path: ShotPath;
   speed: number;
   hitRadius: number;
 }
@@ -199,7 +201,7 @@ export class BlastFx {
   /** 敵が今の位置から動かない時の着弾点。弾の判定（step ごとの線分が hitRadius 以内）と同じ刻みで数える */
   private landingOf(f: Flight): Landing | null {
     const step = f.speed * LOOP.fixedDt;
-    const room = f.range - f.traveled;
+    const room = f.path.reach - f.traveled;
     if (step <= 0) return null;
     let left = Infinity;
     for (const e of this.enemies) {
@@ -210,8 +212,12 @@ export class BlastFx {
       const hitR = f.hitRadius + bodyReach(e); // PBI-69a
       if (side > hitR) continue;
       const enter = along - Math.sqrt(hitR ** 2 - side ** 2);
-      const t = Math.max(0, Math.min(along, Math.ceil(enter / step) * step, room));
       if (enter > room || along + hitR < 0) continue;
+      let t = Math.max(0, Math.min(along, Math.ceil(enter / step) * step, room));
+      // 坂では、触れる幅に入ってから体の高さを通るまで進める（層 OFF は入った所）
+      const end = Math.min(room, 2 * along - enter);
+      while (!f.path.touches(e, f.traveled + t) && t < end) t = Math.min(end, t + step);
+      if (!f.path.touches(e, f.traveled + t)) continue;
       left = Math.min(left, t);
     }
     if (left === Infinity) return null;

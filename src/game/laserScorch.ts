@@ -14,6 +14,8 @@ interface Mark {
   x: number;
   z: number;
   angle: number;
+  /** その時のビームの長さ（m。坂では地面に当たる所まで。PBI-75b2a） */
+  length: number;
   age: number;
 }
 
@@ -108,7 +110,7 @@ export class LaserScorch {
       this.last = null;
       return;
     }
-    const to: Mark = { x: this.origin.x, z: this.origin.z, angle: this.laser.angle, age: 0 };
+    const to: Mark = { x: this.origin.x, z: this.origin.z, angle: this.laser.angle, length: this.laser.length, age: 0 };
     const from = this.last;
     if (!from || this.beam !== this.laser.fired) {
       this.beam = this.laser.fired;
@@ -125,7 +127,7 @@ export class LaserScorch {
     // 1 フレームで max 本を超えて動いたら新しい側だけ残す
     for (let i = Math.max(1, n - S.max + 1); i <= n; i++) {
       const t = (i * S.gap) / moved;
-      this.add({ x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t, angle: from.angle + turn * t, age: 0 });
+      this.add({ x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t, angle: from.angle + turn * t, length: from.length + (to.length - from.length) * t, age: 0 });
     }
   }
 
@@ -151,7 +153,7 @@ export class LaserScorch {
       this.now.lerpColors(this.hot, this.burnt, Math.min(1, m.age / S.coolTime));
       const alpha = S.opacity * Math.min(1, (S.life - m.age) / Math.min(S.fadeTime, S.life));
       for (let i = 0; i < along; i++) {
-        const d = L.forward + this.cols[i].d;
+        const d = L.forward + this.cols[i].d * (m.length / L.range);
         for (let j = 0; j < ACROSS; j++) {
           const w = (j - 1) * (S.width / 2);
           const v = (k * along + i) * ACROSS + j;

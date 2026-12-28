@@ -57,6 +57,8 @@ interface Shooter {
   press(): void;
   cancel(): void;
   update(dt: number, held: boolean): void;
+  /** 地形にさえぎられずに届く敵か（ソフトエイム用。PBI-75b2a） */
+  canReach(e: Enemy): boolean;
 }
 
 const TAU = Math.PI * 2;
@@ -357,7 +359,7 @@ export class Combat {
     }
     this.aim(target);
     const w = currentWeapon();
-    const shooter: Shooter | null = w.rapidFire ? this.magic : w.bowShot ? this.bow : w.laserBeam ? this.laser : null;
+    const shooter = this.shooterOf(w);
     if (shooter) {
       this.weapon = w;
       this.step = null;
@@ -422,6 +424,11 @@ export class Combat {
     }
   }
 
+  /** 振らずに撃つ武器の本体（近接は null） */
+  private shooterOf(w: WeaponDef): Shooter | null {
+    return w.rapidFire ? this.magic : w.bowShot ? this.bow : w.laserBeam ? this.laser : null;
+  }
+
   /** 層 softAim ON（武器の layerOn 込み）なら狙う敵を重み付きスコアで選ぶ。OFF なら null（39b の狙いのまま） */
   private softAim(tapped: Enemy | null): { target: Enemy | null; tapped: boolean } | null {
     if (!layers.isOn('softAim')) {
@@ -429,12 +436,13 @@ export class Combat {
       return null;
     }
     const w = currentWeapon();
+    const shooter = this.shooterOf(w);
     const h = this.holdOf(w);
     const step = h ? h.tap : stepsOf(w)[0];
     const recent = this.lastHitEnemy && this.clock - this.lastHitAt <= SOFT_AIM.recentGrace ? this.lastHitEnemy : null;
     const p = this.player.position;
     const facing = this.player.facing;
-    const c = chooseAimTarget({ x: p.x, z: p.z, facing, enemies: this.enemies, tapped, recent, step });
+    const c = chooseAimTarget({ x: p.x, z: p.z, facing, enemies: this.enemies, tapped, recent, step, canReach: shooter && ((e) => shooter.canReach(e)) });
     const deg = facing / (Math.PI / 180);
     this.lastSoftAim = { aimed: !!c.target, beforeDeg: deg, afterDeg: deg, target: null, scores: c.scores };
     return c;

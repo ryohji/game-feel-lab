@@ -8427,6 +8427,27 @@ try {
     if (drape.seen !== 2 || !(drape.lo > 0) || !(drape.hi <= 0.1) || !(drape.ground > 0.2) || !drape.off || !drape.sparks || !(drape.spark > -1e-6) || !(drape.flash <= 0.05) || !(Math.abs(drape.offY) < 1e-9)) errors.push(`PBI-75b1a・75b1b 地面に貼る輪・火花・閃光・プロップ ${JSON.stringify(drape)}`);
     if (!(drape.weapon <= 0.15) || !(drape.buried > 0.15) || !(drape.tilt > 0) || drape.flat !== 0) errors.push(`PBI-75b3 坂の武器 ${JSON.stringify([drape.weapon, drape.buried, drape.tilt, drape.flat])}`);
     if (!(drape.jump > 0.1) || !(drape.jump <= 0.28) || !(drape.back <= 0.15)) errors.push(`PBI-75b4 坂で被弾する二刀の先の跳ね ${JSON.stringify([drape.jump, drape.back])}`);
+    // PBI-75b2a: 弾・矢・レーザーは丘越しの敵に当たらず手前で止まり、上り・下り・平地の敵には当たる。描いた中心は面より上。OFF では丘越しでも当たり、高さは固定（全部の組は scripts/stage-shot.mjs）
+    const shot = await p.evaluate(() => {
+      const P = window.__player; const E = window.__enemies; const { height: H, drawn } = window.__stage; const home = [P.position.clone(), P.facing, E.map((e) => e.root.position.clone())]; const m = { low: 9, off: 0 };
+      const guns = { magic: window.__magic, bow: window.__bow, laser: window.__laser }; const keys = ['onImpact', 'onBoltHit', 'onArrowHit', 'onBeamHit', 'onFire'];
+      const fire = (name, [x, z, a, d]) => {
+        const g = guns[name]; const keep = keys.filter((k) => g[k]).map((k) => [k, g[k]]); for (const [k] of keep) g[k] = () => {};
+        E.forEach((e, i) => e.root.position.set(-20 + i, 0, 20)); const [ex, ez] = [x + Math.cos(a) * d, z - Math.sin(a) * d]; E[0].root.position.set(ex, H(ex, ez), ez); P.position.set(x, H(x, z), z); P.facing = a; g.cancel(); const h0 = g.hits;
+        const see = (o) => { m.low = Math.min(m.low, o.y - drawn(o.x, o.z)); m.off = Math.max(m.off, Math.abs(o.y - 0.9)); };
+        if (name === 'laser') { g.press(); g.sweep(1 / 60); g.drawBeam(); for (const k of [-0.5, 0, 0.5]) see(g.beam.localToWorld(P.position.clone().set(k, 0, 0))); }
+        else { if (name === 'bow') g.release(1); else { g.press(); g.update(1 / 60, false); g.firing = false; } for (let i = 0; i < 60; i++) { for (const b of g.bolts ?? g.arrows) see(b.mesh.position); g.update(1 / 60, false); } }
+        g.cancel(); const hit = g.hits > h0; for (const [k, f] of keep) g[k] = f; return hit ? '当' : '外';
+      };
+      const spots = { 丘越し: [10, -2, 2.88, 8], 上り: null, 下り: null, 平地: [-0.2, 0, 0, 3] }; let up = 0; let down = 0;
+      for (let x = -8; x <= 8; x += 2) for (let z = 0; z <= 8; z += 2) for (let k = 0; k < 8; k++) { const a = (k * Math.PI) / 4; const dh = H(x + Math.cos(a) * 5, z - Math.sin(a) * 5) - H(x, z); if (dh > up) { up = dh; spots.上り = [x, z, a, 5]; } if (dh < down) { down = dh; spots.下り = [x, z, a, 5]; } }
+      window.__ai.toggle(); const all = () => Object.keys(guns).map((n) => Object.values(spots).map((q) => fire(n, q)).join('')).join(' ');
+      m.on = all(); const low = m.low; m.dh = [up, down]; window.__layers.set('swStage', false); m.off = 0; m.offHits = all(); m.low = low; window.__layers.set('swStage', true);
+      P.position.copy(home[0]); P.facing = home[1]; E.forEach((e, i) => e.root.position.copy(home[2][i])); window.__stage.settleEnemies(); window.__ai.toggle();
+      return m;
+    });
+    if (shot.on !== '外当当当 外当当当 外当当当' || shot.offHits !== '当当当当 当当当当 当当当当' || !(shot.low > 0) || !(shot.off < 1e-9) || !(shot.dh[0] > 0.9) || !(shot.dh[1] < -0.9)) errors.push(`PBI-75b2a 坂の弾道 ${JSON.stringify(shot)}`);
+    console.log(`PBI-75b2a 坂の弾道（丘越し・上り・下り・平地 × 魔法・弓・レーザー）: ${shot.on} 面との差の最小 ${shot.low.toFixed(3)}m 高低差 ${shot.dh.map((n) => n.toFixed(2))}m OFF ${shot.offHits}`);
     // 見た目: 丘の上・斜面（敵 AI を止めて置く）
     for (const name of ['hill', 'slope']) { // 俯瞰の固定カメラに映る範囲で一番高い所・一番急な所
       await p.evaluate(async ([name]) => {

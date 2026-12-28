@@ -115,7 +115,8 @@ if (!process.argv.includes('--only-shots')) {
   const f = (s) => (s ? `${s.lo.toFixed(3)}〜${s.hi.toFixed(3)}m` : '—');
   for (const [k, s] of Object.entries(cur).sort((a, b) => a[0].localeCompare(b[0], 'ja'))) {
     const flying = /下端/.test(k); // 飛んでいる間は高くてよいので、埋まる側だけを見る
-    const bad = s.lo < -LIMIT || (!flying && s.hi > LIMIT);
+    const shot = /出る高さ (魔法|弓|レーザー)/.test(k); // PBI-75b2a: 弾道はまっすぐなので、当たった所の地面からの高さは決まらない。面より上かだけを見る（弾道の表は stage-shot.mjs）
+    const bad = shot ? s.lo <= -MAGIC_RAPID.height : s.lo < -LIMIT || (!flying && s.hi > LIMIT);
     if (bad) errors.push(`${k}: ${f(s)}`);
     console.log(`${bad ? '✗' : '○'} ${k}: ${f(s)}（${s.n} 点・地面の高さ 最大 ${s.ground.toFixed(2)}m${old ? `・前の版 ${f(old[k])}` : ''}）最小の所 ${s.at.map((n) => n.toFixed(1))}`);
   }

@@ -214,7 +214,7 @@ export class BowFx {
     this.aimDeg = charging ? s.spreadDeg * (1 - r) : -1;
     this.aimMat.color.setHex(color);
     this.aimMat.opacity = full ? s.aimFullAlpha : s.aimAlpha;
-    const len = lerp(BOW_SHOT.minRange, BOW_SHOT.maxRange, r);
+    const range = lerp(BOW_SHOT.minRange, BOW_SHOT.maxRange, r);
     const p = this.player.position;
     const f = this.player.facing;
     const w = full ? s.aimFullWidth : s.aimWidth;
@@ -223,6 +223,7 @@ export class BowFx {
       m.visible = charging && (i === 0 || !full);
       if (!m.visible) return;
       const a = f + THREE.MathUtils.degToRad(this.aimDeg) * (i * 2 - 1);
+      const len = this.bow.reachAt(a, range); // PBI-75b2a: 坂では矢が地面に当たる所まで
       const mid = BOW_SHOT.forward + len / 2;
       const x = p.x + Math.cos(a) * mid;
       const z = p.z - Math.sin(a) * mid;

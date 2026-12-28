@@ -109,6 +109,9 @@ export const STAGE = {
    *  run* = 突撃の構えが前後の場所も見る間隔 (m)・見る距離 (m)・離れた分だけ引く傾き (rad/m。大きいほど丘の手前まで上げないが、先が速く動く。PBI-75b4)
    *  tipSpare = 二刀の両端が 1 tick に、持ち上げない時より余分に動いてよい量 (m)・halvings = それに収まる傾きを探す回数 */
   weapon: { clear: 0.03, along: 4, passes: 12, settled: 1e-4, probe: 1e-3, maxStep: 0.5, runStep: 0.25, runReach: 5, runSlope: 0.08, tipSpare: 0.08, halvings: 12 },
+  /** 弾・矢・レーザーの弾道（PBI-75b2a。game/shotPath.ts）: 線が地面に当たる所を探す刻み (m)・越えた後に二分する回数・地面に触れたとみなす太さの倍率（横向きの斜面に角が埋まらない分。1 + tan 25°）・
+   *  レーザーが薙ぐ先の敵へ先に上下の向きを合わせ始める角度 (度)・上下の向きを変える速さ (度/秒) */
+  shot: { step: 0.1, refine: 12, girth: 1.5, leadDeg: 20, pitchSpeedDeg: 120 },
 };
 
 export interface StageKind {

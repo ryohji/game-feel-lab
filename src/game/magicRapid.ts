@@ -11,12 +11,16 @@ import type { Player } from './player';
 import { bodyReach, type Enemy } from './enemies';
 import type { Flight } from './blastFx';
 import { angleDiff } from './softAim';
-import { stageHeight } from './stage';
+import { shotClearTo, ShotPath, type ShotSpec } from './shotPath';
 
 const LAYER = 'swWeapon';
 
+/** 弾の形（弾道用） */
+const spec = (): ShotSpec => ({ forward: M.forward, range: M.range, height: M.height, radius: M.boltRadius, nose: 0, touch: (e) => M.hitRadius + bodyReach(e) });
+
 interface Bolt {
   mesh: THREE.Mesh;
+  path: ShotPath;
   x: number;
   z: number;
   dx: number;
@@ -92,7 +96,12 @@ export class MagicRapid {
 
   /** 飛んでいる弾（PBI-28b の予兆用。読むだけ） */
   get flights(): Flight[] {
-    return this.bolts.map(({ x, z, dx, dz, traveled }) => ({ x, z, dx, dz, traveled, range: M.range, speed: M.speed, hitRadius: M.hitRadius }));
+    return this.bolts.map(({ x, z, dx, dz, traveled, path }) => ({ x, z, dx, dz, traveled, path, speed: M.speed, hitRadius: M.hitRadius }));
+  }
+
+  /** 地形にさえぎられずに届く敵か（狙う相手選び用） */
+  canReach(e: Enemy): boolean {
+    return shotClearTo(this.player.position, spec(), e);
   }
 
   private ratio(): number {
@@ -157,7 +166,7 @@ export class MagicRapid {
       const d = Math.hypot(ux, uy);
       if (d > M.range || d >= bestD) continue;
       const a = Math.atan2(uy, ux);
-      if (Math.abs(angleDiff(f, a)) > max) continue;
+      if (Math.abs(angleDiff(f, a)) > max || !this.canReach(e)) continue;
       best = a;
       bestD = d;
     }
@@ -173,8 +182,9 @@ export class MagicRapid {
     const p = this.player.position;
     const mesh = new THREE.Mesh(this.geo, this.mat);
     mesh.scale.setScalar(M.boltRadius);
-    const b: Bolt = { mesh, x: p.x + dx * M.forward, z: p.z + dz * M.forward, dx, dz, traveled: 0 };
-    mesh.position.set(b.x, M.height, b.z);
+    const path = new ShotPath(p, dx, dz, spec(), this.enemies);
+    const b: Bolt = { mesh, path, x: p.x + dx * M.forward, z: p.z + dz * M.forward, dx, dz, traveled: 0 };
+    mesh.position.set(b.x, path.height(0), b.z);
     this.scene.add(mesh);
     this.bolts.push(b);
     this.fired++;
@@ -208,19 +218,19 @@ export class MagicRapid {
   private updateBolts(dt: number): void {
     for (let i = this.bolts.length - 1; i >= 0; i--) {
       const b = this.bolts[i];
-      const step = Math.min(M.speed * dt, Math.max(0, M.range - b.traveled));
+      const step = Math.min(M.speed * dt, Math.max(0, b.path.reach - b.traveled));
       let best: Enemy | null = null;
       let bestT = Infinity;
       for (const e of this.enemies) {
         const ex = e.root.position.x - b.x;
         const ez = e.root.position.z - b.z;
         const t = Math.max(0, Math.min(step, ex * b.dx + ez * b.dz));
-        if (Math.hypot(ex - b.dx * t, ez - b.dz * t) - bodyReach(e) > M.hitRadius) continue;
+        if (Math.hypot(ex - b.dx * t, ez - b.dz * t) - bodyReach(e) > M.hitRadius || !b.path.touches(e, b.traveled + t)) continue;
         if (t < bestT) { bestT = t; best = e; }
       }
       if (best) {
         const [x, z] = [b.x + b.dx * bestT, b.z + b.dz * bestT];
-        this.onImpact(x, stageHeight(x, z) + M.height, z); // PBI-75b1b: 当たりの点は地面から（飛んでいる見た目の高さは PBI-75b2）
+        this.onImpact(x, b.path.height(b.traveled + bestT), z);
         this.remove(i);
         this.hits++;
         this.onBoltHit(best, b.x + b.dx * bestT, b.z + b.dz * bestT);
@@ -229,8 +239,8 @@ export class MagicRapid {
       b.x += b.dx * step;
       b.z += b.dz * step;
       b.traveled += step;
-      b.mesh.position.set(b.x, M.height, b.z);
-      if (b.traveled >= M.range - Number.EPSILON) this.remove(i);
+      b.mesh.position.set(b.x, b.path.height(b.traveled), b.z);
+      if (b.traveled >= b.path.reach - Number.EPSILON) this.remove(i);
     }
   }
 

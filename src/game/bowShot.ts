@@ -8,18 +8,18 @@ import { layers } from '../engine/layers';
 import type { Player } from './player';
 import { bodyReach, type Enemy } from './enemies';
 import type { Flight } from './blastFx';
-import { stageHeight } from './stage';
+import { shotClearTo, ShotPath, type ShotSpec } from './shotPath';
 
 const LAYER = 'swWeapon';
 
 interface Arrow {
   mesh: THREE.Mesh;
+  path: ShotPath;
   x: number;
   z: number;
   dx: number;
   dz: number;
   traveled: number;
-  range: number;
   speed: number;
   damage: number;
 }
@@ -42,6 +42,9 @@ export interface ArrowImpact {
   dz: number;
   traveled: number;
 }
+
+/** 矢の形（弾道用）。range = その溜めで届く距離 */
+const specOf = (range: number): ShotSpec => ({ forward: B.forward, range, height: B.height, radius: B.arrowThickness / 2, nose: B.arrowLength / 2, touch: (e) => B.hitRadius + bodyReach(e) });
 
 const lerp = (a: number, b: number, r: number): number => a + (b - a) * r;
 
@@ -90,7 +93,17 @@ export class BowShot {
 
   /** 飛んでいる矢（PBI-28b の予兆用。読むだけ） */
   get flights(): Flight[] {
-    return this.arrows.map(({ x, z, dx, dz, traveled, range, speed }) => ({ x, z, dx, dz, traveled, range, speed, hitRadius: B.hitRadius }));
+    return this.arrows.map(({ x, z, dx, dz, traveled, path, speed }) => ({ x, z, dx, dz, traveled, path, speed, hitRadius: B.hitRadius }));
+  }
+
+  /** 向き angle（数学平面）へ、平地で range m 届く矢を今放つと届く距離（m。地面に当たるならそこまで。照準線用） */
+  reachAt(angle: number, range: number): number {
+    return new ShotPath(this.player.position, Math.cos(angle), -Math.sin(angle), specOf(range), this.enemies).reach;
+  }
+
+  /** 溜め切れば地形にさえぎられずに届く敵か（狙う相手選び用） */
+  canReach(e: Enemy): boolean {
+    return shotClearTo(this.player.position, specOf(B.maxRange), e);
   }
 
   private ratio(): number {
@@ -126,9 +139,10 @@ export class BowShot {
     const p = this.player.position;
     const mesh = new THREE.Mesh(this.geo, this.mat);
     mesh.scale.set(B.arrowLength, B.arrowThickness, B.arrowThickness);
-    mesh.rotation.y = f;
-    const a: Arrow = { mesh, x: p.x + dx * B.forward, z: p.z + dz * B.forward, dx, dz, traveled: 0, range: shot.range, speed: shot.speed, damage: shot.damage };
-    mesh.position.set(a.x, B.height, a.z);
+    const path = new ShotPath(p, dx, dz, specOf(shot.range), this.enemies);
+    mesh.rotation.set(0, f, path.pitch);
+    const a: Arrow = { mesh, path, x: p.x + dx * B.forward, z: p.z + dz * B.forward, dx, dz, traveled: 0, speed: shot.speed, damage: shot.damage };
+    mesh.position.set(a.x, path.height(0), a.z);
     this.scene.add(mesh);
     this.arrows.push(a);
     this.fired++;
@@ -157,14 +171,14 @@ export class BowShot {
   private updateArrows(dt: number): void {
     for (let i = this.arrows.length - 1; i >= 0; i--) {
       const a = this.arrows[i];
-      const step = Math.min(a.speed * dt, Math.max(0, a.range - a.traveled));
+      const step = Math.min(a.speed * dt, Math.max(0, a.path.reach - a.traveled));
       let best: Enemy | null = null;
       let bestT = Infinity;
       for (const e of this.enemies) {
         const ex = e.root.position.x - a.x;
         const ez = e.root.position.z - a.z;
         const t = Math.max(0, Math.min(step, ex * a.dx + ez * a.dz));
-        if (Math.hypot(ex - a.dx * t, ez - a.dz * t) - bodyReach(e) > B.hitRadius) continue;
+        if (Math.hypot(ex - a.dx * t, ez - a.dz * t) - bodyReach(e) > B.hitRadius || !a.path.touches(e, a.traveled + t)) continue;
         if (t < bestT) { bestT = t; best = e; }
       }
       if (best) {
@@ -172,14 +186,15 @@ export class BowShot {
         this.hits++;
         this.onArrowHit(best, a.damage, a.x + a.dx * bestT, a.z + a.dz * bestT);
         const [x, z] = [a.x + a.dx * bestT, a.z + a.dz * bestT];
-        this.onImpact({ enemy: best, x, y: stageHeight(x, z) + B.height, z, dx: a.dx, dz: a.dz, traveled: a.traveled + bestT });
+        this.onImpact({ enemy: best, x, y: a.path.height(a.traveled + bestT), z, dx: a.dx, dz: a.dz, traveled: a.traveled + bestT });
         continue;
       }
       a.x += a.dx * step;
       a.z += a.dz * step;
       a.traveled += step;
-      a.mesh.position.set(a.x, B.height, a.z);
-      if (a.traveled >= a.range - Number.EPSILON) this.remove(i);
+      a.mesh.position.set(a.x, a.path.height(a.traveled), a.z);
+      a.mesh.rotation.z = a.path.pitch;
+      if (a.traveled >= a.path.reach - Number.EPSILON) this.remove(i);
     }
   }
 
