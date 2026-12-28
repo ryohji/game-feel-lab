@@ -348,7 +348,7 @@ export class EnemyAI {
     if (w && s.state === 'attack') { s.view.show(w, w.swingPose(s.t)); return; }
     const rest = w ?? s.link?.next ?? this.firstSwing(s);
     rest.facing = s.facing;
-    s.view.show(rest, rest.restPose(s.state === 'telegraph' ? Math.min(1, s.t / telegraphOf(s)) : 0, !!s.enemy.body.rig && !s.link));
+    s.view.show(rest, rest.restPose(s.state === 'telegraph' ? Math.min(1, s.t / telegraphOf(s)) : 0, !!s.enemy.body.rig?.group.visible && !s.link));
   }
 
   private firstSwing(s: AiState): EnemySwing {

@@ -1253,6 +1253,8 @@ export const ENEMY_WEAPON = {
   bySize: { small: 'twin', medium: 'sword', large: 'hammer' } as Record<EnemySize, string>,
   /** 予兆の間に武器を後ろへ引く角度（度。見た目だけ）。溜め（windup）のある武器は溜めの windupBack を使うので引かない */
   telegraphBackDeg: 40,
+  /** 体がモデルの時だけ telegraphBackDeg の代わりに使う、系統ごとの角度（見た目だけ。PBI-74f）。一周は刃 2 本が反対向きで動きが目立たないので大きく引く。省略 = telegraphBackDeg */
+  modelBackDeg: { spin: 80 } as Partial<Readonly<Record<SwingFamily, number>>>,
   /** 体がモデルの時の縦振りの武器（見た目だけ。PBI-74d2）: 待機・接近中の柄の角度（度。水平前方 0）と、予兆の進みの何乗で頭上へ上げるか */
   slamReadyDeg: 5,
   slamRaiseEase: 0.8,
@@ -2601,6 +2603,9 @@ export const PLAYER_MOTION: MotionSpec = {
 /** 敵がふだんの武器以外を持った時の持ち方（予備動作は系統ごとなので、どの体格にどの武器を持たせても読めるようにする。PBI-74d1） */
 const ENEMY_HOLDS: ActionSpec['holds'] = { sword: PLAYER_ACTION.holds.sword, spear: PLAYER_ACTION.holds.spear, hammer: { ...PLAYER_ACTION.holds.hammer, grip: 0, off: [0.12, 0.2] }, twin: PLAYER_ACTION.holds.twin };
 const ENEMY_READY_TURN = 15;
+/** 敵の一周は武器を modelBackDeg まで引く。胸は武器の向きを追うので、増えた分をひねりに足して胸の向きを保つ（PBI-74f）。中は回しすぎると左手が柄から離れるので少なめ（modelBackDeg ÷ windEase より小さいと、溜めの終わりに胸が戻る） */
+const ENEMY_SPIN_TURN: Record<EnemySize, number> = { small: 120, medium: 115, large: 120 };
+const enemyWindups = (size: EnemySize): ActionSpec['windups'] => ({ ...PLAYER_WINDUPS, spin: { ...PLAYER_WINDUPS.spin!, turn: ENEMY_SPIN_TURN[size] } });
 const WALK_LEVEL = { blendTime: 0.15, footLevel: 0.75 };
 export const ENEMY_MODEL: Record<EnemySize, { rig: RigSpec; motion: MotionSpec }> = {
   // 小 = 前かがみの獣人: 大きな耳・突き出た鼻先・たてがみ・2 節の尾
@@ -2657,7 +2662,7 @@ export const ENEMY_MODEL: Record<EnemySize, { rig: RigSpec; motion: MotionSpec }
       action: {
         ...PLAYER_ACTION, readyTurn: ENEMY_READY_TURN, raisedShift: [-0.2, -0.2], maxLegs: 30,
         // 一周は沈むと頭が刃（高さ 0.8m）に重なるので、背伸びして巻く（PBI-74d2）
-        windups: { ...PLAYER_WINDUPS, spin: { turn: 80, pose: { chest: [4, 0, 0], head: [6, 0, 0], ear: [-20, 0, 0], thigh: [-14, 0, -8], shin: [22, 0, 0], foot: [-6, 0, 8] } } },
+        windups: { ...enemyWindups('small'), spin: { turn: ENEMY_SPIN_TURN.small, pose: { chest: [4, 0, 0], head: [6, 0, 0], ear: [-20, 0, 0], thigh: [-14, 0, -8], shin: [22, 0, 0], foot: [-6, 0, 8] } } },
         holds: { ...ENEMY_HOLDS, twin: { main: 'R', grip: 0.08, off: 'twin', twist: 45, pose: { thigh: [0, 0, -8], foot: [0, 0, 8] } } },
       },
     },
@@ -2710,7 +2715,7 @@ export const ENEMY_MODEL: Record<EnemySize, { rig: RigSpec; motion: MotionSpec }
         swing: { thigh: [30, 0, 0], arm: [-28, 0, 0], chest: [0, 6, 0], hips: [0, -4, 0], cloth: [10, 0, 0] },
       },
       action: {
-        ...PLAYER_ACTION, readyTurn: ENEMY_READY_TURN, maxLegs: 36,
+        ...PLAYER_ACTION, readyTurn: ENEMY_READY_TURN, windups: enemyWindups('medium'), maxLegs: 36,
         holds: { ...ENEMY_HOLDS, sword: { main: 'R', grip: 0.12, off: null, twist: 32, pose: { armL: [-16, 0, 30], foreL: [40, 0, 0], thigh: [12, 0, -8], shin: [-24, 0, 0], foot: [12, 0, 8] } } },
       },
     },
@@ -2762,7 +2767,7 @@ export const ENEMY_MODEL: Record<EnemySize, { rig: RigSpec; motion: MotionSpec }
         swing: { thigh: [26, 0, 0], arm: [-18, 0, 0], chest: [0, 7, 4], hips: [0, -4, 0] },
       },
       action: {
-        ...PLAYER_ACTION, readyTurn: ENEMY_READY_TURN, raisedShift: [-0.4, -0.3], maxLegs: 24, // 短い脚を開きすぎると座り込んで見える
+        ...PLAYER_ACTION, readyTurn: ENEMY_READY_TURN, windups: enemyWindups('large'), raisedShift: [-0.4, -0.3], maxLegs: 24, // 短い脚を開きすぎると座り込んで見える
         holds: { ...ENEMY_HOLDS, hammer: { main: 'R', grip: 0.6, off: [0.1, 0.4], offRaised: 0.6, twist: 15, pose: { thigh: [6, 0, -8], shin: [-14, 0, 0], foot: [8, 0, 8] } } },
       },
     },

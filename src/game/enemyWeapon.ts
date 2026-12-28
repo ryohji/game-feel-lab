@@ -6,7 +6,7 @@ import { ENEMY_CHAIN, ENEMY_WEAPON as W, LOOP, type EnemyTunedSpec } from '../tu
 import { WEAPONS, chainHeldByOther, stepsHeldByOther, type WeaponDef } from '../weapons';
 import { cutsRecovery } from '../weapons/combo';
 import type { AttackStep, WeaponChain, WeaponModel } from '../weapons/types';
-import type { BodyWeapon } from './bodyAction';
+import { swingFamily, type BodyWeapon } from './bodyAction';
 import { bodySizeOf, reachAngle, type Enemy } from './enemies';
 import { shapeTouches } from './weaponHit';
 import { disposeWeaponMesh, makeWeaponMesh } from './weaponMesh';
@@ -114,13 +114,14 @@ export class EnemySwing {
     return check(startAngle + now * perBeat, Math.min(perBeat, swept - now * perBeat), multiHit.period) || hit;
   }
 
-  /** 構え・予兆の見た目の角度。ratio = 予兆の進み（0 = 構え）。lowered = 縦振りの武器を下げて構え、予兆で頭上へ上げる（体がモデルの時。PBI-74d2） */
-  restPose(ratio: number, lowered = false): { yaw: number; pitch: number } {
-    if (lowered && this.slam) {
+  /** 構え・予兆の見た目の角度。ratio = 予兆の進み（0 = 構え）。model なら縦振りの武器を下げて構え、予兆で頭上へ上げる（PBI-74d2）、ほかは系統ごとの角度で引く（PBI-74f）。model = 体がモデルの時 */
+  restPose(ratio: number, model = false): { yaw: number; pitch: number } {
+    if (model && this.slam) {
       const ready = W.slamReadyDeg * DEG;
       return { yaw: this.startAngle, pitch: ready + ((this.step.motion.raise ?? 0) - ready) * Math.pow(ratio, W.slamRaiseEase) };
     }
-    return this.pulled(this.step.motion.windup ? 0 : ratio * W.telegraphBackDeg * DEG);
+    const back = (model ? W.modelBackDeg[swingFamily(this.step.motion)] : undefined) ?? W.telegraphBackDeg;
+    return this.pulled(this.step.motion.windup ? 0 : ratio * back * DEG);
   }
 
   /** 予兆が終わってから t 秒の見た目の角度（combat の pullBack・振りと同じ動き） */
