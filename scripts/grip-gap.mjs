@@ -4,7 +4,7 @@
 //   柄 = 添える手から柄の中心線のどこか一番近い点まで（holds.off の範囲を変えても比べられる値。両手持ちだけ）。主 = 主の手から握り位置まで
 //   頭 = 頭の骨に付く頂点と、頭の面を細かく分けた点（辺の 1/4 ごと）から、武器の箱（柄・槌・2 本目の刃）までの最小距離（0 = 中に入っている）
 //   敵: 3 体格 × 4 系統（どの体格にも 4 系統の武器を持たせる）。5m 先から近づき、予兆 → 攻撃 → 硬直を 3 回。武器が見えている全 tick
-//   プレイヤー: 両手持ちの武器。止まって / 走りながら / 振りの途中で跳ぶ、短押し 3 回・長押し（溜め切り）・その後 60 tick
+//   プレイヤー: 両手持ちの武器（槍は止まった所からの突撃も）。止まって / 走りながら / 振りの途中で跳ぶ、短押し 3 回・長押し（溜め切り）・その後 60 tick
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -78,12 +78,13 @@ const setup = () => {
     for (const mode of ['止', '走', '跳']) {
       const rows = []; E.forEach((e, i) => e.root.position.set(60 + i * 3, 0, 60)); P.position.set(0, 0, 0);
       const S = window.__spearChargeFx?.stance;
-      const watch = () => { if (S?.visible) return; if (P.swordPivot.visible) rows.push([window.__combat.isCharging ? 'charge' : 'swing', ...window.__grip(P.body, P.root, P.sword, id)]); };
+      const watch = () => { if (S?.visible) { const w = S.getObjectByProperty('isMesh', true); rows.push(['dash', ...window.__grip(P.body, P.root, w, 'spear')]); } else if (P.swordPivot.visible) rows.push([window.__combat.isCharging ? 'charge' : 'swing', ...window.__grip(P.body, P.root, P.sword, id)]); };
       ['KeyD', 'KeyW', 'KeyA', 'KeyS'].forEach((dir, k) => {
         if (mode === '走') key(dir, true); step(mode === '走' ? 12 : 1);
         for (const hold of k % 2 ? [50] : [3, 3, 3]) {
           key('Space', true); step(hold, watch); if (mode === '跳') { key('KeyF', true); step(3, watch); key('KeyF', false); } key('Space', false); step(hold > 3 ? 70 : 14, watch);
         }
+        if (id === 'spear' && mode === '止') { step(60, watch); key('KeyK', true); step(60, watch); key('KeyK', false); }
         step(60, watch); if (mode === '走') key(dir, false);
       });
       step(60, watch); out.push([`自 ${id} ${mode}`, rows]);
