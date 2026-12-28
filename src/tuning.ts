@@ -2497,8 +2497,8 @@ export interface ActionSpec {
   windups: Partial<Readonly<Record<SwingFamily, WindupSpec>>>; windEase: number; releaseTime: number;
   /** 構えているだけの間（待機・接近）に胸を正面からひねってよい角度（度。省略 = 制限なし） */
   readyTurn?: number;
-  /** 胴が武器の向きを追う速さと、正面へ戻る速さ（度/s） */
-  turnSpeed: number; returnSpeed: number;
+  /** 胴が武器の向きを追う速さと、武器をしまった後に正面へ戻る速さ（度/s）。returnTime = 大きく回っていてもこの時間 (s) で戻し切る、returnEase = 戻りの終わりをゆっくりにする強さ（1 = 一定の速さ。PBI-74e2） */
+  turnSpeed: number; returnSpeed: number; returnTime: number; returnEase: number;
   /** 腰が胸の向きに遅れてよい角度（超えた分は腰から足ごと回る）と、頭が正面を見ようと戻す角度 */
   hipLag: number; headTurn: number;
   /** 肩から柄に届かない時の踏み込み: 計算の回数・腕を伸ばし切らずに残す長さ (m)（offSlack = 添える手だけ、この距離までは柄から離れてよい。PBI-74e1）・足を開く上限・腰のずれが leanAt (m) で胴を lean 度倒す */
@@ -2572,7 +2572,7 @@ const PLAYER_ACTION: ActionSpec = {
   },
   inTime: 0.05, outTime: 0.18, landTime: 0.22,
   windups: PLAYER_WINDUPS, windEase: 0.7, releaseTime: 0.1,
-  turnSpeed: 3600, returnSpeed: 700,
+  turnSpeed: 3600, returnSpeed: 700, returnTime: 0.14, returnEase: 2,
   hipLag: 45, headTurn: 50,
   reachPasses: 5, armSlack: 0.01, offSlack: 0.08, maxLegs: 52, leanAt: 0.4, lean: 26,
   leadSharp: 3, leadBias: 0.6, frontKnee: 0.8, footLevel: 3,

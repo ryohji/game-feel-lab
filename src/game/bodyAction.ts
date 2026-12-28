@@ -65,6 +65,10 @@ export class BodyAction {
     { hold: 0, rise: 0, fall: 0, dive: 0, land: 0, guard: 0, evade: 0, dash: 0, ready: 0 };
   /** 胴の向き（体の正面から。rad。回転斬りでは 1 周ぶん回る） */
   turn = 0;
+  /** turn のうち胸だけがひねる角度 (rad)。残りは腰から回る */
+  private chest = 0;
+  /** 武器をしまった時の turn と chest・戻し始めてからの時間・戻し切る時間 (s)。戻していなければ time = 0（PBI-74e2） */
+  private readonly back = { turn: 0, chest: 0, t: 0, time: 0 };
   /** 予備動作の深さ（0..1）と系統。振り始めたら releaseTime で抜く */
   wind = 0;
   family: SwingFamily | null = null;
@@ -118,11 +122,34 @@ export class BodyAction {
       goal = THREE.MathUtils.lerp(clamp(goal, -a.readyTurn * RAD, a.readyTurn * RAD), goal, deep);
     }
     if (act.wind) goal += (a.windups[act.wind.family]?.turn ?? 0) * RAD * deep;
+    const lag = a.hipLag * RAD;
+    if (!w && !act.wind) { this.unwind(dt); return; }
+    this.back.time = 0;
     goal += TAU * Math.round((this.turn - goal) / TAU); // 近い方の回り方で追う
     // 敵が構えへ戻る時は武器の角度が 1 tick で変わるので、胴も一緒に戻す（遅れると刃が頭に重なる。PBI-74d2）
     const snap = act.ready && !act.wind && !!w && a.readyTurn !== undefined;
     this.turn = snap ? goal : toward(this.turn, goal, (w ? a.turnSpeed : a.returnSpeed) * RAD * dt);
-    if (!w && !act.wind && this.turn === goal) this.turn = 0;
+    // 腰は胸の向きから hipLag まで遅れてついていく（正面へ戻る途中から構え直した時は、胸のひねりも turnSpeed で追いつく）
+    const chest = clamp(this.turn, -lag, lag);
+    this.chest = snap ? chest : toward(this.chest, chest, a.turnSpeed * RAD * dt);
+  }
+
+  /** 武器をしまった後: 胸と腰を同じ割合で正面へ戻す。どれだけ回っていても returnTime で戻し切る（PBI-74e2） */
+  private unwind(dt: number): void {
+    const { a, back: b } = this;
+    if (b.time === 0) {
+      if (this.turn === 0 && this.chest === 0) return;
+      // 胸と腰の真ん中から見て近い方へ回る（別々に決めると胸と腰が逆へ回る）
+      b.turn = this.turn - TAU * Math.round((this.turn - this.chest / 2) / TAU);
+      b.chest = this.chest;
+      b.t = 0;
+      b.time = Math.min(a.returnTime, Math.max(Math.abs(b.turn), Math.abs(b.turn - b.chest)) / (a.returnSpeed * RAD));
+    }
+    b.t += dt;
+    const left = b.t < b.time ? Math.pow(1 - b.t / b.time, a.returnEase) : 0;
+    this.turn = b.turn * left;
+    this.chest = b.chest * left;
+    if (left === 0) b.time = 0;
   }
 
   /** 待機・歩きを足した後の骨組みに足す。facing = 体の向き、lift = 歩きで体が浮く高さ、walk = 走りの割合 */
@@ -145,12 +172,9 @@ export class BodyAction {
     for (const n of ['rise', 'fall', 'dive', 'land', 'guard', 'evade'] as const) mix(a[n], k[n] * (1 - up));
     const windup = this.family && a.windups[this.family];
     if (windup) mix(windup.pose, this.wind);
-    // 胴のひねり: 腰は胸の向きから hipLag まで遅れてついていき、頭は正面を見ようとする
-    const lag = a.hipLag * RAD;
-    const chest = clamp(this.turn, -lag, lag);
-    const hips = this.turn - chest;
-    rig.turn('hips', 0, hips);
-    rig.turn('chest', 0, chest);
+    // 胴のひねり: 頭は正面を見ようとする
+    rig.turn('hips', 0, this.turn - this.chest);
+    rig.turn('chest', 0, this.chest);
     rig.turn('head', 0, -Math.sin(this.turn) * a.headTurn * RAD);
 
     if (!w && !act.evade && !act.dash && this.wind === 0 && Object.values(k).every((x) => x === 0)) { rig.ground(lift); return; }
