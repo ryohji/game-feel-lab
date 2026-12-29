@@ -3,12 +3,13 @@
 // PBI-75d1f: --rush --random=400 --seed=1 で、始点（±14m）と向きを seed 固定の乱数で散らした突撃だけを測る（Q-QA83a の再現点 2 つを先頭に足す。--stage=grass / desert / snow の全部で回す。敵は遠くへ外す）。--trace=<file> で突撃中の体の位置を書き出す
 // PBI-75c3: --rush --wall=400 --seed=1 で、岩と崖の面へ向かう突撃（始点と向きは乱数。草原の (-4, -2.7) から岩への 1 件を先頭に足す）。どちらの表も、岩・崖で止まった件とそれ以外に分けて「注視点が先へ行って戻る量」を出す
 //   戻る量 = 突撃の向きに一番進んだ所から終わりの位置までと、始めから一番離れた時の終わりの位置からの距離の、大きい方 (m)。--weapon=greatsword で大剣、--pointer で右クリック（着く点が画面の外なら画面の中へ縮める）
+// PBI-75c4: --touch で地面の長押し（スマホ。右半分の攻撃域より上に着く点が映る件だけ。映らなければ縮め、それでも無ければ数えない）。--step=200 で練習用の段差へ向かう突撃（(-0.37, -5.54) 104° の再現 1 件を先頭に足す）
 // 余白 = 円柱（半径 PLAYER.radius・高さ = 体の全高）の画面上の外枠と、画面の 4 辺との最小の距離 (px。負 = 切れる)
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { PLAYER } from '../src/tuning.ts';
+import { JUMP_STEP, PLAYER, SPEAR_CHARGE } from '../src/tuning.ts';
 
 const STAGE = process.argv.filter((a) => a.startsWith('--stage=')).map((a) => `&stage=${a.slice(8)}`).join(''); // PBI-75d1a: ステージの種類（--stage=desert。省略 = 草原）
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -41,10 +42,18 @@ if (process.argv.includes('--rush')) {
   const from = [[0, 0], [3, 0], [-3, 2], [6, 2], [8, 5], [10, 0], [-7, -2], [-10, 0], [0, 6], [0, -7], [15, 15], [-15, -15]];
   const dirs = [['右', 0, ['KeyD']], ['奥', 90, ['KeyW']], ['左', 180, ['KeyA']], ['手前', 270, ['KeyS']]];
   if (process.argv.includes('--diag')) dirs.push(['右奥', 45, ['KeyD', 'KeyW']], ['左奥', 135, ['KeyA', 'KeyW']], ['左手前', 225, ['KeyA', 'KeyS']], ['右手前', 315, ['KeyD', 'KeyS']]);
-  const wall = Number(arg('wall', 0)); const random = Number(arg('random', 0)) || wall; let seed = Number(arg('seed', 1)) >>> 0;
+  const wall = Number(arg('wall', 0)); const near = Number(arg('step', 0)); const random = Number(arg('random', 0)) || wall || near; let seed = Number(arg('seed', 1)) >>> 0;
   const rnd = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const cases = random ? [['突撃', '乱数', 113, [], -9.4, -5.8], ['突撃', '乱数', 196, [], -9.1, -9.1]] : ['突撃', '回避'].flatMap((act) => dirs.flatMap(([name, deg, codes]) => from.map(([x, z]) => [act, name, deg, codes, x, z])));
-  if (!wall) for (let i = 0; i < random; i++) cases.push(['突撃', '乱数', +(rnd() * 360).toFixed(1), [], +(rnd() * 28 - 14).toFixed(2), +(rnd() * 28 - 14).toFixed(2)]);
+  if (near) {
+    cases.length = 0; cases.push(['突撃', '再現', 104, [], -0.37, -5.54]); const J = JUMP_STEP;
+    while (cases.length < near + 1) {
+      const a = rnd() * 2 * Math.PI; const d = 1.6 + rnd() * 5.4; const [tx, tz] = [J.x + (rnd() - 0.5) * (J.width + 0.8), J.z + (rnd() - 0.5) * (J.depth + 0.8)]; const [x, z] = [tx + Math.cos(a) * d, tz + Math.sin(a) * d];
+      if (Math.abs(x - J.x) < J.width / 2 + PLAYER.radius && Math.abs(z - J.z) < J.depth / 2 + PLAYER.radius) continue;
+      cases.push(['突撃', '段差', +(Math.atan2(z - tz, tx - x) * 180 / Math.PI).toFixed(1), [], +x.toFixed(2), +z.toFixed(2)]);
+    }
+  }
+  if (!wall && !near) for (let i = 0; i < random; i++) cases.push(['突撃', '乱数', +(rnd() * 360).toFixed(1), [], +(rnd() * 28 - 14).toFixed(2), +(rnd() * 28 - 14).toFixed(2)]);
   const traces = {};
   for (const size of SIZES) {
     const page = await browser.newPage({ viewport: size });
@@ -62,7 +71,7 @@ if (process.argv.includes('--rush')) {
         cases.push(['突撃', '壁', +(-dir * 180 / Math.PI).toFixed(1), [], +x.toFixed(2), +z.toFixed(2)]);
       }
     }
-    const rows = await page.evaluate(async ([cases, random, great, pointer]) => {
+    const rows = await page.evaluate(async ([cases, random, great, pointer, zone]) => {
       const { P, H, V, step, margin } = window.__sv; const S = great ? window.__greatswordCharge : window.__spearCharge; const out = [];
       const key = (code, down, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, shiftKey, bubbles: true }));
       if (random) window.__enemies.forEach((e, i) => { e.root.position.x = 30 + i * 3; e.root.position.y = H(e.root.position.x, e.root.position.z); });
@@ -76,11 +85,11 @@ if (process.argv.includes('--rush')) {
           if (u[0] * v[0] + u[1] * v[1] < 0) r.over++; v = u;
         };
         const s = (n) => { let first = true; return step(n, () => { if (!first) each(); first = false; }); }; // step は進む前にも 1 回呼ぶので数えない
-        if (act === '突撃' && pointer) {
+        if (act === '突撃' && pointer) { const touch = zone !== null;
           const c = document.querySelector('canvas'); const b = c.getBoundingClientRect(); const a = deg * Math.PI / 180; const v = P.position.clone(); let len = 6; let at = null;
-          for (; len > 1; len -= 0.25) { const [tx, tz] = [x + Math.cos(a) * len, z - Math.sin(a) * len]; v.set(tx, H(tx, tz), tz).project(window.__camera); if (Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.96) { at = [b.left + (v.x + 1) / 2 * b.width, b.top + (1 - v.y) / 2 * b.height]; break; } }
-          const send = (el, type) => el.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'mouse', button: 2, buttons: type === 'pointerup' ? 0 : 2, clientX: at[0], clientY: at[1], bubbles: true, cancelable: true }));
-          if (at) { send(c, 'pointerdown'); await s(60); send(window, 'pointerup'); }
+          for (; len > 1; len -= 0.25) { const [tx, tz] = [x + Math.cos(a) * len, z - Math.sin(a) * len]; v.set(tx, H(tx, tz), tz).project(window.__camera); if (Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.96 && (!touch || (v.x >= 0.01 && (1 - v.y) / 2 < 1 - zone - 0.01))) { at = [b.left + (v.x + 1) / 2 * b.width, b.top + (1 - v.y) / 2 * b.height]; break; } }
+          const send = (el, type) => el.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: touch ? 'touch' : 'mouse', isPrimary: true, button: touch ? 0 : 2, buttons: type === 'pointerup' ? 0 : touch ? 1 : 2, clientX: at[0], clientY: at[1], bubbles: true, cancelable: true }));
+          if (at) { send(c, 'pointerdown'); await s(60); send(window, 'pointerup'); } else if (touch) continue;
         } else if (act === '突撃') { key('KeyK', true); await s(60); key('KeyK', false); } else {
           codes.forEach((c) => key(c, true)); for (let i = 0; i < 5; i++) { key('ShiftLeft', true, true); await s(6); key('ShiftLeft', false); key('Space', true, true); await s(3); key('Space', false, true); await s(25); } codes.forEach((c) => key(c, false));
         }
@@ -89,13 +98,13 @@ if (process.argv.includes('--rush')) {
         if (random) r.focus = track; out.push(r);
       }
       return out;
-    }, [cases, random, arg('weapon') === 'greatsword', process.argv.includes('--pointer')]);
+    }, [cases, random, arg('weapon') === 'greatsword', process.argv.includes('--pointer') || process.argv.includes('--touch'), process.argv.includes('--touch') ? SPEAR_CHARGE.touchAttackZoneFrac : null]);
     if (random) traces[size.width] = rows.map((r) => ({ at: r.at, deg: r.deg, min: r.min, stop: r.stop, path: r.path, focus: r.focus }));
     console.log(`\n${size.width}x${size.height}  向き: 始点ごとの 余白の最小 px / 24px 未満が続いた tick`);
     if (random) for (const r of [...rows].sort((a, b) => a.min - b.min).slice(0, 8)) console.log(`  (${r.at}) ${r.deg}°: ${r.min.toFixed(1)}px / ${r.run}`);
     else for (const act of ['突撃', '回避']) for (const [name] of dirs) console.log(`  ${act} ${name}: ${rows.filter((r) => r.act === act && r.name === name).map((r) => `(${r.at}) ${r.min.toFixed(0)}/${r.run}`).join('  ')}`);
     for (const act of random ? ['突撃'] : ['突撃', '回避']) { const a = rows.filter((r) => r.act === act); const max = (k) => Math.max(...a.map((r) => r[k])); console.log(`  ${act} 計 ${a.length}: 余白の最小 ${Math.min(...a.map((r) => r.min)).toFixed(1)}px、0px 未満 ${a.filter((r) => r.min < 0).length}、続いた tick の最大 ${max('run')}、注視点 ${max('move').toFixed(4)}m/tick、前の tick との差 ${max('diff').toFixed(4)}m、向きの反転 ${max('over')} 回、終わりの余白 ${Math.min(...a.map((r) => r.end)).toFixed(0)}px、移動 ${Math.min(...a.map((r) => r.dist)).toFixed(1)}〜${max('dist').toFixed(1)}m、不発 ${a.filter((r) => !r.ok).length}`); }
-    if (random) for (const [name, a] of [['岩・崖で止まった', rows.filter((r) => r.stop)], ['止まらなかった', rows.filter((r) => r.ok && !r.stop)]]) {
+    if (random) for (const [name, a] of [['岩・崖・段差で止まった', rows.filter((r) => r.stop)], ['止まらなかった', rows.filter((r) => r.ok && !r.stop)]]) {
       const top = [...a].sort((p, q) => q.back - p.back); console.log(`  ${name} ${a.length}: 注視点が先へ行って戻る量 最大 ${top[0]?.back.toFixed(3)}m（0.63m 超 ${a.filter((r) => r.back > 0.63).length} 件）、余白の最小 ${Math.min(...a.map((r) => r.min)).toFixed(1)}px、24px 未満 ${Math.max(...a.map((r) => r.run))}t、注視点 ${Math.max(...a.map((r) => r.move)).toFixed(4)}m/tick・差 ${Math.max(...a.map((r) => r.diff)).toFixed(4)}m、止まった後の輪 ${a.reduce((n, r) => n + (r.ring ?? 0), 0)}t  上位 ${top.slice(0, 4).map((r) => `(${r.at}) ${r.deg}° ${r.back.toFixed(2)}`).join(' ')}`);
     }
     await page.close();

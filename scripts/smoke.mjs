@@ -8882,6 +8882,38 @@ try {
     for (const m of out) if (m.stops !== m.spots || m.hit !== m.caught || (m.weapon === 'greatsword' && m.caught !== m.spots) || m.ring || !(m.back <= 0.63)) errors.push(`PBI-75c3 岩・崖で止まる突撃 ${JSON.stringify(m)}`);
     console.log(`smoke: PBI-75c3 岩・崖で止まる突撃 ${out.map((m) => `${m.stage} ${m.weapon} 止まった ${m.stops}/${m.spots}・運んだ ${m.caught}（切り上げ ${m.hit}）・輪 ${m.ring}t・注視点の戻り ${m.back.toFixed(2)}m`).join('、')}`);
   });
+  // PBI-75c4: (a) 砂漠の右クリックの突撃で自機が俯瞰の画面から出ない（押している間に先回りしても、着く点は押した時に指した地面のまま）。(b) 練習用の段差で止まる・滑る突撃（キー・右クリック）で、注視点が先へ行って戻る量は 0.63m 以下（散らした全部の表は scripts/stage-view.mjs --rush --pointer / --touch / --step=200）
+  T(async () => {
+    const p = await browser.newPage({ viewport: { width: 960, height: 540 } }); p.on('pageerror', (e) => errors.push(`pageerror(rushPointer): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(rushPointer): ${m.text()}`); });
+    const out = [];
+    for (const [stage, cases] of [['desert', [['a', -0.29, -9.46, 109.1, true], ['a', 10.66, -13.29, 76.1, true]]], ['grass', [['b', -0.37, -5.54, 104, false], ['b', -1.9, -1.92, 69.3, true]]]]) {
+      await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&stage=${stage}&weapon=spear&cameraView=overhead`); await p.waitForFunction(() => window.__stage && window.__smokeRaf); // 今の既定（段差の層も ON）で開く
+      out.push(...await p.evaluate(async ([stage, cases, R, top]) => {
+        const P = window.__player; const E = window.__enemies; const H = window.__stage.height; const V = window.__cameraView; const C = window.__camera; const S = window.__spearCharge; const c = document.querySelector('canvas'); const v = P.position.clone(); const res = [];
+        if (window.__ai.enabled) window.__ai.toggle(); E.forEach((e, i) => { e.root.position.x = 30 + i * 3; e.root.position.y = H(e.root.position.x, e.root.position.z); });
+        const tick = () => new Promise((done) => window.__smokeRaf(done));
+        const margin = () => { C.updateMatrixWorld(); let d = 1e9; for (let i = 0; i < 8; i++) for (const y of [0, top]) { v.set(P.position.x + Math.cos(i * Math.PI / 4) * R, P.position.y + y, P.position.z + Math.sin(i * Math.PI / 4) * R).project(C); d = Math.min(d, (1 - Math.abs(v.x)) / 2 * c.clientWidth, (1 - Math.abs(v.y)) / 2 * c.clientHeight); } return d; };
+        for (const [kind, x, z, deg, pointer] of cases) {
+          const a = deg * Math.PI / 180; P.position.set(x, H(x, z), z); P.facing = a; for (let i = 0; i < 400; i++) await tick();
+          C.updateMatrixWorld(); const b = c.getBoundingClientRect(); let at = [0, 0]; let aim = null; // 着く点が画面の外なら画面の中へ縮める
+          for (let len = 6; pointer && !aim && len > 1; len -= 0.25) { const [tx, tz] = [x + Math.cos(a) * len, z - Math.sin(a) * len]; v.set(tx, H(tx, tz), tz).project(C); if (Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.96) { aim = [tx, tz]; at = [b.left + (v.x + 1) / 2 * b.width, b.top + (1 - v.y) / 2 * b.height]; } }
+          const press = (on) => (pointer ? (on ? c : window).dispatchEvent(new PointerEvent(on ? 'pointerdown' : 'pointerup', { pointerId: 7, pointerType: 'mouse', button: 2, buttons: on ? 2 : 0, clientX: at[0], clientY: at[1], bubbles: true, cancelable: true })) : window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code: 'KeyK', bubbles: true })));
+          const m = { stage, kind, at: `${x},${z}`, min: 1e9, run: 0, move: 0, diff: 0 }; const n = S.charges; let run = 0; const track = [V.focusPoint]; let u0 = [0, 0]; press(true);
+          for (let i = 0; i < 160; i++) {
+            if (i === 60) press(false); await tick(); const d = margin(); const q0 = track.at(-1); const q = V.focusPoint; const u = [q[0] - q0[0], q[2] - q0[2]]; run = d < 24 ? run + 1 : 0; track.push(q);
+            m.min = Math.min(m.min, d); m.run = Math.max(m.run, run); m.move = Math.max(m.move, Math.hypot(...u)); m.diff = Math.max(m.diff, Math.hypot(u[0] - u0[0], u[1] - u0[1])); u0 = u;
+          }
+          const end = track.at(-1); const away = (q, o) => Math.hypot(q[0] - o[0], q[2] - o[2]); const far = track.reduce((q, o) => (away(o, track[0]) > away(q, track[0]) ? o : q));
+          m.back = Math.max(away(far, end), ...track.map((q) => (q[0] - end[0]) * Math.cos(S.angle) - (q[2] - end[2]) * Math.sin(S.angle)));
+          m.aim = aim ? Math.hypot(S.start.x + Math.cos(S.angle) * S.planned - aim[0], S.start.z - Math.sin(S.angle) * S.planned - aim[1]) : 0; m.charges = S.charges - n; m.end = margin(); m.short = S.planned - Math.hypot(P.position.x - S.start.x, P.position.z - S.start.z); res.push(m); // short = 段差に当たって届かなかった分
+        }
+        return res;
+      }, [stage, cases, TUNING.PLAYER.radius, 2 * TUNING.PLAYER.radius + TUNING.PLAYER.length]));
+    }
+    await p.close();
+    for (const m of out) if (!(m.min >= 0) || !(m.run <= 30) || !(m.move <= 0.3) || !(m.kind === 'a' ? m.move > 0.2 : m.short > 0.5) || !(m.diff <= 0.0301) || !(m.back <= 0.63) || !(m.aim <= 0.05) || m.charges !== 1 || !(m.end >= 24)) errors.push(`PBI-75c4 突撃の俯瞰（${m.kind === 'a' ? '右クリックの余白' : '段差の戻り'}）${JSON.stringify(m)}`);
+    console.log(`smoke: PBI-75c4 突撃の俯瞰 ${out.map((m) => `${m.stage} (${m.at}) 余白 最小 ${m.min.toFixed(1)}px・戻り ${m.back.toFixed(2)}m・狙いのずれ ${m.aim.toFixed(3)}m・注視点 ${m.move.toFixed(4)}m/tick 差 ${m.diff.toFixed(4)}m`).join('、')}`);
+  });
   // PBI-75d1b・75d2a: 足を取られる場所（砂漠の深い砂・雪原の深い雪）。全部の円で、歩きの移動距離が倍率どおり（±5%。プレイヤーと敵の大中小）、砂から跳ぶと踏み切りの倍率、回避・突撃・押しは外と同じ。1m あたりの足の運びと歩幅も外と同じ（滑らない）。草原には無い（一覧は scripts/stage-pace.mjs）
   T(async () => {
     const p = await browser.newPage({ viewport: { width: 960, height: 540 } }); p.on('pageerror', (e) => errors.push(`pageerror(pace): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(pace): ${m.text()}`); });
