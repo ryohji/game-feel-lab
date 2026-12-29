@@ -348,6 +348,7 @@ export class SpearCharge {
   hitWall(dx: number, dz: number): void {
     if (!this.charging || -(dx * this.dirX + dz * this.dirZ) <= this.C.speed * LOOP.fixedDt * STAGE.cliff.haltRatio) return;
     this.remaining = 0;
+    this.marker.visible = false; // PBI-75c3
     this.launchDue = this.carried.length > 0;
   }
 
