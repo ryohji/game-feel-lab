@@ -4204,7 +4204,7 @@ try {
         const frame = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
         await frame();
         for (const k of [0.5, 1, 0]) { l.scrollTop = k * more; await frame(); fade.push(l.dataset.fade + (l.style.maskImage ? '' : '-')); }
-        const btns = [...l.querySelectorAll('button')];
+        const btns = [...l.querySelectorAll('button')].filter((b) => b.offsetParent); // ステージの種類（PBI-75d1a）は地形が OFF の間は隠れる
         const missed = btns.filter((b) => { b.scrollIntoView({ block: 'nearest' }); const q = b.getBoundingClientRect(); return q.left < 0 || q.right > innerWidth || q.top < 0 || q.bottom > innerHeight || document.elementFromPoint((q.left + q.right) / 2, (q.top + q.bottom) / 2) !== b; });
         return { more, fade: fade.join(), n: btns.length, missed: missed.map((b) => b.textContent) };
       });
@@ -7988,7 +7988,7 @@ try {
         const box = (e) => { const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { id: e.dataset.switch || e.dataset.option, ok: top === e && r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, bottom: r.bottom }; };
         return { other: [...document.querySelectorAll('[data-panel] button:not([data-switch])')].map((e) => e.dataset.option).join(), sw: [...document.querySelectorAll('button[data-switch], button[data-option="enemyAI"]')].filter(shown).map(box) };
       });
-      if (seen.other !== 'enemyAI,shareUrl,record,replay,compare,recordIo,recordExport,recordImport' || seen.sw.length > 13 || seen.sw.length !== info.list.length + 1 || seen.sw.some((s) => !s.ok)) bad(`${w}x${h} で大スイッチが押せない`, seen);
+      if (seen.other !== 'stage,enemyAI,shareUrl,record,replay,compare,recordIo,recordExport,recordImport' || seen.sw.length > 13 || seen.sw.length !== info.list.length + 1 || seen.sw.some((s) => !s.ok)) bad(`${w}x${h} で大スイッチが押せない`, seen);
       fits.push(`${w}x${h} 下端 ${Math.max(...seen.sw.map((s) => s.bottom))}px`);
       await p.screenshot({ path: resolve(root, `screenshots/smoke-big-switch-${w}.png`) });
       for (const s of info.list) {
@@ -8801,7 +8801,7 @@ try {
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-75d1a): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(PBI-75d1a): ${e.message}`));
     const open = (q) => p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1${q}`);
-    const look = () => p.evaluate(() => { let s = window.__player.root; while (s.parent) s = s.parent; const b = document.querySelector('[data-option="stage"]'); const r = b.getBoundingClientRect(); const m = document.querySelector('[data-switch="swStage"]').getBoundingClientRect(); const q = new URLSearchParams(window.__urlState.query()); return `${window.__stage.kind()} ${b.textContent} ${b.style.display === 'none' ? '隠す' : r.top === m.top && r.left > m.left && r.right <= innerWidth ? '同じ行' : '違う行'} stage=${q.get('stage')} ${s.getObjectByName('terrain')?.visible ? '地形' : '床'}`; });
+    const look = () => p.evaluate(() => { let s = window.__player.root; while (s.parent) s = s.parent; const b = document.querySelector('[data-option="stage"]'); const r = b.getBoundingClientRect(); const m = document.querySelector('[data-switch="swStage"]').getBoundingClientRect(); const q = new URLSearchParams(window.__urlState.query()); return `${window.__stage.kind()} ${b.textContent} ${b.style.display === 'none' ? '隠す' : r.top === m.top && r.left > m.left && r.right <= innerWidth && document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === b ? '同じ行' : '違う行'} stage=${q.get('stage')} ${s.getObjectByName('terrain')?.visible ? '地形' : '床'}`; });
     const press = () => p.evaluate(() => document.querySelector('[data-option="stage"]').click());
     const seen = []; const see = async () => { await openPanel(p); seen.push(await look()); };
     await open(''); await see(); await press(); await see(); const shared = await p.evaluate(() => window.__urlState.query()); await open(`&${shared}`); await see(); await press(); await see();
