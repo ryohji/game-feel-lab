@@ -2,6 +2,7 @@
 import { play } from './play-input.mjs';
 import { landings } from './cliff-landing.mjs';
 import { badSwitch, roundTrips, switching } from './stage-switch.mjs';
+import { pacing } from './stage-pace.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -8874,6 +8875,21 @@ try {
     await p.close();
     for (const m of out) if (m.stops !== m.spots || m.hit !== m.caught || (m.weapon === 'greatsword' && m.caught !== m.spots) || m.ring || !(m.back <= 0.63)) errors.push(`PBI-75c3 岩・崖で止まる突撃 ${JSON.stringify(m)}`);
     console.log(`smoke: PBI-75c3 岩・崖で止まる突撃 ${out.map((m) => `${m.stage} ${m.weapon} 止まった ${m.stops}/${m.spots}・運んだ ${m.caught}（切り上げ ${m.hit}）・輪 ${m.ring}t・注視点の戻り ${m.back.toFixed(2)}m`).join('、')}`);
+  });
+  // PBI-75d1b: 足を取られる場所（砂漠の深い砂）。全部の円で、歩きの移動距離が倍率どおり（±5%。プレイヤーと敵の大中小）、砂から跳ぶと踏み切りの倍率、回避・突撃・押しは外と同じ。1m あたりの足の運びと歩幅も外と同じ（滑らない）。草原には無い（一覧は scripts/stage-pace.mjs）
+  T(async () => {
+    const p = await browser.newPage({ viewport: { width: 960, height: 540 } }); p.on('pageerror', (e) => errors.push(`pageerror(pace): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(pace): ${m.text()}`); });
+    const open = async (q) => { await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&weapon=spear&enemyBattle=0&${q}`); await p.waitForFunction(() => window.__stage && window.__smokeRaf); return p.evaluate(pacing); };
+    const flat = await open('swStage=0&stage=desert'); const grass = await open('swStage=1&stage=grass'); const sand = await open('swStage=1&stage=desert');
+    if (grass.spots !== 0 || sand.spots === 0 || !(sand.scale < 1)) errors.push(`PBI-75d1b 円の数 草原 ${grass.spots} 砂漠 ${sand.spots} 倍率 ${sand.scale}`);
+    for (const [k, v] of Object.entries(sand.out)) {
+      const want = /歩き|ジャンプ/.test(k) ? sand.scale : 1;
+      if (!(v.out > 0.1) || !(Math.abs(v.ratio / want - 1) <= 0.05)) errors.push(`PBI-75d1b 砂の${k} ${v.in}m / 外 ${v.out}m（倍率 ${want}）`);
+      if (/歩き/.test(k) && (!(v.legsOut.perM > 1) || !(Math.abs(v.legsIn.perM / v.legsOut.perM - 1) <= 0.05) || !(v.legsIn.walk >= 0.95))) errors.push(`PBI-75d1b 砂の${k}の足 ${JSON.stringify([v.legsIn, v.legsOut])}`);
+      if (!(Math.abs(flat.out[k].ratio - 1) <= 0.05) || Math.abs(grass.out[k].out / v.out - 1) > 0.05) errors.push(`PBI-75d1b ${k} OFF の比 ${flat.out[k].ratio}、草原 ${grass.out[k].out}m / 砂の外 ${v.out}m`);
+    }
+    await p.close();
+    console.log(`smoke: PBI-75d1b 砂の移動倍率 ${sand.scale}（円 ${sand.spots}）${Object.entries(sand.out).map(([k, v]) => `${k} ${v.in.toFixed(2)}/${v.out.toFixed(2)}m`).join('・')}`);
   });
   await runTasks();
 } finally {

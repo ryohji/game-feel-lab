@@ -120,10 +120,10 @@ export class BodyLook {
     if (this.rig) this.rig.group.rotation.y = a;
   }
 
-  /** 1 tick 動かす（ヒットストップで止まった tick は呼ばない）。層 OFF なら何もしない。pose = false なら姿勢は付けず、描画の前の refresh に任せる */
-  step(dt: number, vx: number, vz: number, pose = true): void {
+  /** 1 tick 動かす（ヒットストップで止まった tick は呼ばない）。層 OFF なら何もしない。pace = 足元の地面の移動の倍率（PBI-75d1b）。pose = false なら姿勢は付けず、描画の前の refresh に任せる */
+  step(dt: number, vx: number, vz: number, pace = 1, pose = true): void {
     if (!this.modelOn || !this.rig || !this.motion) return;
-    this.motion.step(dt, vx, vz, this.facing);
+    this.motion.step(dt, vx, vz, this.facing, pace);
     if (pose) this.motion.pose(this.rig, this.facing);
   }
 

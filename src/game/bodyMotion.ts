@@ -22,11 +22,11 @@ export class BodyMotion {
     return act ? this.action?.handGap(rig, act) ?? null : null;
   }
 
-  /** 1 tick 進める。vx, vz = 移動速度（ワールド m/s）、facing = 体の向き（rad） */
-  step(dt: number, vx: number, vz: number, facing: number): void {
+  /** 1 tick 進める。vx, vz = 移動速度（ワールド m/s）、facing = 体の向き（rad）、pace = 足元の地面の移動の倍率（PBI-75d1b: 遅い地面では歩幅を縮めず、運ぶ速さだけ落とす = 足が滑らない） */
+  step(dt: number, vx: number, vz: number, facing: number, pace = 1): void {
     const w = this.spec.walk;
     const speed = Math.hypot(vx, vz);
-    const goal = Math.min(1, speed / w.fullSpeed);
+    const goal = Math.min(1, speed / (w.fullSpeed * pace));
     const d = dt / w.blendTime;
     this.walk += Math.max(-d, Math.min(d, goal - this.walk));
     // 向きと逆へ動く間は足を後ろへ運ぶ（z は画面下が +）

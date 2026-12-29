@@ -2,6 +2,7 @@
 import type { BodyAct, BodyWind } from './bodyAction';
 import type { Enemy } from './enemies';
 import type { EnemyAI } from './enemyAI';
+import { groundPace } from './pace';
 
 export class EnemyBodies {
   /** 前の tick の位置（歩く速さを出す） */
@@ -30,7 +31,7 @@ export class EnemyBodies {
       const still = this.carried(e.id);
       const look = this.ai.lookOf(e.id);
       if (look !== null) e.body.face(look);
-      e.body.step(dt, still ? 0 : (p.x - last.x) / dt, still ? 0 : (p.z - last.z) / dt, false);
+      e.body.step(dt, still ? 0 : (p.x - last.x) / dt, still ? 0 : (p.z - last.z) / dt, groundPace(last.x, last.z), false);
       last.x = p.x; last.z = p.z;
     });
   }

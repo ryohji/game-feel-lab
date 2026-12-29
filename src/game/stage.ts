@@ -7,6 +7,7 @@ import { layers } from '../engine/layers';
 import { awayOf, cliffRise, cliffs } from './cliff';
 import { makeCliff } from './cliffMesh';
 import { rocks } from './rock';
+import { makeSlow } from './paceMesh';
 import { makeRock } from './rockMesh';
 import { KIND, watchStage } from './stageKind';
 
@@ -171,6 +172,7 @@ function makeTerrain(): { mesh: THREE.Mesh; drawn: Float32Array } {
     mesh.add(makeCliff(c, KIND, M.size / M.divisions, waveHeight, high));
   }
   for (const r of rocks()) mesh.add(makeRock(r, KIND.rockColor, stageHeight));
+  if (KIND.slow) mesh.add(makeSlow(KIND.slow, stageHeight));
   return { mesh, drawn: heights };
 }
 

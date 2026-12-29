@@ -32,6 +32,7 @@ import { EnemyBattle } from './game/enemyBattle';
 import type { AttackTarget } from './game/enemyWeapon';
 import { startBodyModels } from './game/bodyLook';
 import { drawnHeight, meleeLevel, stageHeight, stageOn, startStage } from './game/stage';
+import { groundPace } from './game/pace';
 import { KIND, nextStage, setStage, stageId, watchStage, type StageId } from './game/stageKind';
 import { EnemyFeet } from './game/enemyFeet';
 import { WeaponLift } from './game/weaponLift';
@@ -472,7 +473,7 @@ startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); for (cons
   const after = [jump.restage(), enemyFeet.restage(), propRoll.restage(), restageDrapes()]; // PBI-75d1a: 種類の切替（体を先に、貼った見た目を最後に）
   return () => { for (const f of after) f(); propSway.settle(); propHang.settle(); };
 }); // PBI-75a1: 層 swStage（URL を反映した後）
-Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies, get waves() { return KIND.waves; }, get cliffs() { return KIND.cliffs; }, get rocks() { return KIND.rocks; }, kind: stageId, set: setStage, feet: enemyFeet } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
+Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies, get waves() { return KIND.waves; }, get cliffs() { return KIND.cliffs; }, get rocks() { return KIND.rocks; }, get slow() { return KIND.slow; }, pace: groundPace, kind: stageId, set: setStage, feet: enemyFeet } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 // PBI-73c2: 武器切替で変わる手応えの値（読むだけ。smoke が各武器の既定になっているかを見る）
 Object.assign(window, { __weaponFeel: () => ({
@@ -569,10 +570,10 @@ const update = (dt: number): void => {
       parry.onHitStopStep();
       if (hitStop.mode === 'all') return;
       const s = defense.capture(jump.filter(stunFilter(input.poll())));
-      player.update(dt, s, forcedMove());
+      player.update(dt, s, forcedMove(), jump.airborne);
       jump.update(dt, s, canJump() && !pendingAttack); // 移動と同じく停止中も進める
       jump.settle();
-      player.body.step(dt, player.vx, player.vz);
+      player.body.step(dt, player.vx, player.vz, player.pace.scale);
       slamTelegraph.sync();
       pendingAttack ||= s.attackPressed && !jump.slamQueued; // 同時押しの攻撃は急降下に使った（層 jumpSlam）
       if (s.attackPressed) pendingTarget = s.attackTarget;
@@ -588,7 +589,7 @@ const update = (dt: number): void => {
     if (defense.evades !== lastEvades) { lastEvades = defense.evades; debug.evadeTick = tick; if (justEvade.onEvadeStart(levelThreats())) guardFx.trigger('justEvade'); }
     // PBI-46: 突撃中は移動・新しい攻撃入力を捨てる（層 swWeapon OFF なら charging は常に false）
     const charging = spearCharge.charging || greatswordCharge.charging;
-    player.update(dt, charging ? { ...state, moveX: 0, moveY: 0 } : state, forcedMove());
+    player.update(dt, charging ? { ...state, moveX: 0, moveY: 0 } : state, forcedMove(), jump.airborne);
     jump.update(dt, state, canJump());
     spearCharge.updateSim(dt);
     greatswordCharge.updateSim(dt);
@@ -618,7 +619,7 @@ const update = (dt: number): void => {
     guardBounce.updateSim(dt);
     parry.updateSim(dt);
     chargeCounter.updateSim();
-    player.body.step(dt, player.vx, player.vz); // PBI-74a: 待機・歩きの姿勢（見た目だけ）
+    player.body.step(dt, player.vx, player.vz, player.pace.scale); // PBI-74a: 待機・歩きの姿勢（見た目だけ）
     enemyBodies.step(dt); // PBI-74c
     propSway.updateSim(dt); // PBI-08a1: combat・移動の後の刃の位置で草を倒す（見た目だけ）
     propHang.updateSim(dt); // PBI-08a2: 同じ刃の位置で吊り下げ物を押す（見た目だけ）

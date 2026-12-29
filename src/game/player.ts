@@ -8,6 +8,7 @@ import type { InputState } from '../engine/input';
 import type { WeaponModel } from '../weapons/types';
 import { BodyLook } from './bodyLook';
 import { makeCapsule } from './capsule';
+import { Pace } from './pace';
 import { disposeWeaponMesh, makeWeaponMesh } from './weaponMesh';
 
 export class Player {
@@ -37,6 +38,8 @@ export class Player {
   vz = 0;
   /** PBI-20a1（層 moveAccel）: 速度の倍率（0..1）と、最後に入力があった時の入力（減速中はこの向きで滑る） */
   moveScale = 0;
+  /** 足元の地面の移動の倍率（PBI-75d1b） */
+  readonly pace = new Pace();
   private lastMoveX = 0;
   private lastMoveY = 0;
   /** 体の向きの目印（層 momentumLink ON の時だけ見える） */
@@ -131,9 +134,11 @@ export class Player {
   /**
    * 入力に従って移動する。moveY(+) は画面上方向 = ワールド -Z。
    * forced = のけぞり・突撃・回避など自分の入力以外で動かされている間（PBI-20a2）。層 moveAccel ON ならその間は倍率を掛けず（滑らない）倍率 0 に戻し、明けたら 0 から立ち上げる。OFF には効かない（入力は呼び出し側で 0 にしてある）
+   * airborne = 跳んでいる・落ちている間（足元の倍率を踏み切りのまま保つ。PBI-75d1b）
    */
-  update(dt: number, input: InputState, forced = false): void {
+  update(dt: number, input: InputState, forced = false, airborne = false): void {
     const p = this.root.position;
+    const speed = PLAYER.speed * this.pace.step(p.x, p.z, airborne);
     const moving = input.moveX !== 0 || input.moveY !== 0;
     if (moving) { this.lastMoveX = input.moveX; this.lastMoveY = input.moveY; }
     if (layers.isOn('moveAccel') && forced) {
@@ -142,13 +147,13 @@ export class Player {
       this.vz = 0;
     } else if (layers.isOn('moveAccel')) {
       this.moveScale = Player.nextScale(this.moveScale, moving, dt);
-      this.vx = this.lastMoveX * PLAYER.speed * this.moveScale;
-      this.vz = -this.lastMoveY * PLAYER.speed * this.moveScale;
+      this.vx = this.lastMoveX * speed * this.moveScale;
+      this.vz = -this.lastMoveY * speed * this.moveScale;
     } else {
       // OFF = 入力そのまま（以前と同じ）。倍率は ON にした瞬間に途切れないよう今の状態へ合わせる
       this.moveScale = moving ? 1 : 0;
-      this.vx = input.moveX * PLAYER.speed;
-      this.vz = -input.moveY * PLAYER.speed;
+      this.vx = input.moveX * speed;
+      this.vz = -input.moveY * speed;
     }
     p.x += this.vx * dt;
     p.z += this.vz * dt;

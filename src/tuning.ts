@@ -127,6 +127,8 @@ export const STAGE = {
   rock: { step: 0.05, aroundGap: 0.15, minTurn: 0.3, touch: 0.02,
     /** 見た目: 面の数・下から上への輪 [高さの割合, 半径の割合]・頂点ごとの半径と高さのむら（割合）・面ごとの明るさのむら（割合）・地面に埋める深さ (m) */
     look: { sides: 9, rings: [[0, 1.02], [0.35, 1], [0.78, 0.82], [1, 0.45]], jitter: 0.07, patch: 0.1, sink: 0.15 } },
+  /** 足を取られる場所の見た目（PBI-75d1b。範囲と色は STAGE_KINDS の slow。game/paceMesh.ts）: 風紋の 1 本の幅・横に区切る長さ・縁の帯の幅・地面からの持ち上げ (m。格子の線より上、影と貼る輪より下)・風紋のうねりの高さ (m) と波数 (rad/m) */
+  slow: { stripe: 0.28, cell: 0.25, rim: 0.09, lift: 0.022, wave: 0.12, waveK: 1.7 },
 };
 
 /** 岩 1 つ（PBI-75c2a）。当たりは縦の円柱。体は高さを見ない（跳んでも越えられず、上に乗れない）が、弾・矢・レーザーは上を越える（PBI-75c2b） */
@@ -154,6 +156,17 @@ export interface Cliff {
   depth: number;
 }
 
+/** 足を取られる場所（PBI-75d1b。砂漠の深い砂。雪原の雪だまりも同じ口）。体の中心が円の中にある間、地面での歩きがプレイヤーも敵も scale 倍になる。
+ *  回避・突撃・踏み込み・ノックバックには掛けず、ジャンプは踏み切った所の倍率を着地まで保つ（game/pace.ts。理由と実測は team/decisions.md） */
+export interface SlowGround {
+  scale: number;
+  spots: readonly { x: number; z: number; radius: number }[];
+  /** 風紋の 2 色と、縁の帯の色 */
+  color: number;
+  stripeColor: number;
+  rimColor: number;
+}
+
 /** ステージの種類 1 つ分のデータ（PBI-75d1a）。STAGE_KINDS に足せば、ボタンと URL に出る */
 export interface StageKind {
   /** 切替ボタンの表示 */
@@ -178,6 +191,8 @@ export interface StageKind {
   rockColor: number;
   /** 草むら（PROP_SWAY）の色 */
   tuftColor: number;
+  /** 足を取られる場所（PBI-75d1b）。null = ない（どこも倍率 1） */
+  slow: SlowGround | null;
 }
 export const STAGE_KINDS = {
   /** 草原: ゆるい丘（傾きは 25° 以下）。俯瞰の固定カメラの縦画面でも手前と左右に丘が見えるように波の位相を選んだ */
@@ -206,6 +221,7 @@ export const STAGE_KINDS = {
     ],
     rockColor: 0x8d9199,
     tuftColor: 0x4ade80,
+    slow: null,
   },
   /** 砂漠: 東西に長い砂丘の尾根がうねって並ぶ（傾きは 25° 以下）。平らな場所は草原と同じ（初期位置と練習用の段差） */
   desert: {
@@ -231,6 +247,17 @@ export const STAGE_KINDS = {
     ],
     rockColor: 0x9a6248,
     tuftColor: 0xb5a642,
+    // 広場の東と南西（始めの画面に見え、敵が中を通ってくる）と、外側に 2 つ。初期位置・練習用の段差・岩・崖の面には重ねない
+    slow: {
+      scale: 0.6,
+      spots: [
+        { x: 4.4, z: -1.2, radius: 2.2 },
+        { x: -2.4, z: 3.7, radius: 1.8 },
+        { x: 9.5, z: 8.5, radius: 2.8 },
+        { x: -10.5, z: -9, radius: 2.8 },
+      ],
+      color: 0xe2bd86, stripeColor: 0xbf955f, rimColor: 0x3f2b20,
+    },
   },
 } satisfies Record<string, StageKind>;
 
