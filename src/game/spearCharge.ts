@@ -118,6 +118,18 @@ export class SpearCharge {
   get charging(): boolean { return this.remaining > 0; }
   /** 突撃までの長押しの進み（0..1。押していない・始まった後は 0。体の見た目用。PBI-74d1） */
   get pressRatio(): number { return this.press && !this.press.fired && !this.charging ? Math.min(1, this.press.held / this.C.holdSec) : 0; }
+  /**
+   * 突撃の着く予定の点（PBI-75d1f。俯瞰のカメラが先に向かう）。走っている間と、キーの長押しが終わる leadSec 秒前から（始まった後の running で分かる）。
+   * ポインタの長押しは、カメラが動くと指している地面がずれるので、走り出すまで null
+   */
+  rushTo(leadSec: number): { x: number; z: number; running: boolean } | null {
+    const pos = this.d.playerPos();
+    if (this.charging) return { x: pos.x + this.dirX * this.remaining, z: pos.z + this.dirZ * this.remaining, running: true };
+    const p = this.press;
+    if (!this.active || !p || p.fired || p.kind !== 'key' || p.held < this.C.holdSec - leadSec || !this.d.canStart()) return null;
+    const a = this.d.getFacing();
+    return { x: pos.x + Math.cos(a) * this.C.maxDistance, z: pos.z - Math.sin(a) * this.C.maxDistance, running: false };
+  }
   /** 直近の突撃の向き（数学平面の角度。PBI-46b の見せ方が使う） */
   get angle(): number { return Math.atan2(-this.dirZ, this.dirX); }
 

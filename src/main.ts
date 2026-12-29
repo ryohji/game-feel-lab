@@ -364,7 +364,7 @@ Object.assign(window, { __laserFx: laserFx });
 // --- 層4: カメラアングル（前半）ヒット時の微ズーム（swCamera 層が ON のときだけ） ---
 const zoom = new CameraZoom(camera);
 // --- 層4: カメラアングル（後半）俯瞰 / 寄りの視点切替（swCamera 層が ON のときだけ。OFF で S011 の視点へ即戻す） ---
-const view = new CameraView(camera, () => player.position, (pos, quat) => shake.setBase(pos, quat));
+const view = new CameraView(camera, () => player.position, (pos, quat) => shake.setBase(pos, quat), () => spearCharge.rushTo(CAMERA_VIEW.edge.rush.leadSec));
 Object.assign(window, { __cameraView: view, __swingRadius: SWING.radius });
 
 // --- ハンマー衝撃波（swWeapon 層が ON のときだけ。振り終わりの着弾から輪が広がり、届いた敵を押す） ---

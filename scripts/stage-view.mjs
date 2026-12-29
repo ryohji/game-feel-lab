@@ -1,7 +1,9 @@
 // 俯瞰で自キャラ（足元〜頭の円柱）が画面の内側に収まるかを、原因の切り分けつきで測る（PBI-75b5）: node scripts/stage-view.mjs [dist/index.html] [--shots=<前置き>]（PBI-75d1a: --stage=desert で砂漠を測る）
 // PBI-75b6: --rush を付けると、突撃（槍）と回避 5 連続の表だけを出す（11 点 × 4 方向。--diag で斜めも）
+// PBI-75d1f: --rush --random=400 --seed=1 で、始点（±14m）と向きを seed 固定の乱数で散らした突撃だけを測る（Q-QA83a の再現点 2 つを先頭に足す。--stage=grass / desert の両方で回す。敵は遠くへ外す）。--trace=<file> で突撃中の体の位置を書き出す
 // 余白 = 円柱（半径 PLAYER.radius・高さ = 体の全高）の画面上の外枠と、画面の 4 辺との最小の距離 (px。負 = 切れる)
 import { createRequire } from 'node:module';
+import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PLAYER } from '../src/tuning.ts';
@@ -10,6 +12,7 @@ const STAGE = process.argv.filter((a) => a.startsWith('--stage=')).map((a) => `&
 const { chromium } = createRequire(import.meta.url)('playwright');
 const file = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'dist/index.html');
 const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice(8);
+const arg = (k, or) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? or;
 const errors = [];
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const setup = ({ radius: R, length: L }) => {
@@ -36,19 +39,25 @@ if (process.argv.includes('--rush')) {
   const from = [[0, 0], [3, 0], [-3, 2], [6, 2], [8, 5], [10, 0], [-7, -2], [-10, 0], [0, 6], [0, -7], [15, 15], [-15, -15]];
   const dirs = [['右', 0, ['KeyD']], ['奥', 90, ['KeyW']], ['左', 180, ['KeyA']], ['手前', 270, ['KeyS']]];
   if (process.argv.includes('--diag')) dirs.push(['右奥', 45, ['KeyD', 'KeyW']], ['左奥', 135, ['KeyA', 'KeyW']], ['左手前', 225, ['KeyA', 'KeyS']], ['右手前', 315, ['KeyD', 'KeyS']]);
+  const random = Number(arg('random', 0)); let seed = Number(arg('seed', 1)) >>> 0;
+  const rnd = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const cases = random ? [['突撃', '乱数', 113, [], -9.4, -5.8], ['突撃', '乱数', 196, [], -9.1, -9.1]] : ['突撃', '回避'].flatMap((act) => dirs.flatMap(([name, deg, codes]) => from.map(([x, z]) => [act, name, deg, codes, x, z])));
+  for (let i = 0; i < random; i++) cases.push(['突撃', '乱数', +(rnd() * 360).toFixed(1), [], +(rnd() * 28 - 14).toFixed(2), +(rnd() * 28 - 14).toFixed(2)]);
+  const traces = {};
   for (const size of SIZES) {
     const page = await browser.newPage({ viewport: size });
     page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1${STAGE}&weapon=spear&cameraView=overhead`);
     await page.waitForFunction(() => window.__stage && window.__smokeRaf); await page.evaluate(setup, PLAYER);
-    const rows = await page.evaluate(async ([from, dirs]) => {
+    const rows = await page.evaluate(async ([cases, random]) => {
       const { P, H, V, step, margin } = window.__sv; const S = window.__spearCharge; const out = [];
       const key = (code, down, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, shiftKey, bubbles: true }));
-      for (const act of ['突撃', '回避']) for (const [name, deg, codes] of dirs) for (const [x, z] of from) {
+      if (random) window.__enemies.forEach((e, i) => { e.root.position.x = 30 + i * 3; e.root.position.y = H(e.root.position.x, e.root.position.z); });
+      for (const [act, name, deg, codes, x, z] of cases) {
         P.position.set(x, H(x, z), z); P.facing = deg * Math.PI / 180; await step(600); // 遠くへ置き直した後、注視点が落ち着くまで（40m で約 450 tick）
-       
-        const r = { act, name, at: `${x},${z}`, min: 1e9, run: 0, move: 0, diff: 0, over: 0 }; let streak = 0; let last = V.focusPoint; let v = [0, 0]; const n0 = S.charges;
+        const r = { act, name, at: `${x},${z}`, deg, path: [], min: 1e9, run: 0, move: 0, diff: 0, over: 0 }; let streak = 0; let last = V.focusPoint; let v = [0, 0]; const n0 = S.charges;
         const each = () => {
+          if (random) r.path.push([P.position.x, P.position.y, P.position.z]);
           const m = Math.min(...margin()); r.min = Math.min(r.min, m); streak = m < 24 ? streak + 1 : 0; r.run = Math.max(r.run, streak);
           const q = V.focusPoint; const u = [q[0] - last[0], q[2] - last[2]]; last = q; r.move = Math.max(r.move, Math.hypot(...u)); r.diff = Math.max(r.diff, Math.hypot(u[0] - v[0], u[1] - v[1]));
           if (u[0] * v[0] + u[1] * v[1] < 0) r.over++; v = u;
@@ -60,12 +69,15 @@ if (process.argv.includes('--rush')) {
         await s(100); r.end = Math.min(...margin()); r.ok = act === '回避' || S.charges === n0 + 1; r.dist = Math.hypot(P.position.x - x, P.position.z - z); out.push(r);
       }
       return out;
-    }, [from, dirs]);
+    }, [cases, random]);
+    if (random) traces[size.width] = rows.map((r) => ({ at: r.at, deg: r.deg, min: r.min, path: r.path }));
     console.log(`\n${size.width}x${size.height}  向き: 始点ごとの 余白の最小 px / 24px 未満が続いた tick`);
-    for (const act of ['突撃', '回避']) for (const [name] of dirs) console.log(`  ${act} ${name}: ${rows.filter((r) => r.act === act && r.name === name).map((r) => `(${r.at}) ${r.min.toFixed(0)}/${r.run}`).join('  ')}`);
-    for (const act of ['突撃', '回避']) { const a = rows.filter((r) => r.act === act); const max = (k) => Math.max(...a.map((r) => r[k])); console.log(`  ${act} 計 ${a.length}: 余白の最小 ${Math.min(...a.map((r) => r.min)).toFixed(1)}px、0px 未満 ${a.filter((r) => r.min < 0).length}、続いた tick の最大 ${max('run')}、注視点 ${max('move').toFixed(4)}m/tick、前の tick との差 ${max('diff').toFixed(4)}m、向きの反転 ${max('over')} 回、終わりの余白 ${Math.min(...a.map((r) => r.end)).toFixed(0)}px、移動 ${Math.min(...a.map((r) => r.dist)).toFixed(1)}〜${max('dist').toFixed(1)}m、不発 ${a.filter((r) => !r.ok).length}`); }
+    if (random) for (const r of [...rows].sort((a, b) => a.min - b.min).slice(0, 8)) console.log(`  (${r.at}) ${r.deg}°: ${r.min.toFixed(1)}px / ${r.run}`);
+    else for (const act of ['突撃', '回避']) for (const [name] of dirs) console.log(`  ${act} ${name}: ${rows.filter((r) => r.act === act && r.name === name).map((r) => `(${r.at}) ${r.min.toFixed(0)}/${r.run}`).join('  ')}`);
+    for (const act of random ? ['突撃'] : ['突撃', '回避']) { const a = rows.filter((r) => r.act === act); const max = (k) => Math.max(...a.map((r) => r[k])); console.log(`  ${act} 計 ${a.length}: 余白の最小 ${Math.min(...a.map((r) => r.min)).toFixed(1)}px、0px 未満 ${a.filter((r) => r.min < 0).length}、続いた tick の最大 ${max('run')}、注視点 ${max('move').toFixed(4)}m/tick、前の tick との差 ${max('diff').toFixed(4)}m、向きの反転 ${max('over')} 回、終わりの余白 ${Math.min(...a.map((r) => r.end)).toFixed(0)}px、移動 ${Math.min(...a.map((r) => r.dist)).toFixed(1)}〜${max('dist').toFixed(1)}m、不発 ${a.filter((r) => !r.ok).length}`); }
     await page.close();
   }
+  if (arg('trace')) writeFileSync(arg('trace'), JSON.stringify(traces));
 } else for (const size of SIZES) {
   const got = {};
   for (const on of [0, 1]) {

@@ -24,6 +24,9 @@ function s011Pose(): Pose {
   return { pitch: Math.atan2(dy, dz), distance: Math.hypot(dy, dz), fx: CAMERA.lookAt.x, fy: 0, fz: CAMERA.lookAt.z, fov: CAMERA.fov };
 }
 
+/** 突撃の着く予定の点（PBI-75d1f）。running = 走っている間（false = 長押しの終わり際） */
+export interface RushTarget { x: number; z: number; running: boolean }
+
 export class CameraView {
   mode: ViewMode = V.defaultMode;
   private pose: Pose = s011Pose();
@@ -38,14 +41,21 @@ export class CameraView {
   /** 前の回の注視点の速さ (m/s) と目標 */
   private readonly speed = { x: 0, z: 0 };
   private readonly lastTarget = { x: 0, z: 0 };
+  /** 先回りなしの、体だけで決めた目標の注視点（置き直しと、目標の速さを見る） */
+  private readonly own = { x: 0, z: 0 };
+  /** PBI-75d1f: 突撃の先回りで動かした注視点が、まだ止まっていない間（行き過ぎないように減速する） */
+  private leading = false;
   /** 目標の動く速さをならした値 (m/s) */
   private targetSpeed = 0;
+  private rush: RushTarget | null = null;
   private readonly ndc = new THREE.Vector3();
 
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
     private readonly focus: () => THREE.Vector3,
     private readonly onBase: (pos: THREE.Vector3, quat: THREE.Quaternion) => void,
+    /** PBI-75d1f: 突撃の着く予定の点と、もう走り出したか（突撃と関係ない時は null） */
+    private readonly rushTo: () => RushTarget | null = () => null,
   ) {
     layers.subscribe((id, on) => {
       if (id === LAYER && !on) this.restoreS011();
@@ -118,7 +128,12 @@ export class CameraView {
     this.target.fx = CAMERA.lookAt.x + (f.x - CAMERA.lookAt.x) * v.follow;
     this.target.fy = stageHeight(f.x, f.z) * v.follow; // PBI-75a2: 足元の地面の高さ（ジャンプの高さは追わない。層 swStage OFF は 0）
     this.target.fz = CAMERA.lookAt.z + (f.z - CAMERA.lookAt.z) * v.follow;
-    if (this.mode === 'overhead' && stageOn()) this.keepInside(f, tanV, tanH);
+    const keep = this.mode === 'overhead' && stageOn();
+    if (keep) this.keepInside(f, tanV, tanH);
+    this.own.x = this.target.fx; this.own.z = this.target.fz;
+    this.rush = keep ? this.rushTo() : null;
+    // PBI-75d1f: 上り坂の突撃では、体を収める注視点が速さの上限より速く動いて追いつけない。着く点が収まる所へ先に向かう（今の体が収まる範囲で）
+    if (this.rush) { this.keepInside(this.rush, tanV, tanH); this.keepInside(f, tanV, tanH); }
   }
 
   /**
@@ -130,10 +145,10 @@ export class CameraView {
     const E = V.edge; const R = E.rush;
     const [dx, dz] = [this.target.fx - this.pose.fx, this.target.fz - this.pose.fz];
     const lag = Math.hypot(dx, dz);
-    const moved = Math.hypot(this.target.fx - this.lastTarget.x, this.target.fz - this.lastTarget.z);
+    const moved = Math.hypot(this.own.x - this.lastTarget.x, this.own.z - this.lastTarget.z);
     const jumped = moved > R.jumpDistance;
     if (realDt > 0) this.targetSpeed += ((jumped ? 0 : moved / realDt) - this.targetSpeed) * (1 - Math.exp(-realDt / R.speedTau));
-    this.lastTarget.x = this.target.fx; this.lastTarget.z = this.target.fz;
+    this.lastTarget.x = this.own.x; this.lastTarget.z = this.own.z;
     const move = { x: dx * k, z: dz * k };
     if (this.mode === 'overhead' && stageOn() && realDt > 0) {
       const max = E.maxSpeed * realDt;
@@ -142,7 +157,9 @@ export class CameraView {
       const free = this.switching || this.jumping;
       let length = this.switching ? lag * k : Math.min(lag * k, max);
       if (!free && (this.targetSpeed > R.startSpeed || (lag > 0 && this.nearEdge(dx * (1 - length / lag), dz * (1 - length / lag))))) this.rushing = true;
+      if (this.rush) { this.leading = true; if (this.rush.running && !free) this.rushing = true; }
       if (this.rushing) length = Math.min(lag * (1 - Math.exp(-R.rate * realDt)), R.maxSpeed * realDt);
+      if (this.leading && !free) length = Math.min(length, Math.sqrt(2 * R.accel * lag) * realDt); // 加速の上限で止まりきれる速さ
       const scale = lag > 0 ? length / lag : 0;
       move.x = dx * scale; move.z = dz * scale;
       if (!free) {
@@ -150,8 +167,8 @@ export class CameraView {
         const change = Math.hypot(ax, az); const most = R.accel * realDt * realDt;
         if (change > most) { move.x += ax * (most / change - 1); move.z += az * (most / change - 1); }
       }
-      if (Math.hypot(move.x, move.z) <= R.endSpeed * realDt) this.rushing = false; // 止まりかけるまでは急ぐ（回避の合間の歩きで遅れを戻さない）
-    } else this.rushing = false;
+      if (Math.hypot(move.x, move.z) <= R.endSpeed * realDt) { this.rushing = false; if (!this.rush) this.leading = false; } // 止まりかけるまでは急ぐ（回避の合間の歩きで遅れを戻さない）
+    } else { this.rushing = false; this.leading = false; }
     if (realDt > 0) { this.speed.x = move.x / realDt; this.speed.z = move.z / realDt; }
     return move;
   }
@@ -176,7 +193,7 @@ export class CameraView {
    * PBI-75b5: 足元の地面に立つ体（半径 + V.edge.pad、足元〜頭）が画面に収まる一番近い所へ、目標の注視点を寄せる。収まっていれば動かさない。
    * 注視点から見た体の位置を (x, y, z) とすると、奥行き = 距離 − y·sin − z·cos、画面の縦 = (y·cos − z·sin) / 奥行き、横 = x / 奥行き
    */
-  private keepInside(f: THREE.Vector3, tanV: number, tanH: number): void {
+  private keepInside(f: { x: number; z: number }, tanV: number, tanH: number): void {
     const t = this.target;
     const [s, c] = [Math.sin(t.pitch), Math.cos(t.pitch)];
     const r = PLAYER.radius + V.edge.pad;

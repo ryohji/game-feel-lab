@@ -8823,6 +8823,30 @@ try {
     await p.close();
     console.log(`smoke: PBI-75d1a ステージの種類 ボタン・URL ${seen.length}/${want.length}、途中の切替 ${Object.entries({ ...r, shoot }).map(([k, m]) => `${k} ${m.busy}/${m.cases}`).join(' ')}（運びの途中 ${r.charge.held}・岩への食い込み ${Math.max(...Object.values(r).map((m) => m.rock)).toFixed(6)}m・通り抜け ${Object.values(r).reduce((n, m) => n + m.cut, 0)}）、往復 5 回 物/形状/素材/地形 ${trips.first} → ${trips.last}、砂漠の傾き ${steep.toFixed(1)}° 着地 ${land.trials} 通り (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-75d1f: 敵のいない槍の突撃（キー）で、上り坂を画面の奥へ走っても自機が俯瞰の画面から出ない。注視点は 1 tick 0.3m・前の tick との差 0.03m 以下で、着いた後は体だけで決まる元の所に戻る（散らした全部の表は scripts/stage-view.mjs --rush --random=400）
+  T(async () => {
+    const p = await browser.newPage({ viewport: { width: 960, height: 540 } }); p.on('pageerror', (e) => errors.push(`pageerror(rushCamera): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(rushCamera): ${m.text()}`); });
+    const out = [];
+    for (const [stage, x, z, deg] of [['desert', -9.4, -5.8, 113], ['grass', -10.92, -8.93, 172.8]]) {
+      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&swCamera=1&stage=${stage}&weapon=spear&cameraView=overhead&enemyBattle=0`); await p.waitForFunction(() => window.__stage && window.__smokeRaf);
+      out.push(await p.evaluate(async ([stage, x, z, deg, R, top]) => {
+        const P = window.__player; const E = window.__enemies; const H = window.__stage.height; const V = window.__cameraView; const C = window.__camera; const S = window.__spearCharge; const c = document.querySelector('canvas'); const v = P.position.clone();
+        if (window.__ai.enabled) window.__ai.toggle(); E.forEach((e, i) => { e.root.position.x = 30 + i * 3; e.root.position.y = H(e.root.position.x, e.root.position.z); });
+        const tick = () => new Promise((res) => window.__smokeRaf(res)); const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyK', bubbles: true }));
+        const margin = () => { C.updateMatrixWorld(); let d = 1e9; for (let i = 0; i < 8; i++) for (const y of [0, top]) { v.set(P.position.x + Math.cos(i * Math.PI / 4) * R, P.position.y + y, P.position.z + Math.sin(i * Math.PI / 4) * R).project(C); d = Math.min(d, (1 - Math.abs(v.x)) / 2 * c.clientWidth, (1 - Math.abs(v.y)) / 2 * c.clientHeight); } return d; };
+        P.position.set(x, H(x, z), z); P.facing = deg * Math.PI / 180; for (let i = 0; i < 400; i++) await tick();
+        const m = { stage, min: 1e9, run: 0, move: 0, diff: 0 }; const n = S.charges; let run = 0; let q0 = V.focusPoint; let u0 = [0, 0]; key('keydown');
+        for (let i = 0; i < 160; i++) {
+          if (i === 60) key('keyup'); await tick(); const d = margin(); const q = V.focusPoint; const u = [q[0] - q0[0], q[2] - q0[2]]; run = d < 24 ? run + 1 : 0;
+          m.min = Math.min(m.min, d); m.run = Math.max(m.run, run); m.move = Math.max(m.move, Math.hypot(...u)); m.diff = Math.max(m.diff, Math.hypot(u[0] - u0[0], u[1] - u0[1])); q0 = q; u0 = u;
+        }
+        m.charges = S.charges - n; m.end = margin(); return m;
+      }, [stage, x, z, deg, TUNING.PLAYER.radius, 2 * TUNING.PLAYER.radius + TUNING.PLAYER.length]));
+    }
+    await p.close();
+    for (const m of out) if (!(m.min >= 0) || !(m.run <= 30) || !(m.move > 0.2 && m.move <= 0.3) || !(m.diff <= 0.0301) || m.charges !== 1 || !(m.end >= 24)) errors.push(`PBI-75d1f 突撃中の俯瞰の余白・注視点 ${JSON.stringify(m)}`);
+    console.log(`smoke: PBI-75d1f 突撃の俯瞰 ${out.map((m) => `${m.stage} 余白 最小 ${m.min.toFixed(1)}px（24px 未満 ${m.run}tick・止まった後 ${m.end.toFixed(0)}px）注視点 ${m.move.toFixed(4)}m/tick 差 ${m.diff.toFixed(4)}m`).join('、')}`);
+  });
   await runTasks();
 } finally {
   await browser.close();
