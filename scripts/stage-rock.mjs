@@ -130,9 +130,9 @@ if (want('foe')) {
     S.rocks.forEach((c, ci) => { for (let k = 0; k < 8; k++) for (const d of [0.4, 1.2]) { const a = (k * Math.PI) / 4; const g = c.radius + d;
       trial(`岩${ci} ${k * 45}° ${d}m`, () => [c.x + Math.cos(a) * g, c.z + Math.sin(a) * g], (i) => { const far = c.radius + 0.7 + (i % 2) * 1.3; const b = a + Math.PI + ((i >> 1) - 1) * 0.8; return [c.x + Math.cos(b) * far, c.z + Math.sin(b) * far]; }); }
       trial(`岩${ci} 岩を回って逃げる`, (t) => [c.x + Math.cos(t * 0.02) * (c.radius + 0.6), c.z + Math.sin(t * 0.02) * (c.radius + 0.6)], (i) => [c.x - (c.radius + 0.8 + (i % 2) * 1.3), c.z + ((i >> 1) - 1) * 1.3], true); });
-    // 岩どうしの間（岩 1 と 2）を通す・崖と岩の両方を回る
-    const [p, q] = [S.rocks[1], S.rocks[2]]; const [mx, mz] = [(p.x + q.x) / 2, (p.z + q.z) / 2]; const l = Math.hypot(q.x - p.x, q.z - p.z); const [ux, uz] = [-(q.z - p.z) / l, (q.x - p.x) / l];
-    for (const s of [1, -1]) for (const d of [0, 1.5, 3]) trial(`岩1と2の間 ${s * d}m`, () => [mx + ux * s * d, mz + uz * s * d], (i) => [mx - ux * s * (2 + (i % 2) * 1.3) + (((i >> 1) - 1) * (q.x - p.x)) / l * 1.3, mz - uz * s * (2 + (i % 2) * 1.3) + (((i >> 1) - 1) * (q.z - p.z)) / l * 1.3]);
+    // 岩どうしの間（岩 1 と 2、ほかに面どうしが 3m 未満の組 = 門。PBI-75d2b2）を通す・崖と岩の両方を回る
+    for (const [i1, p] of S.rocks.entries()) for (const [i2, q] of S.rocks.entries()) { if (i2 <= i1 || !((i1 === 1 && i2 === 2) || Math.hypot(p.x - q.x, p.z - q.z) - p.radius - q.radius < 3)) continue; const [mx, mz] = [(p.x + q.x) / 2, (p.z + q.z) / 2]; const l = Math.hypot(q.x - p.x, q.z - p.z); const [ux, uz] = [-(q.z - p.z) / l, (q.x - p.x) / l];
+    for (const s of [1, -1]) for (const d of [0, 1.5, 3]) trial(`岩${i1}と${i2}の間 ${s * d}m`, () => [mx + ux * s * d, mz + uz * s * d], (i) => [mx - ux * s * (2 + (i % 2) * 1.3) + (((i >> 1) - 1) * (q.x - p.x)) / l * 1.3, mz - uz * s * (2 + (i % 2) * 1.3) + (((i >> 1) - 1) * (q.z - p.z)) / l * 1.3]); }
     trial('崖0の上から岩0の向こう', () => [0.3, 6.4], (i) => [6 + (i % 2), (i >> 1) * 1.2]); trial('岩0の向こうから崖0の上', () => [5.8, 1], (i) => [-0.1 - (i % 2) * 1.2, 5.4 + (i >> 1) * 1.2]); trial('崖1の上から岩1の向こう', () => [-3.8, 7.8], (i) => [-10 + (i >> 1) * 1.3, -2 - (i % 2) * 1.3]); trial('岩3の陰から崖1の上', () => [-8, -2], (i) => [-2.4 - (i % 2) * 0.6, -7 + (i >> 1) * 1.2]);
     return [out, m];
   });

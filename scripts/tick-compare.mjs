@@ -27,6 +27,7 @@
 // PBI-74e2: 二刀の予兆（telegraph の tick だけ）の角度も除く（引き方を変えたため）。二刀の待機・接近・攻撃・硬直は比べる
 // 引数 3 に battle を付けると、全部 ON（モデルあり）と swModel=0 で、敵同士の戦闘 6 組 × seed 4〜6 だけを比べる
 // PBI-75a1: どの構成も swStage=0（平らな床）で比べる。地形ありの足元の高さは smoke の PBI-75a1 の節が見る
+// PBI-75d2b2: HP・防御ボタン・説明の字の縁取り（text-shadow）は比べない（文字・位置・色は比べる）
 // PBI-75d1b: 環境変数 TC_STAGE='swStage=1&stage=grass' で、平らな床の代わりにそのステージで比べる
 // 環境変数 TC_ONLY=<文字> で、名前にその文字を含む構成だけを比べる（MODE が switch の時の途中確認用）
 import { createRequire } from 'node:module';
@@ -149,7 +150,7 @@ try {
       const U = window.__hurt; const D = window.__defense; const J = window.__justEvade; const mesh = window.__player.root.children[0];
       const defUi = ['[data-ui="hp"]', 'button[data-option="defense"]', '[data-ui="defense-hint"]'].map((q) => document.querySelector(q));
       if (defUi.some((el) => !el)) throw new Error('HP・防御ボタン・説明が見つからない');
-      const defend = () => { for (const el of defUi) eat(el.style.cssText, el.textContent, ...[...el.querySelectorAll('*')].map((c) => c.style.cssText)); eat(D.state, D.holdProgress, D.busy, U.stunned, U.invulnerable, window.__player.body?.shown ?? mesh.visible, ...mesh.position.toArray(), ...mesh.rotation.toArray(), J.justs, J.invulnerable, J.slowing, J.ghostCount, J.slowSteps, J.dodged, window.__parry.timeScale()); receive(); };
+      const defend = () => { for (const el of defUi) eat(el.style.cssText.replace(/ ?text-shadow:[^;]*;/, ''), el.textContent, ...[...el.querySelectorAll('*')].map((c) => c.style.cssText)); eat(D.state, D.holdProgress, D.busy, U.stunned, U.invulnerable, window.__player.body?.shown ?? mesh.visible, ...mesh.position.toArray(), ...mesh.rotation.toArray(), J.justs, J.invulnerable, J.slowing, J.ghostCount, J.slowSteps, J.dodged, window.__parry.timeScale()); receive(); };
       const GB = window.__guardBounce; const PA = window.__parry; const CC = window.__chargeCounter; const GF = window.__guardFx;
       const stunned = () => E.some((e) => GB.isStunned(e.id) || PA.isStunned(e.id));
       const receive = () => eat(JSON.stringify(GF.stats()), GF.flashMesh.visible, GF.flashMat.opacity, GF.flashMesh.scale.x, GB.group.visible, GB.mat.opacity, GB.mat.color.getHex(), GB.bounces, GB.blockedTicks, PA.ring.visible, PA.ring.scale.x, PA.ring.material.opacity, PA.parries, PA.slowSteps, PA.counterLeft, PA.counterSwings, PA.counterHits, CC.stage, CC.stageBefore, CC.stageAfter, CC.absorbs, CC.counterSwings, CC.counterHits, CC.target?.id, CC.absorbed.size, ...E.flatMap((e) => [GB.isStunned(e.id), PA.isStunned(e.id)]));

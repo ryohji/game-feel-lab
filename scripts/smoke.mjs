@@ -8818,7 +8818,8 @@ try {
     if (trips.first !== trips.last || trips.terrains !== Object.keys(TUNING.STAGE_KINDS).length) errors.push(`PBI-75d1a 往復 ${JSON.stringify(trips)}`);
     await open('&weapon=magic&stage=desert&enemyBattle=0'); const shoot = (await p.evaluate(switching, args(['shoot'], [3], 2))).shoot; if (badSwitch(shoot, 'shoot')) errors.push(`PBI-75d1a 途中の切替 弾 ${JSON.stringify(shoot)}`);
     const table = await p.evaluate((kinds) => { const S = window.__stage; const was = S.kind(); const t = kinds.map((k) => { S.set(k); let top = 0; for (let x = -14; x <= 14; x += 0.25) for (let z = -14; z <= 14; z += 0.25) top = Math.max(top, S.height(x, z)); return { k, top, cliffs: S.cliffs.length, rocks: S.rocks.length }; }); S.set(was); return t; }, Object.keys(TUNING.STAGE_KINDS)); // 高低差 = 一番低い広場 (0m) から、±14m の一番高い所まで
-    const rocky = table.find((t) => t.k === 'rocky'); for (const t of table) if (t !== rocky && !(rocky.top >= t.top + 0.5 && rocky.cliffs > t.cliffs)) errors.push(`PBI-75d2b1 岩山の高低差・崖の数 ${JSON.stringify(table)}`);
+    const rocky = table.find((t) => t.k === 'rocky'); for (const t of table) if (t !== rocky && !(rocky.top >= t.top + 0.5 && rocky.cliffs > t.cliffs && rocky.rocks !== t.rocks)) errors.push(`PBI-75d2b1・75d2b2 岩山の高低差・崖の数・岩の数 ${JSON.stringify(table)}`);
+    const outlined = await p.evaluate(() => ['hud', 'hp'].map((k) => (getComputedStyle(document.querySelector(`[data-ui="${k}"]`)).textShadow.match(/rgb\(0, 0, 0\)/g) ?? []).length)); if (!outlined.every((n) => n >= 8)) errors.push(`PBI-75d2b2 hits と HP の縁取り ${outlined}`);
     const grounds = [];
     for (const stage of ['desert', 'snow', 'rocky']) {
       if (stage !== 'desert') await open(`&weapon=magic&stage=${stage}&enemyBattle=0`);
@@ -8856,12 +8857,12 @@ try {
     for (const m of out) if (!(m.min >= 0) || !(m.run <= 30) || !(m.move > 0.2 && m.move <= 0.3) || !(m.diff <= 0.0301) || m.charges !== 1 || !(m.end >= 24)) errors.push(`PBI-75d1f 突撃中の俯瞰の余白・注視点 ${JSON.stringify(m)}`);
     console.log(`smoke: PBI-75d1f 突撃の俯瞰 ${out.map((m) => `${m.stage} 余白 最小 ${m.min.toFixed(1)}px（24px 未満 ${m.run}tick・止まった後 ${m.end.toFixed(0)}px）注視点 ${m.move.toFixed(4)}m/tick 差 ${m.diff.toFixed(4)}m`).join('、')}`);
   });
-  // PBI-75c3: 岩・崖で止まる突撃（草原・砂漠・雪原・岩山）。大剣は運んだ敵に切り上げが当たる。槍・大剣とも止まった次の tick に着地点の輪がない。槍の俯瞰の注視点が先へ行って戻る量は 0.63m 以下（散らした全部の表は scripts/stage-rock.mjs --only=carry と scripts/stage-view.mjs --rush --wall=400）
+  // PBI-75c3: 岩・崖で止まる突撃（草原・砂漠・雪原・岩山）。大剣は運んだ敵に切り上げが当たる。槍・大剣とも止まった次の tick に着地点の輪がない。槍の俯瞰の注視点が先へ行って戻る量は 0.63m 以下。岩山だけジャンプの層を ON（既定と同じ）にする: 段の間の岩へは崖の上から突撃するので、OFF だと縁を出た後に宙に残り（Q-S85a）、次の突撃が出ない（散らした全部の表は scripts/stage-rock.mjs --only=carry と scripts/stage-view.mjs --rush --wall=400）
   T(async () => {
     const p = await browser.newPage({ viewport: { width: 960, height: 540 } }); p.on('pageerror', (e) => errors.push(`pageerror(rushWall): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(rushWall): ${m.text()}`); });
     const out = [];
     for (const [stage, weapon, view] of [['grass', 'greatsword'], ['desert', 'greatsword'], ['grass', 'spear', [[-4, -2.7, 90], [2.2, 1, 0]]], ['desert', 'spear', [[-4.4, -4.6, 90], [-2.5, 0, 180]]], ['snow', 'greatsword'], ['snow', 'spear', [[-5.2, 0, 90], [7, 0, 90]]], ['rocky', 'greatsword']]) {
-      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&swCamera=1&stage=${stage}&weapon=${weapon}&cameraView=overhead&enemyBattle=0`); await p.waitForFunction(() => window.__stage && window.__smokeRaf);
+      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&swCamera=1&stage=${stage}&weapon=${weapon}&cameraView=overhead&enemyBattle=0${stage === 'rocky' ? '&swJump=1' : ''}`); await p.waitForFunction(() => window.__stage && window.__smokeRaf);
       out.push(await p.evaluate(async ([stage, weapon, view]) => {
         const P = window.__player; const E = window.__enemies; const S = window.__stage; const H = S.height; const V = window.__cameraView; const G = weapon === 'spear' ? window.__spearCharge : window.__greatswordCharge; const step = window.__battle.deps.step;
         if (window.__ai.enabled) window.__ai.toggle(); const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyK', bubbles: true })); const put = (q, x, z) => { q.x = x; q.z = z; q.y = H(x, z); }; const park = () => E.forEach((e, i) => put(e.root.position, 30 + i * 3, 0));
