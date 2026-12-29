@@ -26,7 +26,7 @@ export const pacing = () => {
   };
   for (const [name, size] of [['小', 'small'], ['中', 'medium'], ['大', 'large']]) {
     const i = E.findIndex((_, k) => window.__enemyBody(k).size === size);
-    acts[`敵${name} 歩き`] = (x, z) => { place(x + 9, z); const e = E[i]; put(e.root.position, x - 1.2, z); S.settleEnemies(); ai(true); run(60); const m = e.body.motion; const d = from(e.root.position); const turn = legs(m, 60); const go = d(); const walk = m?.walk ?? 0; ai(false); return { d: go, perM: turn / go, walk }; };
+    acts[`敵${name} 歩き`] = (x, z) => { place(x + 9, z); far(); /* 測らない敵が元の場所から的を殴ると、当たりの止めが混ざる */ const e = E[i]; put(e.root.position, x - 1.2, z); S.settleEnemies(); ai(true); run(60); const m = e.body.motion; const d = from(e.root.position); const turn = legs(m, 60); const go = d(); const walk = m?.walk ?? 0; ai(false); return { d: go, perM: turn / go, walk }; };
     acts[`敵${name} 押し`] = (x, z) => { place(x + 9, z); const e = E[i]; put(e.root.position, x - 1, z); S.settleEnemies(); const d = from(e.root.position); window.__reaction.push(e.id, 1, 0, 8); run(90); return { d: d() }; };
   }
   const slow = S.slow; const out = {};
