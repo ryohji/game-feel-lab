@@ -1,4 +1,4 @@
-// ステージの種類の切替（PBI-75d1a。草原・砂漠・雪原。直接回すと全部の向きの組。--only=snow でその種類を含む組だけ）を測る: npm run build && node scripts/stage-switch.mjs [dist/index.html]
+// ステージの種類の切替（PBI-75d1a。草原・砂漠・雪原・岩山。直接回すと全部の向きの組。--only=snow でその種類を含む組だけ）を測る: npm run build && node scripts/stage-switch.mjs [dist/index.html]
 //   場面（歩き・ジャンプ・急降下・突撃・敵の運びと打ち上げ・ノックバック・弾と矢・転がる樽・戦闘）を、切替先の岩と崖のまわり × 切り替える tick ごとに作り、切り替えて 40 tick 進める
 //   switching はブラウザの中で動く。smoke.mjs は間引いた組で同じ物を回す
 // 正しいかどうかは種類のデータ（岩の円・崖の線）と位置だけから見る（ゲームの当たりの式は使わない）
