@@ -406,7 +406,10 @@ export class PropRoll {
     if (Math.abs(x) > lim + slack || Math.abs(z) > lim + slack) return false;
     for (const [bx, bz, br] of bodies) if (Math.hypot(x - bx, z - bz) < br + r - slack) return false;
     for (const c of this.barrels) if (c !== b && !c.broken && Math.hypot(x - c.x, z - c.z) < R.bodyRadius[c.kind] + r - slack) return false;
-    if (stageOn() && pushFromCliff({ x, y: stageHeight(b.px, b.pz) + b.air, z }, { x: b.px, z: b.pz }, r - slack)) return false;
+    if (stageOn()) {
+      const y = stageHeight(b.px, b.pz) + b.air;
+      if (pushFromCliff({ x, y, z }, { x: b.px, y, z: b.pz }, r - slack)) return false;
+    }
     if (step) {
       const qx = THREE.MathUtils.clamp(x, JUMP_STEP.x - JUMP_STEP.width / 2, JUMP_STEP.x + JUMP_STEP.width / 2);
       const qz = THREE.MathUtils.clamp(z, JUMP_STEP.z - JUMP_STEP.depth / 2, JUMP_STEP.z + JUMP_STEP.depth / 2);
@@ -457,7 +460,7 @@ export class PropRoll {
   /** 崖の面から離し、面へ向かう速度を跳ね返す（PBI-75c1） */
   private wallCliff(b: Barrel): void {
     const at = { x: b.x, y: stageHeight(b.px, b.pz) + b.air, z: b.z };
-    const c = pushFromCliff(at, { x: b.px, z: b.pz }, R.bodyRadius[b.kind]);
+    const c = pushFromCliff(at, { x: b.px, y: at.y, z: b.pz }, R.bodyRadius[b.kind]);
     if (!c) return;
     b.x = at.x; b.z = at.z;
     const vn = b.vx * c.nx + b.vz * c.nz;

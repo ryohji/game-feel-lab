@@ -1,5 +1,6 @@
 // スモークテスト: dist/index.html を file:// で開き、Space で斬撃 → swings/hits を確認、斬撃中にスクショ保存。
 import { play } from './play-input.mjs';
+import { landings } from './cliff-landing.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -8519,6 +8520,11 @@ try {
     }, [TUNING.PLAYER.radius]);
     if (!cliff.cliffs || cliff.sunk > 1e-6 || cliff.through || cliff.near < 0.25 || cliff.up !== cliff.cliffs || cliff.falls !== cliff.cliffs || cliff.air < 10 || cliff.still > 30 || !cliff.hits || cliff.far > 3 || cliff.off > -1) errors.push(`PBI-75c1 崖 ${JSON.stringify(cliff)}`);
     console.log(`PBI-75c1 崖 ${cliff.cliffs} 枚: 下から抜けた tick ${cliff.through}・面との最小の距離 ${cliff.near.toFixed(2)}m・地面より下 ${cliff.sunk.toFixed(4)}m・跳んで乗る ${cliff.up}・歩いて落ちる ${cliff.falls}（空中 ${cliff.air}t）・敵の動かない接近 最長 ${cliff.still}t・600t で一番遠い敵 ${cliff.far.toFixed(1)}m・OFF で面の奥 ${(-cliff.off).toFixed(1)}m`);
+    // PBI-75c1f: 縁の少し手前〜奥 0.6m への着地（通常・急降下 × 押す長さ）で、低い側へ落とされず、面の中に入る tick がない（全部の表は scripts/stage-cliff.mjs --only=land）
+    const landT0 = Date.now(); const land = {};
+    for (const [name, slam] of [['通常', 99], ['急降下', 3]]) land[name] = await p.evaluate(landings, { corner: TUNING.JUMP_CORNER.reach, r: TUNING.PLAYER.radius, holds: [1, 3, 5, 6, 7, 8, 9, 10, 12, 15, 18, 24, 30], slams: [slam], us: [0, -2.8], dirs: [[0, -1], [Math.SQRT1_2, -Math.SQRT1_2]], starts: slam < 99 ? [-0.2, 0, 0.15, 0.3, 0.45] : [0.2, 0.4, 0.6, 0.8, 1] });
+    for (const [name, g] of Object.entries(land)) if (g.dropped || g.short || g.inside || g.edge < 200 || (name === '急降下' && g.slams < g.trials * 0.9)) errors.push(`PBI-75c1f 縁への着地 ${name} ${JSON.stringify(g)}`);
+    console.log(`PBI-75c1f 縁への着地: ${Object.entries(land).map(([k, g]) => `${k} ${g.trials} 通り（縁の高さを通った ${g.edge}）落とされた ${g.dropped}・手前で乗れない ${g.short}・面の中 ${g.inside}t`).join('、')}（${((Date.now() - landT0) / 1000).toFixed(1)}s）`);
     // 見た目: 丘の上・斜面（敵 AI を止めて置く）
     for (const name of ['hill', 'slope']) { // 俯瞰の固定カメラに映る範囲で一番高い所・一番急な所
       await p.evaluate(async ([name]) => {

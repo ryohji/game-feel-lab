@@ -35,7 +35,7 @@ export class JumpStep {
 
   /** (x, z) で、高さ fromY から下りた時に足を支える地面の高さ (m)。段差がなければ地形（層 swStage OFF は床 0）。prev = 前の tick の位置（崖の面のどちら側か。PBI-75c1） */
   ground(x: number, z: number, fromY: number, prevX = x, prevZ = z): number {
-    return this.supports(x, z, fromY) ? S.height : footing({ x, y: fromY, z }, { x: prevX, z: prevZ }, PLAYER.radius);
+    return this.supports(x, z, fromY) ? S.height : footing({ x, y: fromY, z }, { x: prevX, y: fromY, z: prevZ }, PLAYER.radius);
   }
 
   /**

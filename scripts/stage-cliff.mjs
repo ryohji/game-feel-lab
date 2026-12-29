@@ -7,6 +7,8 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { landings } from './cliff-landing.mjs';
+import { JUMP_CORNER, PLAYER } from '../src/tuning.ts';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const file = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'dist/index.html');
@@ -71,6 +73,17 @@ if (want('jump')) {
   for (const q of ['jumpHang=0', 'jumpFall=0', 'jumpCorner=0', 'jumpHang=0&jumpFall=0&jumpCorner=0&jumpBuffer=0&coyote=0&moveAccel=0']) console.log(`登り ${q}: 長押し ${await on(`weapon=sword&${q}`, climb, { hold: 30, runUp: 0 })}`);
   console.log(`降り: ${JSON.stringify(await on('weapon=sword', () => { const { P, S, J, at, un, run, put, park, ai, walk, halt } = window.__m; ai(false); park();
     return S.cliffs.map((c) => { put(P.position, ...at(c, 0, -1.5)); run(20); const f0 = J.falls; walk(c.nx, c.nz); let air = 0; let most = 0; let y = P.position.y; run(60, () => { air += J.airborne ? 1 : 0; most = Math.max(most, y - P.position.y); y = P.position.y; }); halt(); run(30); return { falls: J.falls - f0, airTicks: air, mostDrop: +most.toFixed(3), n: +un(c, P.position)[1].toFixed(2) }; }); }))}`);
+}
+// 縁の近くへの着地（PBI-75c1f）: 通常 / 急降下 × 押す長さ 1〜30 tick × 頂点での縁からの距離（着地は縁の手前〜奥 0.6m）× 面の中央・端寄り・両端の斜面 × 進む向き
+if (want('land') || want('land-normal') || want('land-slam')) { // 全部で 15 分ほど。--only=land-normal / land-slam で半分ずつ
+  const range = (a, b, s) => Array.from({ length: Math.round((b - a) / s) + 1 }, (_, i) => +(a + i * s).toFixed(3));
+  const near = Math.sqrt(JUMP_CORNER.reach * (2 * PLAYER.radius - JUMP_CORNER.reach)); const D = Math.SQRT1_2;
+  const base = { corner: JUMP_CORNER.reach, r: PLAYER.radius, holds: range(1, 30, 1), us: [-2.8, -1, 0, 1, 2.8] };
+  for (const [name, id, slams] of [['通常', 'land-normal', [99]], ['急降下', 'land-slam', [0, 3, 6]]]) if (want('land') || want(id)) for (const [way, dirs, starts] of [['面へまっすぐ', [[0, -1]], range(-0.4, 1.6, 0.08)], ['斜め', [[D, -D], [-D, -D]], range(-0.4, 1.2, 0.1)], ['面に沿う・その場', [[1, 0], [-1, 0], [0, 0]], range(-0.6, 0.24, 0.06)], ['縁の外へ', [[0, 1]], range(-1.6, 0, 0.1)]]) {
+    const t0 = Date.now(); const g = await on('weapon=sword', landings, { ...base, slams, dirs, starts });
+    if (g.dropped || g.short || g.inside || !g.edge) errors.push(`縁への着地 ${name} ${way}: 落とされた ${g.dropped}・乗り損ね ${g.short}・面の中 ${g.inside}`);
+    console.log(`縁への着地 ${name} ${way}: ${g.trials} 通り（急降下 ${g.slams}・縁の高さを通った ${g.edge}）落とされた ${g.dropped}・手前 ${near.toFixed(2)}m 以内で乗れない ${g.short}・面の中の tick ${g.inside}（地面の下 ${(g.worst ?? 0).toFixed(3)}m・体の重なり ${g.wall.toFixed(3)}m）${((Date.now() - t0) / 1000).toFixed(0)}s${g.bad.map((b) => `\n    ${b}`).join('')}`);
+  }
 }
 if (want('body')) {
   const moves = ({ act }) => {

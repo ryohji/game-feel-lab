@@ -4,7 +4,7 @@ import { leftCliff, pushFromCliff } from './cliffWalk';
 import { bodyOf, type Enemy } from './enemies';
 import { stageHeight } from './stage';
 
-interface Foot { x: number; z: number; /** 落ちている間の上向きの速さ (m/s)。null = 地面にいる */ vy: number | null }
+interface Foot { x: number; y: number; z: number; /** 落ちている間の上向きの速さ (m/s)。null = 地面にいる */ vy: number | null }
 
 export class EnemyFeet {
   private readonly feet = new Map<Enemy, Foot>();
@@ -20,7 +20,7 @@ export class EnemyFeet {
     for (const e of this.enemies) {
       const p = e.root.position;
       if (!this.launched(e)) p.y = stageHeight(p.x, p.z);
-      this.feet.set(e, { x: p.x, z: p.z, vy: null });
+      this.feet.set(e, { x: p.x, y: p.y, z: p.z, vy: null });
     }
   }
 
@@ -28,7 +28,7 @@ export class EnemyFeet {
     for (const e of this.enemies) {
       const p = e.root.position;
       let f = this.feet.get(e);
-      if (!f) this.feet.set(e, f = { x: p.x, z: p.z, vy: null });
+      if (!f) this.feet.set(e, f = { x: p.x, y: p.y, z: p.z, vy: null });
       const [x, z] = [p.x, p.z];
       if (pushFromCliff(p, f, bodyOf(e).radius)) this.onWall(e, p.x - x, p.z - z);
       const ground = stageHeight(p.x, p.z);
@@ -43,6 +43,7 @@ export class EnemyFeet {
         if (f.vy === null) p.y = ground;
       }
       f.x = p.x;
+      f.y = p.y;
       f.z = p.z;
     }
   }

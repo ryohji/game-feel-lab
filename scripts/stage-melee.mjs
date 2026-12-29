@@ -1,4 +1,4 @@
-// 坂の近接の当たり（高低差で届くか）を測る（PBI-75b2b）: npm run build && node scripts/stage-melee.mjs [前の版の dist/index.html] [--ticks=3600]
+// 坂の近接の当たり（高低差で届くか）を測る（PBI-75b2b）: npm run build && node scripts/stage-melee.mjs [前の版の dist/index.html] [--ticks=3600] [--table]
 // 1) 表: 地形の波を、振る側が谷底・的が頂上（または逆）で高低差がちょうど dh になる 1 本に差し替え、2 体を毎 tick 同じ所に戻しながら本物の操作・敵 AI で攻撃させて当たりを数える。
 //    しきい値以下は当たり、上は 0 が正しい。ゲームの判定の関数は使わない
 // 2) 丘（いつもの地形）: 操作の台本（play-input.mjs。敵 AI ON）と敵同士の戦闘を回し、命中数と、当たった時の足元の高低差の分布を出す（前の版を渡すと比べる）
@@ -95,6 +95,41 @@ for (const size of ['small', 'medium', 'large']) {
 }
 show('敵 円の攻撃 → 自', await table('enemyBattle=0&enemyWeapon=0', foeRow, [LEVELS, 'medium', false, 1.4]));
 show('敵 円の攻撃 → 敵', await table('enemyBattle=1&enemyWeapon=0', foeRow, [LEVELS, 'medium', true, 1.4]));
+
+// 1b) 崖を挟んで（PBI-75c1f）: いつもの地形の崖の面を挟んで 1.3m に立ち、足元の高低差がちょうど dh になる場所（両端の斜面。面に沿って探す）で、低い側から・高い側からの両方を振る
+const cliffRow = ([levels, who, size, d]) => {
+  const P = window.__player; const E = window.__enemies; const S = window.__stage; const A = window.__ai; const B = window.__battle; const C = window.__combat; const step = B.deps.step; const H = S.height;
+  const key = (code, on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: code, bubbles: true }));
+  const at = (c, u, n) => [c.x - u * c.nz + n * c.nx, c.z + u * c.nx + n * c.nz];
+  if (A.enabled !== (who !== 'own' && who !== 'slam')) A.toggle(); if (who !== 'foes') E[0].setSize(size);
+  return S.cliffs.map((c) => levels.map((dh) => {
+    const lift = (u) => H(...at(c, u, -d / 2)) - H(...at(c, u, d / 2)); let u = null; // 高い側 − 低い側
+    for (let a = -c.half - c.taper; a < c.half + c.taper && u === null; a += 0.05) if ((lift(a) - Math.abs(dh)) * (lift(a + 0.05) - Math.abs(dh)) <= 0) { let [l, h] = [a, a + 0.05]; for (let i = 0; i < 40; i++) { const m = (l + h) / 2; if ((lift(l) - Math.abs(dh)) * (lift(m) - Math.abs(dh)) <= 0) h = m; else l = m; } u = l; }
+    if (u === null) return '-';
+    const [from, to] = [at(c, u, (dh > 0 ? 1 : -1) * d / 2), at(c, u, (dh > 0 ? -1 : 1) * d / 2)]; // dh > 0 = 低い側から高い側へ
+    if (who === 'foes') B.configure({ seed: 1, lineup: [{ size, team: 0 }, { size: 'large', team: 1 }] });
+    const [a, b] = who === 'foe' ? [E[0].root, P] : who === 'foes' ? [E[0].root, E[1].root] : [P, E[0].root];
+    const run = (n) => { for (let i = 0; i < n; i++) { E.forEach((e, k) => { if (e.root !== a && e.root !== b) e.root.position.set(-12 + k, 0, -13); }); if (a !== P && b !== P) { P.position.x = 0; P.position.z = 13; } a.position.x = from[0]; a.position.z = from[1]; b.position.x = to[0]; b.position.z = to[1]; step(); } };
+    for (const [q, s] of [[a, from], [b, to]]) { q.position.set(s[0], H(...s), s[1]); } S.settleEnemies(); run(90);
+    const hits = () => (who === 'foe' ? A.playerHits : who === 'foes' ? B.hits.filter((h) => h.attacker === E[0].id).length : C.hits); const h0 = hits(); const s0 = A.attacksOf(E[0].id);
+    if (who === 'own') { P.facing = Math.atan2(from[1] - to[1], to[0] - from[0]); for (let i = 0; i < 4; i++) { key('Space', true); run(3); key('Space', false); run(27); } }
+    else if (who === 'slam') { key('KeyF', true); run(16); key('Space', true); run(3); key('Space', false); key('KeyF', false); run(60); }
+    else { run(600); if (A.attacksOf(E[0].id) === s0) return '振らない'; }
+    run(40); return hits() - h0;
+  }));
+};
+{
+  const L = [0.4, 0.7, 0.79, 0.81, 0.85].flatMap((h) => [h, -h]);
+  console.log(`崖を挟んで 1.3m（正 = 低い側から。崖の順に）\n| 攻撃 ＼ 高低差 m | ${L.join(' | ')} |\n|${'---|'.repeat(L.length + 1)}`);
+  const rows = [...MELEE.map((w) => [`自 ${w} 連打`, `weapon=${w}&enemyBattle=0`, 'own', 'medium']), ['自 sword 叩きつけ', 'weapon=sword&enemyBattle=0', 'slam', 'medium'], ...['small', 'medium', 'large'].flatMap((z) => [[`敵 ${z} → 自`, 'enemyBattle=0', 'foe', z], [`敵 ${z} → 敵`, 'enemyBattle=1', 'foes', z]])];
+  for (const [name, q, who, size] of rows) {
+    const page = await open(now, `swStage=1&${q}`); const got = await page.evaluate(cliffRow, [L, who, size, 1.3]); await page.close();
+    // 高低差が超える相手には、敵は崖を回り込もうとして振らないことがある（外れと同じ）
+    const bad = L.filter((dh, i) => got.some((g) => g[i] !== '-' && (Math.abs(dh) <= MAX) !== g[i] > 0)); if (bad.length || L.some((_, i) => got.every((g) => g[i] === '-'))) errors.push(`崖 ${name}: 高低差 ${bad.join()} が違う`);
+    console.log(`| ${name} | ${L.map((_, i) => got.map((g) => g[i]).join('・')).join(' | ')} |${bad.length ? ' ×' : ''}`);
+  }
+}
+if (process.argv.includes('--table')) { await browser.close(); console.log(errors.length ? `エラー ${errors.length}: ${errors.join(' / ').slice(0, 1500)}` : 'エラー 0'); process.exit(errors.length ? 1 : 0); }
 
 // 2) いつもの丘
 const watch = () => {
