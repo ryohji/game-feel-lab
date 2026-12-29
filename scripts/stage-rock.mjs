@@ -1,5 +1,7 @@
-// 岩（PBI-75c2a）を測る: npm run build && node scripts/stage-rock.mjs [dist/index.html] [--only=body,land,foe,prop,toggle,place]
+// 岩（PBI-75c2a）を測る: npm run build && node scripts/stage-rock.mjs [dist/index.html] [--only=body,carry,write,land,foe,prop,toggle,place]
 //   当たり: 移動・回避・突撃（槍・大剣）・ノックバック（プレイヤー・敵 6 体）× 岩 × 岩のまわりの 12 の角度 × 向き 5 つ
+//   運び（PBI-75c2f）: 敵を運ぶ突撃（大剣）10,080 通り = 岩 × 岩のまわりの敵の角度 12 × 向き 14 × 進路からの横ずれ × 体格。1 tick に動いた距離に関わらず、前後の tick の位置を結ぶ線が岩に入った深さを見る
+//   位置を書く他の経路（PBI-75c2f）: 全武器の連打・溜め・突撃と、敵の押し（弾き・パリィの最大の速さ）を、岩のまわりの敵 6 体に当てる。1 tick の最大の移動も出す
 //   着地: 通常 / 急降下 × 押す長さ × 岩からの距離 × 向き（岩の上に来る踏み切りを含む）。最後に岩の外の地面に立ち、歩いて離れられるか（練習用の段差は消す: 岩から 1.5m の所にあり、乗ったり側面で止まったりする）
 //   敵: 岩を挟んで立つプレイヤーへ 6 体が 600 tick。60 tick で 0.1m も進まない接近の一番長い連続と、近づけたか
 // 毎 tick、全員の「岩の半径 + 体の半径 − 中心の距離」（食い込み m）と、前の tick からの線が岩を通り抜けていないかを、岩の定義だけから見る（ゲームの当たりの式は使わない）
@@ -16,14 +18,14 @@ const setup = () => {
   const P = window.__player; const E = window.__enemies; const S = window.__stage; const J = window.__jump; const A = window.__ai; const step = window.__battle.deps.step; const H = S.height;
   const key = (code, on, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: code, shiftKey, bubbles: true }));
   const bodies = () => [[P.position, 0.4], ...E.map((e) => [e.root.position, e.size === 'large' ? 0.6 : e.size === 'small' ? 0.3 : 0.4])];
-  const m = { ticks: 0, deep: -9, inTicks: 0, cut: 0, sunk: 0, touch: 0, above: -9 }; let last = null;
+  const m = { ticks: 0, deep: -9, inTicks: 0, cut: 0, sunk: 0, touch: 0, above: -9, chord: -9, step: 0, cutFrom: 99 }; let last = null;
   const look = () => {
     m.ticks++; const now = bodies().map(([p, r]) => [p.x, p.z, r, p.y]);
     now.forEach(([x, z, r, y], i) => { m.sunk = Math.max(m.sunk, H(x, z) - y);
       for (const k of S.rocks) {
         const deep = k.radius + r - Math.hypot(x - k.x, z - k.z); m.deep = Math.max(m.deep, deep); if (deep > 1e-6) m.inTicks++; if (deep > -0.01) { m.touch++; if (i === 0) m.above = Math.max(m.above, y - H(k.x, k.z) - k.height); }
-        const a = last?.[i]; if (!a) continue; const [dx, dz] = [x - a[0], z - a[1]]; const l = dx * dx + dz * dz; if (l === 0 || l > 1) continue;
-        const t = Math.min(1, Math.max(0, ((k.x - a[0]) * dx + (k.z - a[1]) * dz) / l)); if (k.radius + r - Math.hypot(a[0] + dx * t - k.x, a[1] + dz * t - k.z) > 0.05) m.cut++;
+        const a = last?.[i]; if (!a) continue; const [dx, dz] = [x - a[0], z - a[1]]; const l = dx * dx + dz * dz; if (l === 0) continue; m.step = Math.max(m.step, Math.sqrt(l));
+        const t = Math.min(1, Math.max(0, ((k.x - a[0]) * dx + (k.z - a[1]) * dz) / l)); const chord = k.radius + r - Math.hypot(a[0] + dx * t - k.x, a[1] + dz * t - k.z); m.chord = Math.max(m.chord, chord); if (chord > 0.05) { m.cut++; m.cutFrom = Math.min(m.cutFrom, Math.sqrt(l)); }
       } }); last = now;
   };
   const run = (n, each) => { for (let i = 0; i < n; i++) { step(); look(); each?.(i); } };
@@ -42,7 +44,7 @@ const on = async (q, fn, arg) => {
   const r = await page.evaluate(fn, arg); await page.close(); return r;
 };
 const want = (name) => !only || only.includes(name);
-const check = (name, m) => { if (m.inTicks || m.cut || m.sunk > 1e-6 || !m.touch) errors.push(`${name}: 岩の中 ${m.inTicks}・通り抜け ${m.cut}・地面の下 ${m.sunk}・触れた ${m.touch}`); return `${m.ticks} tick: 岩の中 ${m.inTicks}（最大 ${m.deep.toFixed(6)}m）・通り抜け ${m.cut}・触れた ${m.touch}・地面の下 ${m.sunk.toFixed(4)}m`; };
+const check = (name, m) => { if (m.inTicks || m.cut || m.sunk > 1e-6 || !m.touch) errors.push(`${name}: 岩の中 ${m.inTicks}・通り抜け ${m.cut}・地面の下 ${m.sunk}・触れた ${m.touch}`); return `${m.ticks} tick: 岩の中 ${m.inTicks}（最大 ${m.deep.toFixed(6)}m）・通り抜け ${m.cut}${m.cut ? `（1 tick に ${m.cutFrom.toFixed(2)}m 以上動いた時）` : ''}・線の深さ 最大 ${m.chord.toFixed(4)}m・1 tick の移動 最大 ${m.step.toFixed(2)}m・触れた ${m.touch}・地面の下 ${m.sunk.toFixed(4)}m`; };
 
 if (want('body')) {
   const moves = ({ act }) => {
@@ -62,6 +64,35 @@ if (want('body')) {
     halt(); return { cases, m };
   };
   for (const [name, act, q] of [['移動', 'walk', ''], ['回避', 'evade', ''], ['突撃 槍', 'charge', 'weapon=spear'], ['突撃 大剣', 'charge', 'weapon=greatsword'], ['被弾の押し', 'hurt', ''], ['敵のノックバック', 'foe', '']]) { const r = await on(q, moves, { act }); console.log(`当たり ${name}: ${r.cases} 通り ${check(name, r.m)}`); }
+}
+if (want('carry')) {
+  const r = await on('weapon=greatsword', () => {
+    const { P, E, S, key, run, put, park, ai, halt, m } = window.__m; const G = window.__greatswordCharge; ai(false); halt(); const pick = ['small', 'medium', 'large'].map((s) => E.find((e) => e.size === s) ?? E[0]); let cases = 0; let caught = 0; let launched = 0;
+    for (const c of S.rocks) for (let k = 0; k < 12; k++) for (let h = 0; h < 14; h++) for (const lat of [-1.3, -0.7, 0.7, 1.3]) for (const e of pick) {
+      const a = (k * Math.PI) / 6 + 0.1; const b = (h * Math.PI) / 7 + 0.05; const [dx, dz] = [Math.cos(b), Math.sin(b)]; const g = c.radius + 0.65 + (cases % 3) * 0.3; const at = [c.x + Math.cos(a) * g, c.z + Math.sin(a) * g]; const back = [0.1, 0.8, 2][cases % 5 % 3];
+      park(); put(e.root.position, ...at); put(P.position, at[0] - dx * back - dz * lat, at[1] - dz * back + dx * lat); S.settleEnemies(); window.__jump.snap(); run(1); P.facing = Math.atan2(-dz, dx); const n = G.launches; let got = false;
+      key('KeyK', true); run(24, () => { got ||= G.carries(e); }); for (let i = 0; i < 120 && G.charging; i++) run(1, () => { got ||= G.carries(e); }); key('KeyK', false); run(12); cases++; if (got) caught++; if (G.launches > n) launched++;
+    }
+    return { cases, caught, launched, m };
+  });
+  if (r.cases < 10080) errors.push(`運び ${JSON.stringify(r)}`);
+  console.log(`運び 大剣: ${r.cases} 通り（運んだ ${r.caught}・切り上げ ${r.launched}）${check('運び', r.m)}`);
+}
+if (want('write')) for (const w of ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser']) {
+  const r = await on(`weapon=${w}`, () => {
+    const { P, E, S, key, run, put, ai, halt, m } = window.__m; ai(false); let cases = 0;
+    for (const c of S.rocks) for (let k = 0; k < 8; k++) for (const act of ['tap', 'hold', 'charge', 'push']) for (const side of [0, 0.8]) {
+      const a = (k * Math.PI) / 4 + 0.1; const g = c.radius + 0.45; const near = (b, d) => [c.x + Math.cos(b) * (g + d), c.z + Math.sin(b) * (g + d)]; halt();
+      put(P.position, ...near(a, 0.6)); E.forEach((e, i) => put(e.root.position, ...near(a + side + 0.5 + i * 0.95, 0.2 + (i % 3) * 0.4))); S.settleEnemies(); window.__jump.snap(); run(1); P.facing = Math.atan2(Math.sin(a + side), -Math.cos(a + side)); cases++;
+      if (act === 'tap') for (let i = 0; i < 6; i++) { key('KeyJ', true); run(3); key('KeyJ', false); run(12); }
+      if (act === 'hold') { key('KeyJ', true); run(80); key('KeyJ', false); run(50); }
+      if (act === 'charge') { key('KeyK', true); run(50); key('KeyK', false); run(30); }
+      if (act === 'push') { E.forEach((e, i) => window.__reaction.push(e.id, c.x - e.root.position.x, c.z - e.root.position.z + (i % 3 - 1) * 0.5, 34, 6)); run(30); }
+      run(30);
+    }
+    return { cases, m };
+  });
+  console.log(`書く経路 ${w}: ${r.cases} 通り ${check(`書く経路 ${w}`, r.m)}`);
 }
 if (want('land')) for (const [name, slams] of [['通常', [99]], ['急降下', [0, 4, 10]]]) {
   const r = await on('weapon=sword&jumpStep=0', ({ slams }) => {

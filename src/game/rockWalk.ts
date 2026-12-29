@@ -25,11 +25,13 @@ function eject(p: Spot, r: number): Rock | null {
   return last;
 }
 
-/** prev から p への移動を岩で止め（沿って滑らせ）、当たった岩を返す（なければ null で p はそのまま）。位置の置き直し（STAGE.cliff.maxMove より遠い）と岩の中からの移動は、p から外へ出すだけ */
-export function pushFromRocks(p: Spot, prev: Spot, r: number): Rock | null {
+/**
+ * prev から p への移動を岩で止め（沿って滑らせ）、当たった岩を返す（なければ null で p はそのまま）。位置の置き直し（STAGE.cliff.maxMove より遠い）と岩の中からの移動は、p から外へ出すだけ。
+ * dragged = 突撃が運んだ移動（PBI-75c2f）: 刃の前へ寄せる 1 tick は maxMove より遠いことがあるので、距離によらず線で止める。岩に沿って回り込むのは、前の位置からの線が岩に入らない所まで（続きは次の tick） */
+export function pushFromRocks(p: Spot, prev: Spot, r: number, dragged = false): Rock | null {
   if (!stageOn()) return null;
   const dist = Math.hypot(p.x - prev.x, p.z - prev.z);
-  if (dist === 0 || dist > STAGE.cliff.maxMove || inside(prev, r - S.touch)) return eject(p, r);
+  if (dist === 0 || (!dragged && dist > STAGE.cliff.maxMove) || inside(prev, r - S.touch)) return eject(p, r);
   if (!rockHit(prev, p, r)) return eject(p, r);
   const n = Math.ceil(dist / S.step);
   const [dx, dz] = [(p.x - prev.x) / n, (p.z - prev.z) / n];
@@ -37,9 +39,11 @@ export function pushFromRocks(p: Spot, prev: Spot, r: number): Rock | null {
   p.x = prev.x;
   p.z = prev.z;
   for (let i = 0; i < n; i++) {
+    const [x, z] = [p.x, p.z];
     p.x += dx;
     p.z += dz;
     last = eject(p, r) ?? last;
+    if (dragged && last && rockHit(prev, p, r - S.touch)) { p.x = x; p.z = z; break; }
   }
   return last;
 }

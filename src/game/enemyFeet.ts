@@ -10,8 +10,9 @@ interface Foot { x: number; y: number; z: number; /** 落ちている間の上�
 export class EnemyFeet {
   private readonly feet = new Map<Enemy, Foot>();
 
-  /** launched = 打ち上げの途中（高さは突撃が決める）、onWall = 面に当たって止まった時（この tick に戻された量 m） */
-  constructor(private readonly enemies: readonly Enemy[], private readonly launched: (e: Enemy) => boolean, private readonly onWall: (e: Enemy, dx: number, dz: number) => void) {}
+  /** launched = 打ち上げの途中（高さは突撃が決める）、onWall = 面に当たって止まった時（この tick に戻された量 m）、draggedFrom = この tick に突撃が運んだ敵の、運ぶ前の位置（PBI-75c2f） */
+  constructor(private readonly enemies: readonly Enemy[], private readonly launched: (e: Enemy) => boolean, private readonly onWall: (e: Enemy, dx: number, dz: number) => void,
+    private readonly draggedFrom: (e: Enemy) => { x: number; z: number } | undefined) {}
 
   /** 落ちている途中か（検査用） */
   falling(e: Enemy): boolean { return this.feet.get(e)?.vy != null; }
@@ -32,7 +33,9 @@ export class EnemyFeet {
       let f = this.feet.get(e);
       if (!f) this.feet.set(e, f = { x: p.x, y: p.y, z: p.z, vy: null });
       const [x, z] = [p.x, p.z];
-      const rock = pushFromRocks(p, f, bodyOf(e).radius);
+      const from = this.draggedFrom(e);
+      const moved = from && Math.hypot(from.x - f.x, from.z - f.z) > STAGE.cliff.maxMove; // 運ぶ前に置き直されていた: 置かれた所からの線で見る
+      const rock = pushFromRocks(p, moved ? from : f, bodyOf(e).radius, !!from);
       if (pushFromCliff(p, f, bodyOf(e).radius) || rock) this.onWall(e, p.x - x, p.z - z);
       const ground = stageHeight(p.x, p.z);
       if (this.launched(e)) { f.vy = null; p.y = Math.max(p.y, ground); } // 押しで上り坂へ入った分（着地は次の tick に突撃が決める）

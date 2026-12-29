@@ -88,6 +88,8 @@ export class SpearCharge {
   private carried: Carried[] = [];
   private airborne: Airborne[] = [];
   private carryClock = 0;
+  /** この tick に運びが位置を書いた敵と、書く前の位置（PBI-75c2f。切り上げた tick も含む） */
+  private readonly dragged = new Map<Enemy, { x: number; z: number }>();
 
   private get C(): ChargeCfg { return this.m.cfg; }
 
@@ -234,6 +236,7 @@ export class SpearCharge {
 
   /** シミュレーション step（ヒットストップ中は呼ばれない）。プレイヤー移動の後に呼ぶ */
   updateSim(dt: number): void {
+    this.dragged.clear();
     this.updateAirborne(dt);
     if (!this.active) { if (this.press || this.charging || this.carried.length) this.reset(); return; }
     const C = this.C;
@@ -294,6 +297,7 @@ export class SpearCharge {
     const nx = this.dirZ;
     const nz = -this.dirX;
     for (const c of this.carried) {
+      this.dragged.set(c.e, { x: c.e.root.position.x, z: c.e.root.position.z });
       c.e.root.position.x = pos.x + this.dirX * G.carryFront + nx * c.lat;
       c.e.root.position.z = pos.z + this.dirZ * G.carryFront + nz * c.lat;
     }
@@ -331,6 +335,9 @@ export class SpearCharge {
 
   /** 串刺しで運んでいる敵か（PBI-75c1） */
   carries(e: Enemy): boolean { return this.carried.some((c) => c.e === e); }
+
+  /** この tick に運びが敵 e の位置を書いたなら、書く前の位置（PBI-75c2f） */
+  draggedFrom(e: Enemy): { x: number; z: number } | undefined { return this.dragged.get(e); }
 
   /** 敵 e が打ち上げの途中か（地面の高さに乗せない。PBI-75a1） */
   isAirborne(e: Enemy): boolean { return this.airborne.some((a) => a.e === e); }

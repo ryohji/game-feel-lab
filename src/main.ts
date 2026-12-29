@@ -453,7 +453,8 @@ player.body.act = makePlayerAct({ player, combat, jump, defense, bowFx, charges:
 startBodyModels(); // PBI-74a: 層 swModel（URL を反映した後）
 /** PBI-75c1: 敵を崖の面から離し、地面に置く・落とす。運んでいる敵か自分が面に当たった突撃はそこで終える */
 const enemyFeet = new EnemyFeet(enemies, (e) => spearCharge.isAirborne(e) || greatswordCharge.isAirborne(e),
-  (e, dx, dz) => { for (const c of [spearCharge, greatswordCharge]) if (c.carries(e)) c.hitWall(dx, dz); });
+  (e, dx, dz) => { for (const c of [spearCharge, greatswordCharge]) if (c.carries(e)) c.hitWall(dx, dz); },
+  (e) => spearCharge.draggedFrom(e) ?? greatswordCharge.draggedFrom(e));
 jump.onWall = (dx, dz) => { spearCharge.hitWall(dx, dz); greatswordCharge.hitWall(dx, dz); };
 /** PBI-75a1: 打ち上げの途中でない敵の足元を地面の高さに置く */
 const settleEnemies = (): void => {
