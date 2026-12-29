@@ -2403,7 +2403,7 @@ export const CAMERA_VIEW = {
      * endSpeed = 急ぐのをやめる注視点の速さ (m/s)、rate = 急ぐ間の追従の速さ (1/s。blendRate の代わり)、
      * maxSpeed = 急ぐ間の上限 (m/s。突撃 16m/s に追える値。60fps の 1 tick で 0.3m 以下)、
      * accel = 注視点の加速の上限 (m/s²。60fps で前の tick との差が 0.03m 以下)、
-     * leadSec = キーの長押しで突撃が始まるこの秒数前から、着く点が収まる所へ注視点を（maxSpeed まで上げずに）先に動かし始める（PBI-75d1f。ポインタの長押しは指す地面がずれるので走り出してから）、
+     * leadSec = 長押しで突撃が始まるこの秒数前から、着く点が収まる所へ注視点を（maxSpeed まで上げずに）先に動かし始める（PBI-75d1f。ポインタの長押しは PBI-75c4 から。狙う地面は先に動かさない注視点で読むのでずれない）、
      * jumpDistance = 目標が 1 回でこれより動いたら位置の置き直しとみなし、急がない (m。突撃は描画が遅れても 5 step で 1.4m)
      */
     rush: { startSpeed: 8.5, speedTau: 0.02, startMargin: 0.0284, endSpeed: 1, rate: 21, maxSpeed: 17.98, accel: 107.9, leadSec: 0.15, jumpDistance: 2 },

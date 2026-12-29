@@ -38,7 +38,8 @@ interface Press {
 }
 
 export interface SpearChargeDeps {
-  camera: THREE.Camera;
+  /** 画面の点から地面の狙いを読むカメラ（PBI-75c4） */
+  aimCamera: () => THREE.Camera;
   canvas: HTMLElement;
   enemies: Enemy[];
   playerPos: () => THREE.Vector3;
@@ -127,19 +128,19 @@ export class SpearCharge {
   /** 突撃までの長押しの進み（0..1。押していない・始まった後は 0。体の見た目用。PBI-74d1） */
   get pressRatio(): number { return this.press && !this.press.fired && !this.charging ? Math.min(1, this.press.held / this.C.holdSec) : 0; }
   /**
-   * 突撃の着く予定の点（PBI-75d1f。俯瞰のカメラが先に向かう）。走っている間と、キーの長押しが終わる leadSec 秒前から（始まった後の running で分かる）。
-   * ポインタの長押しは、カメラが動くと指している地面がずれるので、走り出すまで null
+   * 突撃の着く予定の点（PBI-75d1f。俯瞰のカメラが先に向かう）。走っている間と、長押しが終わる leadSec 秒前から（始まった後の running で分かる）。
+   * aimed = 画面の点を指している（PBI-75c4。カメラが動いても指した地面がずれないよう、狙いは aimCamera で読む）
    */
-  rushTo(leadSec: number): { x: number; z: number; running: boolean } | null {
+  rushTo(leadSec: number): { x: number; z: number; running: boolean; aimed: boolean } | null {
     const pos = this.d.playerPos();
-    if (this.charging) return { ...this.endOf(pos, this.dirX, this.dirZ, this.remaining), running: true };
+    if (this.charging) return { ...this.endOf(pos, this.dirX, this.dirZ, this.remaining), running: true, aimed: false };
     const p = this.press;
-    if (!this.active || !p || p.fired || p.kind !== 'key' || p.held < this.C.holdSec - leadSec || !this.d.canStart()) return null;
-    const a = this.d.getFacing();
-    return { ...this.endOf(pos, Math.cos(a), -Math.sin(a), this.C.maxDistance), running: false };
+    if (!this.active || !p || p.fired || p.held < this.C.holdSec - leadSec || !this.d.canStart()) return null;
+    const { a, dist } = this.aimOf(p);
+    return { ...this.endOf(pos, Math.cos(a), -Math.sin(a), dist), running: false, aimed: p.kind !== 'key' };
   }
 
-  /** pos から (dx, dz) へ dist 進む突撃の終わりの点（PBI-75c3）。岩・崖で止まる・滑るなら、実際と同じ刻みと当たりで進めた所。どちらにも触れなければまっすぐ先の点 */
+  /** pos から (dx, dz) へ dist 進む突撃の終わりの点（PBI-75c3）。岩・崖・練習用の段差で止まる・滑るなら、実際と同じ刻みと当たりで進めた所。どちらにも触れなければまっすぐ先の点 */
   private endOf(pos: THREE.Vector3, dx: number, dz: number, dist: number): { x: number; z: number } {
     const p = { x: pos.x, y: pos.y, z: pos.z };
     let touched = false;
@@ -149,7 +150,10 @@ export class SpearCharge {
       left -= step;
       p.x += dx * step;
       p.z += dz * step;
+      const [sx, sz] = [p.x, p.z];
       this.d.stepOut(p, prev);
+      if (this.pushedBack(p.x - sx, p.z - sz, dx, dz) > 0) touched = true; // PBI-75c4
+      else { p.x = sx; p.z = sz; }
       const [x, z] = [p.x, p.z];
       const rock = pushFromRocks(p, prev, PLAYER.radius);
       if (pushFromCliff(p, prev, PLAYER.radius) || rock) {
@@ -245,24 +249,29 @@ export class SpearCharge {
     const r = this.d.canvas.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return null;
     this.ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
-    this.ray.setFromCamera(this.ndc, this.d.camera);
+    this.ray.setFromCamera(this.ndc, this.d.aimCamera());
     return stageRayHit(this.ray.ray, this.hitPoint) ?? this.ray.ray.intersectPlane(this.plane, this.hitPoint);
+  }
+
+  /** 押下が指す突撃の向き（数学平面の角度）と距離。atPoint = 地面の点を指している（PBI-75c4 で begin から分けた） */
+  private aimOf(p: Press): { a: number; dist: number; atPoint: boolean } {
+    const C = this.C;
+    const a = this.d.getFacing();
+    const pt = p.kind === 'key' ? null : this.groundAt(p.x, p.y);
+    if (!pt) return { a, dist: C.maxDistance, atPoint: false };
+    const pos = this.d.playerPos();
+    const dx = pt.x - pos.x;
+    const dz = pt.z - pos.z;
+    const len = Math.hypot(dx, dz);
+    if (len < C.minDistance) return { a, dist: C.minDistance, atPoint: true };
+    return { a: Math.atan2(-dz, dx), dist: Math.min(len, C.maxDistance), atPoint: true };
   }
 
   private begin(p: Press): void {
     const C = this.C;
     const pos = this.d.playerPos();
-    const pt = p.kind === 'key' ? null : this.groundAt(p.x, p.y);
-    let dist = C.maxDistance;
-    let a = this.d.getFacing();
-    this.aimedAtPoint = !!pt;
-    if (pt) {
-      const dx = pt.x - pos.x;
-      const dz = pt.z - pos.z;
-      const len = Math.hypot(dx, dz);
-      if (len < C.minDistance) dist = C.minDistance;
-      else { a = Math.atan2(-dz, dx); dist = Math.min(len, C.maxDistance); }
-    }
+    const { a, dist, atPoint } = this.aimOf(p);
+    this.aimedAtPoint = atPoint;
     this.d.setFacing(a);
     this.dirX = Math.cos(a);
     this.dirZ = -Math.sin(a);

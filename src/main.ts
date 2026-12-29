@@ -305,7 +305,7 @@ onHit((h) => { if (h.attackerId === player.id) { debug.lastHitDamage = h.damage;
 Object.assign(window, { __parry: parry });
 // 層 swWeapon（PBI-46）: 地面の長押し（スマホ: 右半分の攻撃域より上 / PC: 右クリック長押し）でその点へ突進し、進路の敵を左右へ弾く。槍だけ。OFF = S013
 const chargeDeps: ConstructorParameters<typeof SpearCharge>[1] = {
-  camera, canvas: renderer.domElement, enemies, playerPos: () => player.position,
+  aimCamera: () => view.aimCamera, canvas: renderer.domElement, enemies, playerPos: () => player.position,
   getFacing: () => player.facing, setFacing: (a) => { player.facing = a; },
   canStart: () => !jump.airborne && !combat.isSwinging && !hurt.stunned && (!defense.on || defense.state === 'idle'),
   stepOut: (p, prev) => jump.stepOut(p, prev), groundUnder: (p) => jump.groundUnder(p),
