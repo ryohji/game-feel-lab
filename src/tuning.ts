@@ -298,6 +298,37 @@ export const STAGE_KINDS = {
       color: 0xffffff, stripeColor: 0xa9c4e4, rimColor: 0x3f6291,
     },
   },
+  /** 岩山: 高い丘と、段になって重なる崖（傾きは 25° 以下）。平らな場所は草原と同じ。足を取られる場所はない */
+  rocky: {
+    label: '岩山',
+    waves: [
+      { height: 2.11, kx: -0.02, kz: 0.21, phase: 5.55 },
+      { height: 0.62, kx: -0.03, kz: -0.35, phase: 0.29 },
+      { height: 0.09, kx: -0.53, kz: -0.59, phase: 0.79 },
+    ],
+    flats: [{ x: 0, z: 0, radius: 0.5, fade: 7.3 }, { x: 0, z: -6, radius: 1.5, fade: 5.6 }],
+    lowColor: 0x554a42, highColor: 0xf4e2bc, patch: 0.07, lineColor: 0x2e2925,
+    // 奥の左右に 2 段ずつ（俯瞰のカメラに面が向く）、手前の左右に広場を向く 1 枚ずつ、手前の端に 1 枚。崖の数が多いので奥行きを 6m にして傾きを抑える。置き方の決まりは草原と同じ
+    cliffs: [
+      { x: 8, z: -4, nx: 0, nz: 1, height: 0.9, half: 1, taper: 3.5, depth: 6 },
+      { x: 8.5, z: -10, nx: 0, nz: 1, height: 0.9, half: 1, taper: 4, depth: 6 },
+      { x: -8, z: -4.5, nx: 0, nz: 1, height: 0.9, half: 1, taper: 3.5, depth: 6 },
+      { x: -8.5, z: -10.5, nx: 0, nz: 1, height: 0.9, half: 1, taper: 4, depth: 6 },
+      { x: -6.5, z: 5, nx: 1, nz: 0, height: 0.9, half: 1, taper: 3.5, depth: 6 },
+      { x: 6.5, z: 5, nx: -1, nz: 0, height: 0.9, half: 1, taper: 3.5, depth: 6 },
+      { x: 0, z: 11, nx: 0, nz: -1, height: 0.9, half: 1, taper: 3.5, depth: 6 },
+    ],
+    cliffColor: 0x6b4a38, cliffRimColor: 0xf3dfb4, cliffFootColor: 0x241c18,
+    // 岩は少なめ（増やすのは PBI-75d2b2）
+    rocks: [
+      { x: -1.6, z: 6.4, radius: 0.9, height: 2.2 },
+      { x: 0, z: -11.5, radius: 1.1, height: 2.4 },
+      { x: 11.5, z: 0.5, radius: 1.2, height: 2.5 },
+    ],
+    rockColor: 0x7f7b78,
+    tuftColor: 0x8a9a4e,
+    slow: null,
+  },
 } satisfies Record<string, StageKind>;
 
 export const LIGHT = {
