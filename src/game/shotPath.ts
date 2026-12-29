@@ -1,10 +1,12 @@
-// 坂の飛び道具の弾道（PBI-75b2a。層 swStage、値は STAGE.shot）: 弾・矢・レーザーはまっすぐ飛び、地面の盛り上がりに当たると止まる。描画・当たり・予兆・照準線が同じ線を読む。
+// 坂の飛び道具の弾道（PBI-75b2a。層 swStage、値は STAGE.shot）: 弾・矢・レーザーはまっすぐ飛び、地面の盛り上がりと岩（PBI-75c2b。rockShot.ts）に当たると止まる。描画・当たり・予兆・照準線が同じ線を読む。
 // - 線は撃った所の地面 + height から始まる。通り道にいて地形に隠れていない一番近い敵の、足元 + height を通るように上下へ傾ける。
 //   敵がいなければ、届く距離の先の地面 + height へ向ける。平らな所では傾き 0 = 層 OFF と同じ線。
 // - 届く距離・速さ・当たる幅は水平で測る（層 OFF と同じ）。高さは、線が体の足元〜頭（+ 弾の太さ）を通る時だけ当たる。
+// - 当たる幅は体より広いので、岩の陰に隠れた敵には、線がそばを通っても当てない（撃つ側から、体の一番近い点が見える時だけ）。
 // - 層 OFF = 高さは床 + height のまま、地面にも敵の高さにも左右されない。
 import { STAGE } from '../tuning';
-import { bodyHeight, type Enemy } from './enemies';
+import { bodyHeight, bodyOf, type Enemy } from './enemies';
+import { rockStop } from './rockShot';
 import { drawnHeight, stageHeight, stageOn } from './stage';
 
 const S = STAGE.shot;
@@ -30,7 +32,7 @@ export function shotHeight(p: Point, s: ShotSpec, slope: number, d: number): num
   return stageOn() ? stageHeight(p.x, p.z) + s.height + slope * (s.forward + d) : s.height;
 }
 
-/** その線が、描いた地面に触れずに進める水平距離（出る所から。最大 range） */
+/** その線が、描いた地面と岩に触れずに進める水平距離（出る所から。最大 range） */
 export function shotReach(p: Point, dx: number, dz: number, s: ShotSpec, slope: number): number {
   if (!stageOn()) return s.range;
   const y0 = stageHeight(p.x, p.z) + s.height - s.radius * S.girth;
@@ -39,35 +41,55 @@ export function shotReach(p: Point, dx: number, dz: number, s: ShotSpec, slope: 
     return y0 + slope * t > drawnHeight(p.x + dx * t, p.z + dz * t);
   };
   if (!clear(0)) return 0;
-  for (let a = 0; a < s.range;) {
-    let b = Math.min(s.range, a + S.step);
+  const range = rockReach(p, dx, dz, s, slope);
+  for (let a = 0; a < range;) {
+    let b = Math.min(range, a + S.step);
     if (clear(b)) { a = b; continue; }
     for (let i = 0; i < S.refine; i++) { const m = (a + b) / 2; if (clear(m)) a = m; else b = m; }
     return a;
   }
-  return s.range;
+  return range;
 }
 
-/** 高さ y を通る弾が敵の体（足元〜頭）に触れるか。打ち上げ中の敵は地面から頭まで。層 OFF は高さを見ない */
-export function shotTouches(e: Enemy, s: ShotSpec, y: number): boolean {
+/** その線が岩に触れずに進める水平距離（出る所から。最大 range。出る所が岩の中・向こうなら 0）。体の中心から見る */
+function rockReach(p: Point, dx: number, dz: number, s: ShotSpec, slope: number): number {
+  const tip = s.forward + s.nose;
+  const end = tip + s.range;
+  const y = stageHeight(p.x, p.z) + s.height - s.radius;
+  const t = rockStop(p, { x: p.x + dx * end, z: p.z + dz * end }, y, y + slope * end, s.radius);
+  return t === null ? s.range : Math.max(0, t * end - tip);
+}
+
+/** 線の、出る所から d m 先に一番近い敵 e の体の点が、撃つ側 p から見て岩の陰か */
+function rockHides(p: Point, dx: number, dz: number, s: ShotSpec, slope: number, e: Enemy, d: number): boolean {
+  const [x, z] = [p.x + dx * (s.forward + d), p.z + dz * (s.forward + d)];
+  const [ex, ez] = [e.root.position.x - x, e.root.position.z - z];
+  const k = Math.max(0, 1 - bodyOf(e).radius / Math.max(Math.hypot(ex, ez), Number.EPSILON));
+  return rockStop(p, { x: x + ex * k, z: z + ez * k }, shotHeight(p, s, slope, -s.forward), shotHeight(p, s, slope, d), 0, S.rockSlack) !== null;
+}
+
+/** 傾き slope の線の、出る所から d m 先で敵の体（足元〜頭）の高さを通り、岩の陰でもないか。打ち上げ中の敵は地面から頭まで。層 OFF は高さも岩も見ない */
+export function shotTouches(p: Point, dx: number, dz: number, s: ShotSpec, slope: number, e: Enemy, d: number): boolean {
   if (!stageOn()) return true;
   const r = e.root.position;
   const foot = stageHeight(r.x, r.z);
-  return y >= foot - s.radius && y <= Math.max(foot, r.y) + bodyHeight(e) + s.radius;
+  const y = shotHeight(p, s, slope, d);
+  return y >= foot - s.radius && y <= Math.max(foot, r.y) + bodyHeight(e) + s.radius && !rockHides(p, dx, dz, s, slope, e, d);
 }
 
-/** 敵を狙う線の傾きと、触れる所まで地面に当たらないか */
+/** 敵を狙う線の傾きと、触れる所まで地面・岩に当たらないか */
 interface Seen {
   slope: number;
   clear: boolean;
 }
 
-/** 向き (dx, dz) へ撃って敵 e（線に沿って along m 先、線から side m）の足元 + height を狙う傾きと、触れる所まで地面に当たらないか */
+/** 向き (dx, dz) へ撃って敵 e（線に沿って along m 先、線から side m）の足元 + height を狙う傾きと、触れる所まで地面・岩に当たらないか */
 function toward(p: Point, dx: number, dz: number, s: ShotSpec, e: Enemy, along: number, side: number): Seen {
   const r = e.root.position;
   const slope = (stageHeight(r.x, r.z) - stageHeight(p.x, p.z)) / Math.max(along, s.forward);
   const enter = along - Math.sqrt(Math.max(0, s.touch(e) ** 2 - side ** 2)) - s.forward;
-  return { slope, clear: enter <= s.range && shotReach(p, dx, dz, s, slope) >= enter };
+  const reach = shotReach(p, dx, dz, s, slope);
+  return { slope, clear: enter <= s.range && reach >= enter && !rockHides(p, dx, dz, s, slope, e, Math.max(0, Math.min(reach, along - s.forward))) };
 }
 
 /** p から敵 e へまっすぐ撃つと、地形にさえぎられずに届くか（狙う相手選び用）。層 OFF は true */
@@ -124,12 +146,12 @@ export class ShotPath {
     return this.line;
   }
 
-  /** 進める水平距離（m。地面に当たる所か range） */
+  /** 進める水平距離（m。地面か岩に当たる所か range） */
   get reach(): number { return this.aim().reach; }
   /** 見た目の上向きの角度（rad） */
   get pitch(): number { return Math.atan(this.aim().slope); }
   /** 出る所から d m 進んだ時の高さ */
   height(d: number): number { return shotHeight(this.from, this.spec, this.aim().slope, d); }
-  /** d m 進んだ所で敵 e の体の高さを通るか */
-  touches(e: Enemy, d: number): boolean { return shotTouches(e, this.spec, this.height(d)); }
+  /** d m 進んだ所で敵 e の体に触れるか（高さと岩の陰） */
+  touches(e: Enemy, d: number): boolean { return shotTouches(this.from, this.dx, this.dz, this.spec, this.aim().slope, e, d); }
 }

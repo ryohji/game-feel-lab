@@ -1,5 +1,5 @@
 // 岩の形と、線・円との交差（PBI-75c2a。値は STAGE_KINDS の rocks）: 縦の円柱。高さは見ない。
-// - ここは形だけで、層 swStage を見ない（体の当たりと回り道は rockWalk.ts、見た目は rockMesh.ts）。弾・矢・レーザーの遮り（PBI-75c2b）も rockHit を使う。
+// - ここは形だけで、層 swStage を見ない（体の当たりと回り道は rockWalk.ts、見た目は rockMesh.ts）。弾・矢・レーザーの遮り（PBI-75c2b。岩の高さも見る）は rockShot.ts。
 import { STAGE, STAGE_KINDS, type Rock } from '../tuning';
 
 /** 今の地形の岩（検査が空にすることがあるので毎回読む） */

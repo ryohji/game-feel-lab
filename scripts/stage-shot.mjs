@@ -39,6 +39,7 @@ const duels = async (file, stage) => {
   const page = await open(file, `weapon=laser&swStage=${stage}`);
   const out = await page.evaluate(() => {
     const { P, E, H, face, low, shots } = window.__sh; if (window.__ai.enabled) window.__ai.toggle();
+    window.__stage.rocks?.splice(0); // PBI-75c2b: ここで測るのは地面の遮りだけ（岩は stage-rockshot.mjs）。操作の台本は岩ありのまま
     const e = E[0]; const rows = []; const W = { 魔法: [window.__magic, 9], 弓: [window.__bow, 14], レーザー: [window.__laser, 9] };
     for (const o of E) o.root.position.set(-20, 0, 20);
     // 見通しの余裕: 触れる所（最大 1.2m 手前）まで

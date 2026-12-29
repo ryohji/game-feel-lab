@@ -110,8 +110,9 @@ export const STAGE = {
    *  tipSpare = 二刀の両端が 1 tick に、持ち上げない時より余分に動いてよい量 (m)・halvings = それに収まる傾きを探す回数 */
   weapon: { clear: 0.03, along: 4, passes: 12, settled: 1e-4, probe: 1e-3, maxStep: 0.5, runStep: 0.25, runReach: 5, runSlope: 0.08, tipSpare: 0.08, halvings: 12 },
   /** 弾・矢・レーザーの弾道（PBI-75b2a。game/shotPath.ts）: 線が地面に当たる所を探す刻み (m)・越えた後に二分する回数・地面に触れたとみなす太さの倍率（横向きの斜面に角が埋まらない分。1 + tan 25°）・
-   *  レーザーが薙ぐ先の敵へ先に上下の向きを合わせ始める角度 (度)・上下の向きを変える速さ (度/秒) */
-  shot: { step: 0.1, refine: 12, girth: 1.5, leadDeg: 20, pitchSpeedDeg: 120 },
+   *  レーザーが薙ぐ先の敵へ先に上下の向きを合わせ始める角度 (度)・上下の向きを変える速さ (度/秒)・
+   *  敵が岩の陰か見る時に岩の半径を小さく見る量 (m。岩の面にちょうどある点を陰とみなさない。PBI-75c2b) */
+  shot: { step: 0.1, refine: 12, girth: 1.5, leadDeg: 20, pitchSpeedDeg: 120, rockSlack: 1e-6 },
   /** 近接が届く、足元の地面の高低差の上限 (m。ちょうどは届く。PBI-75b2b。プレイヤー・敵の全部の近接）。崖の高さ 0.9m より低く: 崖を挟むと外れる。PBI-75c1f */
   melee: { maxRise: 0.8 },
   /** 崖（PBI-75c1。形は STAGE_KINDS の cliffs。game/cliff.ts・cliffWalk.ts・cliffMesh.ts）: 歩いて越えられる段の上限 (m)・1 tick にこれより動いたら位置の置き直しとみなす (m)・敵が落ちる重力 (m/s²。プレイヤーの落下 8 × JUMP.height / airTime² と同じくらい)・
@@ -126,12 +127,12 @@ export const STAGE = {
     look: { sides: 9, rings: [[0, 1.02], [0.35, 1], [0.78, 0.82], [1, 0.45]], jitter: 0.07, patch: 0.1, sink: 0.15 } },
 };
 
-/** 岩 1 つ（PBI-75c2a）。当たりは縦の円柱で、高さは見ない（跳んでも越えられず、上に乗れない） */
+/** 岩 1 つ（PBI-75c2a）。当たりは縦の円柱。体は高さを見ない（跳んでも越えられず、上に乗れない）が、弾・矢・レーザーは上を越える（PBI-75c2b） */
 export interface Rock {
   x: number;
   z: number;
   radius: number;
-  /** 見た目の高さ (m)。上に乗れないので、跳んだ足（JUMP.height + 坂や段の分）が届かない高さにする */
+  /** 高さ (m。見た目と、弾が越える高さ)。上に乗れないので、跳んだ足（JUMP.height + 坂や段の分）が届かない高さにする */
   height: number;
 }
 

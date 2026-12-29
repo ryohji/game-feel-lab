@@ -181,7 +181,7 @@ export class LaserSweep {
     for (const e of this.enemies) {
       if (this.elapsed + L.timeEpsilon < (this.nextHit.get(e.id) ?? 0)) continue;
       const t = LaserSweep.touch(e, x, z, dx, dz, this.length);
-      if (t === null || !shotTouches(e, BEAM, shotHeight(p, BEAM, slope, t))) continue;
+      if (t === null || !shotTouches(p, dx, dz, BEAM, slope, e, t)) continue;
       this.nextHit.set(e.id, this.elapsed + L.hitInterval);
       this.hit(e, x + dx * t, shotHeight(p, BEAM, slope, t), z + dz * t, dx, dz);
     }
