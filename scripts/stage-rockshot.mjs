@@ -1,7 +1,7 @@
 // 岩で止まる弾・矢・レーザー（PBI-75c2b）を測る: npm run build && node scripts/stage-rockshot.mjs [dist/index.html] [--only=grid,reach,near,play]（PBI-75d1a: --stage=desert で砂漠を測る）
 //   格子: 岩 × プレイヤー（8 方向・岩の面から 0.4 / 1.5 / 3m）× 敵（岩のまわり 16 方向・面から 0.45 / 1.2 / 2.5m）× 狙い（敵の中心・左右 0.5m）× 飛び道具 4 種。岩を空にした時（= 前の版）と比べる
 //     陰 = プレイヤーの中心から敵の体の幅のどの点へも、岩の円柱を通る線でしか届かない → 当たり 0。陰でない = どの点も見え、弾の通り道（太さ込み）も岩にかからない → 岩なしと同じ点に同じだけ当たる。残り（体の一部だけ見える・弾が岩をかする）は数だけ出す
-//   届く距離: 岩の高さを 0.3〜2.4m に変え、線を 5mm ずつたどって数えた「岩に当たる所」と、実際に届く距離の差（越える弾道を含む）
+//   届く距離: 岩の高さを 0.3〜2.4m に変え、線を 0.5mm ずつ（5mm では上端をかすめる件を見落とす。PBI-75d2b2）たどって数えた「岩に当たる所」と、実際に届く距離の差（越える弾道を含む）
 //   密着: 岩に触れて撃った時、岩の向こうへ出た弾・当たり。止まった先端・ビームの端と、描いた岩の面の差
 //   台本: 操作の台本を岩のそばから回し、撃った所から当たった体の点までの間に岩がある当たり・岩で止まった弾の割合
 // 岩の中かどうかは岩の定義だけから見る（ゲームの当たりの式は使わない）
@@ -99,7 +99,7 @@ if (want('reach')) {
         S.rocks.push(...rocks);
         // 傾きは敵なし: 届く距離の先の地面へ向く線
         const [dx, dz] = [Math.cos(aim), -Math.sin(aim)]; const T = 0.6 + G.range; const slope = (H(x + dx * T, z + dz * T) - H(x, z)) / T; const y0 = H(x, z) + 0.9 - G.r; let hit = null; let above = false; let first = false;
-        for (let t = 0; t <= T + G.nose && hit === null; t += 0.005) for (const q of rocks) for (const w of [-1, -0.5, 0, 0.5, 1]) if (Math.hypot(x + dx * t - dz * w * G.r - q.x, z + dz * t + dx * w * G.r - q.z) < q.radius) { if (y0 + slope * t < H(q.x, q.z) + q.height) { hit ??= t; if (above) first = true; } else above = true; }
+        for (let t = 0; t <= T + G.nose && hit === null; t += 0.0005) for (const q of rocks) for (const w of [-1, -0.5, 0, 0.5, 1]) if (Math.hypot(x + dx * t - dz * w * G.r - q.x, z + dz * t + dx * w * G.r - q.z) < q.radius) { if (y0 + slope * t < H(q.x, q.z) + q.height) { hit ??= t; if (above) first = true; } else above = true; }
         const expect = Math.min(free.reach, hit === null ? 99 : Math.max(0, hit - 0.6 - G.nose)); const e = Math.abs(now.reach - expect); o.n++; if (expect < free.reach) o.stop++; else if (above && hit === null) o.over++; if (first) o.land++; if (e > o.worst) { o.worst = e; o.bad = [x, z, aim, expect, now.reach]; } o.beyond = Math.max(o.beyond, at - now.reach);
       } }
     rocks.forEach((q, i) => { q.height = keep[i]; }); return out;

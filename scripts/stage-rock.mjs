@@ -111,7 +111,7 @@ if (want('land')) for (const [name, slams] of [['通常', [99]], ['急降下', [
       const a = (k * Math.PI) / 4; const g = c.radius + 0.4 + far; halt(); put(P.position, c.x + Math.cos(a) * g, c.z + Math.sin(a) * g); run(2); walk(-Math.cos(a + turn), -Math.sin(a + turn)); key('KeyF', true); let s = false;
       run(50, (i) => { if (i === hold) key('KeyF', false); if (i === 8 + slam) key('KeyJ', true); if (i === 10 + slam) key('KeyJ', false); s ||= J.slamming; }); key('KeyF', false); halt(); run(40); cases++; if (s) slammed++;
       if (J.airborne || Math.abs(P.position.y - H(P.position.x, P.position.z)) > 1e-6) bad++;
-      const out = Math.atan2(P.position.z - c.z, P.position.x - c.x); const [x, z] = [P.position.x, P.position.z]; walk(Math.cos(out), Math.sin(out)); run(15); if (Math.hypot(P.position.x - x, P.position.z - z) < 0.5) held++;
+      const out = Math.atan2(P.position.z - c.z, P.position.x - c.x); const [x, z] = [P.position.x, P.position.z]; if (![0, 1.2, -1.2].some((q) => { put(P.position, x, z); walk(Math.cos(out + q), Math.sin(out + q)); run(15); return Math.hypot(P.position.x - x, P.position.z - z) >= 0.5; })) held++; // まっすぐ離れる先に崖の面か別の岩があれば、斜め（±69°）へ（PBI-75d2b2）
     }
     halt(); return { cases, bad, held, slammed, m };
   }, { slams });
