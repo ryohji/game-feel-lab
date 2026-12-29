@@ -156,7 +156,7 @@ export interface Cliff {
   depth: number;
 }
 
-/** 足を取られる場所（PBI-75d1b。砂漠の深い砂。雪原の雪だまりも同じ口）。体の中心が円の中にある間、地面での歩きがプレイヤーも敵も scale 倍になる。
+/** 足を取られる場所（PBI-75d1b。砂漠の深い砂・雪原の深い雪）。体の中心が円の中にある間、地面での歩きがプレイヤーも敵も scale 倍になる。
  *  回避・突撃・踏み込み・ノックバックには掛けず、ジャンプは踏み切った所の倍率を着地まで保つ（game/pace.ts。理由と実測は team/decisions.md） */
 export interface SlowGround {
   scale: number;
@@ -257,6 +257,45 @@ export const STAGE_KINDS = {
         { x: -10.5, z: -9, radius: 2.8 },
       ],
       color: 0xe2bd86, stripeColor: 0xbf955f, rimColor: 0x3f2b20,
+    },
+  },
+  /** 雪原: 風で寄せられた短い雪だまりのこぶが斜めに並ぶ。突撃の俯瞰のカメラが端で切れやすい長い上り坂を作らないため、波は草原・砂漠より低く短い（傾きは 25° 以下）。平らな場所は草原と同じ */
+  snow: {
+    label: '雪原',
+    waves: [
+      { height: 0.5, kx: 0.5, kz: 0.33, phase: 2.97 },
+      { height: 0.36, kx: -0.28, kz: 0.48, phase: 6.27 },
+      { height: 0.12, kx: 0.85, kz: -0.3, phase: 6.03 },
+    ],
+    flats: [{ x: 0, z: 0, radius: 0.5, fade: 7.3 }, { x: 0, z: -6, radius: 1.5, fade: 5.6 }],
+    lowColor: 0x8eabcf, highColor: 0xffffff, patch: 0.035, lineColor: 0x4a6688,
+    // 北東の氷の棚（俯瞰のカメラに面が向く）と、南西の棚（面が東を向く）。置き方の決まりは草原と同じ
+    cliffs: [
+      { x: 7, z: -3, nx: 0, nz: 1, height: 0.9, half: 1, taper: 3.5, depth: 5 },
+      { x: -6, z: 5.5, nx: 1, nz: 0, height: 0.9, half: 1, taper: 3.5, depth: 5 },
+    ],
+    cliffColor: 0x4f7ea8, cliffRimColor: 0xffffff, cliffFootColor: 0x2b4460,
+    rocks: [
+      { x: -5.2, z: -3.2, radius: 0.9, height: 2.1 },
+      { x: 5.6, z: 3.4, radius: 1.1, height: 2.4 },
+      { x: 1.2, z: 8.2, radius: 0.8, height: 2 },
+      { x: -3.6, z: 8.4, radius: 0.7, height: 1.9 },
+      { x: 10, z: 2.5, radius: 1.2, height: 2.5 },
+      { x: -8.5, z: -7.5, radius: 1, height: 2.2 },
+    ],
+    rockColor: 0x59626e,
+    tuftColor: 0x5f8f86,
+    // 深い雪。砂より重い。広場の西と南東（始めの画面に見える）と、外側に 3 つ。重ねない物は砂漠と同じ
+    slow: {
+      scale: 0.45,
+      spots: [
+        { x: -4.6, z: -0.3, radius: 1.9 },
+        { x: 2.4, z: 4.7, radius: 1.9 },
+        { x: 9, z: 8, radius: 2.8 },
+        { x: -11, z: -2, radius: 2.6 },
+        { x: 9, z: -11, radius: 2.4 },
+      ],
+      color: 0xffffff, stripeColor: 0xa9c4e4, rimColor: 0x3f6291,
     },
   },
 } satisfies Record<string, StageKind>;

@@ -1,4 +1,4 @@
-// 今のステージの種類（PBI-75d1a。データは STAGE_KINDS）: 草原・砂漠の切替の口。起伏・崖・岩・色はここの KIND を毎回読む。
+// 今のステージの種類（PBI-75d1a。データは STAGE_KINDS）: 草原・砂漠・雪原の切替の口。起伏・崖・岩・色はここの KIND を毎回読む。
 // 種類だけを持ち、層 swStage（地形そのものの ON/OFF）は見ない。
 import { STAGE, STAGE_KINDS, type StageKind } from '../tuning';
 

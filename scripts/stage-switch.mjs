@@ -1,4 +1,4 @@
-// ステージの種類の切替（PBI-75d1a。草原 ↔ 砂漠）を測る: npm run build && node scripts/stage-switch.mjs [dist/index.html]
+// ステージの種類の切替（PBI-75d1a。草原・砂漠・雪原。直接回すと全部の向きの組。--only=snow でその種類を含む組だけ）を測る: npm run build && node scripts/stage-switch.mjs [dist/index.html]
 //   場面（歩き・ジャンプ・急降下・突撃・敵の運びと打ち上げ・ノックバック・弾と矢・転がる樽・戦闘）を、切替先の岩と崖のまわり × 切り替える tick ごとに作り、切り替えて 40 tick 進める
 //   switching はブラウザの中で動く。smoke.mjs は間引いた組で同じ物を回す
 // 正しいかどうかは種類のデータ（岩の円・崖の線）と位置だけから見る（ゲームの当たりの式は使わない）
@@ -8,10 +8,11 @@ import { pathToFileURL } from 'node:url';
 
 /**
  * acts = 場面の名前、waits = 場面を始めてから切り替えるまでの tick、angles = 岩のまわりの角度の数。
+ * pairs = 切り替える [前の種類, 次の種類]。
  * busy = 切り替えた時にその動きの途中だった組、held = 敵を運んでいる途中だった組。返す値（m）: rock = 切替の直後と以後の岩への食い込み、wall = 直後の体と崖の面の重なり、feet = 地面にいる体の足元と地面の差、below = 足元が地面の下、clear = 空中の体の、地面からの高さが切替で変わった量、
  * cut = 切替の後の 1 tick の線が岩を通り抜けた数、shot = 弾が岩の中・地面の下だった tick、prop = 樽・木箱の岩への食い込み / propY = 樽・木箱・草・吊り柱の高さと、その場に置き直した高さの差、stuck = 40 tick + 60 tick で着地しない体（戦闘は続いているので数えない）
  */
-export const switching = async ({ acts, waits, angles, radius, sizes, barrel }) => {
+export const switching = async ({ acts, waits, angles, pairs, radius, sizes, barrel }) => {
   const P = window.__player; const E = window.__enemies; const S = window.__stage; const J = window.__jump; const A = window.__ai; const R = window.__propRoll; const tick = window.__battle.deps.step;
   const charges = [window.__spearCharge, window.__greatswordCharge]; const guns = [window.__magic, window.__bow, window.__laser];
   const key = (code, on, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: code, shiftKey, bubbles: true }));
@@ -26,7 +27,7 @@ export const switching = async ({ acts, waits, angles, radius, sizes, barrel }) 
   const out = {};
   for (const act of acts) {
     const m = out[act] = { cases: 0, busy: 0, held: 0, rock: -9, wall: -9, feet: 0, below: 0, clear: 0, cut: 0, shot: 0, shots: 0, prop: -9, propY: 0, stuck: 0 };
-    for (const [from, to] of [['grass', 'desert'], ['desert', 'grass']]) {
+    for (const [from, to] of pairs) {
       S.set(to); const spots = [...S.rocks.map((c) => ({ x: c.x, z: c.z, r: c.radius })), ...S.cliffs.map((c) => ({ x: c.x + c.nx * 0.2, z: c.z + c.nz * 0.2, r: 0.2 }))]; S.set(from);
       for (const c of spots) for (let k = 0; k < angles; k++) for (const wait of waits) {
         // 切替先の岩・崖の面へ向かって始める（今のステージの岩の中からは始めない）
@@ -75,10 +76,10 @@ export const switching = async ({ acts, waits, angles, radius, sizes, barrel }) 
 };
 
 /** 往復 n 回でシーンの物・形状・素材の数が変わらないか [1 回目の後, n 回目の後]（three の番号ではなく、シーンをたどって数える） */
-export const roundTrips = async (n) => {
+export const roundTrips = async ({ n, kinds }) => {
   const S = window.__stage; let root = window.__player.root; while (root.parent) root = root.parent; const kind = S.kind(); const frame = () => new Promise((res) => window.__smokeRaf(res));
   const count = () => { const [o, g, t] = [new Set(), new Set(), new Set()]; let lands = 0; root.traverse((q) => { o.add(q); if (q.name === 'terrain') lands++; if (q.geometry) g.add(q.geometry.uuid); for (const x of [q.material ?? []].flat()) t.add(x.uuid); }); return [o.size, g.size, t.size, lands].join('/'); };
-  const ids = new Set(); const trip = async () => { for (const k of ['desert', 'grass']) { S.set(k); await frame(); ids.add(root.getObjectByName('terrain').uuid); } };
+  const ids = new Set(); const trip = async () => { for (const k of [...kinds.slice(1), kinds[0]]) { S.set(k); await frame(); ids.add(root.getObjectByName('terrain').uuid); } };
   await trip(); const first = count(); for (let i = 1; i < n; i++) await trip(); const last = count(); S.set(kind); await frame(); return { first, last, terrains: ids.size };
 };
 
@@ -86,16 +87,18 @@ export const badSwitch = (m, act) => m.rock > 1e-6 || m.wall > 1e-3 || m.feet > 
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const { chromium } = createRequire(import.meta.url)('playwright');
-  const { PLAYER, ENEMY_BODY, PROP_ROLL } = await import('../src/tuning.ts');
+  const { PLAYER, ENEMY_BODY, PROP_ROLL, STAGE_KINDS } = await import('../src/tuning.ts');
   const file = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'dist/index.html'); const errors = [];
   const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
-  const args = (acts, waits, angles) => ({ acts, waits, angles, radius: PLAYER.radius, sizes: ENEMY_BODY.sizes, barrel: PROP_ROLL.bodyRadius });
+  const kinds = Object.keys(STAGE_KINDS); const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
+  const pairs = kinds.flatMap((a) => kinds.filter((b) => b !== a && (!only || a === only || b === only)).map((b) => [a, b]));
+  const args = (acts, waits, angles) => ({ acts, waits, angles, pairs, radius: PLAYER.radius, sizes: ENEMY_BODY.sizes, barrel: PROP_ROLL.bodyRadius });
   const f = (v) => (Number.isInteger(v) ? v : v.toFixed(4));
   for (const [weapon, acts, waits] of [['sword', ['walk', 'jump', 'foe', 'barrel'], [0, 3, 8, 14, 20, 27]], ['sword', ['slam'], [0, 1, 2, 3]], ['spear', ['charge'], [0, 4, 8, 12, 16, 24]], ['greatsword', ['charge', 'battle'], [0, 4, 8, 12, 16, 24, 32]], ['magic', ['shoot'], [0, 5, 10]], ['bow', ['shoot'], [0, 5, 10]], ['laser', ['shoot'], [0, 5, 10]], ['laser&swWeapon=0', ['shoot'], [0, 5, 10]]]) {
     const page = await browser.newPage(); page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1&enemyBattle=0&weapon=${weapon}`);
     for (const act of acts) { const m = (await page.evaluate(switching, args([act], waits, 6)))[act]; const bad = weapon === 'laser' ? m.rock > 1e-6 : badSwitch(m, act); if (bad) errors.push(`${weapon} ${act}`); console.log(`${bad ? '× ' : ''}${weapon} ${act}: ${Object.entries(m).map(([k, v]) => `${k} ${f(v)}`).join(' ')}`); }
-    if (acts.includes('walk')) { const r = await page.evaluate(roundTrips, 20); if (r.first !== r.last || r.terrains !== 2) errors.push('往復'); console.log(`往復 20 回: 物/形状/素材/地形 ${r.first} → ${r.last}、作った地形 ${r.terrains}`); }
+    if (acts.includes('walk')) { const r = await page.evaluate(roundTrips, { n: 20, kinds }); if (r.first !== r.last || r.terrains !== kinds.length) errors.push('往復'); console.log(`往復 20 回: 物/形状/素材/地形 ${r.first} → ${r.last}、作った地形 ${r.terrains}`); }
     await page.close();
   }
   console.log(errors.length ? `エラー ${errors.length}: ${errors.slice(0, 5).join(' / ')}` : 'エラー 0'); await browser.close();

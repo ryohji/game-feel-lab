@@ -1,4 +1,4 @@
-// 足元の地面の移動の倍率（PBI-75d1b。層 swStage、値は STAGE_KINDS の slow）: 砂漠の深い砂・雪だまり。歩きだけに掛ける（掛けない動きは tuning の SlowGround）。
+// 足元の地面の移動の倍率（PBI-75d1b。層 swStage、値は STAGE_KINDS の slow）: 砂漠の深い砂・雪原の深い雪。歩きだけに掛ける（掛けない動きは tuning の SlowGround）。
 import { stageOn } from './stage';
 import { KIND } from './stageKind';
 
