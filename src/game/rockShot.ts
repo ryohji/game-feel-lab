@@ -2,7 +2,7 @@
 // - 体の当たり（rockWalk.ts）と違い、岩の高さを見る: 線が岩の上端より上なら越える。越えている途中で上端まで下がれば、そこで止まる。
 // - 岩の上端 = 見た目と同じ「岩の中心の地面 + height」。当たりは縦の円柱（見た目は上がすぼまる）。
 import type { Rock } from '../tuning';
-import { circleHit, ROCKS } from './rock';
+import { circleHit, rocks } from './rock';
 import { stageHeight } from './stage';
 
 interface Spot { x: number; z: number }
@@ -20,7 +20,7 @@ function nearer(k: Rock, a: Spot, b: Spot, r: number): Spot {
 /** 太さ（半径）r の物の下端が、a（高さ ya）から b（高さ yb）へまっすぐ動く時、最初に岩に当たる所（0〜1 の割合）。当たらなければ null。slack = 岩の半径を小さく見る量 (m) */
 export function rockStop(a: Spot, b: Spot, ya: number, yb: number, r: number, slack = 0): number | null {
   let best: number | null = null;
-  for (const k of ROCKS) {
+  for (const k of rocks()) {
     const c = nearer(k, a, b, r);
     const enter = circleHit(c, k.radius - slack, a, b);
     if (enter === null || (best !== null && enter >= best)) continue;

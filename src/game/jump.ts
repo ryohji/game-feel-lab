@@ -207,6 +207,24 @@ export class Jump {
     if (!this.airborne && !this.step.supports(p.x, p.z, p.y)) p.y = this.step.ground(p.x, p.z, 0);
   }
 
+  /** ステージの種類の切替（PBI-75d1a）の前に呼ぶ。返した関数を切替の後に呼ぶと、岩と崖の面の外へ出し、足元の地面からの高さ（空中・急降下の途中も）を保って新しい地面に置く */
+  restage(): () => void {
+    const p = this.player.position;
+    const up = p.y - this.step.ground(p.x, p.z, p.y);
+    return () => {
+      const was = p.y;
+      pushFromRocks(p, p, PLAYER.radius);
+      p.y = stageHeight(p.x, p.z);
+      pushFromCliff(p, { x: p.x, y: p.y, z: p.z }, PLAYER.radius);
+      p.y = this.step.ground(p.x, p.z, was) + (this.airborne ? up : 0);
+      this.slamFrom += p.y - was;
+      this.lastX = p.x;
+      this.lastY = p.y;
+      this.lastZ = p.z;
+      this.onStep = !this.airborne && this.step.supports(p.x, p.z, p.y);
+    };
+  }
+
   /** 縁から落ち始める（次の tick から、踏み切りと同じ重力で下がる） */
   private fall(): void {
     const t = Math.max(J.airTime, LOOP.fixedDt);

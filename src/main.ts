@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, INPUT_TAPE, WEAPON, FLOOR, LAYER_DEFAULT, LAYER_SWITCH, LIGHT, LOOP, PLAYER, STAGE, STAGE_KINDS, PLAYER_HURT, RENDER, HIT_STOP, KNOCKBACK, CAMERA_SHAKE, SMOKE_RUN, SMOKE_TICKS, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
+import { CAMERA, CAMERA_VIEW, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, INPUT_TAPE, WEAPON, FLOOR, LAYER_DEFAULT, LAYER_SWITCH, LIGHT, LOOP, PLAYER, STAGE, PLAYER_HURT, RENDER, HIT_STOP, KNOCKBACK, CAMERA_SHAKE, SMOKE_RUN, SMOKE_TICKS, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
 import { CompareSim, configName, isCompareB, type CompareB } from './engine/compareSim'; // PBI-09b1: 先に評価（main が DOM を足す前の HTML を控える）
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
@@ -32,9 +32,10 @@ import { EnemyBattle } from './game/enemyBattle';
 import type { AttackTarget } from './game/enemyWeapon';
 import { startBodyModels } from './game/bodyLook';
 import { drawnHeight, meleeLevel, stageHeight, stageOn, startStage } from './game/stage';
+import { KIND, nextStage, setStage, stageId, watchStage, type StageId } from './game/stageKind';
 import { EnemyFeet } from './game/enemyFeet';
 import { WeaponLift } from './game/weaponLift';
-import { updateDrapes } from './game/stageDrape';
+import { restageDrapes, updateDrapes } from './game/stageDrape';
 import { makePlayerAct } from './game/playerAct';
 import { PlayerHitFlash } from './game/playerHitFlash';
 import { PlayerHurt } from './game/playerHurt';
@@ -407,6 +408,12 @@ const layerPanelBox = createLayerPanel(app, [{
   label: () => (ai.enabled ? ENEMY_AI.labels.on : ENEMY_AI.labels.off),
   onClick: () => { ai.toggle(); if (!ai.enabled) { playerHitFlash.clear(); hurt.reset(); justEvade.reset(); guardBounce.reset(); parry.reset(); chargeCounter.reset(); guardFx.clear(); forgetJump(); } },
   value: () => onOff(ai.enabled),
+}, { // PBI-75d1a: ステージの種類。地形が ON の間だけボタンを出す（URL は OFF でも効く）
+  id: STAGE.urlKey,
+  label: () => KIND.label,
+  onClick: nextStage,
+  value: stageId,
+  shown: stageOn,
 }, ...hitFeedbackParts.ids().map((p) => ({
   id: p,
   onClick: () => hitFeedbackParts.toggle(p),
@@ -460,8 +467,11 @@ jump.onWall = (dx, dz) => { spearCharge.hitWall(dx, dz); greatswordCharge.hitWal
 const settleEnemies = (): void => {
   enemyFeet.place();
 };
-startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); for (const p of [propSway, propHang, propRoll]) p.settle(); }); // PBI-75a1: 層 swStage（URL を反映した後）
-Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies, waves: STAGE_KINDS[STAGE.kind].waves, cliffs: STAGE_KINDS[STAGE.kind].cliffs, rocks: STAGE_KINDS[STAGE.kind].rocks, feet: enemyFeet } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
+startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); for (const p of [propSway, propHang, propRoll]) p.settle(); }, () => {
+  const after = [jump.restage(), enemyFeet.restage(), propRoll.restage(), restageDrapes()]; // PBI-75d1a: 種類の切替（体を先に、貼った見た目を最後に）
+  return () => { for (const f of after) f(); propSway.settle(); propHang.settle(); };
+}); // PBI-75a1: 層 swStage（URL を反映した後）
+Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies, get waves() { return KIND.waves; }, get cliffs() { return KIND.cliffs; }, get rocks() { return KIND.rocks; }, kind: stageId, set: setStage, feet: enemyFeet } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 // PBI-73c2: 武器切替で変わる手応えの値（読むだけ。smoke が各武器の既定になっているかを見る）
 Object.assign(window, { __weaponFeel: () => ({
@@ -500,6 +510,8 @@ if (cmpOn) {
   // PBI-09b3: 共有 URL・録画のクエリに B の構成を載せ、A の層の変化でもアドレスバーを合わせる（B の変化は CompareSim）
   layerEditor.setQueryExtra((q) => cmp.withB(q));
   layers.subscribe(() => cmp.syncUrl());
+  // PBI-75d1a: ステージの種類は両方の構成で同じにする
+  watchStage(() => () => { cmp.b?.setStage(stageId()); cmp.syncUrl(); });
 }
 // PBI-09a2 比較モード（決定的な再生）: 録画開始と再生は読み込み直して同じ初期状態から。再生中はライブ入力を止め、tick ごとに録画の入力を流す
 const replay = new InputReplay(input, renderer.domElement, inPanel, (id) => { pickOverride = id; });
@@ -761,6 +773,7 @@ if (isCompareB) {
     render: (draw) => render(0, draw),
     draw: () => renderer.render(scene, camera),
     trace: replayTrace,
+    setStage: (id) => setStage(id as StageId),
     visible: false,
     isOn: (id) => layers.isOn(id as LayerId),
     toggle: (id) => { layers.toggle(id as LayerId); markLayerTouched(id as LayerId); },

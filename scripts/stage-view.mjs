@@ -1,4 +1,4 @@
-// 俯瞰で自キャラ（足元〜頭の円柱）が画面の内側に収まるかを、原因の切り分けつきで測る（PBI-75b5）: node scripts/stage-view.mjs [dist/index.html] [--shots=<前置き>]
+// 俯瞰で自キャラ（足元〜頭の円柱）が画面の内側に収まるかを、原因の切り分けつきで測る（PBI-75b5）: node scripts/stage-view.mjs [dist/index.html] [--shots=<前置き>]（PBI-75d1a: --stage=desert で砂漠を測る）
 // PBI-75b6: --rush を付けると、突撃（槍）と回避 5 連続の表だけを出す（11 点 × 4 方向。--diag で斜めも）
 // 余白 = 円柱（半径 PLAYER.radius・高さ = 体の全高）の画面上の外枠と、画面の 4 辺との最小の距離 (px。負 = 切れる)
 import { createRequire } from 'node:module';
@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PLAYER } from '../src/tuning.ts';
 
+const STAGE = process.argv.filter((a) => a.startsWith('--stage=')).map((a) => `&stage=${a.slice(8)}`).join(''); // PBI-75d1a: ステージの種類（--stage=desert。省略 = 草原）
 const { chromium } = createRequire(import.meta.url)('playwright');
 const file = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'dist/index.html');
 const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice(8);
@@ -38,7 +39,7 @@ if (process.argv.includes('--rush')) {
   for (const size of SIZES) {
     const page = await browser.newPage({ viewport: size });
     page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1&weapon=spear&cameraView=overhead`);
+    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1${STAGE}&weapon=spear&cameraView=overhead`);
     await page.waitForFunction(() => window.__stage && window.__smokeRaf); await page.evaluate(setup, PLAYER);
     const rows = await page.evaluate(async ([from, dirs]) => {
       const { P, H, V, step, margin } = window.__sv; const S = window.__spearCharge; const out = [];
@@ -70,7 +71,7 @@ if (process.argv.includes('--rush')) {
   for (const on of [0, 1]) {
     const page = await browser.newPage({ viewport: size });
     page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=${on}&weapon=sword&cameraView=overhead`);
+    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=${on}${STAGE}&weapon=sword&cameraView=overhead`);
     await page.waitForFunction(() => window.__stage && window.__smokeRaf); await page.evaluate(setup, PLAYER);
     got[on] = await page.evaluate(async (pts) => {
       const { P, H, V, step, margin } = window.__sv; const out = [];

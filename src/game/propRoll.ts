@@ -15,7 +15,7 @@ import type { Player } from './player';
 import { bodyOf, type Enemy } from './enemies';
 import { drawnHeight, hitsFace, stageHeight, stageOn, standOnStage } from './stage';
 import { leftCliff, pushFromCliff } from './cliffWalk';
-import { ROCKS } from './rock';
+import { rocks } from './rock';
 import { pushFromRocks } from './rockWalk';
 
 const LAYER = 'propRoll';
@@ -358,7 +358,7 @@ export class PropRoll {
     };
     add(this.player, this.player.position, PLAYER.radius);
     for (const e of this.enemies) if (e.root.visible) add(e, e.root.position, bodyOf(e).radius);
-    if (stageOn()) for (const k of ROCKS) out.push([k.x, k.z, k.radius, 0, 0]);
+    if (stageOn()) for (const k of rocks()) out.push([k.x, k.z, k.radius, 0, 0]);
     return out;
   }
 
@@ -539,6 +539,24 @@ export class PropRoll {
   /** 今の場所の地面に置き直す（PBI-75b1b。地形を作った後と、層 swStage の切替で呼ぶ） */
   settle(): void {
     for (const b of this.sceneBarrels) { if (!b.broken) pushFromRocks(b, b, R.bodyRadius[b.kind]); this.pose(b); } // PBI-75c2a: 岩の中なら外へ
+  }
+
+  /** ステージの種類の切替（PBI-75d1a）の前に呼ぶ。返した関数を切替の後に呼ぶと、岩と崖の面の外の地面に置き、破片は地面からの高さを保つ（転がる速さ・落ちる途中の高さはそのまま） */
+  restage(): () => void {
+    const bits = this.sceneBarrels.flatMap((b) => (b.debris ?? []).filter((d) => d.alive)).map((d) => ({ d, up: d.y - drawnHeight(d.x, d.z) }));
+    return () => {
+      for (const b of this.sceneBarrels) {
+        if (b.broken) continue;
+        const r = R.bodyRadius[b.kind];
+        pushFromRocks(b, b, r);
+        const at = { x: b.x, y: stageHeight(b.x, b.z), z: b.z };
+        pushFromCliff(at, { ...at }, r);
+        b.x = b.px = at.x;
+        b.z = b.pz = at.z;
+        this.pose(b);
+      }
+      for (const { d, up } of bits) { d.y = drawnHeight(d.x, d.z) + up; d.mesh.position.y = d.y; }
+    };
   }
 
   /** メッシュを描いた地面に置く（斜面では傾ける。坂では転がらない = x/z の動きは平らな床と同じ）。樽は軸（局所 z）を進む向きに直交させ、軸まわりに転がす */

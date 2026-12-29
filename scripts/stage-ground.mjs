@@ -1,4 +1,4 @@
-// 地面に貼る見た目（輪・予兆円・焦げ跡・印・軌跡・線）が起伏の面に沿っているかを測る（PBI-75b1a）: node scripts/stage-ground.mjs [前の版の dist/index.html] [--ticks=1800] [--shots=<前置き>]
+// 地面に貼る見た目（輪・予兆円・焦げ跡・印・軌跡・線）が起伏の面に沿っているかを測る（PBI-75b1a）: node scripts/stage-ground.mjs [前の版の dist/index.html] [--ticks=1800] [--shots=<前置き>]（PBI-75d1a: --stage=desert で砂漠を測る）
 // 丘の上に全員を置き、操作の台本（play-input.mjs）を全武器 × swStage=1 で回す。毎 tick、見えている板（起伏に沿わせた写しがあればそれ）の三角形の中まで点を取り、描いている地形の面との差（負 = 埋まる）を種類ごとに集める。
 // 前の版を渡すと、同じ台本で前の版も測り、位置・当たり・HP・敵の状態が毎 tick 同じか（swStage=1）も比べる。平らな床の一致は tick-compare.mjs が見る。
 import { createRequire } from 'node:module';
@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { play, WEAPONS } from './play-input.mjs';
 
+const STAGE = process.argv.filter((a) => a.startsWith('--stage=')).map((a) => `&stage=${a.slice(8)}`).join(''); // PBI-75d1a: ステージの種類（--stage=desert。省略 = 草原）
 const { chromium } = createRequire(import.meta.url)('playwright');
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const before = process.argv.slice(2).find((a) => !a.startsWith('--'));
@@ -74,7 +75,7 @@ const open = async (file, query) => {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.addInitScript(() => { let r = 7; window.__reseed = () => { r = 7; }; Math.random = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; }; });
-  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1&${query}`);
+  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1${STAGE}&${query}`);
   await page.waitForFunction(() => window.__stage && window.__smokeRaf);
   await page.evaluate(setup);
   return page;

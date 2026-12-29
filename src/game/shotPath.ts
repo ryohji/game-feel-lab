@@ -8,6 +8,7 @@ import { STAGE } from '../tuning';
 import { bodyHeight, bodyOf, type Enemy } from './enemies';
 import { rockStop } from './rockShot';
 import { drawnHeight, stageHeight, stageOn } from './stage';
+import { KIND } from './stageKind';
 
 const S = STAGE.shot;
 
@@ -127,10 +128,11 @@ export function shotSlope(p: Point, dx: number, dz: number, s: ShotSpec, enemies
   return (stageHeight(p.x + dx * end, p.z + dz * end) - stageHeight(p.x, p.z)) / end;
 }
 
-/** 飛んでいく弾 1 発の線。撃った時に決めて変えない（層を途中で ON にした時は、その時に撃った所から決める） */
+/** 飛んでいく弾 1 発の線。撃った時に決めて変えない（層を途中で ON にした時と、種類の切替（PBI-75d1a）の後は、その時に撃った所から決め直す = 切替で通り道が地面・岩にふさがれた弾は消える） */
 export class ShotPath {
   private readonly from: Point;
   private line: { slope: number; reach: number } | null = null;
+  private kind = KIND;
 
   constructor(p: Point, private readonly dx: number, private readonly dz: number, private readonly spec: ShotSpec, private readonly enemies: readonly Enemy[]) {
     this.from = { x: p.x, z: p.z };
@@ -139,7 +141,8 @@ export class ShotPath {
 
   private aim(): { slope: number; reach: number } {
     if (!stageOn()) return { slope: 0, reach: this.spec.range };
-    if (!this.line) {
+    if (!this.line || this.kind !== KIND) {
+      this.kind = KIND;
       const slope = shotSlope(this.from, this.dx, this.dz, this.spec, this.enemies);
       this.line = { slope, reach: shotReach(this.from, this.dx, this.dz, this.spec, slope) };
     }

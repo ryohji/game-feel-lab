@@ -25,7 +25,7 @@ export const landings = ({ holds, slams, starts, us, dirs, corner, r }) => {
       const jumps = J.jumps; key('KeyF', true); let i = 0; for (; i < hold && (i < 2 || J.rising); i++) step(); key('KeyF', false);
       for (let g = 40; g-- && J.rising;) step();
       if (J.jumps === jumps || p.y <= top(c, u) + 0.05) continue; // 縁より上がれない短押し
-      [p.x, p.z] = at(c, u, n0); walk(dx, dz); out.trials++; let edge = false; let miss = false; let close = false; const lands = J.lands; const slammed = J.slams;
+      [p.x, p.z] = at(c, u, n0); J.lastX = p.x; J.lastZ = p.z; /* 置き直した所から見る（PBI-75d1a: 縁の奥にいたままだと、最初の 1 tick が「縁の外へ離れる」に見える） */ walk(dx, dz); out.trials++; let edge = false; let miss = false; let close = false; const lands = J.lands; const slammed = J.slams;
       for (let t = 0; t < 40 && J.lands === lands; t++) {
         if (t === slam) key('Space', true); if (t === slam + 2) key('Space', false);
         const [bu, bn] = un(c, p); const by = p.y; step();

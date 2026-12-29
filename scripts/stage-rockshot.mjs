@@ -1,4 +1,4 @@
-// 岩で止まる弾・矢・レーザー（PBI-75c2b）を測る: npm run build && node scripts/stage-rockshot.mjs [dist/index.html] [--only=grid,reach,near,play]
+// 岩で止まる弾・矢・レーザー（PBI-75c2b）を測る: npm run build && node scripts/stage-rockshot.mjs [dist/index.html] [--only=grid,reach,near,play]（PBI-75d1a: --stage=desert で砂漠を測る）
 //   格子: 岩 × プレイヤー（8 方向・岩の面から 0.4 / 1.5 / 3m）× 敵（岩のまわり 16 方向・面から 0.45 / 1.2 / 2.5m）× 狙い（敵の中心・左右 0.5m）× 飛び道具 4 種。岩を空にした時（= 前の版）と比べる
 //     陰 = プレイヤーの中心から敵の体の幅のどの点へも、岩の円柱を通る線でしか届かない → 当たり 0。陰でない = どの点も見え、弾の通り道（太さ込み）も岩にかからない → 岩なしと同じ点に同じだけ当たる。残り（体の一部だけ見える・弾が岩をかする）は数だけ出す
 //   届く距離: 岩の高さを 0.3〜2.4m に変え、線を 5mm ずつたどって数えた「岩に当たる所」と、実際に届く距離の差（越える弾道を含む）
@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { play } from './play-input.mjs';
 import { LASER_FX, LASER_SWEEP } from '../src/tuning.ts';
 
+const STAGE = process.argv.filter((a) => a.startsWith('--stage=')).map((a) => `&stage=${a.slice(8)}`).join(''); // PBI-75d1a: ステージの種類（--stage=desert。省略 = 草原）
 const { chromium } = createRequire(import.meta.url)('playwright');
 const file = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'dist/index.html');
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(',');
@@ -46,7 +47,7 @@ const setup = (BEAM_R) => {
 const on = async (q, fn, arg) => {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1&enemyBattle=0&${q}`);
+  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1${STAGE}&enemyBattle=0&${q}`);
   await page.waitForFunction(() => window.__stage && window.__smokeRaf); await page.evaluate(setup, BEAM_R);
   const r = await page.evaluate(fn, arg); return [r, page];
 };

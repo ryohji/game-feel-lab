@@ -1,6 +1,7 @@
 // スモークテスト: dist/index.html を file:// で開き、Space で斬撃 → swings/hits を確認、斬撃中にスクショ保存。
 import { play } from './play-input.mjs';
 import { landings } from './cliff-landing.mjs';
+import { badSwitch, roundTrips, switching } from './stage-switch.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -8792,6 +8793,35 @@ try {
     await p.close();
     if (new Set(r.out.map((o) => o.size)).size !== 3 || r.out.some((o) => o.bad.length || o.table !== 22 || o.teles < 2 || o.mix > 4 || o.late || o.back || !o.wind)) errors.push(`PBI-79b 予兆の色 ${JSON.stringify(r)}`);
     console.log(`smoke: PBI-79b 予兆の色 ${r.out.map((o) => `${o.size} 材質 ${o.mats} 表 ${o.table - o.bad.length}/${o.table} 予兆 ${o.teles} 回 混ざる色 ${o.mix ? `${o.mix} tick 目まで` : 'なし'} 溜め ${o.wind}t`).join(' / ')} 色相 ${r.seen.h.map((x) => x.toFixed(1)).join('〜')}° 明度 ${r.seen.l.toFixed(2)} 以上 進行 0.2/0.9 = 山 ${r.colors['山2']}/${r.colors['山9']} 谷 ${r.colors['谷2']}/${r.colors['谷9']} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
+  // PBI-75d1a: ステージの種類（草原 ↔ 砂漠）。ボタンと URL の往復、行が増えない、OFF では作らない、動きの途中の切替で全員が新しい地面の上・岩の外、往復で溜まらない、砂漠の崖への着地（全部の組は scripts/stage-switch.mjs と各 stage-*.mjs の --stage=desert）
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 390, height: 844 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-75d1a): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-75d1a): ${e.message}`));
+    const open = (q) => p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1${q}`);
+    const look = () => p.evaluate(() => { let s = window.__player.root; while (s.parent) s = s.parent; const b = document.querySelector('[data-option="stage"]'); const r = b.getBoundingClientRect(); const m = document.querySelector('[data-switch="swStage"]').getBoundingClientRect(); const q = new URLSearchParams(window.__urlState.query()); return `${window.__stage.kind()} ${b.textContent} ${b.style.display === 'none' ? '隠す' : r.top === m.top && r.left > m.left && r.right <= innerWidth ? '同じ行' : '違う行'} stage=${q.get('stage')} ${s.getObjectByName('terrain')?.visible ? '地形' : '床'}`; });
+    const press = () => p.evaluate(() => document.querySelector('[data-option="stage"]').click());
+    const seen = []; const see = async () => { await openPanel(p); seen.push(await look()); };
+    await open(''); await see(); await press(); await see(); const shared = await p.evaluate(() => window.__urlState.query()); await open(`&${shared}`); await see(); await press(); await see();
+    await open('&stage=nowhere'); await see(); await open('&stage=desert&swStage=0'); await see(); await p.evaluate(() => window.__layers.set('swStage', true)); await see();
+    const want = ['grass 草原 同じ行 stage=null 地形', 'desert 砂漠 同じ行 stage=desert 地形', 'desert 砂漠 同じ行 stage=desert 地形', 'grass 草原 同じ行 stage=null 地形', 'grass 草原 同じ行 stage=null 地形', 'desert 砂漠 隠す stage=desert 床', 'desert 砂漠 同じ行 stage=desert 地形'];
+    if (seen.join('|') !== want.join('|')) errors.push(`PBI-75d1a 切替 ${seen.join(' | ')}`);
+    await open('&weapon=greatsword&enemyBattle=0');
+    const args = (acts, waits, angles) => ({ acts, waits, angles, radius: TUNING.PLAYER.radius, sizes: TUNING.ENEMY_BODY.sizes, barrel: TUNING.PROP_ROLL.bodyRadius });
+    const r = { ...await p.evaluate(switching, args(['jump', 'charge', 'barrel'], [8], 1)), ...await p.evaluate(switching, args(['battle'], [5], 1)) };
+    const trips = await p.evaluate(roundTrips, 5);
+    for (const [act, m] of Object.entries(r)) if (badSwitch(m, act) || (act === 'charge' && !m.held)) errors.push(`PBI-75d1a 途中の切替 ${act} ${JSON.stringify(m)}`);
+    if (trips.first !== trips.last || trips.terrains !== 2) errors.push(`PBI-75d1a 往復 ${JSON.stringify(trips)}`);
+    await open('&weapon=magic&stage=desert&enemyBattle=0'); const shoot = (await p.evaluate(switching, args(['shoot'], [3], 2))).shoot; if (badSwitch(shoot, 'shoot')) errors.push(`PBI-75d1a 途中の切替 弾 ${JSON.stringify(shoot)}`);
+    const land = await p.evaluate(landings, { corner: TUNING.JUMP_CORNER.reach, r: TUNING.PLAYER.radius, holds: [6, 12, 30], slams: [3], us: [0, -2.8], dirs: [[0, -1]], starts: [0, 0.3] });
+    if (land.dropped || land.short || land.inside || !land.edge) errors.push(`PBI-75d1a 砂漠の崖への着地 ${JSON.stringify(land)}`);
+    const steep = await p.evaluate(() => { const { height: H, cliffs } = window.__stage; let s = 0; for (let x = -14; x <= 14; x += 0.25) for (let z = -14; z <= 14; z += 0.25) { if (cliffs.some((c) => Math.abs((x - c.x) * c.nx + (z - c.z) * c.nz) < 0.1)) continue; s = Math.max(s, Math.hypot(H(x + 0.05, z) - H(x - 0.05, z), H(x, z + 0.05) - H(x, z - 0.05)) * 10); } return (Math.atan(s) * 180) / Math.PI; });
+    if (steep > 25) errors.push(`PBI-75d1a 砂漠の傾き ${steep}`);
+    for (const [name, width, height] of [['sp', 390, 844], ['pc', 960, 540]]) { await p.setViewportSize({ width, height }); await open('&stage=desert'); await p.evaluate(() => new Promise((res) => { let n = 90; const g = () => (n-- > 0 ? window.__smokeRaf(g) : res()); g(); })); await p.screenshot({ path: resolve(root, `screenshots/smoke-stage-desert-${name}.png`) }); }
+    await p.close();
+    console.log(`smoke: PBI-75d1a ステージの種類 ボタン・URL ${seen.length}/${want.length}、途中の切替 ${Object.entries({ ...r, shoot }).map(([k, m]) => `${k} ${m.busy}/${m.cases}`).join(' ')}（運びの途中 ${r.charge.held}・岩への食い込み ${Math.max(...Object.values(r).map((m) => m.rock)).toFixed(6)}m・通り抜け ${Object.values(r).reduce((n, m) => n + m.cut, 0)}）、往復 5 回 物/形状/素材/地形 ${trips.first} → ${trips.last}、砂漠の傾き ${steep.toFixed(1)}° 着地 ${land.trials} 通り (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   await runTasks();
 } finally {

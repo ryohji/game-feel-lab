@@ -2,18 +2,18 @@
 // - 崖と同じく、1 tick の移動を全部済ませた後に 1 回だけ見る。前の tick の位置から細かく分けて進め、そのつど岩の外へ出す = 速い突撃もすり抜けず、斜めに当たれば岩に沿って滑る。
 // - 高さは見ない: 跳んでも越えられず、上に着地することもない。
 import { STAGE, type Rock } from '../tuning';
-import { circleHit, rockHit, ROCKS } from './rock';
+import { circleHit, rockHit, rocks } from './rock';
 import { stageOn } from './stage';
 
 const S = STAGE.rock;
 interface Spot { x: number; z: number }
 
-const inside = (p: Spot, r: number): Rock | undefined => ROCKS.find((k) => Math.hypot(p.x - k.x, p.z - k.z) < k.radius + r);
+const inside = (p: Spot, r: number): Rock | undefined => rocks().find((k) => Math.hypot(p.x - k.x, p.z - k.z) < k.radius + r);
 
 /** 岩に重なる p を、中心から外へ出す。出した岩を返す */
 function eject(p: Spot, r: number): Rock | null {
   let last: Rock | null = null;
-  for (let i = 0; i < ROCKS.length; i++) {
+  for (let i = 0; i < rocks().length; i++) {
     const k = inside(p, r);
     if (!k) break;
     last = k;
@@ -53,7 +53,7 @@ export function wayAroundRock(a: Spot, b: Spot, r: number): Spot | null {
   if (!stageOn()) return null;
   let near: Rock | null = null;
   let first = Infinity;
-  for (const k of ROCKS) {
+  for (const k of rocks()) {
     // b が岩のそばなら、b までの距離で見る（岩に触れて立つ的へは、直接見える所まで回ればよい）
     const t = circleHit(k, Math.min(k.radius + r, Math.hypot(b.x - k.x, b.z - k.z)) - S.touch, a, b);
     if (t !== null && t < first) { near = k; first = t; }

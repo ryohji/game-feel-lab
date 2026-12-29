@@ -26,6 +26,8 @@ export interface CompareB {
   draw: () => void;
   /** 毎 tick の状態（A の __replayTrace と同じ形） */
   trace: number[][];
+  /** PBI-75d1a: ステージの種類を A に合わせる */
+  setStage: (id: string) => void;
   visible: boolean;
   /** PBI-09b3: B の今の層の ON/OFF・切替（層パネルで押したのと同じ）・変化の知らせ（武器切替での変化も） */
   isOn: (id: string) => boolean;

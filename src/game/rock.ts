@@ -1,9 +1,10 @@
 // 岩の形と、線・円との交差（PBI-75c2a。値は STAGE_KINDS の rocks）: 縦の円柱。高さは見ない。
 // - ここは形だけで、層 swStage を見ない（体の当たりと回り道は rockWalk.ts、見た目は rockMesh.ts）。弾・矢・レーザーの遮り（PBI-75c2b。岩の高さも見る）は rockShot.ts。
-import { STAGE, STAGE_KINDS, type Rock } from '../tuning';
+import type { Rock } from '../tuning';
+import { KIND } from './stageKind';
 
-/** 今の地形の岩（検査が空にすることがあるので毎回読む） */
-export const ROCKS: Rock[] = STAGE_KINDS[STAGE.kind].rocks;
+/** 今の種類の岩（切替で変わり、検査が空にすることもあるので毎回読む） */
+export const rocks = (): Rock[] => KIND.rocks;
 
 interface Spot { x: number; z: number }
 
@@ -24,7 +25,7 @@ export function circleHit(c: Spot, reach: number, a: Spot, b: Spot): number | nu
 /** 太さ（半径）r の物が a から b へまっすぐ動く時、最初に当たる岩と所（0〜1 の割合）。なければ null */
 export function rockHit(a: Spot, b: Spot, r: number): { rock: Rock; t: number } | null {
   let best: { rock: Rock; t: number } | null = null;
-  for (const rock of ROCKS) {
+  for (const rock of rocks()) {
     const t = circleHit(rock, rock.radius + r, a, b);
     if (t !== null && (!best || t < best.t)) best = { rock, t };
   }

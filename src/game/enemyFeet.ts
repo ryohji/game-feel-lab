@@ -27,6 +27,21 @@ export class EnemyFeet {
     }
   }
 
+  /** ステージの種類の切替（PBI-75d1a）の前に呼ぶ。返した関数を切替の後に呼ぶと、岩と崖の面の外の地面に置く。打ち上げ・落下の途中なら地面からの高さと速さを保つ */
+  restage(): () => void {
+    const up = this.enemies.map((e) => Math.max(0, e.root.position.y - stageHeight(e.root.position.x, e.root.position.z)));
+    return () => this.enemies.forEach((e, i) => {
+      const p = e.root.position;
+      const r = bodyOf(e).radius;
+      const vy = this.feet.get(e)?.vy ?? null;
+      pushFromRocks(p, p, r);
+      p.y = stageHeight(p.x, p.z);
+      pushFromCliff(p, { x: p.x, y: p.y, z: p.z }, r);
+      p.y = stageHeight(p.x, p.z) + (this.launched(e) || vy !== null ? up[i] : 0);
+      this.feet.set(e, { x: p.x, y: p.y, z: p.z, vy });
+    });
+  }
+
   step(dt: number): void {
     for (const e of this.enemies) {
       const p = e.root.position;

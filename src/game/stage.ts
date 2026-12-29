@@ -1,24 +1,23 @@
-// 地形（PBI-75a1。層 swStage、値は STAGE）: 地面の高さの口 stageHeight(x, z) 1 つと、同じ高さから作る地形のメッシュ。
+// 地形（PBI-75a1。層 swStage、値は STAGE、種類ごとのデータは stageKind.ts の KIND）: 地面の高さの口 stageHeight(x, z) 1 つと、同じ高さから作る地形のメッシュ。
 // - 高さ = sin の波の和（どこも 0 以上）× 平らな場所の割合（flats。初期位置と段差の足元だけ。PBI-75b1b で縮めた）。
 // - OFF = 平らな床と格子（高さは常に 0）。OFF で開いた時はメッシュを作らない（three.js の生成は Math.random を使い、以後の乱数の列がずれるため）。
 import * as THREE from 'three';
 import { STAGE, STAGE_KINDS, type StageKind } from '../tuning';
 import { layers } from '../engine/layers';
-import { awayOf, CLIFFS, cliffRise } from './cliff';
+import { awayOf, cliffRise, cliffs } from './cliff';
 import { makeCliff } from './cliffMesh';
-import { ROCKS } from './rock';
+import { rocks } from './rock';
 import { makeRock } from './rockMesh';
+import { KIND, watchStage } from './stageKind';
 
 const LAYER = 'swStage';
-/** 今の地形のデータ（切替は PBI-75d1） */
-const K: StageKind = STAGE_KINDS[STAGE.kind];
 
 export const stageOn = (): boolean => layers.isOn(LAYER);
 
 /** 平らな場所なら 0、どの場所からも縁 fade より外なら 1。掛け合わせる（小さい方を取ると、縁の重なる所に折れ目ができて面と式がずれる） */
 function hilliness(x: number, z: number): number {
   let k = 1;
-  for (const f of K.flats) k *= THREE.MathUtils.smoothstep(Math.hypot(x - f.x, z - f.z), f.radius, f.radius + f.fade);
+  for (const f of KIND.flats) k *= THREE.MathUtils.smoothstep(Math.hypot(x - f.x, z - f.z), f.radius, f.radius + f.fade);
   return k;
 }
 
@@ -37,7 +36,7 @@ function waveHeight(x: number, z: number): number {
   const k = hilliness(x, z);
   if (k === 0) return 0;
   let h = 0;
-  for (const w of K.waves) h += w.height * (1 + Math.sin(x * w.kx + z * w.kz + w.phase)) / 2;
+  for (const w of KIND.waves) h += w.height * (1 + Math.sin(x * w.kx + z * w.kz + w.phase)) / 2;
   return h * k;
 }
 
@@ -49,9 +48,11 @@ export function meleeLevel(a: { x: number; z: number }, b: { x: number; z: numbe
   return Math.abs(stageHeight(a.x, a.z) - stageHeight(b.x, b.z)) <= STAGE.melee.maxRise;
 }
 
-const TOP = K.waves.reduce((s, w) => s + w.height, 0);
-/** 崖も入れた地面の高さの上限 */
-const PEAK = TOP + Math.max(0, ...CLIFFS.map((c) => c.height));
+/** 種類ごとの、起伏の高さの上限と、崖も入れた上限 */
+const TOPS = new Map<StageKind, { top: number; peak: number }>(Object.values<StageKind>(STAGE_KINDS).map((k) => {
+  const top = k.waves.reduce((s, w) => s + w.height, 0);
+  return [k, { top, peak: top + Math.max(0, ...k.cliffs.map((c) => c.height)) }];
+}));
 
 /**
  * 視線 ray（向きは長さ 1）が最初に当たる起伏の面を out に入れて返す（PBI-75a2）。
@@ -63,7 +64,8 @@ export function stageRayHit(ray: THREE.Ray, out: THREE.Vector3): THREE.Vector3 |
   const { origin: o, direction: d } = ray;
   const above = (t: number): boolean => o.y + d.y * t > stageHeight(o.x + d.x * t, o.z + d.z * t);
   // 一番高い丘より上は飛ばす
-  let a = o.y > PEAK ? (d.y < 0 ? (PEAK - o.y) / d.y : Infinity) : 0;
+  const { peak } = TOPS.get(KIND)!;
+  let a = o.y > peak ? (d.y < 0 ? (peak - o.y) / d.y : Infinity) : 0;
   const end = a + R.reach;
   if (!Number.isFinite(a) || !above(a)) return null;
   while (a < end) {
@@ -89,7 +91,7 @@ export function layOnStage(o: THREE.Object3D, flat: THREE.Quaternion, x: number,
   o.quaternion.premultiply(tilt.setFromUnitVectors(UP, normal));
 }
 
-/** 描いた地形の格子点の高さ（奥の左から横へ順に。崖を除く） */
+/** 今描いている地形の格子点の高さ（奥の左から横へ順に。崖を除く） */
 let drawn: Float32Array | null = null;
 
 /** (x, z) の、描いている地形の面の高さ（三角形の上。式の stageHeight とは数 cm ずれる）。面に貼る見た目用（PBI-75b1a）。層 OFF は 0、メッシュの外は stageHeight。(x0, z0) = sideHeight と同じ */
@@ -121,7 +123,7 @@ export function standOnStage(o: THREE.Object3D, x: number, z: number, half: numb
 
 /** (x0, z0) から (x, y, z) へ動いた粒が、低い側から崖の面に当たったか（PBI-75c1。当たった粒を縁の上へ持ち上げないため）。層 OFF は false */
 export function hitsFace(x0: number, z0: number, x: number, y: number, z: number): boolean {
-  return stageOn() && CLIFFS.some((c) => awayOf(c, x0, z0) > 0 && awayOf(c, x, z) <= 0) && y < drawnHeight(x, z);
+  return stageOn() && cliffs().some((c) => awayOf(c, x0, z0) > 0 && awayOf(c, x, z) <= 0) && y < drawnHeight(x, z);
 }
 
 /** 細長い破片 o（長さの向き dir、長さ length・太さ thickness）の両端と中心が面に埋まる分だけ持ち上げる（PBI-75b1b。火花。崖では中心と同じ側の面を見る）。層 OFF は何もしない */
@@ -134,28 +136,29 @@ export function liftFromStage(o: THREE.Object3D, dir: THREE.Vector3, length: num
 }
 
 /** 地形のメッシュ: 三角形ごとに平らな面と 1 色（ローポリ）。色は高さと、三角形の番号のむらで決める（乱数を使わない） */
-function makeTerrain(): THREE.Mesh {
+function makeTerrain(): { mesh: THREE.Mesh; drawn: Float32Array } {
   const M = STAGE.mesh;
   const grid = new THREE.PlaneGeometry(M.size, M.size, M.divisions, M.divisions);
   grid.rotateX(-Math.PI / 2);
   const at = grid.getAttribute('position');
   for (let i = 0; i < at.count; i++) at.setY(i, waveHeight(at.getX(i), at.getZ(i)));
-  drawn = Float32Array.from({ length: at.count }, (_, i) => at.getY(i));
+  const heights = Float32Array.from({ length: at.count }, (_, i) => at.getY(i));
   const geo = grid.toNonIndexed();
   const pos = geo.getAttribute('position');
   // 崖: 三角形ごとに、その中心と同じ側の高さを足す（面の所で上下に分かれる。間は makeCliff の縦の面がふさぐ）
-  for (let i = 0; CLIFFS.length && i < pos.count; i += 3) {
+  for (let i = 0; cliffs().length && i < pos.count; i += 3) {
     const mid = (get: (k: number) => number): number => (get(i) + get(i + 1) + get(i + 2)) / 3;
     const [cx, cz] = [mid((k) => pos.getX(k)), mid((k) => pos.getZ(k))];
     for (let k = i; k < i + 3; k++) pos.setY(k, pos.getY(k) + cliffRise(pos.getX(k), pos.getZ(k), cx, cz));
   }
-  const low = new THREE.Color(K.lowColor);
-  const high = new THREE.Color(K.highColor);
+  const { top } = TOPS.get(KIND)!;
+  const low = new THREE.Color(KIND.lowColor);
+  const high = new THREE.Color(KIND.highColor);
   const c = new THREE.Color();
   const colors = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i += 3) {
     const h = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3;
-    c.copy(low).lerp(high, Math.min(1, h / TOP)).multiplyScalar(1 + Math.sin(i * M.patchStep) * K.patch);
+    c.copy(low).lerp(high, Math.min(1, h / top)).multiplyScalar(1 + Math.sin(i * M.patchStep) * KIND.patch);
     for (let k = i; k < i + 3; k++) c.toArray(colors, k * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -163,12 +166,12 @@ function makeTerrain(): THREE.Mesh {
   const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: M.roughness }));
   mesh.name = 'terrain';
   mesh.add(makeLines(at));
-  for (const c of CLIFFS) {
+  for (const c of cliffs()) {
     const high = (x: number, z: number): number => waveHeight(x, z) + cliffRise(x, z, c.x - c.nx, c.z - c.nz);
-    mesh.add(makeCliff(c, K, M.size / M.divisions, waveHeight, high));
+    mesh.add(makeCliff(c, KIND, M.size / M.divisions, waveHeight, high));
   }
-  for (const r of ROCKS) mesh.add(makeRock(r, K.rockColor, stageHeight));
-  return mesh;
+  for (const r of rocks()) mesh.add(makeRock(r, KIND.rockColor, stageHeight));
+  return { mesh, drawn: heights };
 }
 
 /** 地面に沿う格子の線（メッシュの頂点をたどる） */
@@ -186,24 +189,40 @@ function makeLines(at: THREE.BufferAttribute | THREE.InterleavedBufferAttribute)
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: K.lineColor, transparent: true, opacity }));
+  const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: KIND.lineColor, transparent: true, opacity }));
   lines.position.y = lift;
   return lines;
 }
 
 /**
- * URL を反映した後に 1 回呼ぶ（それより前に作ると、swStage=0 で開いても地形を作ってしまう）。以後は層の切替に従う。
- * flat = OFF の時の床と格子、settle = 地面にいる全員を今の地面の高さへ置き直す
+ * URL を反映した後に 1 回呼ぶ（それより前に作ると、swStage=0 で開いても地形を作ってしまう）。以後は層と種類の切替に従う。
+ * flat = OFF の時の床と格子、settle = 地面にいる全員を今の地面の高さへ置き直す。
+ * restage = 種類の切替（PBI-75d1a）の前に呼び、返った関数を切替の後（新しい地形ができた後）に呼ぶ: 空中の体・破片・貼った見た目も含めて置き直す
  */
-export function startStage(scene: THREE.Scene, flat: readonly THREE.Object3D[], settle: () => void): void {
+export function startStage(scene: THREE.Scene, flat: readonly THREE.Object3D[], settle: () => void, restage: () => () => void): void {
+  // 一度見た種類の地形は取っておき、シーンには今の 1 つだけ入れる（往復してもメッシュは種類の数より増えない）
+  const made = new Map<StageKind, { mesh: THREE.Mesh; drawn: Float32Array }>();
   let terrain: THREE.Mesh | null = null;
   const sync = (): void => {
     const on = stageOn();
-    if (on && !terrain) scene.add(terrain = makeTerrain());
+    if (on) {
+      let t = made.get(KIND);
+      if (!t) made.set(KIND, t = makeTerrain());
+      drawn = t.drawn;
+      if (terrain !== t.mesh) {
+        if (terrain) scene.remove(terrain);
+        scene.add(terrain = t.mesh);
+      }
+    }
     if (terrain) terrain.visible = on;
     for (const o of flat) o.visible = !on;
   };
   layers.subscribe((id) => { if (id === LAYER) { sync(); settle(); } });
+  watchStage(() => {
+    if (!stageOn()) return () => {}; // 平らな床では何も変わらない（地形は次に ON にした時に作る）
+    const after = restage();
+    return () => { sync(); after(); };
+  });
   sync();
   if (stageOn()) settle();
 }

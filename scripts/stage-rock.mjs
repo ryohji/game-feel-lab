@@ -1,4 +1,4 @@
-// 岩（PBI-75c2a）を測る: npm run build && node scripts/stage-rock.mjs [dist/index.html] [--only=body,carry,write,land,foe,prop,toggle,place]
+// 岩（PBI-75c2a）を測る: npm run build && node scripts/stage-rock.mjs [dist/index.html] [--only=body,carry,write,land,foe,prop,toggle,place]（PBI-75d1a: --stage=desert で砂漠を測る）
 //   当たり: 移動・回避・突撃（槍・大剣）・ノックバック（プレイヤー・敵 6 体）× 岩 × 岩のまわりの 12 の角度 × 向き 5 つ
 //   運び（PBI-75c2f）: 敵を運ぶ突撃（大剣）10,080 通り = 岩 × 岩のまわりの敵の角度 12 × 向き 14 × 進路からの横ずれ × 体格。1 tick に動いた距離に関わらず、前後の tick の位置を結ぶ線が岩に入った深さを見る
 //   位置を書く他の経路（PBI-75c2f）: 全武器の連打・溜め・突撃と、敵の押し（弾き・パリィの最大の速さ）を、岩のまわりの敵 6 体に当てる。1 tick の最大の移動も出す
@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+const STAGE = process.argv.filter((a) => a.startsWith('--stage=')).map((a) => `&stage=${a.slice(8)}`).join(''); // PBI-75d1a: ステージの種類（--stage=desert。省略 = 草原）
 const { chromium } = createRequire(import.meta.url)('playwright');
 const file = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'dist/index.html');
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(',');
@@ -39,7 +40,7 @@ const setup = () => {
 const on = async (q, fn, arg) => {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (x) => { if (x.type() === 'error') errors.push(x.text()); });
-  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1&enemyBattle=0&${q}`);
+  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1${STAGE}&enemyBattle=0&${q}`);
   await page.waitForFunction(() => window.__stage && window.__smokeRaf); await page.evaluate(setup);
   const r = await page.evaluate(fn, arg); await page.close(); return r;
 };

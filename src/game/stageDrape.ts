@@ -35,6 +35,20 @@ export function updateDrapes(): void {
   }
 }
 
+/** ステージの種類の切替（PBI-75d1a）の前に呼ぶ。返した関数を切替の後（体を置き直した後）に呼ぶと、見えている板の地面からの高さを保つ（置いた時に高さを決めたきりの輪・閃光など） */
+export function restageDrapes(): () => void {
+  const up = [...sheets.keys()].filter(shown).map((mesh) => {
+    mesh.getWorldPosition(p);
+    return { mesh, up: p.y - stageHeight(p.x, p.z) };
+  });
+  return () => {
+    for (const { mesh, up: was } of up) {
+      mesh.getWorldPosition(p);
+      mesh.position.y += stageHeight(p.x, p.z) + was - p.y;
+    }
+  };
+}
+
 function shown(o: THREE.Object3D | null): boolean {
   for (; o; o = o.parent) if (!o.visible) return false;
   return true;

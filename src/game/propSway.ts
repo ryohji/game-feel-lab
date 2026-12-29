@@ -7,7 +7,8 @@ import { PROP_SWAY as S } from '../tuning';
 import { layers } from '../engine/layers';
 import type { Player } from './player';
 import type { Enemy } from './enemies';
-import { drawnHeight } from './stage';
+import { drawnHeight, stageOn } from './stage';
+import { KIND } from './stageKind';
 
 const LAYER = 'propSway';
 
@@ -176,6 +177,7 @@ export class PropSway {
 
   /** 根元を描いた地面に置く（PBI-75b1b。地形を作った後と、層 swStage の切替で呼ぶ） */
   settle(): void {
+    this.mat.color.set(stageOn() ? KIND.tuftColor : S.color); // PBI-75d1a: 草の色は種類ごと
     for (const t of this.sceneTufts) t.obj?.position.setY(drawnHeight(t.x, t.z));
   }
 

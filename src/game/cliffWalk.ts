@@ -3,7 +3,7 @@
 // - 前の tick に足元が縁より高く、この tick に面を越えたなら上から乗ったとみなす（PBI-75c1f）: 奥の地面は縁より低いことがあり、降り切った高さだけで見ると面の低い側へ出してしまう。
 // - 足元が面の上の縁より低い間だけ壁。体の下は丸いので、縁から少し下がっただけなら少しだけ離す（jumpStep.ts と同じ式）= 落ち始めに横へ飛ばない。
 import { JUMP, STAGE, type Cliff } from '../tuning';
-import { alongOf, awayOf, CLIFFS, climbs, pointX, pointZ, stepOf, wallEnd } from './cliff';
+import { alongOf, awayOf, cliffs, climbs, pointX, pointZ, stepOf, wallEnd } from './cliff';
 import { stageHeight, stageOn } from './stage';
 
 const C = STAGE.cliff;
@@ -27,7 +27,7 @@ function wentOver(c: Cliff, p: Spot, n: number, prev: Feet, pn: number): boolean
 /** p が食い込んでいる崖と、面から離すべき距離・縁の高さ。なければ null */
 function hitOf(p: Feet, prev: Feet, r: number): { c: Cliff; u: number; margin: number; top: number } | null {
   if (!stageOn()) return null;
-  for (const c of CLIFFS) {
+  for (const c of cliffs()) {
     const n = awayOf(c, p.x, p.z);
     if (n >= r) continue;
     if (n <= 0) {
@@ -49,7 +49,7 @@ function hitOf(p: Feet, prev: Feet, r: number): { c: Cliff; u: number; margin: n
 /** 面に食い込んだ p を低い側へ戻し、当たった崖を返す（なければ null）。prev = 前の tick の位置と足元の高さ、r = 体の半径 */
 export function pushFromCliff(p: Feet, prev: Feet, r: number): Cliff | null {
   let last: Cliff | null = null;
-  for (let i = 0; i < CLIFFS.length; i++) {
+  for (let i = 0; i < cliffs().length; i++) {
     const hit = hitOf(p, prev, r);
     if (!hit) break;
     last = hit.c;
@@ -77,7 +77,7 @@ export function liftOnCliff(p: Feet, prev: Feet, r: number, reach: number, inset
 
 /** この tick に高い側から面の外へ出たか（歩いて降りられない段だけ） */
 export function leftCliff(p: Spot, prev: Spot): boolean {
-  return stageOn() && !placed(p, prev) && CLIFFS.some((c) => awayOf(c, prev.x, prev.z) <= 0 && awayOf(c, p.x, p.z) > 0 && stepOf(c, alongOf(c, p.x, p.z)) > C.climb);
+  return stageOn() && !placed(p, prev) && cliffs().some((c) => awayOf(c, prev.x, prev.z) <= 0 && awayOf(c, p.x, p.z) > 0 && stepOf(c, alongOf(c, p.x, p.z)) > C.climb);
 }
 
 const probe = { x: 0, y: 0, z: 0 };
@@ -90,15 +90,15 @@ export function footing(p: Feet, prev: Feet, r: number): number {
 
 /** a と b の間に、歩いて越えられない面があるか（向きは問わない） */
 export function cliffBetween(a: Spot, b: Spot): boolean {
-  return stageOn() && CLIFFS.some((c) => climbs(c, a.x, a.z, b.x, b.z, 0) || climbs(c, b.x, b.z, a.x, a.z, 0));
+  return stageOn() && cliffs().some((c) => climbs(c, a.x, a.z, b.x, b.z, 0) || climbs(c, b.x, b.z, a.x, a.z, 0));
 }
 
 /** 半径 r の体が a から b へ歩く時、次に向かう点。登れない面があれば近い方の端、なければ null（b へまっすぐ） */
 export function wayAround(a: Spot, b: Spot, r: number): Spot | null {
   if (!stageOn()) return null;
   let to = b;
-  for (let i = 0; i < CLIFFS.length; i++) {
-    const c = CLIFFS.find((k) => climbs(k, a.x, a.z, to.x, to.z, r));
+  for (let i = 0; i < cliffs().length; i++) {
+    const c = cliffs().find((k) => climbs(k, a.x, a.z, to.x, to.z, r));
     if (!c) break;
     const goal = to;
     const [p, q] = [1, -1].map((s) => { const u = s * (wallEnd(c) + r + C.aroundGap); return { x: pointX(c, u, 0), z: pointZ(c, u, 0) }; });

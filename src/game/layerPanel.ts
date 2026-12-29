@@ -17,6 +17,8 @@ export interface PanelOption {
   onClick: () => void;
   /** URL 共有用の現在値（ON/OFF は URL_SHARE.on/off、多値はモード名など） */
   value: () => string;
+  /** ボタンを出すか（層の切替のたびに見る。省略 = いつも出す） */
+  shown?: () => boolean;
 }
 
 /** PBI-09b3: 切替の編集対象（null = このページの層 = 比較の A 側。比較 OFF はいつも null）。口は createLayerPanel が中身を入れる */
@@ -143,7 +145,12 @@ export function createLayerPanel(parent: HTMLElement, options: PanelOption[] = [
     const label = opt.label;
     if (!label) return []; // 部品の切替（PBI-73b2）: URL だけ
     const btn = addButton('option', opt.id, () => { opt.onClick(); paint(); });
-    const paint = () => { btn.textContent = label(); };
+    const { shown } = opt;
+    const paint = () => { btn.textContent = label(); if (shown) btn.style.display = shown() ? '' : 'none'; };
+    if (shown) layers.subscribe(paint);
+    // PBI-75d1a: 大スイッチと同じ行の右に並べる（行を増やさない）
+    const mate = P.optionBeside[opt.id];
+    if (mate) list.querySelector(`[data-switch="${mate}"]`)!.after(btn);
     optionPaints.set(opt.id, paint);
     paint();
     return [btn];

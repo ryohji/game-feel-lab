@@ -92,7 +92,9 @@ export const FLOOR = {
 
 /** 地形（PBI-75a1。層 swStage。game/stage.ts）。種類ごとの値は STAGE_KINDS */
 export const STAGE = {
+  /** 既定の種類と、種類を指定する URL のキー（値は STAGE_KINDS のキー。例 ?stage=desert。PBI-75d1a） */
   kind: 'grass' as keyof typeof STAGE_KINDS,
+  urlKey: 'stage',
   /** 地形のメッシュ: 一辺 (m)・分割数（1 マス 0.5m。粗いと面と高さの式がずれて足が沈む・浮く）・色のむらの三角形ごとの進み (rad) */
   mesh: { size: 48, divisions: 96, patchStep: 2.4, roughness: 1 },
   /** 起伏と移動の速さが読めるように地面に沿わせる線: 何マスごとか（2 = 1m。平らな床の格子と同じ間隔）・持ち上げ (m)・濃さ */
@@ -152,7 +154,10 @@ export interface Cliff {
   depth: number;
 }
 
+/** ステージの種類 1 つ分のデータ（PBI-75d1a）。STAGE_KINDS に足せば、ボタンと URL に出る */
 export interface StageKind {
+  /** 切替ボタンの表示 */
+  label: string;
   /** 波 (高さ m・x と z の波数 rad/m・位相 rad)。高さの和が一番高い丘。傾きの最大 ≈ Σ 高さ × 波数 / 2 */
   waves: readonly { height: number; kx: number; kz: number; phase: number }[];
   /** 高さ 0 の平らな場所（中心・半径・丘へつながる幅 m。全部の割合を掛ける）。広場 = プレイヤーの初期位置、奥 = 練習用の段差 JUMP_STEP（角の地面は 0.05m 以下） */
@@ -171,10 +176,13 @@ export interface StageKind {
   /** 岩と、その色（PBI-75c2a） */
   rocks: Rock[];
   rockColor: number;
+  /** 草むら（PROP_SWAY）の色 */
+  tuftColor: number;
 }
 export const STAGE_KINDS = {
   /** 草原: ゆるい丘（傾きは 25° 以下）。俯瞰の固定カメラの縦画面でも手前と左右に丘が見えるように波の位相を選んだ */
   grass: {
+    label: '草原',
     waves: [
       { height: 1.5, kx: 0.25, kz: 0.15, phase: 1.28 },
       { height: 0.8, kx: -0.12, kz: 0.3, phase: 1.61 },
@@ -197,6 +205,32 @@ export const STAGE_KINDS = {
       { x: 4.5, z: -7.5, radius: 1.1, height: 2.4 },
     ],
     rockColor: 0x8d9199,
+    tuftColor: 0x4ade80,
+  },
+  /** 砂漠: 東西に長い砂丘の尾根がうねって並ぶ（傾きは 25° 以下）。平らな場所は草原と同じ（初期位置と練習用の段差） */
+  desert: {
+    label: '砂漠',
+    waves: [
+      { height: 1.86, kx: 0.1, kz: 0.3, phase: 0.42 },
+      { height: 0.44, kx: -0.25, kz: 0.07, phase: 4.82 },
+    ],
+    flats: [{ x: 0, z: 0, radius: 0.5, fade: 7.3 }, { x: 0, z: -6, radius: 1.5, fade: 5.6 }],
+    lowColor: 0x6b4a3a, highColor: 0xfbe6c6, patch: 0.05, lineColor: 0x4f3a2e,
+    // 広場の西の岩棚（面が東を向く）と、北東の砂丘の奥（俯瞰のカメラに面が向く）。置き方の決まりは草原と同じ
+    cliffs: [
+      { x: -5.5, z: 0, nx: 1, nz: 0, height: 0.9, half: 1, taper: 3.5, depth: 5 },
+      { x: 8, z: -7, nx: 0, nz: 1, height: 0.9, half: 1, taper: 3.5, depth: 5 },
+    ],
+    cliffColor: 0x8a4f33, cliffRimColor: 0xffedc2, cliffFootColor: 0x4a2f1c,
+    rocks: [
+      { x: 3.4, z: 6, radius: 1, height: 2.3 },
+      { x: -1.6, z: 6.6, radius: 0.7, height: 2 },
+      { x: 8.4, z: 3.2, radius: 1.2, height: 2.5 },
+      { x: -4.4, z: -7.6, radius: 0.9, height: 2.2 },
+      { x: -8.2, z: 7.6, radius: 0.8, height: 2 },
+    ],
+    rockColor: 0x9a6248,
+    tuftColor: 0xb5a642,
   },
 } satisfies Record<string, StageKind>;
 
@@ -2073,6 +2107,8 @@ export const LAYER_PANEL = {
   switchStates: { on: 'ON', off: 'OFF', part: '一部' },
   /** PBI-75a1: 値の大スイッチを、キーの大スイッチと同じ行の右に並べる（スマホの右下の空きを減らさない） */
   switchBeside: { swStage: 'swModel' } as Readonly<Partial<Record<BigSwitchId, BigSwitchId>>>,
+  /** PBI-75d1a: 切替のボタン（id）を、キーの値の大スイッチと同じ行の右に並べる */
+  optionBeside: { stage: 'swStage' } as Readonly<Partial<Record<string, BigSwitchId>>>,
   font: '12px monospace',
   margin: '8px',
   gap: '4px',

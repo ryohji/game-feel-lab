@@ -1,4 +1,4 @@
-// 崖（PBI-75c1）を測る: npm run build && node scripts/stage-cliff.mjs [dist/index.html]
+// 崖（PBI-75c1）を測る: npm run build && node scripts/stage-cliff.mjs [dist/index.html]（PBI-75d1a: --stage=desert で砂漠を測る）
 //   登り: 面に押し付けて / 走り込んで跳び、押す長さ (tick) ごとに乗れるか。短押し・層ごと・武器ごと。降り: 歩いて縁から出てから着地まで
 //   当たり: 移動・回避・突撃（槍・大剣）・ノックバック（プレイヤー・敵）× 面の 5 か所 × 12 の角度 × 上下。毎 tick、全員の足元 − 地面と、体と面の重なりを見る
 //   敵: 崖を挟んで立つプレイヤーへ 600 tick。60 tick で 0.1m も進まない接近（押し続け）の一番長い連続と、近づけたか
@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { landings } from './cliff-landing.mjs';
 import { JUMP_CORNER, PLAYER } from '../src/tuning.ts';
 
+const STAGE = process.argv.filter((a) => a.startsWith('--stage=')).map((a) => `&stage=${a.slice(8)}`).join(''); // PBI-75d1a: ステージの種類（--stage=desert。省略 = 草原）
 const { chromium } = createRequire(import.meta.url)('playwright');
 const file = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'dist/index.html');
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
@@ -48,7 +49,7 @@ const setup = () => {
 const open = async (q) => {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (x) => { if (x.type() === 'error') errors.push(x.text()); });
-  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1&enemyBattle=0&${q}`);
+  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1${STAGE}&enemyBattle=0&${q}`);
   await page.waitForFunction(() => window.__stage && window.__smokeRaf);
   await page.evaluate(setup);
   return page;
