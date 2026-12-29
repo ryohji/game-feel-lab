@@ -160,15 +160,27 @@ export class CameraView {
     this.target.pitch = pitch;
     this.target.fov = fov;
     this.target.distance = Math.min(V.maxDistance, Math.max(fit.distance, fitH, fitV));
-    this.target.fx = CAMERA.lookAt.x + (f.x - CAMERA.lookAt.x) * v.follow;
+    this.aimAt(f, v.follow);
     this.target.fy = stageHeight(f.x, f.z) * v.follow; // PBI-75a2: 足元の地面の高さ（ジャンプの高さは追わない。層 swStage OFF は 0）
-    this.target.fz = CAMERA.lookAt.z + (f.z - CAMERA.lookAt.z) * v.follow;
     const keep = this.mode === 'overhead' && stageOn();
     if (keep) this.keepInside(f, tanV, tanH);
     this.own.x = this.target.fx; this.own.z = this.target.fz;
     this.rush = keep ? this.rushTo() : null;
     // PBI-75d1f: 上り坂の突撃では、体を収める注視点が速さの上限より速く動いて追いつけない。着く点が収まる所へ先に向かう（今の体が収まる範囲で）
-    if (this.rush) { this.keepInside(this.rush, tanV, tanH); this.keepInside(f, tanV, tanH); }
+    // PBI-75c4: 着いた後に落ち着く所そのものを目標にする（今の体で寄せた所から測ると、横の行き先が着いた後とずれて、行って戻る）
+    if (!this.rush) return;
+    this.aimAt(this.rush, v.follow);
+    this.keepInside(this.rush, tanV, tanH);
+    const end = this.target.fx;
+    this.keepInside(f, tanV, tanH);
+    // 縦に動く途中の奥行きで横の幅が狭まっても、今の体だけの所と着いた後の所の間から出さない（横へ行って戻らない）
+    this.target.fx = THREE.MathUtils.clamp(this.target.fx, Math.min(this.own.x, end), Math.max(this.own.x, end));
+  }
+
+  /** 目標の注視点を、画面の端を見る前の所（原点と f の間。割合 follow）に置く */
+  private aimAt(f: { x: number; z: number }, follow: number): void {
+    this.target.fx = CAMERA.lookAt.x + (f.x - CAMERA.lookAt.x) * follow;
+    this.target.fz = CAMERA.lookAt.z + (f.z - CAMERA.lookAt.z) * follow;
   }
 
   /** 目標（先回りなし）の動く速さをならして覚える。true = 一度に飛んだ（位置の置き直し） */
