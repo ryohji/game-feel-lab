@@ -271,25 +271,25 @@ export const STAGE_KINDS = {
     lowColor: 0x8eabcf, highColor: 0xffffff, patch: 0.035, lineColor: 0x4a6688,
     // 北東の氷の棚（俯瞰のカメラに面が向く）と、南西の棚（面が東を向く）。置き方の決まりは草原と同じ
     cliffs: [
-      { x: 7, z: -3, nx: 0, nz: 1, height: 0.9, half: 1, taper: 3.5, depth: 5 },
-      { x: -6, z: 5.5, nx: 1, nz: 0, height: 0.9, half: 1, taper: 3.5, depth: 5 },
+      { x: 7, z: -3, nx: 0, nz: 1, height: 0.9, half: 1, taper: 4, depth: 5 },
+      { x: -6, z: 5.5, nx: 1, nz: 0, height: 0.9, half: 1, taper: 4, depth: 5 },
     ],
     cliffColor: 0x4f7ea8, cliffRimColor: 0xffffff, cliffFootColor: 0x2b4460,
     rocks: [
-      { x: -5.2, z: -3.2, radius: 0.9, height: 2.1 },
-      { x: 5.6, z: 3.4, radius: 1.1, height: 2.4 },
-      { x: 1.2, z: 8.2, radius: 0.8, height: 2 },
-      { x: -3.6, z: 8.4, radius: 0.7, height: 1.9 },
-      { x: 10, z: 2.5, radius: 1.2, height: 2.5 },
+      { x: -5.6, z: -4, radius: 0.9, height: 2.1 },
+      { x: 6.4, z: 3.2, radius: 1.1, height: 2.4 },
+      { x: 3.6, z: 8.8, radius: 0.8, height: 2 },
+      { x: -1, z: 9, radius: 0.7, height: 1.9 },
+      { x: 11.8, z: 2, radius: 1.2, height: 2.5 },
       { x: -8.5, z: -7.5, radius: 1, height: 2.2 },
     ],
     rockColor: 0x59626e,
     tuftColor: 0x5f8f86,
-    // 深い雪。砂より重い。広場の西と南東（始めの画面に見える）と、外側に 3 つ。重ねない物は砂漠と同じ
+    // 深い雪。砂より重い。広場の西と南東（始めの画面に見える）と、外側に 3 つ。重ねない物は砂漠と同じで、岩から 1m 以上離す（岩から離れる歩きまで遅くしない）
     slow: {
       scale: 0.45,
       spots: [
-        { x: -4.6, z: -0.3, radius: 1.9 },
+        { x: -4.6, z: -0.3, radius: 1.8 },
         { x: 2.4, z: 4.7, radius: 1.9 },
         { x: 9, z: 8, radius: 2.8 },
         { x: -11, z: -2, radius: 2.6 },
