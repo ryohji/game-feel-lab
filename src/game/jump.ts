@@ -200,6 +200,10 @@ export class Jump {
     return true;
   }
 
+  /** 前の tick に prev にいた足 p を練習用の段差の側面から出す / p の足が下りる地面の高さ（PBI-75c3。突撃の終わりの点の先読み） */
+  stepOut(p: { x: number; y: number; z: number }, prev: { x: number; z: number }): void { this.step.pushOut(p, prev.x, prev.z); }
+  groundUnder(p: { x: number; y: number; z: number }): number { return this.step.ground(p.x, p.z, p.y); }
+
   /** 地面にいるなら足元を今の地面の高さに置き直す（層 swStage の切替。空中・段差の上はそのまま）。岩の中なら先に外へ出す（PBI-75c2a） */
   snap(): void {
     const p = this.player.position;

@@ -307,6 +307,7 @@ const chargeDeps: ConstructorParameters<typeof SpearCharge>[1] = {
   camera, canvas: renderer.domElement, enemies, playerPos: () => player.position,
   getFacing: () => player.facing, setFacing: (a) => { player.facing = a; },
   canStart: () => !jump.airborne && !combat.isSwinging && !hurt.stunned && (!defense.on || defense.state === 'idle'),
+  stepOut: (p, prev) => jump.stepOut(p, prev), groundUnder: (p) => jump.groundUnder(p),
   push: (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist),
   hitStop: (steps) => { if (hitFeedbackParts.isOn('hitStop')) hitStop.add(steps); },
   onTap: () => input.queueAttack(),

@@ -8847,6 +8847,34 @@ try {
     for (const m of out) if (!(m.min >= 0) || !(m.run <= 30) || !(m.move > 0.2 && m.move <= 0.3) || !(m.diff <= 0.0301) || m.charges !== 1 || !(m.end >= 24)) errors.push(`PBI-75d1f 突撃中の俯瞰の余白・注視点 ${JSON.stringify(m)}`);
     console.log(`smoke: PBI-75d1f 突撃の俯瞰 ${out.map((m) => `${m.stage} 余白 最小 ${m.min.toFixed(1)}px（24px 未満 ${m.run}tick・止まった後 ${m.end.toFixed(0)}px）注視点 ${m.move.toFixed(4)}m/tick 差 ${m.diff.toFixed(4)}m`).join('、')}`);
   });
+  // PBI-75c3: 岩・崖で止まる突撃（草原・砂漠）。大剣は運んだ敵に切り上げが当たる。槍・大剣とも止まった次の tick に着地点の輪がない。槍の俯瞰の注視点が先へ行って戻る量は 0.63m 以下（散らした全部の表は scripts/stage-rock.mjs --only=carry と scripts/stage-view.mjs --rush --wall=400）
+  T(async () => {
+    const p = await browser.newPage({ viewport: { width: 960, height: 540 } }); p.on('pageerror', (e) => errors.push(`pageerror(rushWall): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(rushWall): ${m.text()}`); });
+    const out = [];
+    for (const [stage, weapon, view] of [['grass', 'greatsword'], ['desert', 'greatsword'], ['grass', 'spear', [[-4, -2.7, 90], [2.2, 1, 0]]], ['desert', 'spear', [[-4.4, -4.6, 90], [-2.5, 0, 180]]]]) {
+      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&swCamera=1&stage=${stage}&weapon=${weapon}&cameraView=overhead&enemyBattle=0`); await p.waitForFunction(() => window.__stage && window.__smokeRaf);
+      out.push(await p.evaluate(async ([stage, weapon, view]) => {
+        const P = window.__player; const E = window.__enemies; const S = window.__stage; const H = S.height; const V = window.__cameraView; const G = weapon === 'spear' ? window.__spearCharge : window.__greatswordCharge; const step = window.__battle.deps.step;
+        if (window.__ai.enabled) window.__ai.toggle(); const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyK', bubbles: true })); const put = (q, x, z) => { q.x = x; q.z = z; q.y = H(x, z); }; const park = () => E.forEach((e, i) => put(e.root.position, 30 + i * 3, 0));
+        const m = { stage, weapon, stops: 0, caught: 0, hit: 0, ring: 0, back: 0 }; let off = 0; const look = () => { if (G.charging) off = 0; else if (off++ > 0 && G.marker.visible) m.ring++; };
+        const spots = [...S.rocks.flatMap((k) => [0.4, 2.5, 4.6].map((a) => [k.x + Math.cos(a) * (k.radius + 2.5), k.z + Math.sin(a) * (k.radius + 2.5), -Math.cos(a), -Math.sin(a)])), ...S.cliffs.flatMap((c) => [-0.5, 0.5].map((u) => [c.x - u * c.nz + 2.5 * c.nx, c.z + u * c.nx + 2.5 * c.nz, -c.nx, -c.nz]))];
+        for (const [i, [x, z, dx, dz]] of spots.entries()) {
+          const e = E[i % E.length]; park(); put(P.position, x, z); if (weapon !== 'spear') put(e.root.position, x + dx * 1.2, z + dz * 1.2); S.settleEnemies(); window.__jump.snap(); step(); P.facing = Math.atan2(-dz, dx); const n = G.launches; let got = false; off = -99;
+          key('keydown'); for (let k = 0; k < 70; k++) { step(); look(); got ||= G.carries(e); } key('keyup'); for (let k = 0; k < 20; k++) step();
+          if (G.traveled < G.planned - 1e-6) m.stops++; if (got) { m.caught++; if (G.launches === n + 1 && G.carriedDist.has(e.id)) m.hit++; }
+        }
+        m.spots = spots.length; park(); const tick = () => new Promise((res) => window.__smokeRaf(res));
+        for (const [x, z, deg] of view ?? []) {
+          put(P.position, x, z); window.__jump.snap(); P.facing = deg * Math.PI / 180; for (let i = 0; i < 400; i++) await tick(); const track = []; key('keydown'); for (let i = 0; i < 160; i++) { if (i === 60) key('keyup'); await tick(); track.push(V.focusPoint); }
+          const end = track.at(-1); const away = (q, o) => Math.hypot(q[0] - o[0], q[2] - o[2]); const a = G.angle; const top = track.reduce((q, o) => (away(o, track[0]) > away(q, track[0]) ? o : q)); m.back = Math.max(m.back, away(top, end), ...track.map((q) => (q[0] - end[0]) * Math.cos(a) - (q[2] - end[2]) * Math.sin(a))); if (!(G.traveled < G.planned - 1e-6)) m.back = 99;
+        }
+        return m;
+      }, [stage, weapon, view]));
+    }
+    await p.close();
+    for (const m of out) if (m.stops !== m.spots || m.hit !== m.caught || (m.weapon === 'greatsword' && m.caught !== m.spots) || m.ring || !(m.back <= 0.63)) errors.push(`PBI-75c3 岩・崖で止まる突撃 ${JSON.stringify(m)}`);
+    console.log(`smoke: PBI-75c3 岩・崖で止まる突撃 ${out.map((m) => `${m.stage} ${m.weapon} 止まった ${m.stops}/${m.spots}・運んだ ${m.caught}（切り上げ ${m.hit}）・輪 ${m.ring}t・注視点の戻り ${m.back.toFixed(2)}m`).join('、')}`);
+  });
   await runTasks();
 } finally {
   await browser.close();

@@ -3,12 +3,14 @@
 // キー SPEAR_CHARGE.key 長押し = 向き x 最大距離。地面の短いタップは離した時に通常の攻撃（onTap）。OFF = 何も引き取らない（S013）。
 // PBI-47: mode 'skewer'（層 swWeapon・大剣・GREATSWORD_CHARGE）で同じ入力・突進を流用し、進路の敵を串刺しにして到達点まで運び、切り上げて打ち上げる。
 import * as THREE from 'three';
-import { SPEAR_CHARGE, GREATSWORD_CHARGE, LOOP, STAGE } from '../tuning';
+import { SPEAR_CHARGE, GREATSWORD_CHARGE, LOOP, PLAYER, STAGE } from '../tuning';
 import { layers } from '../engine/layers';
 import { currentWeapon } from '../weapons';
 import { meleeLevel, stageHeight, stageRayHit } from './stage';
 import { drapeOnStage } from './stageDrape';
+import { pushFromCliff } from './cliffWalk';
 import { bodyReach, type Enemy } from './enemies';
+import { pushFromRocks } from './rockWalk';
 
 type ChargeCfg = Pick<typeof SPEAR_CHARGE, 'weaponId' | 'holdSec' | 'maxDistance' | 'minDistance' | 'speed' | 'hitHalfWidth' | 'hitFront' | 'hitBack'
   | 'touchAttackZoneFrac' | 'mouseButton' | 'key' | 'marker'>;
@@ -21,6 +23,7 @@ const SPEAR_MODE: ChargeMode = { cfg: SPEAR_CHARGE, mode: 'knock' };
 export const GREATSWORD_MODE: ChargeMode = { cfg: GREATSWORD_CHARGE, mode: 'skewer' };
 const G = GREATSWORD_CHARGE;
 
+interface Foot { x: number; y: number; z: number }
 interface Carried { e: Enemy; lat: number; from: THREE.Vector3 }
 interface Airborne { e: Enemy; vy: number }
 
@@ -43,6 +46,9 @@ export interface SpearChargeDeps {
   setFacing: (a: number) => void;
   /** 突撃を始めてよいか（振り中・被弾の操作不能中・防御中は待つ） */
   canStart: () => boolean;
+  /** 練習用の段差の側面から p を出す / p の足が下りる地面の高さ（着く点の先読み。PBI-75c3） */
+  stepOut: (p: Foot, prev: Foot) => void;
+  groundUnder: (p: Foot) => number;
   push: (id: string, dx: number, dz: number, speed: number, maxDist: number) => void;
   hitStop: (steps: number) => void;
   /** 地面の短いタップを離した時の通常の攻撃 */
@@ -126,12 +132,41 @@ export class SpearCharge {
    */
   rushTo(leadSec: number): { x: number; z: number; running: boolean } | null {
     const pos = this.d.playerPos();
-    if (this.charging) return { x: pos.x + this.dirX * this.remaining, z: pos.z + this.dirZ * this.remaining, running: true };
+    if (this.charging) return { ...this.endOf(pos, this.dirX, this.dirZ, this.remaining), running: true };
     const p = this.press;
     if (!this.active || !p || p.fired || p.kind !== 'key' || p.held < this.C.holdSec - leadSec || !this.d.canStart()) return null;
     const a = this.d.getFacing();
-    return { x: pos.x + Math.cos(a) * this.C.maxDistance, z: pos.z - Math.sin(a) * this.C.maxDistance, running: false };
+    return { ...this.endOf(pos, Math.cos(a), -Math.sin(a), this.C.maxDistance), running: false };
   }
+
+  /** pos から (dx, dz) へ dist 進む突撃の終わりの点（PBI-75c3）。岩・崖で止まる・滑るなら、実際と同じ刻みと当たりで進めた所。どちらにも触れなければまっすぐ先の点 */
+  private endOf(pos: THREE.Vector3, dx: number, dz: number, dist: number): { x: number; z: number } {
+    const p = { x: pos.x, y: pos.y, z: pos.z };
+    let touched = false;
+    for (let left = dist; left > 0;) {
+      const prev = { ...p };
+      const step = Math.min(this.C.speed * LOOP.fixedDt, left);
+      left -= step;
+      p.x += dx * step;
+      p.z += dz * step;
+      this.d.stepOut(p, prev);
+      const [x, z] = [p.x, p.z];
+      const rock = pushFromRocks(p, prev, PLAYER.radius);
+      if (pushFromCliff(p, prev, PLAYER.radius) || rock) {
+        const back = this.pushedBack(p.x - x, p.z - z, dx, dz);
+        if (back > 0) touched = true;
+        else { p.x = x; p.z = z; } // 崖の上から出て落ち始めた分（ここでは落ちる途中の高さを見ない）
+        if (this.halts(back)) break;
+      }
+      p.y = this.d.groundUnder(p);
+    }
+    return touched ? { x: p.x, z: p.z } : { x: pos.x + dx * dist, z: pos.z + dz * dist };
+  }
+
+  /** (x, z) だけ戻された量のうち、向き (dx, dz) と逆の分 (m) */
+  private pushedBack(x: number, z: number, dx: number, dz: number): number { return -(x * dx + z * dz); }
+  /** 1 tick にこれだけ戻されたら、正面から当たったとみなして止まるか */
+  private halts(back: number): boolean { return back > this.C.speed * LOOP.fixedDt * STAGE.cliff.haltRatio; }
   /** 直近の突撃の向き（数学平面の角度。PBI-46b の見せ方が使う） */
   get angle(): number { return Math.atan2(-this.dirZ, this.dirX); }
 
@@ -346,7 +381,7 @@ export class SpearCharge {
 
   /** 崖の面に当たり、この tick に (dx, dz) だけ戻された（PBI-75c1）: 正面からなら突撃をそこで終える（大剣は次の tick に切り上げ） */
   hitWall(dx: number, dz: number): void {
-    if (!this.charging || -(dx * this.dirX + dz * this.dirZ) <= this.C.speed * LOOP.fixedDt * STAGE.cliff.haltRatio) return;
+    if (!this.charging || !this.halts(this.pushedBack(dx, dz, this.dirX, this.dirZ))) return;
     this.remaining = 0;
     this.marker.visible = false; // PBI-75c3
     this.launchDue = this.carried.length > 0;

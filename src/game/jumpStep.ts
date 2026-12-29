@@ -60,7 +60,7 @@ export class JumpStep {
   }
 
   /** 側面に食い込んだ p を外へ戻す。prevX / prevZ = 前の tick の位置（速い移動でも、来た側へ戻す） */
-  pushOut(p: THREE.Vector3, prevX: number, prevZ: number): void {
+  pushOut(p: { x: number; y: number; z: number }, prevX: number, prevZ: number): void {
     const below = S.height - p.y;
     if (!this.on || below <= JUMP.landEpsilon) return;
     const r = PLAYER.radius;
