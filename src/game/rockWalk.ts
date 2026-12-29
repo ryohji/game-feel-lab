@@ -1,0 +1,66 @@
+// 岩と体の当たり・敵の回り道（PBI-75c2a。層 swStage、値は STAGE.rock）。
+// - 崖と同じく、1 tick の移動を全部済ませた後に 1 回だけ見る。前の tick の位置から細かく分けて進め、そのつど岩の外へ出す = 速い突撃もすり抜けず、斜めに当たれば岩に沿って滑る。
+// - 高さは見ない: 跳んでも越えられず、上に着地することもない。
+import { STAGE, type Rock } from '../tuning';
+import { circleHit, rockHit, ROCKS } from './rock';
+import { stageOn } from './stage';
+
+const S = STAGE.rock;
+interface Spot { x: number; z: number }
+
+const inside = (p: Spot, r: number): Rock | undefined => ROCKS.find((k) => Math.hypot(p.x - k.x, p.z - k.z) < k.radius + r);
+
+/** 岩に重なる p を、中心から外へ出す。出した岩を返す */
+function eject(p: Spot, r: number): Rock | null {
+  let last: Rock | null = null;
+  for (let i = 0; i < ROCKS.length; i++) {
+    const k = inside(p, r);
+    if (!k) break;
+    last = k;
+    const [dx, dz] = [p.x - k.x, p.z - k.z];
+    const d = Math.hypot(dx, dz);
+    p.x = k.x + (d > 0 ? dx / d : 1) * (k.radius + r);
+    p.z = k.z + (d > 0 ? dz / d : 0) * (k.radius + r);
+  }
+  return last;
+}
+
+/** prev から p への移動を岩で止め（沿って滑らせ）、当たった岩を返す（なければ null で p はそのまま）。位置の置き直し（STAGE.cliff.maxMove より遠い）と岩の中からの移動は、p から外へ出すだけ */
+export function pushFromRocks(p: Spot, prev: Spot, r: number): Rock | null {
+  if (!stageOn()) return null;
+  const dist = Math.hypot(p.x - prev.x, p.z - prev.z);
+  if (dist === 0 || dist > STAGE.cliff.maxMove || inside(prev, r - S.touch)) return eject(p, r);
+  if (!rockHit(prev, p, r)) return eject(p, r);
+  const n = Math.ceil(dist / S.step);
+  const [dx, dz] = [(p.x - prev.x) / n, (p.z - prev.z) / n];
+  let last: Rock | null = null;
+  p.x = prev.x;
+  p.z = prev.z;
+  for (let i = 0; i < n; i++) {
+    p.x += dx;
+    p.z += dz;
+    last = eject(p, r) ?? last;
+  }
+  return last;
+}
+
+/** 半径 r の体が a から b へ歩く時、手前の岩を近い側から回るために次に向かう点。さえぎる岩がなければ null（b へまっすぐ） */
+export function wayAroundRock(a: Spot, b: Spot, r: number): Spot | null {
+  if (!stageOn()) return null;
+  let near: Rock | null = null;
+  let first = Infinity;
+  for (const k of ROCKS) {
+    // b が岩のそばなら、b までの距離で見る（岩に触れて立つ的へは、直接見える所まで回ればよい）
+    const t = circleHit(k, Math.min(k.radius + r, Math.hypot(b.x - k.x, b.z - k.z)) - S.touch, a, b);
+    if (t !== null && t < first) { near = k; first = t; }
+  }
+  if (!near) return null;
+  const reach = near.radius + r + S.aroundGap;
+  const [ax, az] = [a.x - near.x, a.z - near.z];
+  const [bx, bz] = [b.x - near.x, b.z - near.z];
+  const side = ax * bz - az * bx >= 0 ? 1 : -1;
+  // 円に接する線の先（円の中にいる時は minTurn だけ先の円の上）
+  const turn = Math.max(S.minTurn, Math.acos(Math.min(1, reach / Math.hypot(ax, az))));
+  const at = Math.atan2(az, ax) + side * turn;
+  return { x: near.x + Math.cos(at) * reach, z: near.z + Math.sin(at) * reach };
+}

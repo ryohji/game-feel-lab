@@ -15,6 +15,8 @@ import type { Player } from './player';
 import { bodyOf, type Enemy } from './enemies';
 import { drawnHeight, hitsFace, stageHeight, stageOn, standOnStage } from './stage';
 import { leftCliff, pushFromCliff } from './cliffWalk';
+import { ROCKS } from './rock';
+import { pushFromRocks } from './rockWalk';
 
 const LAYER = 'propRoll';
 const BREAK = 'propBreak';
@@ -339,7 +341,7 @@ export class PropRoll {
     }
   }
 
-  /** 押し合いに加わる敵・プレイヤー: [x, z, 半径, 速度 x, 速度 z]（足元が bodyHeight 以上なら除く） */
+  /** 押し合いに加わる敵・プレイヤー: [x, z, 半径, 速度 x, 速度 z]（足元が bodyHeight 以上なら除く）と、動かない岩（PBI-75c2a。層 swStage） */
   private bodies(dt: number): [number, number, number, number, number][] {
     const out: [number, number, number, number, number][] = [];
     const add = (key: object, p: THREE.Vector3, r: number): void => {
@@ -356,6 +358,7 @@ export class PropRoll {
     };
     add(this.player, this.player.position, PLAYER.radius);
     for (const e of this.enemies) if (e.root.visible) add(e, e.root.position, bodyOf(e).radius);
+    if (stageOn()) for (const k of ROCKS) out.push([k.x, k.z, k.radius, 0, 0]);
     return out;
   }
 
@@ -535,7 +538,7 @@ export class PropRoll {
 
   /** 今の場所の地面に置き直す（PBI-75b1b。地形を作った後と、層 swStage の切替で呼ぶ） */
   settle(): void {
-    for (const b of this.sceneBarrels) this.pose(b);
+    for (const b of this.sceneBarrels) { if (!b.broken) pushFromRocks(b, b, R.bodyRadius[b.kind]); this.pose(b); } // PBI-75c2a: 岩の中なら外へ
   }
 
   /** メッシュを描いた地面に置く（斜面では傾ける。坂では転がらない = x/z の動きは平らな床と同じ）。樽は軸（局所 z）を進む向きに直交させ、軸まわりに転がす */

@@ -15,6 +15,7 @@ import type { Enemy } from './enemies';
 import { lungeStep, type TimingTuning } from './enemyTiming';
 import { EnemyLink, EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarget } from './enemyWeapon';
 import { cliffBetween, wayAround } from './cliffWalk';
+import { wayAroundRock } from './rockWalk';
 import { bodyOf } from './enemies';
 import { meleeLevel } from './stage';
 import type { Liftable } from './weaponLift';
@@ -267,7 +268,9 @@ export class EnemyAI {
       case 'approach': {
         const gap = dist - ENEMY_AI.stopDistance;
         if (cut || gap > ENEMY_AI.arriveSlack) {
-          const way = wayAround(p, target.position, bodyOf(s.enemy).radius);
+          const r = bodyOf(s.enemy).radius;
+          const past = wayAround(p, target.position, r);
+          const way = wayAroundRock(p, past ?? target.position, r) ?? past; // PBI-75c2a: 崖の端へ向かう途中の岩も回る
           if (way || cut) { this.walkTo(s, way ?? target.position, ENEMY_AI.approachSpeed * dt, armed); break; }
         }
         if (gap <= ENEMY_AI.arriveSlack) { this.enter(s, 'telegraph'); break; }

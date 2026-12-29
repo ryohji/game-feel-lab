@@ -8525,6 +8525,41 @@ try {
     for (const [name, slam] of [['通常', 99], ['急降下', 3]]) land[name] = await p.evaluate(landings, { corner: TUNING.JUMP_CORNER.reach, r: TUNING.PLAYER.radius, holds: [1, 3, 5, 6, 7, 8, 9, 10, 12, 15, 18, 24, 30], slams: [slam], us: [0, -2.8], dirs: [[0, -1], [Math.SQRT1_2, -Math.SQRT1_2]], starts: slam < 99 ? [-0.2, 0, 0.15, 0.3, 0.45] : [0.2, 0.4, 0.6, 0.8, 1] });
     for (const [name, g] of Object.entries(land)) if (g.dropped || g.short || g.inside || g.edge < 200 || (name === '急降下' && g.slams < g.trials * 0.9)) errors.push(`PBI-75c1f 縁への着地 ${name} ${JSON.stringify(g)}`);
     console.log(`PBI-75c1f 縁への着地: ${Object.entries(land).map(([k, g]) => `${k} ${g.trials} 通り（縁の高さを通った ${g.edge}）落とされた ${g.dropped}・手前で乗れない ${g.short}・面の中 ${g.inside}t`).join('、')}（${((Date.now() - landT0) / 1000).toFixed(1)}s）`);
+    // PBI-75c2a: 岩。歩き・回避・突撃・敵の押し・ジャンプと急降下で、毎 tick 誰も岩の中におらず、線が岩を通り抜けない。岩を挟んだ敵は回り込んで当てる。途中 ON は外へ出し、OFF では通れる（角度・武器を増やした表は scripts/stage-rock.mjs）
+    const rockT0 = Date.now();
+    const rock = await p.evaluate(async ([radius, sizes, barrel, places]) => {
+      const P = window.__player; const E = window.__enemies; const S = window.__stage; const J = window.__jump; const A = window.__ai; const H = S.height; const tick = window.__battle.deps.step; const L = window.__layers; const R = window.__propRoll;
+      const key = (code, on, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: code, shiftKey, bubbles: true }));
+      const home = [P.position.clone(), P.facing, E.map((e) => e.root.position.clone())]; const b0 = R.barrels[0]; const bHome = [b0.x, b0.z]; const put = (q, x, z) => { q.x = x; q.z = z; q.y = H(x, z); last = null; };
+      const m = { rocks: S.rocks.length, deep: -9, cut: 0, touch: 0, slams: 0, stand: 0, still: 0, hits: 0, idle: 0, on: -9, off: 9, gap: 9 }; let last = null;
+      const all = () => [[P.position, radius], ...E.map((e) => [e.root.position, sizes[e.size].radius])]; const pen = (c, q, r) => c.radius + r - Math.hypot(q.x - c.x, q.z - c.z);
+      const see = () => { const now = all().map(([q, r]) => [q.x, q.z, r]); now.forEach(([x, z, r], i) => { for (const c of S.rocks) { const d = pen(c, { x, z }, r); m.deep = Math.max(m.deep, d); if (d > -0.01) m.touch++; const a = last?.[i]; if (!a) continue; const [dx, dz] = [x - a[0], z - a[1]]; const l = dx * dx + dz * dz; if (!l || l > 1) continue; const t = Math.min(1, Math.max(0, ((c.x - a[0]) * dx + (c.z - a[1]) * dz) / l)); if (pen(c, { x: a[0] + dx * t, z: a[1] + dz * t }, r) > 0.05) m.cut++; } }); last = now; };
+      const run = (n, each) => { for (let i = 0; i < n; i++) { tick(); see(); each?.(i); } };
+      const stop = () => { for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyF', 'KeyK', 'KeyJ']) key(k, false); };
+      const park = (skip) => E.forEach((e, i) => { if (i >= skip) put(e.root.position, -14 + i, -13); });
+      if (A.enabled) A.toggle(); stop();
+      for (const [q, r] of places) for (const c of S.rocks) m.gap = Math.min(m.gap, -pen(c, q, r));
+      for (const c of S.rocks) for (const [k, code] of [['KeyA', 0], ['KeyW', Math.PI / 2], ['KeyD', Math.PI], ['KeyS', -Math.PI / 2]]) for (const off of [0, 0.5]) for (const act of ['walk', 'evade', 'charge', 'foe', 'jump', 'slam']) {
+        const g = c.radius + radius + 0.5; const [ux, uz] = [Math.cos(code), Math.sin(code)]; const at = [c.x + ux * g - uz * off, c.z + uz * g + ux * off];
+        stop(); park(1); put(E[0].root.position, ...(act === 'foe' ? [at[0] + ux * 0.4, at[1] + uz * 0.4] : [-14, -13])); put(P.position, ...(act === 'foe' ? [0, 0] : at)); S.settleEnemies(); run(2); P.facing = Math.atan2(uz, -ux);
+        if (act === 'walk') { key(k, true); run(25); }
+        if (act === 'evade') { key(k, true); key('Space', true, true); run(2); key('Space', false, true); run(18); }
+        if (act === 'charge') { key('KeyK', true); run(30); key('KeyK', false); run(30); }
+        if (act === 'foe') { window.__reaction.push(E[0].id, -ux, -uz, 24, 5); run(30); }
+        if (act === 'jump' || act === 'slam') { key(k, true); key('KeyF', true); run(48, (i) => { if (act === 'slam' && i === 12) key('KeyJ', true); if (i === 14) key('KeyJ', false); if (J.slamming) m.slams++; }); stop(); run(12); if (J.airborne) m.stand++; }
+      }
+      // 岩を挟んだ敵 6 体が 600 tick（岩に触れて立つプレイヤー）
+      stop(); for (const c of S.rocks.slice(0, 2)) { const spot = [c.x + c.radius + radius, c.z]; put(P.position, ...spot); E.forEach((e, i) => put(e.root.position, c.x - c.radius - 0.7 - (i % 2) * 1.3, c.z + ((i >> 1) - 1) * 1.3)); S.settleEnemies(); A.toggle();
+        const from = E.map((e) => ({ x: e.root.position.x, z: e.root.position.z, n: 0, a: A.attacksOf(e.id) })); const h0 = A.playerHits;
+        run(600, () => { P.position.x = spot[0]; P.position.z = spot[1]; E.forEach((e, i) => { const q = e.root.position; const l = from[i]; if (A.stateOf(e.id) !== 'approach' || Math.hypot(q.x - l.x, q.z - l.z) > 0.1) Object.assign(l, { x: q.x, z: q.z, n: 0 }); else m.still = Math.max(m.still, ++l.n); }); });
+        m.idle += E.filter((e, i) => A.attacksOf(e.id) === from[i].a).length; m.hits += A.playerHits > h0 ? 1 : 0; A.toggle(); run(60); }
+      // OFF で岩の中を歩いて抜け、中にいる時に ON
+      const c = S.rocks[0]; L.set('swStage', false); park(0); put(P.position, c.x - c.radius - 1, c.z); key('KeyD', true); for (let i = 0; i < 60; i++) { tick(); m.off = Math.min(m.off, -pen(c, P.position, 0)); } stop();
+      put(P.position, c.x, c.z); put(E[0].root.position, c.x + 0.2, c.z); b0.x = c.x; b0.z = c.z + 0.1; L.set('swStage', true); for (const [q, r] of [...all(), [b0, barrel]]) m.on = Math.max(m.on, pen(c, q, r)); run(20);
+      [b0.x, b0.z] = bHome; P.position.copy(home[0]); P.facing = home[1]; E.forEach((e, i) => e.root.position.copy(home[2][i])); S.settleEnemies(); last = null; run(30); return m;
+    }, [TUNING.PLAYER.radius, TUNING.ENEMY_BODY.sizes, TUNING.PROP_ROLL.bodyRadius[0], [...TUNING.PROP_ROLL.places.map(([deg, d]) => [{ x: d * Math.cos((deg * Math.PI) / 180), z: d * -Math.sin((deg * Math.PI) / 180) }, 0.3]), ...TUNING.ENEMIES.distances.map((d, i) => { const a = TUNING.ENEMIES.ringStartAngle + (i * Math.PI) / 3; return [{ x: d * Math.cos(a), z: d * -Math.sin(a) }, 0.6]; }), [{ x: 0, z: 0 }, 0.4]]]);
+    if (!rock.rocks || rock.deep > 1e-6 || rock.cut || rock.touch < 1000 || !rock.slams || rock.stand || rock.still > 30 || rock.hits !== 2 || rock.idle || rock.on > 1e-6 || rock.off > -0.3 || rock.gap < 1) errors.push(`PBI-75c2a 岩 ${JSON.stringify(rock)}`);
+    console.log(`PBI-75c2a 岩 ${rock.rocks} 個: 食い込み 最大 ${rock.deep.toFixed(6)}m・通り抜け ${rock.cut}・触れた ${rock.touch}・急降下 ${rock.slams}t・敵の動かない接近 最長 ${rock.still}t・攻撃しない敵 ${rock.idle}・途中 ON の食い込み ${rock.on.toFixed(6)}m・初期位置から岩まで ${rock.gap.toFixed(1)}m（${((Date.now() - rockT0) / 1000).toFixed(1)}s）`);
     // 見た目: 丘の上・斜面（敵 AI を止めて置く）
     for (const name of ['hill', 'slope']) { // 俯瞰の固定カメラに映る範囲で一番高い所・一番急な所
       await p.evaluate(async ([name]) => {

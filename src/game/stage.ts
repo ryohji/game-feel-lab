@@ -6,6 +6,8 @@ import { STAGE, STAGE_KINDS, type StageKind } from '../tuning';
 import { layers } from '../engine/layers';
 import { awayOf, CLIFFS, cliffRise } from './cliff';
 import { makeCliff } from './cliffMesh';
+import { ROCKS } from './rock';
+import { makeRock } from './rockMesh';
 
 const LAYER = 'swStage';
 /** 今の地形のデータ（切替は PBI-75d1） */
@@ -165,6 +167,7 @@ function makeTerrain(): THREE.Mesh {
     const high = (x: number, z: number): number => waveHeight(x, z) + cliffRise(x, z, c.x - c.nx, c.z - c.nz);
     mesh.add(makeCliff(c, K, M.size / M.divisions, waveHeight, high));
   }
+  for (const r of ROCKS) mesh.add(makeRock(r, K.rockColor, stageHeight));
   return mesh;
 }
 

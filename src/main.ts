@@ -460,7 +460,7 @@ const settleEnemies = (): void => {
   enemyFeet.place();
 };
 startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); for (const p of [propSway, propHang, propRoll]) p.settle(); }); // PBI-75a1: 層 swStage（URL を反映した後）
-Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies, waves: STAGE_KINDS[STAGE.kind].waves, cliffs: STAGE_KINDS[STAGE.kind].cliffs, feet: enemyFeet } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
+Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies, waves: STAGE_KINDS[STAGE.kind].waves, cliffs: STAGE_KINDS[STAGE.kind].cliffs, rocks: STAGE_KINDS[STAGE.kind].rocks, feet: enemyFeet } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 // PBI-73c2: 武器切替で変わる手応えの値（読むだけ。smoke が各武器の既定になっているかを見る）
 Object.assign(window, { __weaponFeel: () => ({

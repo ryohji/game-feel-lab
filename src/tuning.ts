@@ -119,7 +119,21 @@ export const STAGE = {
   cliff: { climb: 0.12, maxMove: 1, gravity: 26.7, aroundGap: 0.15, haltRatio: 0.5,
     /** 見た目: 縁の帯の幅・足元の帯の幅・面からの持ち上げ (m)・面の明るさのむら（割合） */
     look: { rim: 0.16, foot: 0.3, lift: 0.02, patch: 0.08 } },
+  /** 岩（PBI-75c2a。形は STAGE_KINDS の rocks。game/rock.ts・rockWalk.ts・rockMesh.ts）: 1 tick の移動を分けて当てる刻み (m。突撃がすり抜けない・岩に沿って滑る)・敵が回る時に体の外へ空ける幅 (m)・
+   *  敵が 1 回に狙う回り込みの角度の下限 (rad)・岩に触れて立つ的をさえぎりとみなさない余り (m) */
+  rock: { step: 0.05, aroundGap: 0.15, minTurn: 0.3, touch: 0.02,
+    /** 見た目: 面の数・下から上への輪 [高さの割合, 半径の割合]・頂点ごとの半径と高さのむら（割合）・面ごとの明るさのむら（割合）・地面に埋める深さ (m) */
+    look: { sides: 9, rings: [[0, 1.02], [0.35, 1], [0.78, 0.82], [1, 0.45]], jitter: 0.07, patch: 0.1, sink: 0.15 } },
 };
+
+/** 岩 1 つ（PBI-75c2a）。当たりは縦の円柱で、高さは見ない（跳んでも越えられず、上に乗れない） */
+export interface Rock {
+  x: number;
+  z: number;
+  radius: number;
+  /** 見た目の高さ (m)。上に乗れないので、跳んだ足（JUMP.height + 坂や段の分）が届かない高さにする */
+  height: number;
+}
 
 /** 崖 1 枚（PBI-75c1）。メッシュのマスに合わせるため、位置・長さは 0.5m 刻み、向きは x か z に平行 */
 export interface Cliff {
@@ -153,6 +167,9 @@ export interface StageKind {
   cliffColor: number;
   cliffRimColor: number;
   cliffFootColor: number;
+  /** 岩と、その色（PBI-75c2a） */
+  rocks: Rock[];
+  rockColor: number;
 }
 export const STAGE_KINDS = {
   /** 草原: ゆるい丘（傾きは 25° 以下）。俯瞰の固定カメラの縦画面でも手前と左右に丘が見えるように波の位相を選んだ */
@@ -170,6 +187,15 @@ export const STAGE_KINDS = {
       { x: -9, z: -1, nx: 0, nz: 1, height: 0.9, half: 1, taper: 2.5, depth: 5 },
     ],
     cliffColor: 0x7a5c3e, cliffRimColor: 0xf0e2a8, cliffFootColor: 0x1c2f1f,
+    // 戦う広場（敵の初期位置は中心から 3.8m まで）の外に置く。岩どうし・崖・段差との間は 1.5m（大の敵の体 + aroundGap の両側）以上
+    rocks: [
+      { x: 1.4, z: 6, radius: 0.7, height: 1.9 },
+      { x: -3.8, z: 6.2, radius: 1, height: 2.2 },
+      { x: -7, z: 7.7, radius: 0.8, height: 2 },
+      { x: -4, z: -5.5, radius: 0.9, height: 2.1 },
+      { x: 4.5, z: -7.5, radius: 1.1, height: 2.4 },
+    ],
+    rockColor: 0x8d9199,
   },
 } satisfies Record<string, StageKind>;
 

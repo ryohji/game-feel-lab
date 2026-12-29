@@ -26,6 +26,7 @@ import { toTicks } from './defense';
 import { JumpStep } from './jumpStep';
 import type { Player } from './player';
 import { leftCliff, liftOnCliff, pushFromCliff } from './cliffWalk';
+import { pushFromRocks } from './rockWalk';
 import { layOnStage, stageHeight, stageOn } from './stage';
 
 export class Jump {
@@ -173,7 +174,8 @@ export class Jump {
     const prev = { x: this.lastX, y: this.lastY, z: this.lastZ };
     this.step.pushOut(p, this.lastX, this.lastZ);
     const [x, z] = [p.x, p.z];
-    if (pushFromCliff(p, prev, PLAYER.radius)) this.onWall(p.x - x, p.z - z);
+    const rock = pushFromRocks(p, prev, PLAYER.radius); // PBI-75c2a
+    if (pushFromCliff(p, prev, PLAYER.radius) || rock) this.onWall(p.x - x, p.z - z);
     const left = leftCliff(p, prev);
     this.lastX = p.x;
     this.lastZ = p.z;
@@ -198,9 +200,10 @@ export class Jump {
     return true;
   }
 
-  /** 地面にいるなら足元を今の地面の高さに置き直す（層 swStage の切替。空中・段差の上はそのまま） */
+  /** 地面にいるなら足元を今の地面の高さに置き直す（層 swStage の切替。空中・段差の上はそのまま）。岩の中なら先に外へ出す（PBI-75c2a） */
   snap(): void {
     const p = this.player.position;
+    if (pushFromRocks(p, p, PLAYER.radius)) { this.lastX = p.x; this.lastZ = p.z; }
     if (!this.airborne && !this.step.supports(p.x, p.z, p.y)) p.y = this.step.ground(p.x, p.z, 0);
   }
 
