@@ -86,6 +86,8 @@ export class SpearCharge {
   /** PBI-47b 部品 gcLaunchLift が実効 ON か（main で GreatswordChargeFx に繋ぐ。OFF = S027 の初速 launchUp） */
   launchLift: () => boolean = () => false;
   private carried: Carried[] = [];
+  /** 岩・崖に当たって止まった大剣の突撃が、次の tick に切り上げる（PBI-75c3） */
+  private launchDue = false;
   private airborne: Airborne[] = [];
   private carryClock = 0;
   /** この tick に運びが位置を書いた敵と、書く前の位置（PBI-75c2f。切り上げた tick も含む） */
@@ -158,6 +160,7 @@ export class SpearCharge {
     this.remaining = 0;
     this.marker.visible = false;
     this.carried = [];
+    this.launchDue = false;
   }
 
   /**
@@ -251,6 +254,7 @@ export class SpearCharge {
     this.dragged.clear();
     this.updateAirborne(dt);
     if (!this.active) { if (this.press || this.charging || this.carried.length) this.reset(); return; }
+    if (this.launchDue) { this.launchDue = false; this.launch(); }
     const C = this.C;
     const p = this.press;
     if (p && !p.fired && !this.charging) {
@@ -342,7 +346,9 @@ export class SpearCharge {
 
   /** 崖の面に当たり、この tick に (dx, dz) だけ戻された（PBI-75c1）: 正面からなら突撃をそこで終える（大剣は次の tick に切り上げ） */
   hitWall(dx: number, dz: number): void {
-    if (this.charging && -(dx * this.dirX + dz * this.dirZ) > this.C.speed * LOOP.fixedDt * STAGE.cliff.haltRatio) this.remaining = 0;
+    if (!this.charging || -(dx * this.dirX + dz * this.dirZ) <= this.C.speed * LOOP.fixedDt * STAGE.cliff.haltRatio) return;
+    this.remaining = 0;
+    this.launchDue = this.carried.length > 0;
   }
 
   /** 串刺しで運んでいる敵か（PBI-75c1） */

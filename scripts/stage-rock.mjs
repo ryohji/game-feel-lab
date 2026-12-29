@@ -67,17 +67,26 @@ if (want('body')) {
   for (const [name, act, q] of [['移動', 'walk', ''], ['回避', 'evade', ''], ['突撃 槍', 'charge', 'weapon=spear'], ['突撃 大剣', 'charge', 'weapon=greatsword'], ['被弾の押し', 'hurt', ''], ['敵のノックバック', 'foe', '']]) { const r = await on(q, moves, { act }); console.log(`当たり ${name}: ${r.cases} 通り ${check(name, r.m)}`); }
 }
 if (want('carry')) {
+  // PBI-75c3: 運んだ敵（岩 + 崖の面の低い側）は、岩・崖で止まった突撃でも必ず切り上げが当たる。止まった次の tick に着地点の輪がない
   const r = await on('weapon=greatsword', () => {
-    const { P, E, S, key, run, put, park, ai, halt, m } = window.__m; const G = window.__greatswordCharge; ai(false); halt(); const pick = ['small', 'medium', 'large'].map((s) => E.find((e) => e.size === s) ?? E[0]); let cases = 0; let caught = 0; let launched = 0;
+    const { P, E, S, H, key, run, put, park, ai, halt, m } = window.__m; const G = window.__greatswordCharge; ai(false); halt(); const pick = ['small', 'medium', 'large'].map((s) => E.find((e) => e.size === s) ?? E[0]); let cases = 0; const got = { rock: { cases: 0, caught: 0, hit: 0, stopped: 0, stopHit: 0, ring: 0, miss: [] }, cliff: { cases: 0, caught: 0, hit: 0, stopped: 0, stopHit: 0, ring: 0, miss: [] } };
+    const go = (o, e, at, dx, dz, lat, back) => {
+      park(); put(e.root.position, ...at); put(P.position, at[0] - dx * back - dz * lat, at[1] - dz * back + dx * lat); S.settleEnemies(); window.__jump.snap(); run(1); P.facing = Math.atan2(-dz, dx); const n = G.launches; const c0 = G.charges; let caught = false; let off = 0; let stop = false;
+      const each = () => { caught ||= G.carries(e); if (G.charges === c0) return; if (G.charging) { off = 0; return; } if (off++ === 0) stop = G.traveled < G.planned - 1e-6; else if (G.marker.visible) o.ring++; };
+      key('KeyK', true); run(24, each); for (let i = 0; i < 120 && G.charging; i++) run(1, each); key('KeyK', false); run(12, each);
+      cases++; o.cases++; if (!caught) return; const hit = G.launches === n + 1 && G.carriedDist.has(e.id); o.caught++; if (hit) o.hit++; if (stop) { o.stopped++; if (hit) o.stopHit++; } if (!hit && o.miss.length < 3) o.miss.push([e.id, ...at, dx, dz, lat, back]);
+    };
     for (const c of S.rocks) for (let k = 0; k < 12; k++) for (let h = 0; h < 14; h++) for (const lat of [-1.3, -0.7, 0.7, 1.3]) for (const e of pick) {
-      const a = (k * Math.PI) / 6 + 0.1; const b = (h * Math.PI) / 7 + 0.05; const [dx, dz] = [Math.cos(b), Math.sin(b)]; const g = c.radius + 0.65 + (cases % 3) * 0.3; const at = [c.x + Math.cos(a) * g, c.z + Math.sin(a) * g]; const back = [0.1, 0.8, 2][cases % 5 % 3];
-      park(); put(e.root.position, ...at); put(P.position, at[0] - dx * back - dz * lat, at[1] - dz * back + dx * lat); S.settleEnemies(); window.__jump.snap(); run(1); P.facing = Math.atan2(-dz, dx); const n = G.launches; let got = false;
-      key('KeyK', true); run(24, () => { got ||= G.carries(e); }); for (let i = 0; i < 120 && G.charging; i++) run(1, () => { got ||= G.carries(e); }); key('KeyK', false); run(12); cases++; if (got) caught++; if (G.launches > n) launched++;
+      const a = (k * Math.PI) / 6 + 0.1; const b = (h * Math.PI) / 7 + 0.05; const g = c.radius + 0.65 + (cases % 3) * 0.3;
+      go(got.rock, e, [c.x + Math.cos(a) * g, c.z + Math.sin(a) * g], Math.cos(b), Math.sin(b), lat, [0.1, 0.8, 2][cases % 5 % 3]);
     }
-    return { cases, caught, launched, m };
+    for (const c of S.cliffs) for (const u of [-0.8, -0.4, 0, 0.4, 0.8]) for (const n of [0.7, 1.4, 2.5]) for (const turn of [-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2]) for (const lat of [-0.7, 0, 0.7]) for (const e of pick) {
+      const b = Math.atan2(-c.nz, -c.nx) + turn; const w = u * c.half; go(got.cliff, e, [c.x - w * c.nz + n * c.nx, c.z + w * c.nx + n * c.nz], Math.cos(b), Math.sin(b), lat, [0.1, 0.8, 2][cases % 5 % 3]);
+    }
+    return { cases, got, m };
   });
-  if (r.cases < 10080) errors.push(`運び ${JSON.stringify(r)}`);
-  console.log(`運び 大剣: ${r.cases} 通り（運んだ ${r.caught}・切り上げ ${r.launched}）${check('運び', r.m)}`);
+  if (r.cases < 10080 || Object.values(r.got).some((o) => o.hit !== o.caught || !o.stopped || o.ring)) errors.push(`運び ${JSON.stringify(r)}`);
+  console.log(`運び 大剣: ${r.cases} 通り（${Object.entries(r.got).map(([k, o]) => `${k === 'rock' ? '岩' : '崖'} ${o.cases}: 運んだ ${o.caught}・切り上げが当たった ${o.hit}・止まった ${o.stopped}（うち当たった ${o.stopHit}）・止まった後の輪 ${o.ring}t`).join('、')}）${check('運び', r.m)}`);
 }
 if (want('write')) for (const w of ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser']) {
   const r = await on(`weapon=${w}`, () => {
