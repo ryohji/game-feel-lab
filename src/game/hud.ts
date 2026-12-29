@@ -10,7 +10,7 @@ export function createHud(parent: HTMLElement): Hud {
   el.dataset.ui = 'hud';
   Object.assign(el.style, {
     position: 'absolute', left: HUD.margin, bottom: HUD.margin,
-    font: HUD.font, color: HUD.color, pointerEvents: 'none',
+    font: HUD.font, color: HUD.color, textShadow: HUD.outline, pointerEvents: 'none',
   });
   parent.appendChild(el);
   let last = -1;

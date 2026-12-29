@@ -319,11 +319,22 @@ export const STAGE_KINDS = {
       { x: 0, z: 11, nx: 0, nz: -1, height: 0.9, half: 1, taper: 3.5, depth: 6 },
     ],
     cliffColor: 0x6b4a38, cliffRimColor: 0xf3dfb4, cliffFootColor: 0x241c18,
-    // 岩は少なめ（増やすのは PBI-75d2b2）
+    // 岩で通り道を作る（PBI-75d2b2）。2 つで 1 組の門と、崖の段の間・奥の道を左右に分ける岩。通り道の幅は、岩どうし・岩と崖の面のどちらも 1.9m 以上（一番太い大の敵は 1.2m）
     rocks: [
+      // 手前の門（広場から手前の崖へ）
       { x: -1.6, z: 6.4, radius: 0.9, height: 2.2 },
+      { x: 2.4, z: 6.8, radius: 0.8, height: 2 },
+      // 奥の道を分ける岩
       { x: 0, z: -11.5, radius: 1.1, height: 2.4 },
+      // 東の門（崖の上）
       { x: 11.5, z: 0.5, radius: 1.2, height: 2.5 },
+      { x: 9.8, z: 4.6, radius: 0.9, height: 2.1 },
+      // 西の門（崖の上）
+      { x: -10.5, z: -0.5, radius: 1.1, height: 2.4 },
+      { x: -10.2, z: 4, radius: 0.9, height: 2.1 },
+      // 奥の崖の段の間（左右）
+      { x: 8.6, z: -7, radius: 1, height: 2.2 },
+      { x: -7.5, z: -7.5, radius: 1, height: 2.2 },
     ],
     rockColor: 0x7f7b78,
     tuftColor: 0x8a9a4e,
@@ -2258,6 +2269,8 @@ export const HUD = {
   font: '12px monospace',
   color: '#c8ccd6',
   margin: '8px',
+  /** 黒い縁取り（PBI-75d2b2。雪原・砂漠の明るい地面でも読めるように。hits と HP 表示で同じ物を使う）。文字が小さいので 1px */
+  outline: '1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000, 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000, 0 0 3px #000',
 };
 
 /** 効果音（WebAudio で合成。音声ファイルなし）。層 swHit で ON/OFF */
