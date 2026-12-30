@@ -1794,8 +1794,8 @@ export const ENEMY_TUNED: Record<EnemySize, EnemyTunedSpec> = {
   large: { telegraphTime: 0.6, windup: 0.3, inputDelay: 0.2, armor: true },
 };
 
-/** 敵の守りの種類（PBI-80a。80b で受け流しを足す）。動きは game/enemyDefend.ts の MOVES */
-export type EnemyDefendMove = 'stepback';
+/** 敵の守りの種類（PBI-80a ステップバック・80b 受け流し）。動きは game/enemyDefend.ts の MOVES */
+export type EnemyDefendMove = 'stepback' | 'parry';
 /**
  * 敵の守りの選択（PBI-80a。層 enemyDefend = 大スイッチ swEnemy。敵 AI ON の時だけ。敵同士・プレイヤー相手の両方）。
  * 自分に来る攻撃 1 つにつき 1 回、chance の確率で守りを出す。攻撃の後の硬直・振りの途中・ひるみの間は出さない（隙は残す）
@@ -1814,14 +1814,27 @@ export const ENEMY_DEFEND = {
   cooldown: 1.2,
   /** 守りごとの確率（合計 1 以下。残り = 守らない）。相手（敵 / プレイヤー）× 体格。大は踏ん張りで受けるので下がらない */
   chance: {
-    enemy: { small: { stepback: 0.15 }, medium: { stepback: 0.7 }, large: { stepback: 0 } },
-    player: { small: { stepback: 0.25 }, medium: { stepback: 0.35 }, large: { stepback: 0 } },
+    enemy: { small: { stepback: 0.15, parry: 0.1 }, medium: { stepback: 0.6, parry: 0.3 }, large: { stepback: 0, parry: 0 } },
+    player: { small: { stepback: 0.25, parry: 0.1 }, medium: { stepback: 0.35, parry: 0.15 }, large: { stepback: 0, parry: 0 } },
   } as Record<'enemy' | 'player', Record<EnemySize, Record<EnemyDefendMove, number>>>,
   /**
    * ステップバック: distance = 下がる距離 (m)、time = かける時間 (s)、ease = 出だしの速さ（1 = 一定、大きいほど始めが速い）、wait = 下がった後の待ち (s)。
    * 下がる先が岩・幹・崖・地面の端なら shrink (m) ずつ縮め、minDistance (m) 未満なら下がらない。cliffGap = 崖の縁・面から体の外に残す余裕 (m)
    */
   stepback: { distance: 1.3, time: 0.3, ease: 2, wait: 0.05, minDistance: 0.4, shrink: 0.1, cliffGap: 0.1 },
+  /**
+   * 受け流し（PBI-80b）: 選んだ攻撃だけを武器で弾く。raise = 武器を上げ切って弾けるまで (s。それより早い当たりは受ける)、hold = 判定が出てから構え続ける時間 (s)、
+   * follow = 弾いた後に武器を払い切るまで (s)、wait = 終わった後の待ち (s)。ready / swept = 構え・払った後の武器の角度（度。yaw = 正面から左、pitch = 上）、sweepEase = 払いの出だしの速さ
+   */
+  parry: {
+    raise: 0.05, hold: 0.4, follow: 0.25, wait: 0.05,
+    ready: { yaw: 65, pitch: 50 }, swept: { yaw: -80, pitch: 15 }, sweepEase: 3,
+    /** 弾かれた敵の押し（速さ m/s・上限 m。ひるみも出る = 連撃が止まる）と、プレイヤーの攻撃を弾いた時の止め (step) */
+    recoil: { speed: 5, maxDistance: 0.6 },
+    hitStopSteps: 5,
+    /** 火花: 色・数・守る側から攻める側への位置の割合・高さ (m。HIT_SPARK.offsetY に足す)。ヒットの火花・プレイヤーのパリィと色で分ける */
+    sparks: { color: 0x67e8f9, count: 14, along: 0.35, y: 0.35 },
+  },
   /** 時間の比較の余裕 (s) */
   timeEpsilon: 1e-6,
 };
@@ -2550,6 +2563,8 @@ export const SFX = {
     parry: { volume: 0.7, type: 'sine' as OscillatorType, freqStart: 2000, freqEnd: 1700, duration: 0.32, noiseFreq: 5000, noiseQ: 1.5, noiseDuration: 0.05, noiseGain: 0.7 },
     chargeCounter: { volume: 0.9, type: 'sine' as OscillatorType, freqStart: 110, freqEnd: 45, duration: 0.24, noiseFreq: 300, noiseQ: 0.8, noiseDuration: 0.08, noiseGain: 0.6 },
   },
+  /** 敵の受け流し（PBI-80b）: 高い金属音。敵同士は battleGain 倍の大きさ。minInterval (s) 以内は重ねない */
+  enemyParry: { volume: 0.6, type: 'square' as OscillatorType, freqStart: 2600, freqEnd: 2100, duration: 0.16, noiseFreq: 6000, noiseQ: 2.5, noiseDuration: 0.05, noiseGain: 1, battleGain: 0.4, minInterval: 0.05 },
   /** 減衰の最終ゲイン（exponentialRamp は 0 を受け付けないため） */
   floorGain: 0.0001,
 };

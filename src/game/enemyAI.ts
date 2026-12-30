@@ -206,6 +206,22 @@ export class EnemyAI {
     return this.states.get(id)?.defend?.evade ?? null;
   }
 
+  /** 受け流しの構え・払いの途中か（体の見た目用） */
+  parryingOf(id: string): boolean {
+    return !!this.states.get(id)?.defend?.block;
+  }
+
+  /** 当たる瞬間に呼ぶ: 守る側 id がその攻撃を受け流したら true（当てない。PBI-80b）。key = プレイヤーの振りの名前、省略 = 敵 from の今の振り */
+  deflect(id: string, from: string, key?: string): boolean {
+    const s = this.states.get(id);
+    if (!s?.defend?.block || !layers.isOn(DEFEND_LAYER)) return false;
+    const o = this.states.get(from);
+    if (!s.defend.block(key ?? `${from}:${o?.cue}`)) return false;
+    if (o && !key) o.landed = true; // 弾かれた攻撃は持続の残りでも当たらない
+    this.defend.made.deflected++;
+    return true;
+  }
+
   /** その敵が攻撃を出した回数 */
   attacksOf(id: string): number {
     return this.states.get(id)?.attacks ?? 0;
@@ -478,6 +494,12 @@ export class EnemyAI {
   private poseWeapon(s: AiState): void {
     const w = s.swing;
     if (w && s.state === 'attack') { s.view.show(w, w.swingPose(s.t)); return; }
+    const parry = s.defend?.pose;
+    if (parry) {
+      const held = this.firstSwing(s);
+      s.view.show(held, { yaw: s.facing + parry.yaw, pitch: parry.pitch });
+      return;
+    }
     const rest = w ?? s.link?.next ?? this.firstSwing(s);
     rest.facing = s.facing;
     s.view.show(rest, rest.restPose(s.state === 'telegraph' ? Math.min(1, s.t / telegraphOf(s)) : 0, !!s.enemy.body.rig?.group.visible && !s.link));

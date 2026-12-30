@@ -8,6 +8,7 @@ import { layers } from '../engine/layers';
 const LAYER = 'swHit';
 
 type AudioCtor = typeof AudioContext;
+type RingSound = (typeof SFX.guard)[GuardFxKind];
 
 export class Sfx {
   private ctx: AudioContext | null = null;
@@ -21,6 +22,10 @@ export class Sfx {
   /** テスト用: 受けの音（PBI-51）を鳴らそうとした回数 / 鳴らした回数（種類別） */
   guardRequested: Record<GuardFxKind, number> = { guardBounce: 0, justEvade: 0, parry: 0, chargeCounter: 0 };
   guardPlayed: Record<GuardFxKind, number> = { guardBounce: 0, justEvade: 0, parry: 0, chargeCounter: 0 };
+
+  /** テスト用: 敵の受け流しの音（PBI-80b）を鳴らそうとした回数 */
+  enemyParryRequested = 0;
+  private lastEnemyParry = -Infinity;
 
   constructor() {
     const unlock = () => this.unlock();
@@ -49,7 +54,7 @@ export class Sfx {
   }
 
   private makeNoise(ctx: AudioContext): AudioBuffer {
-    const len = Math.ceil(ctx.sampleRate * Math.max(SFX.swing.duration, SFX.hit.noiseDuration, ...Object.values(SFX.guard).map((g) => g.noiseDuration)));
+    const len = Math.ceil(ctx.sampleRate * Math.max(SFX.swing.duration, SFX.hit.noiseDuration, SFX.enemyParry.noiseDuration, ...Object.values(SFX.guard).map((g) => g.noiseDuration)));
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
@@ -137,10 +142,24 @@ export class Sfx {
   playGuard(kind: GuardFxKind): void {
     if (!layers.isOn(LAYER)) return;
     this.guardRequested[kind]++;
-    const c = SFX.guard[kind];
+    if (this.playRing(SFX.guard[kind])) this.guardPlayed[kind]++;
+  }
+
+  /** 敵の受け流しの音（PBI-80b）。byPlayer = プレイヤーの攻撃を弾いた（敵同士は小さく） */
+  playEnemyParry(byPlayer: boolean): void {
+    if (!layers.isOn(LAYER)) return;
+    this.enemyParryRequested++;
+    const c = SFX.enemyParry;
+    const now = this.ctx?.currentTime ?? 0;
+    if (now - this.lastEnemyParry < c.minInterval) return;
+    if (this.playRing(byPlayer ? c : { ...c, volume: c.volume * c.battleGain })) this.lastEnemyParry = now;
+  }
+
+  /** 金属音（トーン + 短いノイズ）を鳴らす。鳴らせたら true */
+  private playRing(c: RingSound): boolean {
     try {
       const ctx = this.ready(c.volume);
-      if (!ctx) return;
+      if (!ctx) return false;
       const t0 = ctx.currentTime;
       const toneEnv = this.envelope(ctx, c.volume, t0, 0, c.duration);
       const osc = ctx.createOscillator();
@@ -160,7 +179,7 @@ export class Sfx {
       src.connect(bp);
       src.start(t0);
       src.stop(t0 + c.noiseDuration);
-      this.guardPlayed[kind]++;
-    } catch { /* 無視 */ }
+      return true;
+    } catch { return false; }
   }
 }

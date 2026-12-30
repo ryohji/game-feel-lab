@@ -2,7 +2,9 @@
 // battle: 敵同士の戦闘 小対中（3 対 3、60 秒）の当て数の比（小 ÷ 中）を、seed の合計と seed ごとの中央値・範囲で出す。構成は FINDINGS「敵の調整」の後（enemyTuned まで ON）+ enemyDefend
 // player: 今の既定（全部 ON）+ --q で、プレイヤー操作の台本（play-input.mjs）を武器 × seed だけ回し、振り・当たり・1 振りの当たりを出す
 // stage: ステージ 7 種で、岩・幹・崖・地面の端のそばの敵に --n 回（半分は中・半分は小）、いろいろな向きから必ずステップバックさせ、毎 tick の線が岩・幹に入る（中・横切り）・崖を越える・浮く（転落）・端の外へ出る・押し戻される件を数える。続けて敵同士の戦闘も seed 1〜3 で同じ件を数える（下がっている間だけ）
+// --json=パス: battle の seed ごとの結果を書き出す（2 つの結果は scripts/enemy-defend-diff.mjs で比べる）
 // 層 enemyDefend のない前の版の dist も同じ引数で測れる（守りの数は 0）。--defend は ENEMY_DEFEND の値の差し替え（__ai.defend.tuning へ上書き。値選び用）
+import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -30,13 +32,14 @@ const open = async (q) => {
 };
 try {
   if (part === 'battle') {
-    const page = await open(`${BATTLE}&${arg('q', '')}`);
+    const page = await open(`${arg('q', '').includes('enemyDefend=') ? BATTLE.replace('&enemyDefend=1', '') : BATTLE}&${arg('q', '')}`); // URL は先の指定が勝つ
     const rows = await page.evaluate(([seeds, ticks]) => seeds.map((seed) => {
       const made = window.__ai.defend?.made; const before = made ? { ...made } : {};
       const r = window.__battle.run(seed, ticks, ['small', 'medium']);
       const of = (s) => r.rows.find((x) => x.size === s);
       return { seed, s: of('small').landed, m: of('medium').landed, ss: of('small').swings, ms: of('medium').swings, made: made ? Object.fromEntries(Object.entries(made).map(([k, v]) => [k, v - (before[k] ?? 0)])) : {} };
     }), [seeds, ticks]);
+    if (arg('json', '')) writeFileSync(arg('json', ''), JSON.stringify(rows));
     const sum = (k) => rows.reduce((n, r) => n + r[k], 0);
     const ratios = rows.map((r) => r.s / r.m);
     const mean = ratios.reduce((a, b) => a + b, 0) / rows.length;

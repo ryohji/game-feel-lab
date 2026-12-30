@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, INPUT_TAPE, WEAPON, FLOOR, LAYER_DEFAULT, LAYER_SWITCH, LIGHT, LOOP, PLAYER, STAGE, PLAYER_HURT, RENDER, HIT_STOP, KNOCKBACK, CAMERA_SHAKE, SMOKE_RUN, SMOKE_TICKS, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
+import { CAMERA, CAMERA_VIEW, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, ENEMY_DEFEND, INPUT_TAPE, WEAPON, FLOOR, LAYER_DEFAULT, LAYER_SWITCH, LIGHT, LOOP, PLAYER, STAGE, PLAYER_HURT, RENDER, HIT_STOP, KNOCKBACK, CAMERA_SHAKE, SMOKE_RUN, SMOKE_TICKS, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
 import { CompareSim, configName, isCompareB, type CompareB } from './engine/compareSim'; // PBI-09b1: 先に評価（main が DOM を足す前の HTML を控える）
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
@@ -63,6 +63,7 @@ import { Parry } from './game/parry';
 import { ChargeCounter } from './game/chargeCounter';
 import { HitStreak } from './game/hitStreak';
 import { GuardFx } from './game/guardFx';
+import { EnemyParryFx } from './game/enemyParryFx';
 import { SlamFx } from './game/slamFx';
 import { WhipFx } from './game/whipFx';
 import { WhipTether } from './game/whipTether';
@@ -186,6 +187,8 @@ const sfx = new Sfx();
 // 層 swDefense（PBI-51）: 受けた瞬間の火花/閃光・音、実被弾のヒットストップ
 const guardFx = new GuardFx(scene, sfx, () => player.position);
 Object.assign(window, { __guardFx: guardFx });
+const enemyParryFx = new EnemyParryFx(scene, sfx); // PBI-80b
+Object.assign(window, { __enemyParryFx: enemyParryFx });
 
 // --- 層2: 被弾リアクション（層 swHit が ON のときだけ反応） ---
 // AI ON 中は敵の位置を AI が持つので、層2 OFF でも初期位置へ戻さない（ノックバックだけ止める）
@@ -237,7 +240,14 @@ const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.t
     if (hurt.hit(enemy.root.position, tick) && PLAYER_HURT.interruptSwing && combat.isSwinging) { combat.cancel(); debug.hurtCancels++; }
   },
   canHit: (enemy, target): boolean => {
-    if (target.enemy) return true; // 敵同士に防御・回避はない
+    if (target.enemy) { // 敵同士: 受け流し（PBI-80b。層 enemyDefend）だけ。弾かれた側は押されてひるむ
+      if (!ai.deflect(target.enemy.id, enemy.id)) return true;
+      const [a, b] = [enemy.root.position, target.enemy.root.position];
+      const { recoil } = ENEMY_DEFEND.parry;
+      reaction.push(enemy.id, a.x - b.x, a.z - b.z, recoil.speed, recoil.maxDistance, true);
+      enemyParryFx.trigger(b, a, false);
+      return false;
+    }
     if (hurt.invulnerable) return false;
     // PBI-44: ガード中に正面（見た目より広い角度）から受けたら当たらず、敵を弾く（層 swDefense）
     // PBI-43: 当たる瞬間の窓内に防御入力していればパリィ（層 swDefense。弾きより優先 = B-44）
@@ -302,6 +312,13 @@ const hitStreak = new HitStreak(player.id, () => combat.isSwinging);
 Object.assign(window, { __hitStreak: hitStreak, __trail: trail });
 combat.damageScale = (id) => parry.damageScale(id) * chargeCounter.damageScale() * hitStreak.damageMul;
 combat.forceHit = (id) => parry.forceHit(id) || chargeCounter.forceHit(id);
+// PBI-80b: 敵がプレイヤーの振りを受け流す（層 enemyDefend）。当たりの代わりに、止め・火花・音で弾かれたと分かる
+combat.deflected = (e, key) => {
+  if (!ai.deflect(e.id, player.id, key)) return false;
+  hitStop.add(ENEMY_DEFEND.parry.hitStopSteps);
+  enemyParryFx.trigger(e.root.position, player.position, true);
+  return true;
+};
 combat.rangeScale = () => chargeCounter.rangeScale() * hitStreak.rangeMul;
 combat.swingMotion = (weaponId, step) => hitStreak.finisherMotion(weaponId, step);
 reaction.knockbackScale = (id) => (id === player.id ? hitStreak.knockbackMul : 1);
@@ -533,7 +550,7 @@ const recordPanel = createRecordPanel(tape, replay, switchList, () => tick, urlQ
 cmp.mountButtons(switchList, layerPanelBox, urlQuery, layerEditor);
 switchList.appendChild(recordPanel.io);
 // 録画・再生・比較の読み込み直しでは見た目のばらつき（ダメージ数字・火花）も同じ種から
-if (recordPanel.mode || cmp.active || isCompareB) { damageNumbers.seed(INPUT_TAPE.seed); sparks.seed(INPUT_TAPE.seed); }
+if (recordPanel.mode || cmp.active || isCompareB) { damageNumbers.seed(INPUT_TAPE.seed); sparks.seed(INPUT_TAPE.seed); enemyParryFx.seed(INPUT_TAPE.seed); }
 /** 録画中・再生中の tick ごとの状態（その tick の入力を流す直前 = 前の tick の結果）。smoke が録画と再生の一致を見る */
 const replayTrace: number[][] = [];
 const traceState = (): number[] => [tick, player.position.x, player.position.y, player.position.z, combat.hits, hurt.hp,
@@ -742,6 +759,7 @@ const render = (_alpha: number, draw: boolean): void => {
     guardBounce.updateFx(realDt);
     parry.updateFx(realDt, debug.freezeFx);
     guardFx.update(realDt, debug.freezeFx);
+    enemyParryFx.update(realDt, debug.freezeFx);
     debug.timeScale = Math.min(justEvade.timeScale(hitStopping), parry.timeScale(hitStopping));
     debug.ghosts = justEvade.ghostCount;
     jump.updateFx();

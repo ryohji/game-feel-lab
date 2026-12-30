@@ -1,6 +1,7 @@
 // 敵の守りの選択（PBI-80a。層 enemyDefend = 大スイッチ swEnemy に含む。値は ENEMY_DEFEND）: 自分に来る攻撃 1 つにつき 1 回だけ、どの守りを出すか（出さないか）を決める。
 // - いつ選ぶか（攻撃の予告を見つける・選べる状態か）は EnemyAI、何を選ぶか・その動きはここ。守りの間、敵は状態 'defend' になる。
-// - 守りを足す時（80b 受け流し）: tuning の EnemyDefendMove と ENEMY_DEFEND.chance に名前を足し、MOVES にその動き（DefendAction）を作る関数を書く。
+// - 受け流し（80b）: 選んだ攻撃だけを弾く。当たる瞬間に EnemyAI.deflect が block を聞く（敵同士 = main の canHit、プレイヤーの攻撃 = Combat.deflected）。
+// - 守りを足す時: tuning の EnemyDefendMove と ENEMY_DEFEND.chance に名前を足し、MOVES にその動き（DefendAction）を作る関数を書く。
 // - 乱数は守り専用の列（ENEMY_DEFEND.seed）で、来た攻撃 1 つに必ず 1 個使う。敵 AI のやり直し（戦闘の開始・AI の ON/OFF）と層の切替で最初に戻る。OFF では引かない。
 import { ENEMY_DEFEND, STAGE, type EnemyDefendMove } from '../tuning';
 import { seededRandom } from '../engine/rng';
@@ -21,6 +22,10 @@ export interface DefendAction {
   readonly threat: Incoming;
   /** 下がる向き（体の姿勢用。動かない守りは null） */
   readonly evade: { dx: number; dz: number } | null;
+  /** 武器の角度 (rad。yaw = 正面から左、pitch = 上)。省略 = ふだんの構え */
+  readonly pose?: { yaw: number; pitch: number };
+  /** その攻撃（Incoming.key）を今弾けるか。弾いたら true（省略 = 弾かない守り） */
+  block?(key: string): boolean;
   /** 終わった後の待ち (s) */
   readonly wait: number;
   step(p: Spot, dt: number): boolean;
@@ -66,13 +71,41 @@ function stepback(enemy: Enemy, threat: Incoming, tuning: Tuning): DefendAction 
   };
 }
 
+/** 受け流し: 武器を体の前へ上げて待ち、選んだ攻撃が当たる瞬間に反対側へ払う。来なければ構えを解く */
+function parry(_enemy: Enemy, threat: Incoming, tuning: Tuning): DefendAction {
+  const t = tuning.parry;
+  const until = threat.startsIn + t.hold;
+  const pose = { yaw: 0, pitch: 0 };
+  let at = 0;
+  /** 弾いてからの時間（弾く前は -1）。同じ振りの続きの当たり（多段）も弾き、そのたびに払い直す */
+  let since = -1;
+  return {
+    move: 'parry', threat, evade: null, wait: t.wait, pose,
+    block(key) {
+      if (key !== threat.key || at < t.raise - tuning.timeEpsilon) return false;
+      since = 0;
+      return true;
+    },
+    step(_p, dt) {
+      at += dt;
+      if (since >= 0) since += dt;
+      const up = Math.min(1, at / t.raise);
+      const over = since < 0 ? 0 : 1 - Math.pow(1 - Math.min(1, since / t.follow), t.sweepEase);
+      const mix = (k: 'yaw' | 'pitch'): number => (t.ready[k] * up + (t.swept[k] - t.ready[k]) * over) * Math.PI / 180;
+      pose.yaw = mix('yaw');
+      pose.pitch = mix('pitch');
+      return since >= 0 ? since >= t.follow - tuning.timeEpsilon : at >= until - tuning.timeEpsilon;
+    },
+  };
+}
+
 /** 守りごとの動き。今の場所で出せないなら null（下がる先がない等） */
-const MOVES: Record<EnemyDefendMove, (enemy: Enemy, threat: Incoming, tuning: Tuning) => DefendAction | null> = { stepback };
+const MOVES: Record<EnemyDefendMove, (enemy: Enemy, threat: Incoming, tuning: Tuning) => DefendAction | null> = { stepback, parry };
 
 export class EnemyDefend {
   readonly tuning = ENEMY_DEFEND;
-  /** 守りごとの出した数・選んだが出せなかった数・来た攻撃の数（計測・スモーク用。戻さない） */
-  readonly made: Record<EnemyDefendMove | 'blocked' | 'asked', number> = { stepback: 0, blocked: 0, asked: 0 };
+  /** 守りごとの出した数・選んだが出せなかった数・来た攻撃の数・受け流しで弾いた数（計測・スモーク用。戻さない） */
+  readonly made: Record<EnemyDefendMove | 'blocked' | 'asked' | 'deflected', number> = { stepback: 0, parry: 0, blocked: 0, asked: 0, deflected: 0 };
   private rand = seededRandom(ENEMY_DEFEND.seed);
 
   /** 乱数を最初に戻す。seed を渡すと、次にやり直すまでそれを混ぜる（敵同士の戦闘の seed） */

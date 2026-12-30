@@ -179,6 +179,8 @@ export class Combat {
   /** パリィの反撃（PBI-43。層 swDefense）: 当てた敵ごとのダメージ倍率と、判定の形に関係なく当てるか。既定 = 倍率 1・形どおり */
   damageScale: (enemyId: string) => number = () => 1;
   forceHit: (enemyId: string) => boolean = () => false;
+  /** 敵の受け流し（PBI-80b。層 enemyDefend）: 当たる瞬間に聞き、true ならこの振り（key = meleeSwing.key）は当たらない。既定 = 弾かれない */
+  deflected: (enemy: Enemy, key: string) => boolean = () => false;
   /** 溜めて返す（PBI-45。層 swDefense）: 判定範囲の倍率（今の振りに掛ける）と、振り始めに向き直る敵。既定 = 1・なし */
   rangeScale: () => number = () => 1;
   /** 連続ヒットの締め技（PBI-40c。層 swWeapon）: 振り始めに段の掃く角度（度）・長さの倍率を置き換えるか。既定 = null（置き換えない） */
@@ -351,7 +353,7 @@ export class Combat {
     const { x, z } = this.player.position;
     const slam = this.slamPreview;
     const falling = slam ? this.step.motion.duration - (this.swinging ? this.elapsed : 0) : 0;
-    return { key: `player:${this.swings + (this.swinging ? 0 : 1)}`, from: { x, z }, area: slam ? { x: slam.x, z: slam.z, reach: slam.radius } : { x, z, reach: this.reach },
+    return { key: this.swingKey(this.swings + (this.swinging ? 0 : 1)), from: { x, z }, area: slam ? { x: slam.x, z: slam.z, reach: slam.radius } : { x, z, reach: this.reach },
       startsIn: this.windupLeft + falling, facing: this.attackFacing };
   }
 
@@ -1014,12 +1016,24 @@ export class Combat {
         }
         continue;
       }
+      if (this.isDeflected(e)) continue;
       this.applyHit(e);
     }
-    if (bind && nearest) {
+    if (bind && nearest && !this.isDeflected(nearest)) {
       this.applyHit(nearest, true);
       this.startPull(nearest, nearestD, bind);
     }
+  }
+
+  /** 敵が受け流したか。弾かれた振り（多段は拍）はその敵にもう当たらない。パリィの反撃（forceHit）は弾けない */
+  private isDeflected(e: Enemy): boolean {
+    if (this.forceHit(e.id) || !this.deflected(e, this.swingKey(this.swings))) return false;
+    this.hitThisSwing.add(e.id);
+    return true;
+  }
+
+  private swingKey(n: number): string {
+    return `player:${n}`;
   }
 
   /** 拘束した敵の引き寄せを始める（前の引き寄せは打ち切る） */
