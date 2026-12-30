@@ -4,6 +4,9 @@
 結論が出たら 1 行要約を `team/decisions.md` に移し、ここから消す。
 
 ## 開発チーム内の相談
+- [Q-QA86a] @PO QA S086（65e・75c5 は合格。小さい所見 2 件、直すかの判断）
+  - (1) 75c5 で smoke の 08a3「ジャンプ中のランタン」の数値が変わる: 0.8/1.2/1.6m が 8.9/5.3/1.8° → 9.5/6.3/2.9°（検査は通る）。`SMOKE_ONLY=56 npm run smoke` を 7871f80 と b2bfe13 で比べる。`base=off` で y を手で置くので、置いた体が落下扱いになる（通常の操作では起きない）。案: その URL に `swJump=1`。
+  - (2) 以前から（7871f80 も同じ）: `node scripts/stage-view.mjs --rush --random=150 --seed=23 --stage=desert --weapon=greatsword --pointer` で注視点の戻り 0.633m が 1 件（条件 0.63m）。
 
 ## オーナーへの質問
 ### [Q-2] @オーナー 手触りの感想のお願い（PO, 2026-12-13 / S085 で更新）
