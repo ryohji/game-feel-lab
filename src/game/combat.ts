@@ -345,6 +345,16 @@ export class Combat {
     return this.swinging || this.magicBusy;
   }
 
+  /** 近接の予備動作（溜め切った後）か振りの途中なら、振りの番号・当たる円・向き・判定が出るまで（敵の守りが読む。PBI-80a）。溜めの間・射撃武器は null */
+  get meleeSwing(): { key: string; from: { x: number; z: number }; area: { x: number; z: number; reach: number }; startsIn: number; facing: number } | null {
+    if (!this.step || this.magicBusy || !(this.swinging || this.windupLeft > 0)) return null;
+    const { x, z } = this.player.position;
+    const slam = this.slamPreview;
+    const falling = slam ? this.step.motion.duration - (this.swinging ? this.elapsed : 0) : 0;
+    return { key: `player:${this.swings + (this.swinging ? 0 : 1)}`, from: { x, z }, area: slam ? { x: slam.x, z: slam.z, reach: slam.radius } : { x, z, reach: this.reach },
+      startsIn: this.windupLeft + falling, facing: this.attackFacing };
+  }
+
   get isSwinging(): boolean {
     return this.pressing || this.lunging || this.charging || this.windupLeft > 0 || this.swinging || this.recoveryLeft > 0 || this.magicBusy;
   }

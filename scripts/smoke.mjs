@@ -7978,6 +7978,33 @@ try {
     await p.close();
     console.log(`smoke: PBI-69h 敵の調整 振り出し遅れ OFF ${r.off.lead.join('/')} → ON ${r.on.lead.join('/')} tick（プレイヤー狙いの予兆 ${r.player.join('/')}）/ 差し替え ${r.over.lead.join('/')} / OFF に戻すと一致 OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
+  // PBI-80a: 敵の守り（層 enemyDefend）。ON で敵がステップバックして戦闘が変わり、同じ seed なら 2 回とも同じ。層を切ると選択も乱数も動かず元の戦闘に戻る。プレイヤーの振りにも下がる
+  T(async () => {
+    const t0 = Date.now();
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-80a): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-80a): ${e.message}`));
+    await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&base=off&swStage=0&enemyAI=1&enemyBody=1&enemyWeapon=1&enemyChain=1&enemyBattle=1&enemyTarget=1&enemyTiming=1&enemyTuned=1`);
+    const r = await p.evaluate(() => {
+      const B = window.__battle; const A = window.__ai; const E = window.__enemies; const D = A.defend; const step = B.deps.step;
+      const set = (id, on) => window.__layers.set(id, on);
+      const fight = () => { const n = { ...D.made }; const x = B.run(4, 1800, ['small', 'medium']); return { hits: JSON.stringify(x.hits), back: D.made.stepback - n.stepback, asked: D.made.asked - n.asked }; };
+      const off = fight(); set('enemyDefend', true); const on = fight(); const on2 = fight(); set('enemyDefend', false); const again = fight();
+      // プレイヤーの振り: 中を 1.4m 前に置き、必ず下がる乱数で剣を 1 回振る
+      set('enemyBattle', false); set('enemyDefend', true); step();
+      const P = window.__player; const e = E[2]; E.forEach((f, i) => { A.enter(A.states.get(f.id), 'idle', 99); f.root.position.set(P.position.x + Math.cos(P.facing) * (f === e ? 1.4 : 40 + i * 4), 0, P.position.z - Math.sin(P.facing) * (f === e ? 1.4 : 40)); });
+      const rand = D.rand; D.rand = () => 0; const from = e.root.position.clone();
+      const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space', key: ' ', bubbles: true }));
+      const seen = new Set(); key('keydown'); step(); key('keyup');
+      for (let t = 0; t < 40; t++) { step(); seen.add(A.stateOf(e.id)); }
+      D.rand = rand;
+      return { off, on, on2, again, far: e.root.position.distanceTo(from), player: seen.has('defend') };
+    });
+    const ok = r.off.hits === r.again.hits && !r.off.asked && !r.again.asked && r.on.hits === r.on2.hits && r.on.hits !== r.off.hits && r.on.back > 0 && r.player && r.far > 0.4;
+    if (!ok) { for (const k of ['off', 'on', 'on2', 'again']) r[k].hits = r[k].hits.length; errors.push(`PBI-80a 敵の守り ${JSON.stringify(r)}`); }
+    await p.close();
+    console.log(`smoke: PBI-80a 敵の守り 30 秒でステップバック ${r.on.back} 回（来た攻撃 ${r.on.asked}）・同じ seed で一致・OFF で元の戦闘 / プレイヤーの振りで ${r.far.toFixed(2)}m 下がる OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  });
   // PBI-73a: 今の既定（パラメータなし = 例外以外の全層と敵 AI が ON）で起動し、台本どおり操作してエラー 0。個別の指定（jump=0）は既定の上で効く。base=off は以前の既定（3 層だけ ON）
   T(async () => {
     const t0 = Date.now();

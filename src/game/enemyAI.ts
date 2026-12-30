@@ -6,28 +6,31 @@
 // 層 enemyChain（PBI-69c）ON: 振り終わりの idle（硬直）の間、的が間合いにいれば連携の次の段の attack へ直接移る（EnemyLink。予兆なし）。
 // 層 enemyTiming（PBI-69g）ON: 判定が出る時に的が間合いの少し外なら踏み込みで詰め（enemyTiming.ts）、連撃の受付を数 tick 延ばす。
 // 層 enemyTuned（PBI-69h）ON: 予兆・溜め・次の段の入力遅れを体格ごとの調整後の値にする（振りごとに EnemySwing.tuned が持つ）。
+// 層 enemyDefend（PBI-80a）ON: 自分に来る攻撃（敵の予兆の終わり・プレイヤーの振り）1 つに 1 回、守りを選ぶ（enemyDefend.ts）。守りの間は状態 defend。
 // 的は target(敵, 状態) で 1 体ずつ引く（ふだんはプレイヤー、層 enemyBattle（PBI-69d）では相手陣営の敵。null = 的なしで何もしない）。
 import * as THREE from 'three';
 import { ENEMY_AI, LOOP, type EnemyTunedSpec } from '../tuning';
 import { baseOff, layers } from '../engine/layers';
 import { swingFamily, type BodyWeapon, type BodyWind } from './bodyAction';
 import type { Enemy } from './enemies';
+import { EnemyDefend, type DefendAction, type Incoming } from './enemyDefend';
 import { lungeStep, type TimingTuning } from './enemyTiming';
 import { EnemyLink, EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarget } from './enemyWeapon';
 import { cliffBetween, wayAround } from './cliffWalk';
 import { groundPace } from './pace';
 import { wayAroundRock } from './rockWalk';
-import { bodyOf } from './enemies';
+import { bodyOf, bodyReach } from './enemies';
 import { meleeLevel } from './stage';
 import type { Liftable } from './weaponLift';
 
 const WEAPON_LAYER = 'enemyWeapon';
 const CHAIN_LAYER = 'enemyChain';
+const DEFEND_LAYER = 'enemyDefend';
 
 /** a − b を −π〜π に直した差 */
 export const angleDiff = (a: number, b: number): number => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
-export type AiStateName = 'idle' | 'approach' | 'telegraph' | 'attack';
+export type AiStateName = 'idle' | 'approach' | 'telegraph' | 'attack' | 'defend';
 
 /**
  * 敵の攻撃判定の予定（PBI-41a）。回避/パリィ/ガード（PBI-41b〜45）が「いつ・どこに」当たるかを参照するための読み取り専用の情報。
@@ -75,6 +78,16 @@ interface AiState {
   link: EnemyLink | null;
   /** 今の的が敵か（層 enemyBattle） */
   versusEnemy: boolean;
+  /** 今の的の敵（層 enemyBattle）。プレイヤー・的なしは null */
+  aimed: Enemy | null;
+  /** 予兆・連撃の段に入った回数（攻撃 1 つごとの名前） */
+  cue: number;
+  /** 攻撃の後の硬直の残り (s)。この間は守らない */
+  recover: number;
+  /** 層 enemyDefend: 今の守り・最後に選んだ攻撃・次に守れるまで (s) */
+  defend: DefendAction | null;
+  judged: string;
+  defendRest: number;
   view: EnemyWeaponView;
   /**
    * 直近の振りの記録 (tick)。ticks = 予兆開始からの数、lead = 予兆開始（連撃の 2 段目からは段の開始）→ 最初の判定、active = 判定が出た tick 数、
@@ -94,6 +107,10 @@ export interface EnemyAiHooks {
   hesitate?: () => number;
   /** 予兆の間に向き直れる速さの上限 (rad/s)（層 enemyTarget。省略・Infinity = 即座に向く） */
   turnSpeed?: () => number;
+  /** プレイヤーの近接の振り（層 enemyDefend）。振っていなければ null（省略 = 守らない） */
+  playerSwing?: () => Omit<Incoming, 'byPlayer'> & { facing: number } | null;
+  /** 守りの乱数に混ぜる種（敵同士の戦闘の seed。省略 = 0） */
+  defendSeed?: () => number;
   /** タイミングずれ補正の値（層 enemyTiming。省略・null = 補正なし） */
   timing?: () => TimingTuning | null;
   /** その敵の調整後の値（層 enemyTuned。省略・null = 調整前） */
@@ -113,14 +130,16 @@ export class EnemyAI {
   private telegraphNow = new THREE.Color();
   /** 攻撃がプレイヤーに当たった回数（デバッグ・スモーク用） */
   playerHits = 0;
+  /** 守りの選択（層 enemyDefend） */
+  readonly defend = new EnemyDefend();
 
   constructor(enemies: Enemy[], private target: (enemy: Enemy, state: AiStateName) => AttackTarget | null, private hooks: EnemyAiHooks = {}) {
     for (const e of enemies) {
       this.states.set(e.id, { enemy: e, home: e.root.position.clone(),
         state: 'idle', t: 0, wait: 0, landed: false, attacks: 0,
-        facing: 0, look: null, swing: null, link: null, versusEnemy: false, view: new EnemyWeaponView(e), log: { ticks: 0, lead: 0, active: 0, steps: [], lunged: 0 } });
+        facing: 0, look: null, swing: null, link: null, versusEnemy: false, aimed: null, cue: 0, recover: 0, defend: null, judged: '', defendRest: 0, view: new EnemyWeaponView(e), log: { ticks: 0, lead: 0, active: 0, steps: [], lunged: 0 } });
     }
-    layers.subscribe((id, on) => { if (id === WEAPON_LAYER && !on) this.dropWeapons(); });
+    layers.subscribe((id, on) => { if (id === WEAPON_LAYER && !on) this.dropWeapons(); if (id === DEFEND_LAYER) this.resetDefend(); });
   }
 
   toggle(): void {
@@ -182,6 +201,11 @@ export class EnemyAI {
     return out;
   }
 
+  /** 下がっている向き（ワールド x, z。体の見た目用）。下がっていなければ null */
+  evadeOf(id: string): { dx: number; dz: number } | null {
+    return this.states.get(id)?.defend?.evade ?? null;
+  }
+
   /** その敵が攻撃を出した回数 */
   attacksOf(id: string): number {
     return this.states.get(id)?.attacks ?? 0;
@@ -199,15 +223,20 @@ export class EnemyAI {
     const out: EnemyThreat[] = [];
     if (!this.enabled) return out;
     this.states.forEach((s) => {
-      if (s.versusEnemy || (s.state !== 'telegraph' && s.state !== 'attack')) return;
-      const p = s.enemy.root.position;
-      if (s.swing) { out.push(this.swingThreat(s, s.swing)); return; }
-      const startsIn = s.state === 'telegraph' ? Math.max(0, ENEMY_AI.telegraphTime - s.t) : 0;
-      const endsIn = s.state === 'telegraph' ? startsIn + ENEMY_AI.attackDuration : Math.max(0, ENEMY_AI.attackDuration - s.t);
-      out.push({ enemyId: s.enemy.id, phase: s.state, x: p.x, z: p.z, reach: ENEMY_AI.attackReach, startsIn, endsIn,
-        activeFor: s.state === 'attack' ? ENEMY_AI.attackDuration - endsIn : 0, landed: s.landed });
+      if (!s.versusEnemy && (s.state === 'telegraph' || s.state === 'attack')) out.push(this.threatOf(s));
     });
     return out;
+  }
+
+  /** 予兆中・攻撃中の敵の、攻撃判定の予定（的は問わない） */
+  private threatOf(s: AiState): EnemyThreat {
+    if (s.swing) return this.swingThreat(s, s.swing);
+    const p = s.enemy.root.position;
+    const attacking = s.state === 'attack';
+    const startsIn = attacking ? 0 : Math.max(0, ENEMY_AI.telegraphTime - s.t);
+    const endsIn = attacking ? Math.max(0, ENEMY_AI.attackDuration - s.t) : startsIn + ENEMY_AI.attackDuration;
+    return { enemyId: s.enemy.id, phase: attacking ? 'attack' : 'telegraph', x: p.x, z: p.z, reach: ENEMY_AI.attackReach, startsIn, endsIn,
+      activeFor: attacking ? ENEMY_AI.attackDuration - endsIn : 0, landed: s.landed };
   }
 
   /** 武器の振りの予定。溜め・振り下ろし中（まだ当たらない）は telegraph */
@@ -240,6 +269,7 @@ export class EnemyAI {
   private step(s: AiState, dt: number, armed: boolean): void {
     const target = this.target(s.enemy, s.state);
     s.versusEnemy = !!target?.enemy;
+    s.aimed = target?.enemy ?? null;
     if (this.hooks.isBusy?.(s.enemy.id)) {
       s.link = null;
       if (s.state !== 'idle') this.enter(s, 'idle', 0);
@@ -259,8 +289,14 @@ export class EnemyAI {
     // PBI-75c1: 崖の上下で近接が届かない相手は、近くても間合いに入っていない（回るか降りて詰める）
     const cut = !meleeLevel(p, target.position) && cliffBetween(p, target.position);
     s.log.ticks++;
+    if (layers.isOn(DEFEND_LAYER)) this.tryDefend(s, dt);
     switch (s.state) {
+      case 'defend':
+        if (s.defend) this.face(s, s.defend.threat.from, armed);
+        if (!s.defend || s.defend.step(p, dt)) this.enter(s, 'idle', s.defend?.wait ?? 0, true);
+        break;
       case 'idle':
+        s.recover -= dt;
         if (s.link && this.updateLink(s, s.link, dt, target)) break;
         s.wait -= dt;
         if (s.wait > 0) break;
@@ -282,7 +318,7 @@ export class EnemyAI {
         break;
       }
       case 'telegraph':
-        if (dist > ENEMY_AI.stopDistance + ENEMY_AI.resumeMargin) { this.enter(s, 'approach'); break; }
+        if (dist > ENEMY_AI.stopDistance + ENEMY_AI.resumeMargin && !this.committed(s)) { this.enter(s, 'approach'); break; }
         if (s.t >= telegraphOf(s)) {
           this.enter(s, 'attack');
           s.attacks++;
@@ -296,9 +332,70 @@ export class EnemyAI {
       case 'attack':
         if (s.swing) { this.updateSwing(s, s.swing, target, dt); break; }
         this.tryLand(s, dist, target);
-        if (s.t >= ENEMY_AI.attackDuration) this.enter(s, 'idle', ENEMY_AI.recoverTime);
+        if (s.t >= ENEMY_AI.attackDuration) { this.enter(s, 'idle', ENEMY_AI.recoverTime); s.recover = ENEMY_AI.recoverTime; }
         break;
     }
+  }
+
+  /** 自分に来る攻撃があれば、1 つにつき 1 回だけ守りを選ぶ（層 enemyDefend）。振りの途中・攻撃の後の硬直・守りの直後は選ばない */
+  private tryDefend(s: AiState, dt: number): void {
+    s.defendRest -= dt;
+    if (s.state === 'attack' || s.state === 'defend' || s.defendRest > 0 || (s.state === 'idle' && s.recover > 0)) return;
+    const threat = this.incoming(s);
+    if (!threat) return;
+    s.judged = threat.key;
+    const action = this.defend.choose(s.enemy, threat);
+    if (!action) return;
+    this.enter(s, 'defend');
+    s.defend = action;
+    s.defendRest = this.defend.tuning.cooldown;
+  }
+
+  /** まだ選んでいない、もうすぐ当たる攻撃のうち一番早いもの。自分の予兆の方が先に終わるなら守らずに振る */
+  private incoming(s: AiState): Incoming | null {
+    const D = this.defend.tuning;
+    const p = s.enemy.root.position;
+    let first: Incoming | null = null;
+    const add = (t: Incoming): void => {
+      if (t.key === s.judged || t.startsIn > D.decideLead || (first && first.startsIn <= t.startsIn)) return;
+      if (s.state === 'telegraph' && telegraphOf(s) - s.t < t.startsIn) return;
+      if (Math.hypot(p.x - t.area.x, p.z - t.area.z) > t.area.reach + bodyReach(s.enemy) + D.margin || !meleeLevel(t.from, p)) return;
+      first = t;
+    };
+    this.states.forEach((o) => {
+      if (o.aimed !== s.enemy || (o.state !== 'telegraph' && o.state !== 'attack') || o.landed || o.swing?.spent) return;
+      const t = this.threatOf(o);
+      const from = o.enemy.root.position;
+      add({ key: `${o.enemy.id}:${o.cue}`, from: { x: from.x, z: from.z }, area: { x: t.x, z: t.z, reach: t.reach }, startsIn: t.startsIn, byPlayer: false });
+    });
+    const swing = this.hooks.playerSwing?.();
+    if (swing) {
+      const { facing, ...rest } = swing;
+      const off = angleDiff(Math.atan2(-(p.z - rest.from.z), p.x - rest.from.x), facing);
+      if (Math.abs(off) <= THREE.MathUtils.degToRad(D.playerArcDeg)) add({ ...rest, byPlayer: true });
+    }
+    return first;
+  }
+
+  /** 的が守っている間は、離れても予兆をやめずに振り切る（空振りになる。層 enemyDefend） */
+  private committed(s: AiState): boolean {
+    return !!s.aimed && this.states.get(s.aimed.id)?.state === 'defend';
+  }
+
+  private face(s: AiState, at: { x: number; z: number }, armed: boolean): void {
+    const p = s.enemy.root.position;
+    s.look = Math.atan2(-(at.z - p.z), at.x - p.x);
+    if (armed) s.facing = s.look;
+  }
+
+  /** 守りをやめて、乱数と選んだ記録を最初に戻す */
+  private resetDefend(): void {
+    this.defend.restart(this.hooks.defendSeed?.() ?? 0);
+    this.states.forEach((s) => {
+      if (s.state === 'defend') this.enter(s, 'idle');
+      s.judged = '';
+      s.defendRest = 0;
+    });
   }
 
   /** 崖を回る・降りる: at へ歩き、歩く方を向く（PBI-75c1） */
@@ -340,6 +437,7 @@ export class EnemyAI {
     this.enter(s, 'attack');
     s.swing = link.next;
     s.attacks++;
+    s.cue++;
     s.log.active = 0;
     this.beginSwing(s, link.next);
     return true;
@@ -360,6 +458,7 @@ export class EnemyAI {
     // 防がれて弾かれた時は次の tick の isBusy で idle へ移る
     if (!w.done(s.t)) return;
     this.enter(s, 'idle', (w.step.motion.recovery ?? 0) + ENEMY_AI.recoverTime);
+    s.recover = (w.step.motion.recovery ?? 0) + ENEMY_AI.recoverTime;
     s.link = EnemyLink.after(w, s.enemy);
   }
 
@@ -397,14 +496,18 @@ export class EnemyAI {
     });
   }
 
-  private enter(s: AiState, next: AiStateName, wait = 0): void {
+  /** decided = 守りの後: 迷い（hesitate）を足さずにすぐ次の行動へ移る */
+  private enter(s: AiState, next: AiStateName, wait = 0, decided = false): void {
     if (s.state === 'telegraph' || s.state === 'attack') this.restoreColor(s);
     s.state = next;
     s.t = 0;
-    s.wait = next === 'idle' ? wait + (this.hooks.hesitate?.() ?? 0) : wait;
+    s.wait = next === 'idle' ? wait + (decided ? 0 : this.hooks.hesitate?.() ?? 0) : wait;
     s.landed = false;
     s.link = null;
+    s.defend = null;
+    s.recover = 0;
     if (next === 'telegraph') {
+      s.cue++;
       s.swing = layers.isOn(WEAPON_LAYER) ? this.firstSwing(s) : null;
       if (s.swing) s.swing.facing = s.facing;
       s.log.ticks = 0;
@@ -456,5 +559,6 @@ export class EnemyAI {
       s.view.hide();
       s.enemy.root.position.copy(s.home);
     });
+    this.resetDefend();
   }
 }

@@ -153,6 +153,9 @@ export class EnemyBattle {
     return this.tunedOf(bodySizeOf(enemy));
   }
 
+  /** 守りの乱数に混ぜる種（戦闘中でなければ 0。PBI-80a） */
+  get defendSeed(): number { return this.running ? this.setup.seed : 0; }
+
   /** 行動に入る前の迷い (s)。戦闘中でなければ 0 */
   hesitate(): number {
     return this.running ? B.hesitate.min + (B.hesitate.max - B.hesitate.min) * this.rand() : 0;

@@ -225,6 +225,8 @@ const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.t
   turnSpeed: () => battle.turnSpeed(),
   timing: () => battle.timing(),
   tuned: (enemy) => battle.tuned(enemy),
+  playerSwing: () => (battle.active ? null : combat.meleeSwing), // PBI-80a
+  defendSeed: () => battle.defendSeed,
   isBusy: (id): boolean => enemyBusy(id),
   onAttackHit: (enemy, target, step) => {
     if (target.enemy) { battle.record(enemy, target.enemy, step); return; }

@@ -17,6 +17,7 @@ export class EnemyBodies {
       e.body.act = () => {
         act.weapon = ai.weaponOf(e.id);
         act.wind = ai.windOf(e.id, wind);
+        act.evade = ai.evadeOf(e.id); // PBI-80a: 下がる間は回避の姿勢
         act.ready = act.wind !== null || ai.stateOf(e.id) !== 'attack';
         return act;
       };

@@ -1794,6 +1794,38 @@ export const ENEMY_TUNED: Record<EnemySize, EnemyTunedSpec> = {
   large: { telegraphTime: 0.6, windup: 0.3, inputDelay: 0.2, armor: true },
 };
 
+/** 敵の守りの種類（PBI-80a。80b で受け流しを足す）。動きは game/enemyDefend.ts の MOVES */
+export type EnemyDefendMove = 'stepback';
+/**
+ * 敵の守りの選択（PBI-80a。層 enemyDefend = 大スイッチ swEnemy。敵 AI ON の時だけ。敵同士・プレイヤー相手の両方）。
+ * 自分に来る攻撃 1 つにつき 1 回、chance の確率で守りを出す。攻撃の後の硬直・振りの途中・ひるみの間は出さない（隙は残す）
+ */
+export const ENEMY_DEFEND = {
+  /** 乱数の種と、敵同士の戦闘の seed を混ぜる時の掛け数 */
+  seed: 80,
+  seedStep: 1009,
+  /** 相手の判定が出るまでの残りがこれ以下になったら選ぶ (s)。長いと下がり終わりに届き、短いと下がり切る前に当たる */
+  decideLead: 0.2,
+  /** 当たる円の外でも、これだけ近ければ自分への攻撃とみなす (m)（相手の踏み込みの分） */
+  margin: 0.4,
+  /** プレイヤーの振りは、向きから左右これ以内の敵だけが自分への攻撃とみなす（度） */
+  playerArcDeg: 100,
+  /** 守りを出してから次に出せるまで (s)。続けて逃げ回らない */
+  cooldown: 1.2,
+  /** 守りごとの確率（合計 1 以下。残り = 守らない）。相手（敵 / プレイヤー）× 体格。大は踏ん張りで受けるので下がらない */
+  chance: {
+    enemy: { small: { stepback: 0.15 }, medium: { stepback: 0.7 }, large: { stepback: 0 } },
+    player: { small: { stepback: 0.25 }, medium: { stepback: 0.35 }, large: { stepback: 0 } },
+  } as Record<'enemy' | 'player', Record<EnemySize, Record<EnemyDefendMove, number>>>,
+  /**
+   * ステップバック: distance = 下がる距離 (m)、time = かける時間 (s)、ease = 出だしの速さ（1 = 一定、大きいほど始めが速い）、wait = 下がった後の待ち (s)。
+   * 下がる先が岩・幹・崖・地面の端なら shrink (m) ずつ縮め、minDistance (m) 未満なら下がらない。cliffGap = 崖の縁・面から体の外に残す余裕 (m)
+   */
+  stepback: { distance: 1.3, time: 0.3, ease: 2, wait: 0.05, minDistance: 0.4, shrink: 0.1, cliffGap: 0.1 },
+  /** 時間の比較の余裕 (s) */
+  timeEpsilon: 1e-6,
+};
+
 /** フィール層の定義。既定はすべて OFF（層0 = ベースライン） */
 /**
  * 層の既定（PBI-73a）: except の層以外は全部 ON（敵 AI も）。except は理由つきで、例外の一覧はここだけに置く（PBI-73b のパネルもこれを読む）。
@@ -1907,6 +1939,8 @@ export const LAYERS = [
   { id: 'enemyTiming', label: '敵 ずれを補正', defaultOn: false },
   /** 敵の調整後の値（PBI-69h。ENEMY_TUNED）: 体格ごとの予兆・溜めの長さ、連撃の次の段の入力遅れ、踏ん張りを調整後の組に切り替える。層 enemyWeapon（入力遅れは enemyChain も）が ON の時だけ。OFF = 69g までの値 */
   { id: 'enemyTuned', label: '敵 調整後の値', defaultOn: false },
+  /** 敵の守り（PBI-80a。ENEMY_DEFEND）: 自分に来る攻撃に合わせて、確率でステップバックする（敵同士・プレイヤー相手）。OFF = 守らない（乱数も引かない） */
+  { id: 'enemyDefend', label: '敵 守る', defaultOn: false },
 ] as const;
 
 /**
@@ -2321,7 +2355,7 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   propSway: 'swProp', propHang: 'swProp', propRoll: 'swProp', propBreak: 'swProp',
   // 敵の賢さ
   enemyBody: 'swEnemy', enemyWeapon: 'swEnemy', enemyChain: 'swEnemy', enemyTarget: 'swEnemy', enemyTiming: 'swEnemy',
-  enemyTuned: 'swEnemy',
+  enemyTuned: 'swEnemy', enemyDefend: 'swEnemy',
   // 敵同士の戦闘
   enemyBattle: 'swBattle',
 };
