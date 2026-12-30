@@ -174,7 +174,7 @@ export interface Cliff {
   depth: number;
 }
 
-/** 足を取られる場所（PBI-75d1b。砂漠の深い砂・雪原の深い雪）。体の中心が円の中にある間、地面での歩きがプレイヤーも敵も scale 倍になる。
+/** 足を取られる場所（PBI-75d1b。砂漠の深い砂・雪原の深い雪・湿地のぬかるみ）。体の中心が円の中にある間、地面での歩きがプレイヤーも敵も scale 倍になる。
  *  回避・突撃・踏み込み・ノックバックには掛けず、ジャンプは踏み切った所の倍率を着地まで保つ（game/pace.ts。理由と実測は team/decisions.md） */
 export interface SlowGround {
   scale: number;
@@ -411,6 +411,50 @@ export const STAGE_KINDS = {
       spots: [],
       color: 0x3a9cc4, stripeColor: 0xe6f9ff, rimColor: 0x5a4a34,
       river: { z: 4.4, bend: 0.8, bendK: 0.36, phase: 0.6, half: 1.5, swell: 0.2, swellK: 0.55, fade: 5, edgeColor: 0x86d6d2, foamColor: 0xf4fdff, shoreColor: 0xc4b48c },
+    },
+  },
+  /** 湿地（PBI-75e1b1）: 低い島のような丘の間に、ぬかるみが点々とある。外側のぬかるみは低い平らな所にたまる（flats の 3 つ目から）。泥の専用の見た目と泥はねは PBI-75e1b2 */
+  marsh: {
+    label: '湿地',
+    waves: [
+      { height: 0.75, kx: 0.34, kz: 0.22, phase: 2.2 },
+      { height: 0.5, kx: -0.26, kz: 0.36, phase: 0.9 },
+      { height: 0.12, kx: 0.7, kz: -0.45, phase: 4.6 },
+    ],
+    flats: [
+      { x: 0, z: 0, radius: 0.5, fade: 7.3 }, { x: 0, z: -6, radius: 1.5, fade: 5.6 },
+      { x: 6.5, z: 6, radius: 2.3, fade: 5.5 }, { x: -9.5, z: 9, radius: 2.7, fade: 4.5 }, { x: 9.5, z: -12.5, radius: 2.5, fade: 4.5 }, { x: -9.5, z: -11, radius: 2.6, fade: 4.5 },
+    ],
+    lowColor: 0x4c5a35, highColor: 0xa9ad68, patch: 0.1, lineColor: 0x252d1a,
+    // 北東と西の土手（どちらも俯瞰のカメラに面が向く）。ぬかるみには重ねない。ほかの置き方の決まりは草原と同じ
+    cliffs: [
+      { x: 8, z: -3.5, nx: 0, nz: 1, height: 0.9, half: 1, taper: 4, depth: 5 },
+      { x: -9, z: -1, nx: 0, nz: 1, height: 0.9, half: 1, taper: 4, depth: 5 },
+    ],
+    cliffColor: 0x54452f, cliffRimColor: 0xc9cb8a, cliffFootColor: 0x1b2113,
+    rocks: [
+      { x: 10.4, z: 1.8, radius: 1.1, height: 2.4 },
+      { x: 3, z: 9.6, radius: 0.9, height: 2.1 },
+      { x: -4.6, z: 7.4, radius: 0.8, height: 2 },
+      { x: -3.6, z: -9.2, radius: 0.9, height: 2.1 },
+      { x: 4.6, z: -9.5, radius: 1, height: 2.2 },
+    ],
+    rockColor: 0x757c6c,
+    tuftColor: 0x9fb54e,
+    // ぬかるみ。砂より重く、深い雪より軽い。数は一番多い（広場のまわりに 3 つと、外側に 5 つ）。重ねない物は雪原と同じ
+    slow: {
+      scale: 0.52,
+      spots: [
+        { x: 5.4, z: 1.2, radius: 2 },
+        { x: -1.2, z: 5, radius: 1.9 },
+        { x: -5.8, z: 2.4, radius: 1.9 },
+        { x: 6.5, z: 6, radius: 2.3 },
+        { x: -9.5, z: 9, radius: 2.7 },
+        { x: -1, z: 12.6, radius: 2.2 },
+        { x: 9.5, z: -12.5, radius: 2.5 },
+        { x: -9.5, z: -11, radius: 2.6 },
+      ],
+      color: 0x5e452c, stripeColor: 0x6d5236, rimColor: 0x2b1f13,
     },
   },
 } satisfies Record<string, StageKind>;

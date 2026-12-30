@@ -1,4 +1,4 @@
-// 足を取られる場所（PBI-75d1b。砂漠の深い砂・雪原の深い雪・川べりの浅瀬）の内と外で、動き 1 つごとの移動距離を測る: npm run build && node scripts/stage-pace.mjs [dist/index.html] [--stage=desert|snow|river]
+// 足を取られる場所（PBI-75d1b。砂漠の深い砂・雪原の深い雪・川べりの浅瀬・湿地のぬかるみ）の内と外で、動き 1 つごとの移動距離を測る: npm run build && node scripts/stage-pace.mjs [dist/index.html] [--stage=desert|snow|river|marsh]
 //   pacing はブラウザの中で動く。smoke.mjs も同じ物を回す。歩き・回避・突撃・ジャンプ・被弾の押し・敵（大中小）の歩きと押し。歩きは足の運び（1m あたりの位相と歩幅の割合）も出す
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
