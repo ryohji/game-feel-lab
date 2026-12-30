@@ -1,8 +1,9 @@
 // プレイヤー操作の台本（PBI-73a）。tick-compare（毎 tick の一致）と smoke（全部 ON の起動）が page.evaluate に渡して使う。
 // 乱数の種から 連打・長押し・回避・ガード・ジャンプ・叩きつけ・突撃（K）・歩き を順に選び、近い敵へ寄りながら ticks だけ進める。同じ状態なら同じ入力になる。
-// 毎 tick の値（位置・向き・__gfl の数・カメラ・HP）を 2 本の 32 bit ハッシュに畳む。swap = この tick ごとに Q で次の武器へ（PBI-73c1）。戻り値 marks = 600 tick ごとのハッシュ、g = 最後の __gfl
+// 毎 tick の値（位置・向き・__gfl の数・カメラ・HP）を 2 本の 32 bit ハッシュに畳む。swap = この tick ごとに Q で次の武器へ（PBI-73c1）。
+// jumpy = 移動とジャンプ・叩きつけだけの台本（PBI-73e1b1a）: 決めた向きへ歩き続け（崖のあるステージでは崖の上に置いて縁から出る）、ジャンプを短い間で押し直し（先行入力）、縁から落ち始めたら 0〜8 tick 後に押す（コヨーテ）。戻り値 marks = 600 tick ごとのハッシュ、g = 最後の __gfl
 export const WEAPONS = ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser'];
-export const play = async ({ seed, ticks, scene = 0, swap = 0 }) => {
+export const play = async ({ seed, ticks, scene = 0, swap = 0, jumpy = false }) => {
   let r = seed;
   const rnd = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; };
   const G = window.__gfl; const P = window.__player; const E = window.__enemies; const C = window.__camera;
@@ -19,6 +20,7 @@ export const play = async ({ seed, ticks, scene = 0, swap = 0 }) => {
   // 近い敵の方へ（away = 離れる方へ）WASD を合わせる。画面の奥 = -z
   const steer = (mode) => {
     const e = E.reduce((a, b) => (P.position.distanceTo(b.root.position) < P.position.distanceTo(a.root.position) ? b : a));
+    if (typeof mode === 'number') { const x = Math.cos(mode); const z = Math.sin(mode); key('KeyD', x > 0.4); key('KeyA', x < -0.4); key('KeyS', z > 0.4); key('KeyW', z < -0.4); return; }
     const s = mode === 'away' ? -1 : 1;
     const x = (e.root.position.x - P.position.x) * s; const z = (e.root.position.z - P.position.z) * s;
     const go = mode === 'away' || (mode === 'to' && Math.hypot(x, z) > 1.8);
@@ -39,6 +41,25 @@ export const play = async ({ seed, ticks, scene = 0, swap = 0 }) => {
     f();
   });
   const press = async (code, n, mode, shift) => { key(code, true, shift); await run(n, mode); key(code, false, shift); };
+  const J = window.__jump; let falls = 0;
+  while (jumpy && left > 0) {
+    let dir = rnd() * Math.PI * 2;
+    const watch = async (n) => { for (let k = 0; k < n; k++) { await run(1, dir); if (J.falls > falls) { falls = J.falls; await run(Math.floor(rnd() * 9), dir); await press('KeyF', 1 + Math.floor(rnd() * 10), dir); } } };
+    const cliffs = window.__stage?.cliffs ?? [];
+    if (cliffs.length) for (let i = 0; i < 4 && left > 0; i++) { // 崖の上の縁の 0.8m 手前に置いて、縁から歩いて出る
+      for (let g = 0; g < 120 && J.airborne; g++) await run(1, 'stay');
+      const c = cliffs[Math.floor(rnd() * cliffs.length)]; const u = (rnd() * 2 - 1) * c.half * 0.8; const at = P.position;
+      at.x = c.x - u * c.nz - 0.8 * c.nx; at.z = c.z + u * c.nx - 0.8 * c.nz; at.y = window.__stage.height(at.x, at.z);
+      J.lastX = at.x; J.lastY = at.y; J.lastZ = at.z;
+      dir = Math.atan2(c.nz, c.nx);
+      await watch(50);
+    }
+    for (let i = 0; i < 6 && left > 0; i++) {
+      if (rnd() < 0.5) for (let k = 0, n = 2 + Math.floor(rnd() * 5); k < n; k++) { await press('KeyF', 1 + Math.floor(rnd() * 14), dir); await run(1 + Math.floor(rnd() * 12), dir); }
+      if (rnd() < 0.2) { await press('KeyF', 6, dir); await press('Space', 3, dir); }
+      await watch(40);
+    }
+  }
   while (left > 0) {
     const a = rnd();
     if (a < 0.35) for (let i = 0, n = 1 + Math.floor(rnd() * 5); i < n; i++) { await press('Space', 3); await run(8 + Math.floor(rnd() * 16)); }

@@ -267,7 +267,7 @@ Object.assign(window, { __hurt: hurt });
 const defense = new Defense(player, combat, () => hurt.stunned, () => tick);
 input.setDefenseEnabled(() => layers.isOn('swDefense'));
 Object.assign(window, { __defense: defense });
-// 層 jump / jumpVariable（PBI-10a1）: ジャンプ（F / ジャンプボタン）。空中は横移動だけ（攻撃・防御の入力は捨てる。層 jumpSlam なら攻撃で急降下）。敵の攻撃の当たりは跳んだ高さを見ない。OFF = 跳ばない
+// 層 swJump（PBI-10a1）: ジャンプ（F / ジャンプボタン）。空中は横移動だけ（攻撃・防御の入力は捨てる。層 jumpSlam なら攻撃で急降下）。敵の攻撃の当たりは跳んだ高さを見ない。OFF = 跳ばない
 const jump = new Jump(scene, player);
 const slamStop = new JumpSlamStop();
 const slamSink = new JumpSlamSink();
@@ -283,13 +283,12 @@ Object.assign(window, { __jump: jump, __slamStop: slamStop, __slamSink: slamSink
 // 層 jumpSlamSink（PBI-19b3）: 当たりの有無を問わず、叩き始めた高さに応じてカメラを沈ませる（見た目だけ）
 // 層 jumpSlamRing（PBI-19b2）: 当たりの有無を問わず、着地点（着地面の高さ）に当たりの半径まで広がる輪を出す（見た目だけ）
 jump.onSlamLand = () => { hitStop.beginAttack(); slamStop.land(jump.slamDrop, combat.slamHit(), (steps) => hitStop.add(steps)); slamSink.land(jump.slamDrop); slamRing.land(player.position.x, player.position.y, player.position.z); };
-/** 層 jumpBuffer（PBI-10a2）: 覚えたジャンプと、空中で押してまだ poll されていない押しを捨てる（武器切替・層 OFF・リセット・blur） */
+/** 先行入力（PBI-10a2）: 覚えたジャンプと、空中で押してまだ poll されていない押しを捨てる（武器切替・リセット・blur。層 swJump の OFF は jump.reset が捨てる） */
 const forgetJump = (): void => { jump.forget(); if (jump.airborne) input.dropJump(); };
 window.addEventListener('blur', forgetJump);
 onWeaponChange(forgetJump);
 // 層 jumpSlam（PBI-19a1）: 武器切替で急降下をやめる。空中で押してまだ poll されていない攻撃も捨てる（切替後の武器で急降下しない）
 onWeaponChange(() => { jump.cancelSlam(); if (jump.airborne && layers.isOn('jumpSlam')) input.dropAttack(); });
-layers.subscribe((id, on) => { if (id === 'jumpBuffer' && !on) forgetJump(); });
 // 層 swDefense（PBI-42）: 回避の無敵（見た目より長い）・すり抜け・ジャスト回避（スロー + 残像）
 const justEvade = new JustEvade(scene, player.body, () => player.position, () => tick);
 let lastEvades = 0;

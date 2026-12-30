@@ -71,7 +71,7 @@ if (want('jump')) {
   }
   const w = []; for (const id of ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser']) w.push(`${id} ${await on(`weapon=${id}`, climb, { hold: 30, runUp: 0 })}`);
   console.log(`登り 武器ごと（長押し）: ${w.join(' / ')}`);
-  for (const q of ['jumpHang=0', 'jumpFall=0', 'jumpCorner=0', 'jumpHang=0&jumpFall=0&jumpCorner=0&jumpBuffer=0&coyote=0&moveAccel=0']) console.log(`登り ${q}: 長押し ${await on(`weapon=sword&${q}`, climb, { hold: 30, runUp: 0 })}`);
+  for (const q of ['jumpHang=0', 'jumpFall=0', 'jumpCorner=0', 'jumpHang=0&jumpFall=0&jumpCorner=0&moveAccel=0']) console.log(`登り ${q}: 長押し ${await on(`weapon=sword&${q}`, climb, { hold: 30, runUp: 0 })}`);
   console.log(`降り: ${JSON.stringify(await on('weapon=sword', () => { const { P, S, J, at, un, run, put, park, ai, walk, halt } = window.__m; ai(false); park();
     return S.cliffs.map((c) => { put(P.position, ...at(c, 0, -1.5)); run(20); const f0 = J.falls; walk(c.nx, c.nz); let air = 0; let most = 0; let y = P.position.y; run(60, () => { air += J.airborne ? 1 : 0; most = Math.max(most, y - P.position.y); y = P.position.y; }); halt(); run(30); return { falls: J.falls - f0, airTicks: air, mostDrop: +most.toFixed(3), n: +un(c, P.position)[1].toFixed(2) }; }); }))}`);
 }

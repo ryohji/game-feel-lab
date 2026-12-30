@@ -1,12 +1,12 @@
-// ジャンプの嘘（PBI-10a1。層 jump / jumpVariable）。高さはプレイヤーの root.position.y（足元）にだけ載せ、移動 x/z と敵の当たり（x/z で判定）は変えない。
-// - jump: 押すと JUMP.height (m) まで上がり JUMP.airTime (s) で着地する放物線。重力・初速はこの 2 つから踏み切り時に決める。
-// - jumpVariable: 上昇中に離すと、頂点まで重力を強める（PBI-67）。頂点を過ぎたら普通の重力。強さは「1 tick で離すと最高点が JUMP.shortHeight になる」ように
+// ジャンプの嘘（PBI-10a1。層 swJump）。高さはプレイヤーの root.position.y（足元）にだけ載せ、移動 x/z と敵の当たり（x/z で判定）は変えない。
+// - ジャンプ: 押すと JUMP.height (m) まで上がり JUMP.airTime (s) で着地する放物線。重力・初速はこの 2 つから踏み切り時に決める。
+// - 可変: 上昇中に離すと、頂点まで重力を強める（PBI-67）。頂点を過ぎたら普通の重力。強さは「1 tick で離すと最高点が JUMP.shortHeight になる」ように
 //   踏み切り時に調整値から決めるので、長く押すほど最高点は高く、着地は遅くなる（速さを一気に消さない）。
 // 踏み切り・着地は onJump / onLand（engine/events.ts）で知らせる（10a2 の着地スカッシュ・10b の煙が乗る）。
-// - jumpBuffer: 空中で押したジャンプを JUMP.bufferTime だけ覚え、着地した tick に踏み切る（PBI-10a2）。その tick は足が地面に着いた姿のまま、次の tick から上がる
+// - 先行入力: 空中で押したジャンプを JUMP.bufferTime だけ覚え、着地した tick に踏み切る（PBI-10a2）。その tick は足が地面に着いた姿のまま、次の tick から上がる
 //   （着地の次の tick にぴったり押した時と同じ軌道）。着地前に離していたら 1 tick の短押しと同じ高さ。
 // - jumpStep: 練習用の段差（PBI-10a3。jumpStep.ts）。上がり下がりは update、横の押し戻しと縁から落ち始める判定は、その tick の移動を全部済ませた後の settle で行う。
-// - coyote: 跳ばずに縁を離れて落ちている間、JUMP.coyoteTime だけは押した tick に跳べる（PBI-10a3）。跳んで離れた時・1 度跳んだ後は猶予なし。
+// - コヨーテ: 跳ばずに縁を離れて落ちている間、JUMP.coyoteTime だけは押した tick に跳べる（PBI-10a3）。跳んで離れた時・1 度跳んだ後は猶予なし。
 // - jumpSlam: 空中で攻撃を押すと急降下する（PBI-19a1。全武器共通）。急降下のまま着地した tick に onSlamLand を 1 回呼ぶ（PBI-19a2。当たりは combat.slamHit。普通の着地では呼ばない）。降りる速さは JUMP_SLAM.speed（普通に落ちる方が速ければそちら = 押さない時より遅く着地しない）。
 //   踏み切りと同じ tick の攻撃と、踏み切りから JUMP_SLAM.grace 以内の上昇中の攻撃（PBI-19a3）は、頂点まで待ってから降りる（先行入力の踏み切りは、足がまだ地面にある次の tick を 0 と数える）。待つ間に猶予の外でもう一度押したら、その場で降りる。急降下中は攻撃・防御・コヨーテのジャンプを受けない（先行入力は着地の tick に跳ぶ）。被弾・武器切替・層 OFF で普通の落下に戻る。
 // - jumpHang: |vy| が踏み切りの初速 × JUMP_HANG.speedRatio より小さい間、重力を JUMP_HANG.gravityScale 倍に弱める（PBI-10b1。跳ばずに縁から落ちる間と急降下中は効かない）。速さの帯の出入りは step の途中で区切って積分する（integrate）。
@@ -14,7 +14,7 @@
 // - jumpFall: 頂点を過ぎたら（vy ≤ 0。jumpHang も ON なら帯の下 vy ≤ −帯）重力を JUMP_FALL.gravityScale 倍に強める（PBI-10b2。跳ばずに縁から落ちる間と急降下中は効かない）。integrate の倍率に足してある。
 // - jumpCorner: 段差の角に足がわずかに掛かった（上昇中でなく、天面より JUMP_CORNER.reach 以内の下で側面に触れた）tick に、settle で縁の内側へ寄せて天面に乗せる（PBI-10b3。jumpStep.ts の liftOnCorner）。
 //   跳ばずに縁から落ちる間は効かない。段差の下側がないので頭の補正はない。層 OFF の時は何もしない（押し戻しの前に 1 回見るだけ）。
-// - 層 jump OFF でもステージの崖はあるので、縁から出た体は落ちて着地する（PBI-75c5）。
+// - 層 swJump OFF でもステージの崖はあるので、縁から出た体は落ちて着地する（PBI-75c5）。
 // - 崖（PBI-75c1。層 swStage。cliffWalk.ts）: 段差と同じく settle で面から押し戻し、縁から出たら落ちる（コヨーテ・角の補正も段差と同じ）。縁より上から面を越えたら、奥の地面が縁より低くても乗る（PBI-75c1f）。
 // 空中では攻撃・防御の入力を捨てる（filter）。攻撃の押しは層 jumpSlam ON の時だけ、捨てる前に控えて急降下に使う。
 import * as THREE from 'three';
@@ -62,12 +62,12 @@ export class Jump {
   private launchSpeed = 0;
   /** 上昇中に離したか（押し直しても戻らない） */
   private released = false;
-  /** 覚えているジャンプの押し（層 jumpBuffer）。age = 押してからの tick、tapped = 押した後に離したか。null = なし */
+  /** 覚えているジャンプの押し（先行入力）。age = 押してからの tick、tapped = 押した後に離したか。null = なし */
   private buffered: { age: number; tapped: boolean } | null = null;
   /** 覚えた押しで踏み切ったジャンプか / それを最初に上がる tick までに離していたか（その後に押し直しても短押し） */
   private fromBuffer = false;
   private tapped = false;
-  /** 跳ばずに縁から落ちている最中か（この間の airTicks = 縁を離れてからの tick。層 coyote の猶予を数える） */
+  /** 跳ばずに縁から落ちている最中か（この間の airTicks = 縁を離れてからの tick。コヨーテの猶予を数える） */
   private falling = false;
   /** 足元の影（空中だけ出す。着地点の目安） */
   private readonly shadow: THREE.Mesh;
@@ -94,7 +94,7 @@ export class Jump {
     this.shadowFlat = this.shadow.quaternion.clone();
     this.shadow.visible = false;
     scene.add(this.shadow);
-    layers.subscribe((id, on) => { if (on) return; if (id === 'jump') this.reset(); else if (id === 'jumpBuffer') this.forget(); else if (id === 'jumpSlam') this.cancelSlam(); });
+    layers.subscribe((id, on) => { if (on) return; if (id === 'swJump') this.reset(); else if (id === 'jumpSlam') this.cancelSlam(); });
   }
 
   /** 上昇中か（体の姿勢用。PBI-74b） */
@@ -103,7 +103,7 @@ export class Jump {
   }
 
   get on(): boolean {
-    return layers.isOn('jump');
+    return layers.isOn('swJump');
   }
 
   /** 足元の高さ (m) */
@@ -118,7 +118,7 @@ export class Jump {
     return { ...s, attackPressed: false, attackTarget: null, attackHeld: false, defensePressed: false, defenseHeld: false };
   }
 
-  /** 1 step 進める。canStart = 攻撃中・被弾中・防御中でない。層 jump OFF でも、崖の縁から落ちている間は地面まで下ろす（跳ぶ・急降下は受けない。PBI-75c5） */
+  /** 1 step 進める。canStart = 攻撃中・被弾中・防御中でない。層 swJump OFF でも、崖の縁から落ちている間は地面まで下ろす（跳ぶ・急降下は受けない。PBI-75c5） */
   update(dt: number, s: InputState, canStart: boolean): void {
     if (!this.on && !this.falling) return;
     const slamPressed = this.slamPressed;
@@ -130,7 +130,7 @@ export class Jump {
     } else if (!this.on) {
       this.cancelSlam();
       this.forget();
-    } else if (this.falling && !this.slamming && s.jumpPressed && canStart && layers.isOn('coyote') && this.airTicks < toTicks(J.coyoteTime)) {
+    } else if (this.falling && !this.slamming && s.jumpPressed && canStart && this.airTicks < toTicks(J.coyoteTime)) {
       this.takeOff();
       this.slamQueued = slamPressed;
     } else {
@@ -150,7 +150,7 @@ export class Jump {
       t = 0;
       y = this.integrate(y, dt);
     }
-    if (t > 0 && this.released && this.vy > 0 && layers.isOn('jumpVariable')) {
+    if (t > 0 && this.released && this.vy > 0) {
       const rise = Math.min(dt, this.vy / this.releaseGravity);
       y += this.vy * rise - (this.releaseGravity * rise * rise) / 2;
       this.vy = rise < dt ? 0 : this.vy - this.releaseGravity * rise;
@@ -250,7 +250,7 @@ export class Jump {
 
   /** 空中の押しを覚える・古くする。攻撃・被弾・防御中（!canStart）は覚えず、覚えていた分も消す */
   private remember(s: InputState, canStart: boolean): void {
-    const window = layers.isOn('jumpBuffer') && canStart ? toTicks(J.bufferTime) : 0;
+    const window = canStart ? toTicks(J.bufferTime) : 0;
     if (window === 0) { this.buffered = null; return; }
     if (s.jumpPressed) this.buffered = { age: 0, tapped: false };
     else if (this.buffered && ++this.buffered.age > window) this.buffered = null;
@@ -294,10 +294,9 @@ export class Jump {
    */
   private integrate(y: number, dt: number): number {
     const band = layers.isOn('jumpHang') ? this.launchSpeed * Math.max(0, JUMP_HANG.speedRatio) : 0;
-    const variable = this.released && layers.isOn('jumpVariable');
     let t = dt;
     while (t > 0) {
-      const g = (variable && this.vy > 0 ? this.releaseGravity : this.gravity) * this.gravityScale(this.vy, band);
+      const g = (this.released && this.vy > 0 ? this.releaseGravity : this.gravity) * this.gravityScale(this.vy, band);
       // vy は減る一方なので、今の vy より下にある一番近い境目まで
       let next = -Infinity;
       for (const b of [band, 0, -band]) if (b < this.vy && b > next) next = b;
@@ -387,7 +386,7 @@ export class Jump {
   }
 }
 
-/** ジャンプボタン。層 jump ON の時だけ表示。スマホ幅は右下の防御ボタンと説明の上、PC 幅は左下の防御ボタンの右 */
+/** ジャンプボタン。層 swJump ON の時だけ表示。スマホ幅は右下の防御ボタンと説明の上、PC 幅は左下の防御ボタンの右 */
 export function createJumpButton(parent: HTMLElement): HTMLButtonElement {
   const b = J.button;
   const el = document.createElement('button');
@@ -401,10 +400,10 @@ export function createJumpButton(parent: HTMLElement): HTMLButtonElement {
   const paint = (): void => {
     Object.assign(el.style, mq.matches ? { left: '', right: b.right, bottom: b.bottom } : { left: b.desktop.left, right: '', bottom: b.desktop.bottom });
     el.textContent = mq.matches ? b.label : b.desktop.label;
-    el.style.display = layers.isOn('jump') ? 'block' : 'none';
+    el.style.display = layers.isOn('swJump') ? 'block' : 'none';
   };
   mq.addEventListener('change', paint);
-  layers.subscribe((id) => { if (id === 'jump') paint(); });
+  layers.subscribe((id) => { if (id === 'swJump') paint(); });
   paint();
   parent.appendChild(el);
   return el;

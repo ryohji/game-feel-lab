@@ -17,7 +17,7 @@ export interface InputState {
   defensePressed: boolean;
   /** 防御を押し続けているか（タップ=回避 / 押し続け=ガードの判定） */
   defenseHeld: boolean;
-  /** このフレームでジャンプが押されたか / 押し続けているか（PBI-10a1。層 jump ON の時だけ。PC: INPUT.jumpKeys、スマホ: ジャンプボタン） */
+  /** このフレームでジャンプが押されたか / 押し続けているか（PBI-10a1。層 swJump ON の時だけ。PC: INPUT.jumpKeys、スマホ: ジャンプボタン） */
   jumpPressed: boolean;
   jumpHeld: boolean;
 }
@@ -46,7 +46,7 @@ export class Input {
   private defenseKeys = new Set<string>();
   /** 防御ボタンを押している pointerId */
   private defensePointers = new Set<number>();
-  /** ジャンプ入力を受け付けるか（層 jump） */
+  /** ジャンプ入力を受け付けるか（層 swJump） */
   private jumpOn: () => boolean = () => false;
   private jumpQueued = false;
   private jumpKeys = new Set<string>();
@@ -98,7 +98,7 @@ export class Input {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  /** ジャンプ入力の有効/無効を設定する（PBI-10a1。層 jump） */
+  /** ジャンプ入力の有効/無効を設定する（PBI-10a1。層 swJump） */
   setJumpEnabled(fn: () => boolean): void { this.jumpOn = fn; }
   /** まだ poll されていないジャンプの押しを捨てる（PBI-10a2。ヒットストップ中は次の poll まで溜まる） */
   dropJump(): void { this.jumpQueued = false; }

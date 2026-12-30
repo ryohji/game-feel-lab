@@ -559,7 +559,7 @@ export const INPUT = {
   stickDeadZone: 0.15,
   /** 攻撃キー */
   attackKeys: ['Space', 'KeyJ'],
-  /** ジャンプキー（PBI-10a1。仮。層 jump ON の時だけ効く） */
+  /** ジャンプキー（PBI-10a1。仮。層 swJump ON の時だけ効く） */
   jumpKeys: ['KeyF'],
 };
 
@@ -1916,25 +1916,26 @@ export const LAYERS = [
    * 属する細かい層はもうない（PBI-73d2a2）。base=off では layerOn に書いた武器だけ ON
    */
   { id: 'swWeapon', label: '武器の技と演出', defaultOn: false },
-  /** ジャンプ（PBI-10a1。JUMP）: F / ジャンプボタンで跳ぶ。空中は横移動だけで攻撃・防御は始められない。敵の攻撃の当たりは高さを見ない。OFF = 跳ばない */
-  { id: 'jump', label: 'ジャンプ', defaultOn: false },
-  /** 可変ジャンプ（PBI-10a1。JUMP.shortHeight）: 上昇中に離すと低く終わる（押した長さで高さが変わる）。層 jump も ON の時だけ効く。OFF = 押す長さによらず同じ高さ */
-  { id: 'jumpVariable', label: '可変ジャンプ', defaultOn: false },
-  /** ジャンプの先行入力（PBI-10a2。JUMP.bufferTime）: 着地の少し前に押したジャンプを覚えておき、着地した tick に跳ぶ。層 jump も ON の時だけ効く。OFF = 空中の押しは捨てる */
-  { id: 'jumpBuffer', label: 'ジャンプ 先行入力', defaultOn: false },
-  /** ジャンプの練習用の段差（PBI-10a3。JUMP_STEP）: 敵の輪の奥に台を 1 つ出す。上からは乗れ、横は壁。敵と弾は無視する。層 jump が OFF なら壁だけ。OFF = 表示も当たりもなし */
+  /**
+   * ジャンプ（PBI-73e1b1a）: 大スイッチと同じ id の層。これ 1 つで次をまとめて ON/OFF する。
+   * ジャンプ（JUMP。F / ジャンプボタンで跳ぶ。空中は横移動だけで攻撃・防御は始められない。敵の攻撃の当たりは高さを見ない）、
+   * 可変ジャンプ（JUMP.shortHeight。上昇中に離すと低く終わる = 押した長さで高さが変わる）、
+   * 先行入力（JUMP.bufferTime。着地の少し前に押したジャンプを覚えておき、着地した tick に跳ぶ）、
+   * コヨーテタイム（JUMP.coyoteTime。跳ばずに縁を離れた後も、猶予の間は跳べる）。
+   * OFF = 跳ばない・ジャンプボタンなし（崖の縁から出た体は落ちて着地する）。属する細かい層は jumpStep・jumpHang・jumpFall・jumpCorner・jumpSlam〜
+   */
+  { id: 'swJump', label: 'ジャンプ', defaultOn: false },
+  /** ジャンプの練習用の段差（PBI-10a3。JUMP_STEP）: 敵の輪の奥に台を 1 つ出す。上からは乗れ、横は壁。敵と弾は無視する。層 swJump が OFF なら壁だけ。OFF = 表示も当たりもなし */
   { id: 'jumpStep', label: 'ジャンプ 段差', defaultOn: false },
-  /** コヨーテタイム（PBI-10a3。JUMP.coyoteTime）: 跳ばずに縁を離れた後も、猶予の間は跳べる。層 jump・jumpStep も ON の時だけ意味がある。OFF = 縁を離れた次の tick から跳べない */
-  { id: 'coyote', label: 'コヨーテタイム', defaultOn: false },
-  /** 頂点の滞空（PBI-10b1。JUMP_HANG）: 上下の速さが踏み切りの初速の JUMP_HANG.speedRatio 倍より小さい間（頂点の前後）、重力を JUMP_HANG.gravityScale 倍に弱めて少し浮く。層 jump も ON の時だけ効く。急降下中・跳ばずに縁から落ちる間は効かない。OFF = 放物線のまま */
+  /** 頂点の滞空（PBI-10b1。JUMP_HANG）: 上下の速さが踏み切りの初速の JUMP_HANG.speedRatio 倍より小さい間（頂点の前後）、重力を JUMP_HANG.gravityScale 倍に弱めて少し浮く。層 swJump も ON の時だけ効く。急降下中・跳ばずに縁から落ちる間は効かない。OFF = 放物線のまま */
   { id: 'jumpHang', label: 'ジャンプ 頂点の滞空', defaultOn: false },
-  /** 落下の重力増（PBI-10b2。JUMP_FALL）: 頂点を過ぎたら（上下の速さが下向き）重力を JUMP_FALL.gravityScale 倍に強めて速く落ちる。層 jumpHang も ON の時は滞空の帯を抜けてから強める。層 jump も ON の時だけ効く。急降下中・跳ばずに縁から落ちる間は効かない。OFF = 放物線のまま */
+  /** 落下の重力増（PBI-10b2。JUMP_FALL）: 頂点を過ぎたら（上下の速さが下向き）重力を JUMP_FALL.gravityScale 倍に強めて速く落ちる。層 jumpHang も ON の時は滞空の帯を抜けてから強める。層 swJump も ON の時だけ効く。急降下中・跳ばずに縁から落ちる間は効かない。OFF = 放物線のまま */
   { id: 'jumpFall', label: 'ジャンプ 落下の重力増', defaultOn: false },
-  /** 角の補正（PBI-10b3。JUMP_CORNER）: 段差の角に足がわずかに掛かったまま下がり始めたら（天面より JUMP_CORNER.reach 以内の下で側面に触れた）、天面の縁の内側へ寄せて天面に乗せる。層 jump・jumpStep も ON の時だけ効く。跳ばずに縁から落ちる間と上昇中は効かない。OFF = 側面で押し戻されて床へ落ちる */
+  /** 角の補正（PBI-10b3。JUMP_CORNER）: 段差の角に足がわずかに掛かったまま下がり始めたら（天面より JUMP_CORNER.reach 以内の下で側面に触れた）、天面の縁の内側へ寄せて天面に乗せる。層 swJump・jumpStep も ON の時だけ効く。跳ばずに縁から落ちる間と上昇中は効かない。OFF = 側面で押し戻されて床へ落ちる */
   { id: 'jumpCorner', label: 'ジャンプ 角の補正', defaultOn: false },
   /** 移動の加速・減速カーブ（PBI-20a1）: 走り出しは MOVE_ACCEL.accelTime 秒かけて最高速へ立ち上げ、離すと decelTime 秒かけて止まる（カーブの形は accelCurve / decelCurve）。OFF = 入力そのままの速度（S053） */
   { id: 'moveAccel', label: '移動 加速・減速', defaultOn: false },
-  /** ジャンプ叩きつけ（PBI-19a1。JUMP_SLAM）: 空中で攻撃を押すと急降下する（全武器共通）、着地で足元の半径 JUMP_SLAM.radius 内の敵に当たる（PBI-19a2）。ジャンプと攻撃の同時押し（猶予 JUMP_SLAM.grace 以内のずれを含む）は頂点で降りる。層 jump も ON の時だけ効く。OFF = 空中の攻撃は捨てる */
+  /** ジャンプ叩きつけ（PBI-19a1。JUMP_SLAM）: 空中で攻撃を押すと急降下する（全武器共通）、着地で足元の半径 JUMP_SLAM.radius 内の敵に当たる（PBI-19a2）。ジャンプと攻撃の同時押し（猶予 JUMP_SLAM.grace 以内のずれを含む）は頂点で降りる。層 swJump も ON の時だけ効く。OFF = 空中の攻撃は捨てる */
   { id: 'jumpSlam', label: 'ジャンプ 叩きつけ', defaultOn: false },
   /** 叩きつけの止め（PBI-19b1。JUMP_SLAM_STOP）: 急降下の着地で敵に当たった時、叩き始めた高さ（着地面からの落差）に応じてヒットストップを足す。当たらない着地では足さない。層 jumpSlam も ON の時だけ意味がある。OFF = 19a2 の止め（ヒットの層の分）だけ */
   { id: 'jumpSlamStop', label: '叩きつけ 止め', defaultOn: false },
@@ -2374,8 +2375,8 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   swWeapon: 'swWeapon',
   // 防御（swDefense = 大スイッチと同じ id の層）
   swDefense: 'swDefense',
-  // ジャンプ
-  jump: 'swJump', jumpVariable: 'swJump', jumpBuffer: 'swJump', jumpStep: 'swJump', coyote: 'swJump',
+  // ジャンプ（swJump = 大スイッチと同じ id の層。消した細かい層の判定はこれ）
+  swJump: 'swJump', jumpStep: 'swJump',
   jumpHang: 'swJump', jumpFall: 'swJump', jumpCorner: 'swJump', jumpSlam: 'swJump', jumpSlamStop: 'swJump',
   jumpSlamSink: 'swJump', jumpSlamRing: 'swJump', jumpSlamTelegraph: 'swJump',
   // プロップ
@@ -3366,7 +3367,7 @@ export const DEFENSE = {
 };
 
 /**
- * ジャンプの嘘（PBI-10a1。層 jump / jumpVariable）。重力と初速は height と airTime から決める（g = 8h/T², v0 = 4h/T）ので、
+ * ジャンプの嘘（PBI-10a1。層 swJump）。重力と初速は height と airTime から決める（g = 8h/T², v0 = 4h/T）ので、
  * 2 つの値を変えても「その高さまで上がり、その時間で着地する」は崩れない。
  */
 export const JUMP = {
@@ -3375,19 +3376,19 @@ export const JUMP = {
   /** 踏み切りから着地までの時間 (s) */
   airTime: 0.6,
   /**
-   * 短押し（1 tick で離す）の最高点 (m。層 jumpVariable ON)。離した後、頂点までの重力はこの高さになる強さに決まり、長く押すほど高くなる。
+   * 短押し（1 tick で離す）の最高点 (m。層 swJump ON)。離した後、頂点までの重力はこの高さになる強さに決まり、長く押すほど高くなる。
    * height 以上なら効かない。1 tick で上がる高さ（既定 0.13m）より低くはならない
    */
   shortHeight: 0.5,
   /** 離してから頂点までに上がる高さの下限 (m)。shortHeight が 1 tick で上がる高さ以下の時に、離した後の重力が無限にならないように */
   minReleaseRise: 0.01,
   /**
-   * 先行入力の猶予 (s。層 jumpBuffer ON)。着地のこの秒数前までに空中で押したジャンプは、着地した tick に跳ぶ（tick 整数に切り上げ。既定 6 tick）。
+   * 先行入力の猶予 (s。層 swJump ON)。着地のこの秒数前までに空中で押したジャンプは、着地した tick に跳ぶ（tick 整数に切り上げ。既定 6 tick）。
    * 0 = 覚えない
    */
   bufferTime: 0.1,
   /**
-   * コヨーテタイム (s。層 coyote ON)。跳ばずに縁を離れてからこの秒数の間は、空中でも押した tick に跳ぶ（tick 整数に切り上げ。既定 6 tick）。
+   * コヨーテタイム (s。層 swJump ON)。跳ばずに縁を離れてからこの秒数の間は、空中でも押した tick に跳ぶ（tick 整数に切り上げ。既定 6 tick）。
    * 落ちた分の高さは戻さない。0 = 跳べない
    */
   coyoteTime: 0.1,
