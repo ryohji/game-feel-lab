@@ -1,7 +1,7 @@
 // 木の見た目（PBI-75e2a1。色は STAGE_KINDS の woods、形は STAGE.tree）: 上がすぼまった幹と、面の少ない葉のかたまり。むらは番号で決める（乱数を使わない）。
 // 葉は 1 本ごとに材質を持ち、体を隠す時だけ treeFade.ts が薄くする。
 import * as THREE from 'three';
-import { STAGE, type StageKind, type Tree } from '../tuning';
+import { ENEMY_SILHOUETTE, STAGE, type StageKind, type Tree } from '../tuning';
 
 const L = STAGE.tree;
 
@@ -51,7 +51,9 @@ export function makeTree(t: Tree, i: number, look: NonNullable<StageKind['woods'
   tree.name = 'tree';
   tree.position.set(t.x, ground(t.x, t.z), t.z);
   const mat = { vertexColors: true, roughness: STAGE.mesh.roughness };
-  tree.add(new THREE.Mesh(paint(trunkShape(t), look.trunkColor, seed), new THREE.MeshStandardMaterial(mat)));
+  const trunk = new THREE.Mesh(paint(trunkShape(t), look.trunkColor, seed), new THREE.MeshStandardMaterial(mat));
+  trunk.renderOrder = ENEMY_SILHOUETTE.trunkOrder; // 敵の透かしより先（enemySilhouette.ts）
+  tree.add(trunk);
   const leaves = new THREE.Mesh(paint(leavesShape(t, seed), look.leafColors[i % look.leafColors.length], seed), new THREE.MeshStandardMaterial({ ...mat, transparent: true }));
   leaves.name = 'leaves';
   leaves.geometry.computeBoundingSphere();

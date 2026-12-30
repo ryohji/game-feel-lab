@@ -62,8 +62,9 @@ export class BodyLook {
     return this.shown && !!o?.visible && o.meshes.length > (this.modelOn ? 1 : 0);
   }
 
-  /** モデルを差し替える（体格の切替。PBI-74c）。重ね描き・残像のある体（プレイヤー）には使わない */
+  /** モデルを差し替える（体格の切替。PBI-74c）。カプセルの形を替えた後に呼ぶ。残像のある体（プレイヤー）には使わない */
   setModel(model: BodyModelSpec): void {
+    for (const o of this.overlays) o.meshes[0].geometry = this.capsule.geometry;
     if (model === this.model) return;
     this.model = model;
     if (!this.rig) return; // まだ表示していない: 要る時に sync が作る
@@ -96,7 +97,7 @@ export class BodyLook {
       m.emissiveIntensity = this.capsule.material.emissiveIntensity;
       this.materials.push(m);
     });
-    for (const o of this.overlays) this.overlayModel(o);
+    for (const o of this.overlays) this.overlayModel(o, rig);
     for (let i = 0; i < this.ghostMax; i++) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', rig.mesh.geometry.getAttribute('position').clone());
@@ -144,19 +145,19 @@ export class BodyLook {
     o.meshes[0].renderOrder = order;
     this.capsule.add(o.meshes[0]);
     this.overlays.push(o);
-    if (this.rig) this.overlayModel(o);
+    for (const { rig } of this.made.values()) this.overlayModel(o, rig);
     return (on) => { o.visible = on; for (const m of o.meshes) m.visible = on; };
   }
 
-  private overlayModel(o: (typeof this.overlays)[number]): void {
-    const body = this.rig!.mesh;
+  private overlayModel(o: (typeof this.overlays)[number], rig: Rig): void {
+    const body = rig.mesh;
     const mesh = new THREE.SkinnedMesh(body.geometry, o.material);
     mesh.bind(body.skeleton, body.bindMatrix);
     mesh.boundingSphere = body.boundingSphere;
     mesh.name = o.name;
     mesh.renderOrder = o.order;
     mesh.visible = o.visible;
-    this.rig!.group.add(mesh);
+    rig.group.add(mesh);
     o.meshes.push(mesh);
   }
 

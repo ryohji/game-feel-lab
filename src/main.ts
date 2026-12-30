@@ -35,6 +35,7 @@ import { solids, trees } from './game/rock';
 import { drawnHeight, meleeLevel, stageHeight, stageOn, startStage } from './game/stage';
 import { groundPace } from './game/pace';
 import { fadeLeaves } from './game/treeFade';
+import { startEnemySilhouettes } from './game/enemySilhouette';
 import { KIND, nextStage, setStage, stageId, watchStage, type StageId } from './game/stageKind';
 import { EnemyFeet } from './game/enemyFeet';
 import { WeaponLift } from './game/weaponLift';
@@ -476,7 +477,8 @@ const settleEnemies = (): void => {
 startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); for (const p of [propSway, propHang, propRoll]) p.settle(); }, () => {
   const after = [jump.restage(), enemyFeet.restage(), propRoll.restage(), restageDrapes()]; // PBI-75d1a: 種類の切替（体を先に、貼った見た目を最後に）
   return () => { for (const f of after) f(); propSway.settle(); propHang.settle(); };
-}); // PBI-75a1: 層 swStage（URL を反映した後）
+});
+startEnemySilhouettes(enemies); // PBI-75e2b2: 層 swCamera // PBI-75a1: 層 swStage（URL を反映した後）
 const splash = new Splash(scene, player, enemies); // PBI-75e1a2: 浅瀬のしぶき（地形と体の置き直しの後）
 const mudSplash = new MudSplash(scene, player, enemies); // PBI-75e1b2: ぬかるみの泥はね
 Object.assign(window, { __splash: splash, __mudSplash: mudSplash });

@@ -2851,6 +2851,15 @@ export const PLAYER_SILHOUETTE = {
   stencilRef: 1,
 };
 
+/** 敵の体の透かし（PBI-75e2b2。層 swCamera）: 木の幹の陰になった部分だけに重ねる単色。trunkOrder → renderOrder → ほかの全部（0）の順に描く。stencilRef = 残像の番号と重ならない値 */
+export const ENEMY_SILHOUETTE = {
+  color: 0xf9a8d4,
+  opacity: 0.7,
+  trunkOrder: -2,
+  renderOrder: -1,
+  stencilRef: 200,
+};
+
 /**
  * 関節つきの骨組み（PBI-74a。層 swModel）。寸法はここだけに置き、game/rig.ts が 1 つの SkinnedMesh にまとめる（色 1 つ = 描画呼び出し 1 回）。
  * 単位 m。正面 = +X、右 = +Z、足元 = 0。joints の at は親の関節から、parts の at は自分の関節から測る。
