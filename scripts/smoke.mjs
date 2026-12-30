@@ -7988,7 +7988,7 @@ try {
     const r = await p.evaluate(() => {
       const B = window.__battle; const A = window.__ai; const E = window.__enemies; const D = A.defend; const step = B.deps.step;
       const set = (id, on) => window.__layers.set(id, on);
-      const fight = () => { const n = { ...D.made }; const x = B.run(4, 1800, ['small', 'medium']); return { hits: JSON.stringify(x.hits), back: D.made.stepback - n.stepback, deflected: D.made.deflected - n.deflected, asked: D.made.asked - n.asked }; };
+      const fight = () => { const n = { ...D.made }; const x = B.run(4, 1800, ['small', 'medium']); return { hits: JSON.stringify(x.hits), back: D.made.stepback - n.stepback, deflected: D.made.deflected - n.deflected, counter: D.made.counter - n.counter, asked: D.made.asked - n.asked }; };
       const off = fight(); set('enemyDefend', true); const on = fight(); const on2 = fight(); set('enemyDefend', false); const again = fight();
       // プレイヤーの振り: 中を 1.4m 前に置き、必ず下がる乱数で剣を 1 回振る
       set('enemyBattle', false); set('enemyDefend', true); step(); window.__reaction.clear(); // 戦闘の最後の押し・ひるみを残さない
@@ -8009,15 +8009,19 @@ try {
         return { hits: C.hits - from[0], deflected: D.made.deflected - from[1], fx: F.events - from[2], sound: window.__sfx.enemyParryRequested - from[3], sparks };
       };
       const c = D.tuning.chance.player.medium; D.rand = () => c.stepback + c.parry / 2;
-      const parry = swing(); set('enemyDefend', false); const bare = swing();
+      // PBI-80c 反撃: 弾いた後に必ず反撃する乱数で、予兆（telegraph）に入る。その途中で守りを切ると消える
+      const cr = D.counterRand; D.counterRand = () => 0;
+      const parry = swing(); const st = A.states.get(e.id); parry.counter = !!st.counter && st.state === 'telegraph';
+      set('enemyDefend', false); parry.cleared = !st.counter && st.state === 'idle'; const bare = swing(); D.counterRand = cr;
       D.rand = rand;
       return { off, on, on2, again, far, player: seen.has('defend'), parry, bare };
     });
     const ok = r.off.hits === r.again.hits && !r.off.asked && !r.again.asked && r.on.hits === r.on2.hits && r.on.hits !== r.off.hits && r.on.back > 0 && r.player && r.far > 1
-      && r.on.deflected > 0 && !r.off.deflected && !r.parry.hits && r.parry.deflected === 1 && r.parry.fx === 1 && r.parry.sound === 1 && r.parry.sparks > 0 && r.bare.hits === 1 && !r.bare.fx;
+      && r.on.deflected > 0 && !r.off.deflected && !r.parry.hits && r.parry.deflected === 1 && r.parry.fx === 1 && r.parry.sound === 1 && r.parry.sparks > 0 && r.bare.hits === 1 && !r.bare.fx
+      && r.on.counter > 0 && !r.off.counter && r.parry.counter && r.parry.cleared;
     if (!ok) { for (const k of ['off', 'on', 'on2', 'again']) r[k].hits = r[k].hits.length; errors.push(`PBI-80a 敵の守り ${JSON.stringify(r)}`); }
     await p.close();
-    console.log(`smoke: PBI-80a 敵の守り 30 秒でステップバック ${r.on.back} 回（来た攻撃 ${r.on.asked}）・同じ seed で一致・OFF で元の戦闘 / プレイヤーの振りで ${r.far.toFixed(2)}m 下がる / 受け流し ${r.on.deflected} 回・プレイヤーの剣を弾いて当たり ${r.parry.hits}（守り OFF ${r.bare.hits}）・火花 ${r.parry.sparks} OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+    console.log(`smoke: PBI-80a 敵の守り 30 秒でステップバック ${r.on.back} 回（来た攻撃 ${r.on.asked}）・同じ seed で一致・OFF で元の戦闘 / プレイヤーの振りで ${r.far.toFixed(2)}m 下がる / 受け流し ${r.on.deflected} 回・プレイヤーの剣を弾いて当たり ${r.parry.hits}（守り OFF ${r.bare.hits}）・火花 ${r.parry.sparks} / 反撃 ${r.on.counter} 回 OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
   // PBI-73a: 今の既定（パラメータなし = 例外以外の全層と敵 AI が ON）で起動し、台本どおり操作してエラー 0。個別の指定（jump=0）は既定の上で効く。base=off は以前の既定（3 層だけ ON）
   T(async () => {

@@ -1835,6 +1835,20 @@ export const ENEMY_DEFEND = {
     /** 火花: 色・数・守る側から攻める側への位置の割合・高さ (m。HIT_SPARK.offsetY に足す)。ヒットの火花・プレイヤーのパリィと色で分ける */
     sparks: { color: 0x67e8f9, count: 14, along: 0.35, y: 0.35 },
   },
+  /**
+   * 反撃（PBI-80c）: ステップバックの後・受け流しで弾いた後に、守った相手へすぐ振り返す。chance = 確率（相手 × 体格 × 守り。出さない時はふだんの行動へ戻る）、
+   * telegraph = 予兆の長さ (s。色と構えはふだんの予兆と同じ。プレイヤーが見てから避けられる長さを保つ)、stepTime = 予兆の最後のこの時間で踏み込む (s)、
+   * stepMax = 踏み込みの上限 (m。止まる距離 ENEMY_AI.stopDistance まで。行き先は予兆の始めの相手の位置で決め、追いかけない)
+   */
+  counter: {
+    chance: {
+      enemy: { small: { stepback: 0.5, parry: 0.5 }, medium: { stepback: 0.5, parry: 0.5 }, large: { stepback: 0, parry: 0 } },
+      player: { small: { stepback: 0.5, parry: 0.5 }, medium: { stepback: 0.5, parry: 0.5 }, large: { stepback: 0, parry: 0 } },
+    } as Record<'enemy' | 'player', Record<EnemySize, Record<EnemyDefendMove, number>>>,
+    telegraph: 0.5, stepTime: 0.25, stepMax: 1.6,
+    /** 反撃を決める乱数の種（守りの乱数とは別の列）を ENEMY_DEFEND.seed からずらす数 */
+    seedOffset: 7,
+  },
   /** 時間の比較の余裕 (s) */
   timeEpsilon: 1e-6,
 };

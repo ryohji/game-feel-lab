@@ -13,7 +13,7 @@ import { ENEMY_AI, LOOP, type EnemyTunedSpec } from '../tuning';
 import { baseOff, layers } from '../engine/layers';
 import { swingFamily, type BodyWeapon, type BodyWind } from './bodyAction';
 import type { Enemy } from './enemies';
-import { EnemyDefend, type DefendAction, type Incoming } from './enemyDefend';
+import { EnemyDefend, type Counter, type DefendAction, type Incoming } from './enemyDefend';
 import { lungeStep, type TimingTuning } from './enemyTiming';
 import { EnemyLink, EnemySwing, EnemyWeaponView, enemyWeaponOf, type AttackTarget } from './enemyWeapon';
 import { cliffBetween, wayAround } from './cliffWalk';
@@ -86,6 +86,8 @@ interface AiState {
   recover: number;
   /** 層 enemyDefend: 今の守り・最後に選んだ攻撃・次に守れるまで (s) */
   defend: DefendAction | null;
+  /** 層 enemyDefend: 反撃の予兆・振りの間だけ。null = ふだんの予兆 */
+  counter: Counter | null;
   judged: string;
   defendRest: number;
   view: EnemyWeaponView;
@@ -120,7 +122,7 @@ export interface EnemyAiHooks {
 }
 
 /** 今の予兆の長さ (s)。武器の振りは調整後の値があればそれ */
-const telegraphOf = (s: AiState): number => s.swing?.tuned?.telegraphTime ?? ENEMY_AI.telegraphTime;
+const telegraphOf = (s: AiState): number => s.counter?.telegraph ?? s.swing?.tuned?.telegraphTime ?? ENEMY_AI.telegraphTime;
 
 export class EnemyAI {
   enabled = !baseOff || ENEMY_AI.defaultOn;
@@ -137,7 +139,7 @@ export class EnemyAI {
     for (const e of enemies) {
       this.states.set(e.id, { enemy: e, home: e.root.position.clone(),
         state: 'idle', t: 0, wait: 0, landed: false, attacks: 0,
-        facing: 0, look: null, swing: null, link: null, versusEnemy: false, aimed: null, cue: 0, recover: 0, defend: null, judged: '', defendRest: 0, view: new EnemyWeaponView(e), log: { ticks: 0, lead: 0, active: 0, steps: [], lunged: 0 } });
+        facing: 0, look: null, swing: null, link: null, versusEnemy: false, aimed: null, cue: 0, recover: 0, defend: null, counter: null, judged: '', defendRest: 0, view: new EnemyWeaponView(e), log: { ticks: 0, lead: 0, active: 0, steps: [], lunged: 0 } });
     }
     layers.subscribe((id, on) => { if (id === WEAPON_LAYER && !on) this.dropWeapons(); if (id === DEFEND_LAYER) this.resetDefend(); });
   }
@@ -249,7 +251,7 @@ export class EnemyAI {
     if (s.swing) return this.swingThreat(s, s.swing);
     const p = s.enemy.root.position;
     const attacking = s.state === 'attack';
-    const startsIn = attacking ? 0 : Math.max(0, ENEMY_AI.telegraphTime - s.t);
+    const startsIn = attacking ? 0 : Math.max(0, telegraphOf(s) - s.t);
     const endsIn = attacking ? Math.max(0, ENEMY_AI.attackDuration - s.t) : startsIn + ENEMY_AI.attackDuration;
     return { enemyId: s.enemy.id, phase: attacking ? 'attack' : 'telegraph', x: p.x, z: p.z, reach: ENEMY_AI.attackReach, startsIn, endsIn,
       activeFor: attacking ? ENEMY_AI.attackDuration - endsIn : 0, landed: s.landed };
@@ -309,7 +311,7 @@ export class EnemyAI {
     switch (s.state) {
       case 'defend':
         if (s.defend) this.face(s, s.defend.threat.from, armed);
-        if (!s.defend || s.defend.step(p, dt)) this.enter(s, 'idle', s.defend?.wait ?? 0, true);
+        if (!s.defend || s.defend.step(p, dt)) this.endDefend(s, target, dist);
         break;
       case 'idle':
         s.recover -= dt;
@@ -334,6 +336,7 @@ export class EnemyAI {
         break;
       }
       case 'telegraph':
+        s.counter?.step(p, target.position, s.t, dt);
         if (dist > ENEMY_AI.stopDistance + ENEMY_AI.resumeMargin && !this.committed(s)) { this.enter(s, 'approach'); break; }
         if (s.t >= telegraphOf(s)) {
           this.enter(s, 'attack');
@@ -382,7 +385,7 @@ export class EnemyAI {
       if (o.aimed !== s.enemy || (o.state !== 'telegraph' && o.state !== 'attack') || o.landed || o.swing?.spent) return;
       const t = this.threatOf(o);
       const from = o.enemy.root.position;
-      add({ key: `${o.enemy.id}:${o.cue}`, from: { x: from.x, z: from.z }, area: { x: t.x, z: t.z, reach: t.reach }, startsIn: t.startsIn, byPlayer: false });
+      add({ key: `${o.enemy.id}:${o.cue}`, from: { x: from.x, z: from.z }, area: { x: t.x, z: t.z, reach: t.reach }, startsIn: t.startsIn, byPlayer: false, by: o.enemy.id });
     });
     const swing = this.hooks.playerSwing?.();
     if (swing) {
@@ -393,9 +396,25 @@ export class EnemyAI {
     return first;
   }
 
-  /** 的が守っている間は、離れても予兆をやめずに振り切る（空振りになる。層 enemyDefend） */
+  /** 守りの終わり: 成功していて守った相手が踏み込みで届く所にいれば、反撃の予兆に入ることがある。それ以外はふだんの行動へ（PBI-80c） */
+  private endDefend(s: AiState, target: AttackTarget, dist: number): void {
+    const done = s.defend;
+    const p = s.enemy.root.position;
+    const at = target.position;
+    const near = dist <= ENEMY_AI.stopDistance + ENEMY_AI.resumeMargin + this.defend.tuning.counter.stepMax;
+    let counter: Counter | null = null;
+    if (done?.succeeded() && done.threat.by === target.enemy?.id && near && meleeLevel(p, at)) {
+      const r = bodyOf(s.enemy).radius;
+      if (!cliffBetween(p, at) && !wayAround(p, at, r) && !wayAroundRock(p, at, r)) counter = this.defend.counter(s.enemy, done, ENEMY_AI.stopDistance);
+    }
+    if (!counter) { this.enter(s, 'idle', done?.wait ?? 0, true); return; }
+    this.enter(s, 'telegraph');
+    s.counter = counter;
+  }
+
+  /** 的が守っている間・反撃の予兆の間は、離れても予兆をやめずに振り切る（空振りになる。層 enemyDefend） */
   private committed(s: AiState): boolean {
-    return !!s.aimed && this.states.get(s.aimed.id)?.state === 'defend';
+    return !!s.counter || !!s.aimed && this.states.get(s.aimed.id)?.state === 'defend';
   }
 
   private face(s: AiState, at: { x: number; z: number }, armed: boolean): void {
@@ -408,7 +427,7 @@ export class EnemyAI {
   private resetDefend(): void {
     this.defend.restart(this.hooks.defendSeed?.() ?? 0);
     this.states.forEach((s) => {
-      if (s.state === 'defend') this.enter(s, 'idle');
+      if (s.state === 'defend' || (s.counter && s.state === 'telegraph')) this.enter(s, 'idle');
       s.judged = '';
       s.defendRest = 0;
     });
@@ -527,6 +546,7 @@ export class EnemyAI {
     s.landed = false;
     s.link = null;
     s.defend = null;
+    if (next !== 'attack') s.counter = null;
     s.recover = 0;
     if (next === 'telegraph') {
       s.cue++;
@@ -577,6 +597,7 @@ export class EnemyAI {
       s.landed = false;
       s.facing = 0; // 前の戦闘の向きを、狙い選び（層 enemyTarget）の最初の点数に残さない
       s.swing = null;
+      s.counter = null;
       s.link = null;
       s.view.hide();
       s.enemy.root.position.copy(s.home);
