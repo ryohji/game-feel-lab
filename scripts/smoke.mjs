@@ -7991,16 +7991,17 @@ try {
       const fight = () => { const n = { ...D.made }; const x = B.run(4, 1800, ['small', 'medium']); return { hits: JSON.stringify(x.hits), back: D.made.stepback - n.stepback, asked: D.made.asked - n.asked }; };
       const off = fight(); set('enemyDefend', true); const on = fight(); const on2 = fight(); set('enemyDefend', false); const again = fight();
       // プレイヤーの振り: 中を 1.4m 前に置き、必ず下がる乱数で剣を 1 回振る
-      set('enemyBattle', false); set('enemyDefend', true); step();
+      set('enemyBattle', false); set('enemyDefend', true); step(); window.__reaction.clear(); // 戦闘の最後の押し・ひるみを残さない
       const P = window.__player; const e = E[2]; E.forEach((f, i) => { A.enter(A.states.get(f.id), 'idle', 99); f.root.position.set(P.position.x + Math.cos(P.facing) * (f === e ? 1.4 : 40 + i * 4), 0, P.position.z - Math.sin(P.facing) * (f === e ? 1.4 : 40)); });
       const rand = D.rand; D.rand = () => 0; const from = e.root.position.clone();
       const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space', key: ' ', bubbles: true }));
       const seen = new Set(); key('keydown'); step(); key('keyup');
-      for (let t = 0; t < 40; t++) { step(); seen.add(A.stateOf(e.id)); }
+      let far = 0;
+      for (let t = 0; t < 40; t++) { step(); seen.add(A.stateOf(e.id)); far = Math.max(far, e.root.position.distanceTo(from)); }
       D.rand = rand;
-      return { off, on, on2, again, far: e.root.position.distanceTo(from), player: seen.has('defend') };
+      return { off, on, on2, again, far, player: seen.has('defend') };
     });
-    const ok = r.off.hits === r.again.hits && !r.off.asked && !r.again.asked && r.on.hits === r.on2.hits && r.on.hits !== r.off.hits && r.on.back > 0 && r.player && r.far > 0.4;
+    const ok = r.off.hits === r.again.hits && !r.off.asked && !r.again.asked && r.on.hits === r.on2.hits && r.on.hits !== r.off.hits && r.on.back > 0 && r.player && r.far > 1;
     if (!ok) { for (const k of ['off', 'on', 'on2', 'again']) r[k].hits = r[k].hits.length; errors.push(`PBI-80a 敵の守り ${JSON.stringify(r)}`); }
     await p.close();
     console.log(`smoke: PBI-80a 敵の守り 30 秒でステップバック ${r.on.back} 回（来た攻撃 ${r.on.asked}）・同じ seed で一致・OFF で元の戦闘 / プレイヤーの振りで ${r.far.toFixed(2)}m 下がる OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
