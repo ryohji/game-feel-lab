@@ -1,4 +1,4 @@
-// 岩で止まる弾・矢・レーザー（PBI-75c2b）を測る: npm run build && node scripts/stage-rockshot.mjs [dist/index.html] [--only=grid,reach,near,play]（PBI-75d1a: --stage=desert で砂漠を測る）
+// 岩で止まる弾・矢・レーザー（PBI-75c2b）を測る: npm run build && node scripts/stage-rockshot.mjs [dist/index.html] [--only=grid,reach,near,play]（PBI-75d1a: --stage=desert で砂漠を測る。PBI-75e2a2: --stage=forest は岩と一緒に木の幹も。near は描いた岩の面と比べるので森林は対象外）
 //   格子: 岩 × プレイヤー（8 方向・岩の面から 0.4 / 1.5 / 3m）× 敵（岩のまわり 16 方向・面から 0.45 / 1.2 / 2.5m）× 狙い（敵の中心・左右 0.5m）× 飛び道具 4 種。岩を空にした時（= 前の版）と比べる
 //     陰 = プレイヤーの中心から敵の体の幅のどの点へも、岩の円柱を通る線でしか届かない → 当たり 0。陰でない = どの点も見え、弾の通り道（太さ込み）も岩にかからない → 岩なしと同じ点に同じだけ当たる。残り（体の一部だけ見える・弾が岩をかする）は数だけ出す
 //   届く距離: 岩の高さを 0.3〜2.4m に変え、線を 0.5mm ずつ（5mm では上端をかすめる件を見落とす。PBI-75d2b2）たどって数えた「岩に当たる所」と、実際に届く距離の差（越える弾道を含む）
@@ -20,7 +20,7 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 const errors = [];
 const BEAM_R = (LASER_SWEEP.width / 2) * (1 + LASER_FX.pulse.amount); // ビームの一番太い時の半分
 const setup = (BEAM_R) => {
-  const P = window.__player; const E = window.__enemies; const S = window.__stage; const H = S.height; const L = window.__layers; const rocks = [...S.rocks];
+  const P = window.__player; const E = window.__enemies; const S = window.__stage; const H = S.height; const L = window.__layers; const rocks = [...S.solids]; const live = [S.rocks, S.trees]; const kept = live.map((a) => [...a]); S.bare = (off) => live.forEach((a, i) => a.splice(0, a.length, ...(off ? [] : kept[i]))); /* 岩と木の幹（PBI-75e2a2）を消す・戻す */
   const bodyR = (e) => (e.size === 'large' ? 0.6 : e.size === 'small' ? 0.3 : 0.4);
   // 線 (x0,z0,y0)→(x1,z1,y1) が岩の円柱（半径 - slack）を、上端より下で通るか
   const crosses = (k, x0, y0, z0, x1, y1, z1, slack = 0) => {
@@ -68,7 +68,7 @@ if (want('grid')) {
         let seen = 0; const W = 20; /* 体の左右の端（接線）までを角度で等分 */ for (let w = -W; w <= W; w++) { const t = (w / W) * Math.asin(r / d); const b = d * Math.cos(t) - Math.sqrt(Math.max(0, r * r - (d * Math.sin(t)) ** 2)); if (!rocks.some((q) => crosses(q, x, y0, z, x + (ux * Math.cos(t) - uz * Math.sin(t)) * b, y1, z + (uz * Math.cos(t) + ux * Math.sin(t)) * b))) seen++; }
         for (const off of [0, 0.5, -0.5]) for (const n of NAMES) {
           const a = Math.atan2(-(uz * d + ux * off), ux * d - uz * off); const G = GUNS[n]; const o = out[n];
-          const now = fire(n, x, z, a); S.rocks.length = 0; const was = fire(n, x, z, a); S.rocks.push(...rocks);
+          const now = fire(n, x, z, a); S.bare(true); const was = fire(n, x, z, a); S.bare(false);
           const [dx, dz] = [Math.cos(a), -Math.sin(a)]; const end = Math.max(0.6, d) + G.nose; const way = [-1, 0, 1].some((s) => rocks.some((q) => crosses(q, x - dz * s * G.r, y0, z + dx * s * G.r, x - dz * s * G.r + dx * end, y1, z + dx * s * G.r + dz * end)));
           o.n++; const [h, w] = [!!now.hit, !!was.hit];
           if (seen === 0) { o.hid++; o.hidHit += h; o.hidWas += w; if (h && o.bad.length < 2) o.bad.push(['陰', x, z, ex, ez, off]); }
@@ -95,8 +95,8 @@ if (want('reach')) {
       for (let i = 0; i < 1500; i++) {
         const k = rocks[i % rocks.length]; rocks.forEach((q) => { q.height = 0.3 + rnd() * 2.1; }); const pa = rnd() * 7; const g = k.radius + 0.4 + rnd() * 6; const [x, z] = [k.x + Math.cos(pa) * g, k.z + Math.sin(pa) * g]; if (rocks.some((q) => Math.hypot(x - q.x, z - q.z) < q.radius + 0.4 - 1e-9)) continue;
         const aim = Math.atan2(z - k.z, k.x - x) + (rnd() - 0.5) * 2.2 * Math.asin(Math.min(1, k.radius / g)); const now = fire(n, x, z, aim); const at = fire.call(null, n, x, z, aim).far;
-        S.rocks.length = 0; const free = fire(n, x, z, aim);
-        S.rocks.push(...rocks);
+        S.bare(true); const free = fire(n, x, z, aim);
+        S.bare(false);
         // 傾きは敵なし: 届く距離の先の地面へ向く線
         const [dx, dz] = [Math.cos(aim), -Math.sin(aim)]; const T = 0.6 + G.range; const slope = (H(x + dx * T, z + dz * T) - H(x, z)) / T; const y0 = H(x, z) + 0.9 - G.r; let hit = null; let above = false; let first = false;
         for (let t = 0; t <= T + G.nose && hit === null; t += 0.0005) for (const q of rocks) for (const w of [-1, -0.5, 0, 0.5, 1]) if (Math.hypot(x + dx * t - dz * w * G.r - q.x, z + dz * t + dx * w * G.r - q.z) < q.radius) { if (y0 + slope * t < H(q.x, q.z) + q.height) { hit ??= t; if (above) first = true; } else above = true; }
@@ -125,14 +125,14 @@ if (want('near')) {
 if (want('play')) for (const w of ['magic', 'bow', 'laser']) {
   const [, page] = await on(`weapon=${w}`, (w) => {
     const { P, S, H, bodyR, crosses } = window.__rs; const g = window[`__${w}`]; let from = null; if (g.remove) { const rm = g.remove; g.remove = function (i) { from = (this.arrows ?? this.bolts)[i].path.from; rm.call(this, i); }; } const s = window.__t = { n: 0, hits: 0, thru: 0, shots: 0, stopped: 0 };
-    const now = (e, x, y, z) => { s.hits++; const p = e.root.position; const d = Math.hypot(p.x - x, p.z - z); const f = d > 0 ? Math.max(0, 1 - bodyR(e) / d) : 0; const o = from ?? P.position; if (S.rocks.some((k) => crosses(k, o.x, H(o.x, o.z) + 0.9, o.z, x + (p.x - x) * f, y, z + (p.z - z) * f, 0.03))) s.thru++; };
+    const now = (e, x, y, z) => { s.hits++; const p = e.root.position; const d = Math.hypot(p.x - x, p.z - z); const f = d > 0 ? Math.max(0, 1 - bodyR(e) / d) : 0; const o = from ?? P.position; if (S.solids.some((k) => crosses(k, o.x, H(o.x, o.z) + 0.9, o.z, x + (p.x - x) * f, y, z + (p.z - z) * f, 0.03))) s.thru++; };
     if (w === 'magic') { const h = g.onBoltHit; g.onBoltHit = (e, x, z) => { now(e, x, H(x, z) + 0.9, z); h(e, x, z); }; } else { const h = g.onImpact; g.onImpact = (o) => { now(o.enemy, o.x, o.y, o.z); h(o); }; }
-    const seen = new WeakSet(); const near = (x, z) => S.rocks.some((k) => Math.hypot(x - k.x, z - k.z) < k.radius + 0.35);
+    const seen = new WeakSet(); const near = (x, z) => S.solids.some((k) => Math.hypot(x - k.x, z - k.z) < k.radius + 0.35);
     window.__smokeEach(() => { s.n++; if (w === 'laser') { if (g.beam.visible) { s.shots++; const d = 0.6 + g.length; if (g.length < 9 && near(P.position.x + Math.cos(g.angle) * d, P.position.z - Math.sin(g.angle) * d)) s.stopped++; } return; }
       for (const b of g.arrows ?? g.bolts) if (!seen.has(b)) { seen.add(b); s.shots++; const d = b.path.reach - b.traveled + (w === 'bow' ? 0.3 : 0); if (near(b.x + b.dx * d, b.z + b.dz * d)) s.stopped++; } });
   }, w);
   for (let i = 0; i < 5; i++) {
-    await page.evaluate((i) => { const { P, E, S, H } = window.__rs; const k = S.rocks[i]; const x = k.x; const z = k.z + k.radius + 0.6; P.position.set(x, H(x, z), z); E.forEach((e, j) => { const a = -Math.PI / 2 + (j - 2.5) * 0.35; const f = k.radius + 0.8 + (j % 2) * 1.4; e.root.position.set(k.x + Math.cos(a) * f, 0, k.z + Math.sin(a) * f); }); S.settleEnemies(); }, i);
+    await page.evaluate((i) => { const { P, E, S, H } = window.__rs; const k = S.solids[i]; const x = k.x; const z = k.z + k.radius + 0.6; P.position.set(x, H(x, z), z); E.forEach((e, j) => { const a = -Math.PI / 2 + (j - 2.5) * 0.35; const f = k.radius + 0.8 + (j % 2) * 1.4; e.root.position.set(k.x + Math.cos(a) * f, 0, k.z + Math.sin(a) * f); }); S.settleEnemies(); }, i);
     await page.evaluate(play, { seed: 21 + i, ticks: 600 });
   }
   const s = await page.evaluate(() => window.__t); await page.close();

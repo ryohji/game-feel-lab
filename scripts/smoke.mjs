@@ -12,6 +12,26 @@ import { pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
 let chromium;
+// 弾・矢・レーザー（層 OFF の弾も）が岩・木の幹で止まり、陰の敵に当たらず、横・手前の敵と低い岩の向こうの敵には遮る物がない時と同じに当たるか（PBI-75c2b・75e2a2）。ページの中で動かす
+const coverCheck = ([radius, forward]) => {
+  const P = window.__player; const E = window.__enemies; const S = window.__stage; const H = S.height; const L = window.__layers; const rocks = [...S.solids]; const live = [S.rocks, S.trees]; const kept = live.map((q) => [...q]); /* 岩と、森林では木の幹（PBI-75e2a2） */ const home = [P.position.clone(), P.facing, E.map((e) => e.root.position.clone())];
+  const guns = { 魔法: [window.__magic, 0], 弓: [window.__bow, 0.3], レーザー: [window.__laser, 0], レーザー弾: [window.__laser, 0] }; const keys = ['onImpact', 'onBoltHit', 'onArrowHit', 'onBeamHit', 'onFire']; const keep = []; for (const g of [window.__magic, window.__bow, window.__laser]) for (const k of keys) if (g[k]) { keep.push([g, k, g[k]]); g[k] = () => {}; }
+  const fire = (name, x, z, a) => { const [g, nose] = guns[name]; const o = { hit: '', tip: 0 }; P.position.set(x, H(x, z), z); P.facing = a; g.cancel(); g.onImpact = (...q) => { o.hit ||= JSON.stringify(typeof q[0] === 'number' ? q : [q[0].x, q[0].y, q[0].z]); };
+    if (name === 'レーザー弾') L.set('swWeapon', false);
+    if (name === 'レーザー') { g.press(); g.sweep(1 / 60); g.drawBeam(); o.tip = g.length; o.drawn = g.beam.scale.x * Math.cos(g.pitch); } else { if (name === '弓') g.release(1); else { g.press(); if (name === '魔法') { g.update(1 / 60, false); g.firing = false; } } const list = g.arrows ?? g.bolts; for (let i = 0; i < 60 && list.length; i++) { const b = list[0]; g.update(1 / 60, false); o.tip = Math.max(o.tip, b.traveled); } while (list.length) g.remove(0); }
+    g.cancel(); if (name === 'レーザー弾') L.set('swWeapon', true); o.tip += forward + nose; return o; };
+  const m = Object.fromEntries(Object.keys(guns).map((n) => [n, { hid: 0, hidHit: 0, was: 0, open: 0, diff: 0, over: 0, overMiss: 0, past: 0, off: 0 }])); let drawn = 0; if (window.__ai.enabled) window.__ai.toggle(); E.forEach((e, i) => e.root.position.set(-20 + i, 0, 20)); const e = E.find((q) => q.size === 'medium');
+  const bare = (f) => { live.forEach((q) => { q.length = 0; }); const o = f(); live.forEach((q, i) => q.push(...kept[i])); return o; };
+  for (const c of rocks) for (let i = 0; i < 6; i++) for (const g of [0, 1.5]) for (const n of Object.keys(guns)) {
+    const a = (i * Math.PI) / 3 + 0.2; const [ux, uz] = [Math.cos(a), Math.sin(a)]; const at = [c.x + ux * (c.radius + radius + g), c.z + uz * (c.radius + radius + g)]; const o = m[n];
+    const foe = (s, w) => { const [x, z] = [c.x - ux * s - uz * w, c.z - uz * s + ux * w]; e.root.position.set(x, H(x, z), z); return Math.atan2(at[1] - z, x - at[0]); };
+    let dir = foe(c.radius + radius + 0.1, 0); const now = fire(n, ...at, dir); o.hid++; if (now.hit) o.hidHit++; if (now.tip > Math.max(c.radius * 2 + radius + g, forward + guns[n][1])) o.past++; /* 触れて撃つと、出た瞬間（進み 0）の矢じりの先は細い幹の裏へ 2cm 出る */ if (now.drawn !== undefined) drawn = Math.max(drawn, Math.abs(now.drawn + forward - now.tip)); if (bare(() => fire(n, ...at, dir)).hit) o.was++;
+    L.set('swStage', false); if (fire(n, ...at, dir).hit) o.off++; L.set('swStage', true);
+    const tall = c.height; c.height = 0.2; const low = fire(n, ...at, dir); const free = bare(() => fire(n, ...at, dir)); c.height = tall; if (free.hit) { o.over++; if (low.hit !== free.hit) o.overMiss++; }
+    dir = foe(-c.radius * 0.3, c.radius + 1.6); if (rocks.some((q) => Math.hypot(e.root.position.x - q.x, e.root.position.z - q.z) < q.radius + radius)) continue; /* 隣の岩の中には立てない */ const side = fire(n, ...at, dir); const plain = bare(() => fire(n, ...at, dir)); if (plain.hit) o.open++; if (side.hit !== plain.hit) o.diff++;
+  }
+  for (const [g, k, f] of keep) g[k] = f; P.position.copy(home[0]); P.facing = home[1]; E.forEach((q, i) => q.root.position.copy(home[2][i])); S.settleEnemies(); return { m, drawn };
+};
 try {
   ({ chromium } = require('playwright'));
 } catch {
@@ -8612,25 +8632,7 @@ try {
     console.log(`PBI-75c2a 岩 ${rock.rocks} 個: 食い込み 最大 ${rock.deep.toFixed(6)}m・通り抜け ${rock.cut}（大剣の運び ${rock.drags} 回で ${rock.dragCut}・1 tick に最大 ${rock.dragFar.toFixed(2)}m）・触れた ${rock.touch}・急降下 ${rock.slams}t・敵の動かない接近 最長 ${rock.still}t・攻撃しない敵 ${rock.idle}・途中 ON の食い込み ${rock.on.toFixed(6)}m・初期位置から岩まで ${rock.gap.toFixed(1)}m（${((Date.now() - rockT0) / 1000).toFixed(1)}s）`);
     // PBI-75c2b: 弾・矢・レーザー（層 OFF の弾も）は岩の陰の敵に当たらず岩の手前で止まり、岩の横・手前の敵には岩なしと同じ点に当たる。低い岩は越える。岩に触れて撃っても裏へ出ない。OFF では岩越しでも当たる（全部の組は scripts/stage-rockshot.mjs）
     const rockShotT0 = Date.now();
-    const cover = await p.evaluate(([radius, forward]) => {
-      const P = window.__player; const E = window.__enemies; const S = window.__stage; const H = S.height; const L = window.__layers; const rocks = [...S.rocks]; const home = [P.position.clone(), P.facing, E.map((e) => e.root.position.clone())];
-      const guns = { 魔法: [window.__magic, 0], 弓: [window.__bow, 0.3], レーザー: [window.__laser, 0], レーザー弾: [window.__laser, 0] }; const keys = ['onImpact', 'onBoltHit', 'onArrowHit', 'onBeamHit', 'onFire']; const keep = []; for (const g of [window.__magic, window.__bow, window.__laser]) for (const k of keys) if (g[k]) { keep.push([g, k, g[k]]); g[k] = () => {}; }
-      const fire = (name, x, z, a) => { const [g, nose] = guns[name]; const o = { hit: '', tip: 0 }; P.position.set(x, H(x, z), z); P.facing = a; g.cancel(); g.onImpact = (...q) => { o.hit ||= JSON.stringify(typeof q[0] === 'number' ? q : [q[0].x, q[0].y, q[0].z]); };
-        if (name === 'レーザー弾') L.set('swWeapon', false);
-        if (name === 'レーザー') { g.press(); g.sweep(1 / 60); g.drawBeam(); o.tip = g.length; o.drawn = g.beam.scale.x * Math.cos(g.pitch); } else { if (name === '弓') g.release(1); else { g.press(); if (name === '魔法') { g.update(1 / 60, false); g.firing = false; } } const list = g.arrows ?? g.bolts; for (let i = 0; i < 60 && list.length; i++) { const b = list[0]; g.update(1 / 60, false); o.tip = Math.max(o.tip, b.traveled); } while (list.length) g.remove(0); }
-        g.cancel(); if (name === 'レーザー弾') L.set('swWeapon', true); o.tip += forward + nose; return o; };
-      const m = Object.fromEntries(Object.keys(guns).map((n) => [n, { hid: 0, hidHit: 0, was: 0, open: 0, diff: 0, over: 0, overMiss: 0, past: 0, off: 0 }])); let drawn = 0; if (window.__ai.enabled) window.__ai.toggle(); E.forEach((e, i) => e.root.position.set(-20 + i, 0, 20)); const e = E.find((q) => q.size === 'medium');
-      const bare = (f) => { S.rocks.length = 0; const o = f(); S.rocks.push(...rocks); return o; };
-      for (const c of rocks) for (let i = 0; i < 6; i++) for (const g of [0, 1.5]) for (const n of Object.keys(guns)) {
-        const a = (i * Math.PI) / 3 + 0.2; const [ux, uz] = [Math.cos(a), Math.sin(a)]; const at = [c.x + ux * (c.radius + radius + g), c.z + uz * (c.radius + radius + g)]; const o = m[n];
-        const foe = (s, w) => { const [x, z] = [c.x - ux * s - uz * w, c.z - uz * s + ux * w]; e.root.position.set(x, H(x, z), z); return Math.atan2(at[1] - z, x - at[0]); };
-        let dir = foe(c.radius + radius + 0.1, 0); const now = fire(n, ...at, dir); o.hid++; if (now.hit) o.hidHit++; if (now.tip > c.radius * 2 + radius + g) o.past++; if (now.drawn !== undefined) drawn = Math.max(drawn, Math.abs(now.drawn + forward - now.tip)); if (bare(() => fire(n, ...at, dir)).hit) o.was++;
-        L.set('swStage', false); if (fire(n, ...at, dir).hit) o.off++; L.set('swStage', true);
-        const tall = c.height; c.height = 0.2; const low = fire(n, ...at, dir); const free = bare(() => fire(n, ...at, dir)); c.height = tall; if (free.hit) { o.over++; if (low.hit !== free.hit) o.overMiss++; }
-        dir = foe(-c.radius * 0.3, c.radius + 1.6); if (rocks.some((q) => Math.hypot(e.root.position.x - q.x, e.root.position.z - q.z) < q.radius + radius)) continue; /* 隣の岩の中には立てない */ const side = fire(n, ...at, dir); const plain = bare(() => fire(n, ...at, dir)); if (plain.hit) o.open++; if (side.hit !== plain.hit) o.diff++;
-      }
-      for (const [g, k, f] of keep) g[k] = f; P.position.copy(home[0]); P.facing = home[1]; E.forEach((q, i) => q.root.position.copy(home[2][i])); S.settleEnemies(); return { m, drawn };
-    }, [TUNING.PLAYER.radius, TUNING.BOW_SHOT.forward]);
+    const cover = await p.evaluate(coverCheck, [TUNING.PLAYER.radius, TUNING.BOW_SHOT.forward]);
     for (const [n, o] of Object.entries(cover.m)) if (o.hidHit || o.past || !o.was || o.off !== o.hid || !o.open || o.diff || !o.over || o.overMiss) errors.push(`PBI-75c2b 岩の遮り ${n} ${JSON.stringify(o)}`);
     if (cover.drawn > 1e-6) errors.push(`PBI-75c2b ビームの見た目の長さ ${cover.drawn}`);
     console.log(`PBI-75c2b 岩の遮り: ${Object.entries(cover.m).map(([n, o]) => `${n} 陰 ${o.hidHit}/${o.hid}（岩なし ${o.was}・OFF ${o.off}）横 ${o.open} 違い ${o.diff} 低い岩 ${o.over} 外れ ${o.overMiss}`).join('、')}（${((Date.now() - rockShotT0) / 1000).toFixed(1)}s）`);
@@ -9084,6 +9086,30 @@ try {
     }, [TUNING.PLAYER.radius, TUNING.ENEMY_BODY.sizes, TUNING.GREATSWORD_CHARGE.carryFront]);
     if (r.kind !== 'forest' || !r.trees || r.deep > 1e-6 || r.cut || Object.values(r.touch).some((n) => n < 300) || r.carried < r.trees * 9 || r.still > 30 || r.idle || r.hit !== 2 || r.clear < 0.99 || r.faded > 0.25 || r.others > 3 || r.off > 0.1 || r.next.join() !== 'grass,desert,snow,rocky,river,marsh,grass') errors.push(`PBI-75e2a1 木 ${JSON.stringify(r)}`);
     console.log(`smoke: PBI-75e2a1 木 ${r.trees} 本 ${r.ticks} tick: 食い込み 最大 ${r.deep.toFixed(6)}m・横切り ${r.cut}・触れた ${JSON.stringify(r.touch)}・運び ${r.carried} 回（1 tick に最大 ${r.far.toFixed(2)}m）・敵の動かない接近 最長 ${r.still}t・攻撃しない敵 ${r.idle}・葉の濃さ ${r.clear.toFixed(2)} → ${r.faded.toFixed(2)}（ほかに薄い木 ${r.others}）・OFF で幹の中心まで ${r.off.toFixed(2)}m（${((Date.now() - t0) / 1000).toFixed(1)}s）`);
+    await p.close();
+  });
+  // PBI-75e2a2: 木の幹で弾・矢・レーザーが止まる（75c2b と同じ検査を、岩 2 個と幹 13 本で）。弓の照準線の長さ = 矢が消えるまでの距離 = 円柱の定義から数えた幹・岩の面まで。角度と狙いを増やした表は scripts/stage-rockshot.mjs・stage-bowline.mjs の --stage=forest
+  T(async () => {
+    const t0 = Date.now(); const p = await browser.newPage({ viewport: { width: 640, height: 360 } }); p.on('pageerror', (e) => errors.push(`pageerror(treeshot): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(treeshot): ${m.text()}`); });
+    await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&stage=forest&weapon=bow&enemyBattle=0`); await p.waitForFunction(() => window.__stage && window.__smokeRaf);
+    const cover = await p.evaluate(coverCheck, [TUNING.PLAYER.radius, TUNING.BOW_SHOT.forward]);
+    const aim = await p.evaluate(([radius, B]) => {
+      const P = window.__player; const E = window.__enemies; const S = window.__stage; const H = S.height; const g = window.__bow; const fx = window.__bowFx; const all = S.solids; g.onFire = () => {}; E.forEach((e, i) => e.root.position.set(-20 + i, 0, 20)); if (window.__ai.enabled) window.__ai.toggle();
+      const m = { n: 0, gap: 0, stop: 0, ground: 0, off: 0, side: 0, bad: null };
+      for (const c of S.trees) for (let k = 0; k < 6; k++) for (const far of [0.02, 1.5, 4]) for (const w of [0, 0.7, 1.5]) for (const r of [0, 0.5, 1]) {
+        const a = (k * Math.PI) / 3 + 0.2; const d = c.radius + radius + far; const [x, z] = [c.x + Math.cos(a) * d, c.z + Math.sin(a) * d]; if (all.some((q) => Math.hypot(x - q.x, z - q.z) < q.radius + radius)) continue;
+        const f = Math.atan2(z - c.z, c.x - x) + Math.asin((w * c.radius) / d); const [dx, dz] = [Math.cos(f), -Math.sin(f)]; P.position.set(x, H(x, z), z); P.facing = f; g.cancel(); g.press(); g.update(10, true); g.charged *= r; fx.update(0, true);
+        const len = fx.aims.filter((o) => o.visible).map((o) => o.scale.x); const range = B.minRange + (B.maxRange - B.minRange) * g.chargeRatio; g.update(1 / 60, false); let end = 0; for (let i = 0; i < 240 && g.arrows.length; i++) { const b = g.arrows.at(-1); g.update(1 / 60, false); end = b.traveled; }
+        m.n++; const gap = Math.max(...len.map((l) => Math.abs(l - end)), len.length ? 0 : 99); if (gap > m.gap) { m.gap = gap; m.bad = [x, z, f, r]; } if (len.length === 2 && end < range - 0.1) m.side++;
+        // 矢じりの先が最初に面に入る所。高さは、届く距離の先の地面へ向く線（敵なし）と、面の上端で見る
+        const T = B.forward + range; const slope = (H(x + dx * T, z + dz * T) - H(x, z)) / T; let hit = null; for (let t = 0; t <= T + B.arrowLength / 2 && hit === null; t += 0.002) if (all.some((q) => Math.hypot(x + dx * t - q.x, z + dz * t - q.z) < q.radius && H(x, z) + B.height + slope * t < H(q.x, q.z) + q.height)) hit = t;
+        if (hit !== null) { const want = Math.max(0, hit - B.forward - B.arrowLength / 2); const tip = B.forward + end + B.arrowLength / 2; if (end < want - 0.1 && H(x, z) + B.height + slope * tip - S.drawn(x + dx * tip, z + dz * tip) < 0.05) { m.ground++; continue; } /* 先に地面で止まる */ m.stop++; m.off = Math.max(m.off, Math.abs(end - want)); } g.cancel();
+      }
+      return m;
+    }, [TUNING.PLAYER.radius, TUNING.BOW_SHOT]);
+    for (const [n, o] of Object.entries(cover.m)) if (o.hidHit || o.past || !o.was || o.off !== o.hid || !o.open || o.diff || !o.over || o.overMiss) errors.push(`PBI-75e2a2 幹の遮り ${n} ${JSON.stringify(o)}`);
+    if (cover.drawn > 1e-6 || !(aim.gap <= 0.1) || !(aim.off <= 0.1) || aim.stop < 300 || !aim.side) errors.push(`PBI-75e2a2 照準と止まる所 ビーム ${cover.drawn} 弓 ${JSON.stringify(aim)}`);
+    console.log(`smoke: PBI-75e2a2 幹の遮り: ${Object.entries(cover.m).map(([n, o]) => `${n} 陰 ${o.hidHit}/${o.hid}（幹なし ${o.was}・OFF ${o.off}）横 ${o.open} 違い ${o.diff} 低い幹 ${o.over} 外れ ${o.overMiss}`).join('、')}・弓の照準線 ${aim.n} 組 矢との差 最大 ${aim.gap.toFixed(3)}m・面で止まる ${aim.stop} 組（先に地面 ${aim.ground}） 面との差 最大 ${aim.off.toFixed(3)}m（${((Date.now() - t0) / 1000).toFixed(1)}s）`);
     await p.close();
   });
   await runTasks();

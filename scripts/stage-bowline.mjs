@@ -11,6 +11,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const before = process.argv.slice(2).find((a) => !a.startsWith('--'));
 const ticks = Number(process.argv.find((a) => a.startsWith('--ticks='))?.slice(8) ?? 1800);
 const now = resolve(import.meta.dirname, '../dist/index.html');
+const STAGE = process.argv.filter((a) => a.startsWith('--stage=')).map((a) => `&stage=${a.slice(8)}`).join(''); // PBI-75e2a2: ステージの種類（--stage=forest。省略 = 草原）
 const TOL = 0.1; // 線と矢の差の許し（m。受け入れ条件）
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
@@ -18,7 +19,7 @@ const open = async (file) => {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.addInitScript(() => { let r = 7; Math.random = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; }; });
-  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1&weapon=bow`);
+  await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1&weapon=bow${STAGE}`);
   await page.waitForFunction(() => window.__stage && window.__smokeRaf);
   return page;
 };
