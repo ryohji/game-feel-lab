@@ -1,4 +1,4 @@
-status: in_progress
+status: done
 sprint: 089
 started_at: 2026-12-30T23:07Z
 last_run: 2026-12-31
