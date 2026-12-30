@@ -1,4 +1,4 @@
-// 足を取られる場所（PBI-75d1b。砂漠の深い砂・雪原の深い雪）の内と外で、動き 1 つごとの移動距離を測る: npm run build && node scripts/stage-pace.mjs [dist/index.html] [--stage=desert|snow]
+// 足を取られる場所（PBI-75d1b。砂漠の深い砂・雪原の深い雪・川べりの浅瀬）の内と外で、動き 1 つごとの移動距離を測る: npm run build && node scripts/stage-pace.mjs [dist/index.html] [--stage=desert|snow|river]
 //   pacing はブラウザの中で動く。smoke.mjs も同じ物を回す。歩き・回避・突撃・ジャンプ・被弾の押し・敵（大中小）の歩きと押し。歩きは足の運び（1m あたりの位相と歩幅の割合）も出す
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -29,13 +29,15 @@ export const pacing = () => {
     acts[`敵${name} 歩き`] = (x, z) => { place(x + 9, z); far(); /* 測らない敵が元の場所から的を殴ると、当たりの止めが混ざる */ const e = E[i]; put(e.root.position, x - 1.2, z); S.settleEnemies(); ai(true); run(60); const m = e.body.motion; const d = from(e.root.position); const turn = legs(m, 60); const go = d(); const walk = m?.walk ?? 0; ai(false); return { d: go, perM: turn / go, walk }; };
     acts[`敵${name} 押し`] = (x, z) => { place(x + 9, z); const e = E[i]; put(e.root.position, x - 1, z); S.settleEnemies(); const d = from(e.root.position); window.__reaction.push(e.id, 1, 0, 8); run(90); return { d: d() }; };
   }
-  const slow = S.slow; const out = {};
+  const slow = S.slow; const out = {}; const r = slow?.river;
+  // 川（PBI-75e1a1）は円の代わりに、水の真ん中の 4 点（左右へ動いても水から出ない所）で測る
+  const spots = [...(slow?.spots ?? []), ...(r ? [-10, -4, 4, 9].map((x) => ({ x, z: r.z + r.bend * Math.sin(x * r.bendK + r.phase) })) : [])];
   for (const [name, act] of Object.entries(acts)) {
     const base = act(17, 1); let worst = null; const want = slow?.scale ?? 1;
-    for (const s of slow?.spots ?? []) { const r = act(s.x, s.z); if (!worst || Math.abs(r.d / base.d - want) > Math.abs(worst.d / base.d - want)) worst = r; }
+    for (const s of spots) { const r = act(s.x, s.z); if (!worst || Math.abs(r.d / base.d - want) > Math.abs(worst.d / base.d - want)) worst = r; }
     out[name] = { in: worst?.d ?? null, out: base.d, ratio: worst ? worst.d / base.d : null, legsIn: worst, legsOut: base };
   }
-  return { scale: slow?.scale ?? 1, spots: slow?.spots.length ?? 0, out };
+  return { scale: slow?.scale ?? 1, spots: spots.length, out };
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

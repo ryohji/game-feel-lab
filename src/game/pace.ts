@@ -1,11 +1,14 @@
-// 足元の地面の移動の倍率（PBI-75d1b。層 swStage、値は STAGE_KINDS の slow）: 砂漠の深い砂・雪原の深い雪。歩きだけに掛ける（掛けない動きは tuning の SlowGround）。
+// 足元の地面の移動の倍率（PBI-75d1b。層 swStage、値は STAGE_KINDS の slow）: 砂漠の深い砂・雪原の深い雪・川べりの浅瀬。歩きだけに掛ける（掛けない動きは tuning の SlowGround）。
+import { riverEdge } from './river';
 import { stageOn } from './stage';
 import { KIND } from './stageKind';
 
-/** (x, z) に立つ体の歩きの倍率。層 OFF・足を取られる場所のないステージ・円の外は 1 */
+/** (x, z) に立つ体の歩きの倍率。層 OFF・足を取られる場所のないステージ・円と浅瀬の外は 1 */
 export function groundPace(x: number, z: number): number {
   const slow = KIND.slow;
-  return slow && stageOn() && slow.spots.some((s) => Math.hypot(x - s.x, z - s.z) < s.radius) ? slow.scale : 1;
+  if (!slow || !stageOn()) return 1;
+  const { river } = slow;
+  return slow.spots.some((s) => Math.hypot(x - s.x, z - s.z) < s.radius) || (river && riverEdge(river, x, z) < 0) ? slow.scale : 1;
 }
 
 /** 跳ぶ体の倍率: 空中では踏み切った所の倍率を保つ（砂からの跳びで急に速くならず、砂の上へ跳んでも着くまで遅くならない）。途中でステージが変わったら、今の足元を見直す */

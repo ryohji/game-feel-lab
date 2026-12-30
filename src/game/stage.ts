@@ -8,6 +8,8 @@ import { awayOf, cliffRise, cliffs } from './cliff';
 import { makeCliff } from './cliffMesh';
 import { rocks } from './rock';
 import { makeSlow } from './paceMesh';
+import { riverRise } from './river';
+import { makeRiver } from './riverMesh';
 import { makeRock } from './rockMesh';
 import { KIND, watchStage } from './stageKind';
 
@@ -15,11 +17,12 @@ const LAYER = 'swStage';
 
 export const stageOn = (): boolean => layers.isOn(LAYER);
 
-/** 平らな場所なら 0、どの場所からも縁 fade より外なら 1。掛け合わせる（小さい方を取ると、縁の重なる所に折れ目ができて面と式がずれる） */
+/** 平らな場所と川（PBI-75e1a1）なら 0、どの場所からも縁 fade より外なら 1。掛け合わせる（小さい方を取ると、縁の重なる所に折れ目ができて面と式がずれる） */
 function hilliness(x: number, z: number): number {
   let k = 1;
   for (const f of KIND.flats) k *= THREE.MathUtils.smoothstep(Math.hypot(x - f.x, z - f.z), f.radius, f.radius + f.fade);
-  return k;
+  const river = KIND.slow?.river;
+  return river ? k * riverRise(river, x, z) : k;
 }
 
 /** (x, z) の地面の高さ (m)。0 以上。層 OFF は 0。崖（PBI-75c1）の面の上はちょうど高い側。段差（jumpStep）は含まない: プレイヤーの足元は Jump.groundBelow */
@@ -172,7 +175,8 @@ function makeTerrain(): { mesh: THREE.Mesh; drawn: Float32Array } {
     mesh.add(makeCliff(c, KIND, M.size / M.divisions, waveHeight, high));
   }
   for (const r of rocks()) mesh.add(makeRock(r, KIND.rockColor, stageHeight));
-  if (KIND.slow) mesh.add(makeSlow(KIND.slow, stageHeight));
+  if (KIND.slow?.spots.length) mesh.add(makeSlow(KIND.slow, stageHeight));
+  if (KIND.slow?.river) mesh.add(makeRiver(KIND.slow, KIND.slow.river, M.size, stageHeight));
   return { mesh, drawn: heights };
 }
 

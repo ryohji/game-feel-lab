@@ -129,6 +129,10 @@ export const STAGE = {
     look: { sides: 9, rings: [[0, 1.02], [0.35, 1], [0.78, 0.82], [1, 0.45]], jitter: 0.07, patch: 0.1, sink: 0.15 } },
   /** 足を取られる場所の見た目（PBI-75d1b。範囲と色は STAGE_KINDS の slow。game/paceMesh.ts）: 風紋の 1 本の幅・横に区切る長さ・縁の帯の幅・地面からの持ち上げ (m。格子の線より上、影と貼る輪より下)・風紋のうねりの高さ (m) と波数 (rad/m) */
   slow: { stripe: 0.28, cell: 0.25, rim: 0.09, lift: 0.022, wave: 0.12, waveK: 1.7 },
+  /** 川（PBI-75e1a1。範囲と色は STAGE_KINDS の slow.river。game/river.ts・riverMesh.ts）: 岸の平らな砂利の幅 (m)。以下は見た目だけ: 流れの方向に区切る長さ (m)・幅を分ける数・濡れた土の帯の幅・泡の帯の幅と揺れの割合と波数 (rad/m)・明るさのむら（割合）・水のつや・
+   *  流れの筋（列の数・列の中の間隔・長さの半分の最小と最大・太さの半分・水からの持ち上げ。m） */
+  river: { shore: 0.55, cell: 0.25, rows: 10, wet: 0.14, foam: 0.1, foamWave: 0.45, foamK: 5.3, patch: 0.05, roughness: 0.35,
+    streak: { lanes: 7, gap: 1.7, min: 0.2, max: 0.55, half: 0.028, lift: 0.003 } },
 };
 
 /** 岩 1 つ（PBI-75c2a）。当たりは縦の円柱。体は高さを見ない（跳んでも越えられず、上に乗れない）が、弾・矢・レーザーは上を越える（PBI-75c2b） */
@@ -165,6 +169,27 @@ export interface SlowGround {
   color: number;
   stripeColor: number;
   rimColor: number;
+  /** 浅瀬（PBI-75e1a1。川べり）。あれば、円に加えてこの帯の中でも足を取られる。色は color = 深い側の水、stripeColor = 流れの筋、rimColor = 岸の濡れた土 */
+  river?: River;
+}
+
+/** 川 1 本（PBI-75e1a1。game/river.ts）。x 方向に地形の端から端まで流れる。水の中と岸は高さ 0 で、岸の外から fade かけて元の起伏へ上がる */
+export interface River {
+  /** 真ん中の z = z + bend × sin(x × bendK + phase)（m・rad/m・rad） */
+  z: number;
+  bend: number;
+  bendK: number;
+  phase: number;
+  /** 水の幅の半分 (m) と、その増減 (m・rad/m) */
+  half: number;
+  swell: number;
+  swellK: number;
+  /** 起伏が元に戻る幅 (m。岸 STAGE.river.shore の外から) */
+  fade: number;
+  /** 岸に近い側の水・水際の泡・岸の砂利の色 */
+  edgeColor: number;
+  foamColor: number;
+  shoreColor: number;
 }
 
 /** ステージの種類 1 つ分のデータ（PBI-75d1a）。STAGE_KINDS に足せば、ボタンと URL に出る */
@@ -339,6 +364,40 @@ export const STAGE_KINDS = {
     rockColor: 0x7f7b78,
     tuftColor: 0x8a9a4e,
     slow: null,
+  },
+  /** 川べり: 広場の手前を浅い川が左右に横切り、両岸から低い丘へ上がる（傾きは 25° 以下）。平らな場所は草原と同じ */
+  river: {
+    label: '川べり',
+    waves: [
+      { height: 0.9, kx: 0.14, kz: 0.34, phase: 4.4 },
+      { height: 0.5, kx: -0.3, kz: 0.2, phase: 2.44 },
+      { height: 0.12, kx: 0.6, kz: -0.5, phase: 3.85 },
+    ],
+    flats: [{ x: 0, z: 0, radius: 0.5, fade: 7.3 }, { x: 0, z: -6, radius: 1.5, fade: 5.6 }],
+    lowColor: 0x4d7a45, highColor: 0xd2dc8c, patch: 0.08, lineColor: 0x27452c,
+    // 北東の丘の奥と、北西の川を見下ろす岸（どちらも俯瞰のカメラに面が向く）。川には重ねない。ほかの置き方の決まりは草原と同じ
+    cliffs: [
+      { x: 7.5, z: -4, nx: 0, nz: 1, height: 0.9, half: 1, taper: 3.5, depth: 5 },
+      { x: -8, z: -1, nx: 0, nz: 1, height: 0.9, half: 1, taper: 3.5, depth: 5 },
+    ],
+    cliffColor: 0x6f5b45, cliffRimColor: 0xe9e6a6, cliffFootColor: 0x24361f,
+    // 川の両岸（水から 1m 以上離す）と奥
+    rocks: [
+      { x: 3, z: 8.6, radius: 0.9, height: 2.1 },
+      { x: -3.4, z: 9.2, radius: 0.8, height: 2 },
+      { x: -4, z: -5.5, radius: 0.9, height: 2.1 },
+      { x: 4.5, z: -8.5, radius: 1, height: 2.3 },
+      { x: 10.5, z: 0.5, radius: 1.1, height: 2.4 },
+    ],
+    rockColor: 0x7d8a92,
+    tuftColor: 0x6fbf6a,
+    // 浅瀬。砂より軽い
+    slow: {
+      scale: 0.7,
+      spots: [],
+      color: 0x3a9cc4, stripeColor: 0xe6f9ff, rimColor: 0x5a4a34,
+      river: { z: 4.4, bend: 0.8, bendK: 0.36, phase: 0.6, half: 1.5, swell: 0.2, swellK: 0.55, fade: 5, edgeColor: 0x86d6d2, foamColor: 0xf4fdff, shoreColor: 0xc4b48c },
+    },
   },
 } satisfies Record<string, StageKind>;
 
