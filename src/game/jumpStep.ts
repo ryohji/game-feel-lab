@@ -1,4 +1,4 @@
-// 練習用の段差（PBI-10a3。層 jumpStep、調整値 JUMP_STEP）: 箱 1 つ。プレイヤーだけが当たる（敵と弾は無視）。OFF = 表示も当たりもなし。
+// 練習用の段差（PBI-10a3。層 swJump、調整値 JUMP_STEP）: 箱 1 つ。プレイヤーだけが当たる（敵と弾は無視）。OFF = 表示も当たりもなし。
 // - 天面: 足元の中心が箱の上にあり、足元が天面より下でなければ支える。
 // - 側面: 足元が天面より低い間は壁。カプセルの下端は丸いので、天面から depth 下がった時に縁から離れる距離は √(depth(2r - depth))（depth ≥ r で r）。
 //   縁から歩いて落ちる時も 0 から広がるので、急に横へ飛ばされない。角は丸く、壁沿いに滑る。
@@ -17,11 +17,11 @@ export class JumpStep {
     this.group.position.set(S.x, S.height / 2, S.z);
     this.group.visible = this.on;
     scene.add(this.group);
-    layers.subscribe((id, on) => { if (id === 'jumpStep') this.group.visible = on; });
+    layers.subscribe((id, on) => { if (id === 'swJump') this.group.visible = on; });
   }
 
   get on(): boolean {
-    return layers.isOn('jumpStep');
+    return layers.isOn('swJump');
   }
 
   private over(x: number, z: number): boolean {
@@ -39,7 +39,7 @@ export class JumpStep {
   }
 
   /**
-   * 角の補正（PBI-10b3。層 jumpCorner は呼ぶ側で見る）: 足元が天面より下・reach 以内で、側面に触れている（pushOut が動かす）なら、
+   * 角の補正（PBI-10b3。ジャンプの下りかは呼ぶ側で見る）: 足元が天面より下・reach 以内で、側面に触れている（pushOut が動かす）なら、
    * 足元の中心を天面の縁の内側（JUMP_CORNER.edgeInset）へ寄せて true を返す（高さは呼ぶ側で天面に乗せる）。触れていなければ何もせず false
    */
   liftOnCorner(p: THREE.Vector3, reach: number): boolean {

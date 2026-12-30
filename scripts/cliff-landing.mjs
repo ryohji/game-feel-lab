@@ -2,7 +2,7 @@
 // 跳んだ体を頂点で「縁から測って n」の所へ横に置き直し、後は本物の入力・本物の tick で降ろす（頂点は縁より十分高く、置き直しは崖の判定に関わらない）。
 // 正しいかどうかは tick の終わりの位置だけから、ゲームの当たりの式を使わずに決める:
 //   dropped = 足元が縁より高いまま（tick の始め）、その tick の横の移動で縁の内側へ入ったのに、低い側へ出された
-//   short   = 縁の少し手前（縁から corner m 下がった所で体が面に触れる幅）で縁の高さを通り、内へ進んでいる（または真下へ降りている）のに乗れなかった（層 jumpCorner の補正）
+//   short   = 縁の少し手前（縁から corner m 下がった所で体が面に触れる幅）で縁の高さを通り、内へ進んでいる（または真下へ降りている）のに乗れなかった（角の補正 JUMP_CORNER）
 //   inside  = tick の終わりに足元が面の中・地面の下（m）。体の球と面の重なりは wall（m）
 export const landings = ({ holds, slams, starts, us, dirs, corner, r }) => {
   const P = window.__player; const E = window.__enemies; const S = window.__stage; const J = window.__jump; const A = window.__ai; const H = S.height; const step = window.__battle.deps.step;

@@ -1921,18 +1921,13 @@ export const LAYERS = [
    * ジャンプ（JUMP。F / ジャンプボタンで跳ぶ。空中は横移動だけで攻撃・防御は始められない。敵の攻撃の当たりは高さを見ない）、
    * 可変ジャンプ（JUMP.shortHeight。上昇中に離すと低く終わる = 押した長さで高さが変わる）、
    * 先行入力（JUMP.bufferTime。着地の少し前に押したジャンプを覚えておき、着地した tick に跳ぶ）、
-   * コヨーテタイム（JUMP.coyoteTime。跳ばずに縁を離れた後も、猶予の間は跳べる）。
-   * OFF = 跳ばない・ジャンプボタンなし（崖の縁から出た体は落ちて着地する）。属する細かい層は jumpStep・jumpHang・jumpFall・jumpCorner・jumpSlam〜
+   * コヨーテタイム（JUMP.coyoteTime。跳ばずに縁を離れた後も、猶予の間は跳べる）、
+   * 練習用の段差（JUMP_STEP。敵の輪の奥の台。上からは乗れ、横は壁。敵と弾は無視する）、
+   * 頂点の滞空（JUMP_HANG。頂点の前後だけ重力を弱めて少し浮く）、落下の重力増（JUMP_FALL。滞空の帯を抜けたら重力を強めて速く落ちる）、
+   * 角の補正（JUMP_CORNER。段差・崖の角に足がわずかに掛かったまま下がり始めたら、縁の内側へ寄せて乗せる）。滞空・重力増・角の補正は、跳ばずに縁から落ちる間は効かない（滞空・重力増は急降下中も）。
+   * OFF = 跳ばない・ジャンプボタンなし・段差なし（崖の縁から出た体は落ちて着地する）。属する細かい層は jumpSlam〜
    */
   { id: 'swJump', label: 'ジャンプ', defaultOn: false },
-  /** ジャンプの練習用の段差（PBI-10a3。JUMP_STEP）: 敵の輪の奥に台を 1 つ出す。上からは乗れ、横は壁。敵と弾は無視する。層 swJump が OFF なら壁だけ。OFF = 表示も当たりもなし */
-  { id: 'jumpStep', label: 'ジャンプ 段差', defaultOn: false },
-  /** 頂点の滞空（PBI-10b1。JUMP_HANG）: 上下の速さが踏み切りの初速の JUMP_HANG.speedRatio 倍より小さい間（頂点の前後）、重力を JUMP_HANG.gravityScale 倍に弱めて少し浮く。層 swJump も ON の時だけ効く。急降下中・跳ばずに縁から落ちる間は効かない。OFF = 放物線のまま */
-  { id: 'jumpHang', label: 'ジャンプ 頂点の滞空', defaultOn: false },
-  /** 落下の重力増（PBI-10b2。JUMP_FALL）: 頂点を過ぎたら（上下の速さが下向き）重力を JUMP_FALL.gravityScale 倍に強めて速く落ちる。層 jumpHang も ON の時は滞空の帯を抜けてから強める。層 swJump も ON の時だけ効く。急降下中・跳ばずに縁から落ちる間は効かない。OFF = 放物線のまま */
-  { id: 'jumpFall', label: 'ジャンプ 落下の重力増', defaultOn: false },
-  /** 角の補正（PBI-10b3。JUMP_CORNER）: 段差の角に足がわずかに掛かったまま下がり始めたら（天面より JUMP_CORNER.reach 以内の下で側面に触れた）、天面の縁の内側へ寄せて天面に乗せる。層 swJump・jumpStep も ON の時だけ効く。跳ばずに縁から落ちる間と上昇中は効かない。OFF = 側面で押し戻されて床へ落ちる */
-  { id: 'jumpCorner', label: 'ジャンプ 角の補正', defaultOn: false },
   /** 移動の加速・減速カーブ（PBI-20a1）: 走り出しは MOVE_ACCEL.accelTime 秒かけて最高速へ立ち上げ、離すと decelTime 秒かけて止まる（カーブの形は accelCurve / decelCurve）。OFF = 入力そのままの速度（S053） */
   { id: 'moveAccel', label: '移動 加速・減速', defaultOn: false },
   /** ジャンプ叩きつけ（PBI-19a1。JUMP_SLAM）: 空中で攻撃を押すと急降下する（全武器共通）、着地で足元の半径 JUMP_SLAM.radius 内の敵に当たる（PBI-19a2）。ジャンプと攻撃の同時押し（猶予 JUMP_SLAM.grace 以内のずれを含む）は頂点で降りる。層 swJump も ON の時だけ効く。OFF = 空中の攻撃は捨てる */
@@ -2376,8 +2371,7 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   // 防御（swDefense = 大スイッチと同じ id の層）
   swDefense: 'swDefense',
   // ジャンプ（swJump = 大スイッチと同じ id の層。消した細かい層の判定はこれ）
-  swJump: 'swJump', jumpStep: 'swJump',
-  jumpHang: 'swJump', jumpFall: 'swJump', jumpCorner: 'swJump', jumpSlam: 'swJump', jumpSlamStop: 'swJump',
+  swJump: 'swJump', jumpSlam: 'swJump', jumpSlamStop: 'swJump',
   jumpSlamSink: 'swJump', jumpSlamRing: 'swJump', jumpSlamTelegraph: 'swJump',
   // プロップ
   propSway: 'swProp', propHang: 'swProp', propRoll: 'swProp', propBreak: 'swProp',
@@ -3414,7 +3408,7 @@ export const JUMP = {
 };
 
 /**
- * 頂点の滞空（PBI-10b1。層 jumpHang）。上下の速さ |vy| が「踏み切りの初速 × speedRatio」より小さい間だけ重力を gravityScale 倍にする。
+ * 頂点の滞空（PBI-10b1。層 swJump）。上下の速さ |vy| が「踏み切りの初速 × speedRatio」より小さい間だけ重力を gravityScale 倍にする。
  * 速さの帯で決めるので、頂点の前と後で同じだけ浮き、可変ジャンプの短押しでも頂点の前後に掛かる。帯の出入りは step の途中でも区切って積分する（jump.ts）。
  * 既定（高さ 1.2m・滞空 0.6s）: 初速 8m/s・帯 ±2m/s で、帯の中は 0.075s×2 → 0.15s×2（滞空 +0.15s ≒ +9 tick）、最高点 +0.075m。
  */
@@ -3428,14 +3422,14 @@ export const JUMP_HANG = {
 };
 
 /**
- * 落下の重力増（PBI-10b2。層 jumpFall）。頂点を過ぎたら（vy ≤ 0。層 jumpHang も ON なら滞空の帯の下 vy ≤ −帯）重力を gravityScale 倍にする。
+ * 落下の重力増（PBI-10b2。層 swJump）。滞空の帯（JUMP_HANG）を下へ抜けたら（vy ≤ −帯）重力を gravityScale 倍にする。
  * 境目は jump.ts の integrate が step の途中でも区切って積分するので、高さ・速さは境目で途切れない（変わるのは重力だけ）。
  * 既定（高さ 1.2m・滞空 0.6s）: 落下 0.3s → 0.3/√1.5 ≒ 0.245s（18 → 15 tick）。
  */
 export const JUMP_FALL = {
   /** 落下中の重力の倍率（1 = 変わらない。大きいほど速く落ちる） */
   gravityScale: 1.5,
-  /** 倍率の下限（1 未満にして落下を遅くする用途は層 jumpHang に任せる） */
+  /** 倍率の下限（1 未満にして落下を遅くする用途は JUMP_HANG に任せる） */
   minGravityScale: 1,
 };
 
@@ -3618,7 +3612,7 @@ export const PROP_HANG = {
  * 押し合いと場の端（PBI-08b3）: 樽・木箱は半径 bodyRadius[種類] の円。毎 tick（移動・押した後）solveIters 回まわして
  * 樽どうしは半分ずつ押し離し法線方向の速度を反発係数 barrelBounce で交換、敵・プレイヤー（半径 ENEMIES/PLAYER.radius。足元が bodyHeight 以上なら無視）からは
  * 樽だけを押し出し相手の速度（前 tick との差。bodySpeedMax で頭打ち）に対して bodyBounce で跳ねる（敵・プレイヤーは動かさない = 一方向）。
- * 段差（層 jumpStep ON の時だけ）と場の端（床 FLOOR.size の内側 edgeInset）は壁: 押し戻して wallBounce で跳ね返る。最後に場の端へ必ず収める。
+ * 段差（層 swJump ON の時だけ）と場の端（床 FLOOR.size の内側 edgeInset）は壁: 押し戻して wallBounce で跳ね返る。最後に場の端へ必ず収める。
  *
  * weaponPush の表（PBI-08b3 で決定。重さの順: 鞭 < 双剣 < 剣 < 槍 < 大剣 < ハンマー。摩擦 0.6・倍率 1 の平地で 1 振り後に転がる/滑る距離）:
  * | 武器 | weaponPush | 速さ m/s | 樽 m | 木箱 m |
@@ -3712,7 +3706,7 @@ export const PROP_BREAK = {
 };
 
 /**
- * 練習用の段差（PBI-10a3。層 jumpStep）。height は普通のタップ（0.1 秒以下。最高点 0.9m 未満）では届かず、長押しなら乗れる高さ（PBI-19a3 で 0.6 → 0.9m）。
+ * 練習用の段差（PBI-10a3。層 swJump）。height は普通のタップ（0.1 秒以下。最高点 0.9m 未満）では届かず、長押しなら乗れる高さ（PBI-19a3 で 0.6 → 0.9m）。
  * 位置は敵の初期配置（中心から 1.6〜3.8m）の外。depth は、壁ぎわから既定のジャンプで前へ押したままでも越えずに乗れる長さ（0.9m より上にいる 0.3s × 5m/s = 1.5m より長い）。
  * 足元の中心が天面の上にある間だけ支える。横の壁はカプセルの下端の丸みに合わせる（src/game/jumpStep.ts）。
  */
@@ -3728,7 +3722,7 @@ export const JUMP_STEP = {
 };
 
 /**
- * 角の補正（PBI-10b3。層 jumpCorner。段差 JUMP_STEP の角だけ）。上昇中でなく（vy ≤ 0）、足元が天面より 0 より下・reach 以内で、側面に触れている（jumpStep.ts の押し戻しが効く）tick に、
+ * 角の補正（PBI-10b3。層 swJump。段差 JUMP_STEP の角だけ）。上昇中でなく（vy ≤ 0）、足元が天面より 0 より下・reach 以内で、側面に触れている（jumpStep.ts の押し戻しが効く）tick に、
  * 足元の中心を天面の縁の内側へ寄せて（横へ動くのは最大 √(reach(2r − reach))。r = PLAYER.radius）天面に乗せる（着地。足元を上へ最大 reach 持ち上げる）。
  * 跳ばずに縁から落ちている間は効かない（縁から歩いて降りられなくならないように）。段差の下側（頭をぶつける天井）はないので、頭の補正はない。
  */

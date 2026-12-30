@@ -27,7 +27,7 @@ function hilliness(x: number, z: number): number {
   return river ? k * riverRise(river, x, z) : k;
 }
 
-/** (x, z) の地面の高さ (m)。0 以上。層 OFF は 0。崖（PBI-75c1）の面の上はちょうど高い側。段差（jumpStep）は含まない: プレイヤーの足元は Jump.groundBelow */
+/** (x, z) の地面の高さ (m)。0 以上。層 OFF は 0。崖（PBI-75c1）の面の上はちょうど高い側。段差（jumpStep.ts）は含まない: プレイヤーの足元は Jump.groundBelow */
 export function stageHeight(x: number, z: number): number {
   return stageOn() ? waveHeight(x, z) + cliffRise(x, z) : 0;
 }

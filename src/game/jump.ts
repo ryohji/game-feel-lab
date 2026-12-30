@@ -5,15 +5,15 @@
 // 踏み切り・着地は onJump / onLand（engine/events.ts）で知らせる（10a2 の着地スカッシュ・10b の煙が乗る）。
 // - 先行入力: 空中で押したジャンプを JUMP.bufferTime だけ覚え、着地した tick に踏み切る（PBI-10a2）。その tick は足が地面に着いた姿のまま、次の tick から上がる
 //   （着地の次の tick にぴったり押した時と同じ軌道）。着地前に離していたら 1 tick の短押しと同じ高さ。
-// - jumpStep: 練習用の段差（PBI-10a3。jumpStep.ts）。上がり下がりは update、横の押し戻しと縁から落ち始める判定は、その tick の移動を全部済ませた後の settle で行う。
+// - 段差: 練習用の段差（PBI-10a3。jumpStep.ts）。上がり下がりは update、横の押し戻しと縁から落ち始める判定は、その tick の移動を全部済ませた後の settle で行う。
 // - コヨーテ: 跳ばずに縁を離れて落ちている間、JUMP.coyoteTime だけは押した tick に跳べる（PBI-10a3）。跳んで離れた時・1 度跳んだ後は猶予なし。
 // - jumpSlam: 空中で攻撃を押すと急降下する（PBI-19a1。全武器共通）。急降下のまま着地した tick に onSlamLand を 1 回呼ぶ（PBI-19a2。当たりは combat.slamHit。普通の着地では呼ばない）。降りる速さは JUMP_SLAM.speed（普通に落ちる方が速ければそちら = 押さない時より遅く着地しない）。
 //   踏み切りと同じ tick の攻撃と、踏み切りから JUMP_SLAM.grace 以内の上昇中の攻撃（PBI-19a3）は、頂点まで待ってから降りる（先行入力の踏み切りは、足がまだ地面にある次の tick を 0 と数える）。待つ間に猶予の外でもう一度押したら、その場で降りる。急降下中は攻撃・防御・コヨーテのジャンプを受けない（先行入力は着地の tick に跳ぶ）。被弾・武器切替・層 OFF で普通の落下に戻る。
-// - jumpHang: |vy| が踏み切りの初速 × JUMP_HANG.speedRatio より小さい間、重力を JUMP_HANG.gravityScale 倍に弱める（PBI-10b1。跳ばずに縁から落ちる間と急降下中は効かない）。速さの帯の出入りは step の途中で区切って積分する（integrate）。
-//   帯は「vy の境目と、境目より下で掛ける倍率」の組なので、落下時の重力増（PBI-10b2）は gravityScale に vy < −帯 の倍率を足すだけで同時 ON にできる。層 OFF の時は 10a の式のまま（毎 tick 同じ値）。
-// - jumpFall: 頂点を過ぎたら（vy ≤ 0。jumpHang も ON なら帯の下 vy ≤ −帯）重力を JUMP_FALL.gravityScale 倍に強める（PBI-10b2。跳ばずに縁から落ちる間と急降下中は効かない）。integrate の倍率に足してある。
-// - jumpCorner: 段差の角に足がわずかに掛かった（上昇中でなく、天面より JUMP_CORNER.reach 以内の下で側面に触れた）tick に、settle で縁の内側へ寄せて天面に乗せる（PBI-10b3。jumpStep.ts の liftOnCorner）。
-//   跳ばずに縁から落ちる間は効かない。段差の下側がないので頭の補正はない。層 OFF の時は何もしない（押し戻しの前に 1 回見るだけ）。
+// - 頂点の滞空: |vy| が踏み切りの初速 × JUMP_HANG.speedRatio より小さい間、重力を JUMP_HANG.gravityScale 倍に弱める（PBI-10b1。跳ばずに縁から落ちる間と急降下中は効かない）。速さの帯の出入りは step の途中で区切って積分する（integrate）。
+//   帯は「vy の境目と、境目より下で掛ける倍率」の組なので、落下時の重力増（PBI-10b2）は gravityScale に vy < −帯 の倍率を足すだけ。
+// - 落下の重力増: 滞空の帯を下へ抜けたら（vy ≤ −帯）重力を JUMP_FALL.gravityScale 倍に強める（PBI-10b2。跳ばずに縁から落ちる間と急降下中は効かない）。integrate の倍率に足してある。
+// - 角の補正: 段差の角に足がわずかに掛かった（上昇中でなく、天面より JUMP_CORNER.reach 以内の下で側面に触れた）tick に、settle で縁の内側へ寄せて天面に乗せる（PBI-10b3。jumpStep.ts の liftOnCorner）。
+//   跳ばずに縁から落ちる間は効かない。段差の下側がないので頭の補正はない。
 // - 層 swJump OFF でもステージの崖はあるので、縁から出た体は落ちて着地する（PBI-75c5）。
 // - 崖（PBI-75c1。層 swStage。cliffWalk.ts）: 段差と同じく settle で面から押し戻し、縁から出たら落ちる（コヨーテ・角の補正も段差と同じ）。縁より上から面を越えたら、奥の地面が縁より低くても乗る（PBI-75c1f）。
 // 空中では攻撃・防御の入力を捨てる（filter）。攻撃の押しは層 jumpSlam ON の時だけ、捨てる前に控えて急降下に使う。
@@ -58,7 +58,7 @@ export class Jump {
   private gravity = 0;
   /** 離した後、頂点までの重力 (m/s²)。gravity 以上 */
   private releaseGravity = 0;
-  /** 踏み切りの初速 (m/s。層 jumpHang の帯の基準) */
+  /** 踏み切りの初速 (m/s。頂点の滞空の帯の基準) */
   private launchSpeed = 0;
   /** 上昇中に離したか（押し直しても戻らない） */
   private released = false;
@@ -72,7 +72,7 @@ export class Jump {
   /** 足元の影（空中だけ出す。着地点の目安） */
   private readonly shadow: THREE.Mesh;
   private readonly shadowFlat: THREE.Quaternion;
-  /** 練習用の段差（層 jumpStep）と、前の tick の終わりの位置 */
+  /** 練習用の段差と、前の tick の終わりの位置 */
   private readonly step: JumpStep;
   private lastX: number;
   private lastZ: number;
@@ -142,22 +142,13 @@ export class Jump {
     // 最短の押し = 1 tick（踏み切りの tick は必ず押している扱い）
     if (this.airTicks === 0) this.tapped ||= this.fromBuffer && !s.jumpHeld;
     else if ((!s.jumpHeld || this.tapped) && this.vy > 0) this.released = true;
-    // 等加速度の式どおりに進める（step の刻みで最高点・滞空がずれない）。離した後は、頂点が step の途中に来たらそこから普通の重力
+    // 等加速度の式どおりに進める（step の刻みで最高点・滞空がずれない）。急降下中と、跳ばずに縁から落ちる間は普通の重力だけ
     const from = this.height;
-    let y = from;
-    let t = dt;
-    if ((layers.isOn('jumpHang') || layers.isOn('jumpFall')) && !this.slamming && !this.falling) {
-      t = 0;
-      y = this.integrate(y, dt);
-    }
-    if (t > 0 && this.released && this.vy > 0) {
-      const rise = Math.min(dt, this.vy / this.releaseGravity);
-      y += this.vy * rise - (this.releaseGravity * rise * rise) / 2;
-      this.vy = rise < dt ? 0 : this.vy - this.releaseGravity * rise;
-      t -= rise;
-    }
-    y = y + this.vy * t - (this.gravity * t * t) / 2;
-    this.vy -= this.gravity * t;
+    let y: number;
+    if (this.slamming || this.falling) {
+      y = from + this.vy * dt - (this.gravity * dt * dt) / 2;
+      this.vy -= this.gravity * dt;
+    } else y = this.integrate(from, dt);
     if (this.slamming) y = Math.min(y, from - JUMP_SLAM.speed * dt);
     this.airTicks++;
     const ground = this.step.ground(this.player.position.x, this.player.position.z, from, this.lastX, this.lastZ);
@@ -170,10 +161,10 @@ export class Jump {
     this.peak = Math.max(this.peak, y);
   }
 
-  /** この tick の移動（歩き・回避・踏み込み・突撃・被弾）を全部済ませた後に 1 回: 段差の側面から押し戻し、足元に地面がなければ落ち始める（層 jumpStep） */
+  /** この tick の移動（歩き・回避・踏み込み・突撃・被弾）を全部済ませた後に 1 回: 段差の側面から押し戻し、足元に地面がなければ落ち始める */
   settle(): void {
     const p = this.player.position;
-    if (this.airborne && !this.falling && this.vy <= 0 && layers.isOn('jumpCorner') && this.step.liftOnCorner(p, JUMP_CORNER.reach)) this.touchDown(JUMP_STEP.height);
+    if (this.airborne && !this.falling && this.vy <= 0 && this.step.liftOnCorner(p, JUMP_CORNER.reach)) this.touchDown(JUMP_STEP.height);
     this.cliffCorner(p.y, this.lastY);
     const prev = { x: this.lastX, y: this.lastY, z: this.lastZ };
     this.step.pushOut(p, this.lastX, this.lastZ);
@@ -191,9 +182,9 @@ export class Jump {
     this.onStep = !this.airborne && this.step.supports(p.x, p.z, p.y);
   }
 
-  /** 崖の角の補正（層 jumpCorner）: 高さ fromY から y へ降りる体が縁に掛かれば、縁の内側へ乗せて着地し true。ここから先は上にいる扱い */
+  /** 崖の角の補正（JUMP_CORNER）: 高さ fromY から y へ降りる体が縁に掛かれば、縁の内側へ乗せて着地し true。ここから先は上にいる扱い */
   private cliffCorner(y: number, fromY: number): boolean {
-    if (!this.airborne || this.falling || this.vy > 0 || !layers.isOn('jumpCorner')) return false;
+    if (!this.airborne || this.falling || this.vy > 0) return false;
     const p = this.player.position;
     const at = { x: p.x, y, z: p.z };
     if (!liftOnCliff(at, { x: this.lastX, y: fromY, z: this.lastZ }, PLAYER.radius, JUMP_CORNER.reach, JUMP_CORNER.edgeInset)) return false;
@@ -289,11 +280,11 @@ export class Jump {
   }
 
   /**
-   * 層 jumpHang（PBI-10b1）/ jumpFall（PBI-10b2）: dt 秒ぶん vy と高さを進め、新しい高さを返す。重力 = 土台（離した後の上昇中は releaseGravity、他は gravity）× gravityScale(vy)。
+   * 頂点の滞空（PBI-10b1）・落下の重力増（PBI-10b2）: dt 秒ぶん vy と高さを進め、新しい高さを返す。重力 = 土台（離した後の上昇中は releaseGravity、他は gravity）× gravityScale(vy)。
    * 倍率や土台が変わる vy の境目（0 と ±帯）に step の途中で達したら、そこで区切って残りを次の重力で進める（区切りごとは等加速度の式どおり）。
    */
   private integrate(y: number, dt: number): number {
-    const band = layers.isOn('jumpHang') ? this.launchSpeed * Math.max(0, JUMP_HANG.speedRatio) : 0;
+    const band = this.launchSpeed * Math.max(0, JUMP_HANG.speedRatio);
     let t = dt;
     while (t > 0) {
       const g = (this.released && this.vy > 0 ? this.releaseGravity : this.gravity) * this.gravityScale(this.vy, band);
@@ -308,10 +299,10 @@ export class Jump {
     return y;
   }
 
-  /** vy (m/s) で掛ける重力の倍率。境目ちょうどの vy は、これから入る下側の区間の倍率（−band < vy ≤ band が帯。band 0 = 帯なし）。帯の下 vy ≤ −band は層 jumpFall の倍率（PBI-10b2） */
+  /** vy (m/s) で掛ける重力の倍率。境目ちょうどの vy は、これから入る下側の区間の倍率（−band < vy ≤ band が帯。band 0 = 帯なし）。帯の下 vy ≤ −band は JUMP_FALL の倍率（PBI-10b2） */
   private gravityScale(vy: number, band: number): number {
     if (vy <= band && vy > -band) return Math.max(JUMP_HANG.minGravityScale, JUMP_HANG.gravityScale);
-    if (vy <= -band && layers.isOn('jumpFall')) return Math.max(JUMP_FALL.minGravityScale, JUMP_FALL.gravityScale);
+    if (vy <= -band) return Math.max(JUMP_FALL.minGravityScale, JUMP_FALL.gravityScale);
     return 1;
   }
 

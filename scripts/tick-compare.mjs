@@ -21,6 +21,7 @@
 // PBI-73e1a2: 弾きの扇・敵の硬直、パリィの輪・スロー・反撃、吸収の段階・返し技、受けの火花・閃光・音の数を毎 tick 畳み、吸収・返し技・反撃・火花の回数と、それぞれの途中の OFF を出す（構成は増やさない）
 // PBI-73e1b1a: ジャンプの速さ・重力・空中の tick・覚えた押し・足元の影・ジャンプボタンを毎 tick 畳み、跳んだ / 着地 / 縁から落ちた / 急降下 / 短押し / 先行入力 / コヨーテの回数を出す。
 //   switch では、swJump=0 の 4 構成・途中で切り替える 4 構成と、ジャンプだけを続ける台本（play-input の jumpy）の 5 構成も比べる
+// PBI-73e1b1b: 段差に乗った / 段差の壁 / 頂点の滞空の tick / 速い落下の tick / 角の補正（段差・崖）の回数も出し、段差だけの台本（play-input の jumpy = 'step'）の 4 構成を足した
 // PBI-76: 引数 3 に nosink を付けると、両方の版で衝撃波と叩きつけのカメラの沈みだけ掛けずに比べる（違いが沈みだけから来ていることの確認）
 // PBI-74a: 引数 4 に model0 を付けると全部の構成に swModel=0 を足し、体の見た目の値も含めて比べる（乱数の列も同じ = OFF ではモデルを作らない）。
 //   付けなければ、プレイヤーの体（カプセル・目印・モデル）の行列と材質だけを除いて比べる（表示・透かしの有無・残像の数と位置は比べる）。モデルを作る分だけ乱数を使うので、読み込み後に種をそろえる
@@ -36,7 +37,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { play, WEAPONS } from './play-input.mjs';
-import { LASER_SWEEP } from '../src/tuning.ts';
+import { JUMP_HANG, LASER_SWEEP } from '../src/tuning.ts';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 if (!process.argv[2]) { console.error('使い方: node scripts/tick-compare.mjs <前の版の dist/index.html>'); process.exit(1); }
@@ -117,7 +118,7 @@ try {
       return !!P.body?.rig;
     }, MODEL0);
     if (file === builds[1] && !base && !/swModel=0/.test(q) && model === MODEL0) errors.push(`${q}: モデルが${model ? 'ある' : 'ない'}`);
-    await page.evaluate(([toggle, beamBase, sw]) => {
+    await page.evaluate(([toggle, beamBase, sw, JUMP_HANG]) => {
       const B = window.__blast; const F = window.__blastFx; const G = window.__gfl;
       const n = { burst: 0, hit: 0, late: 0, push: 0, mark: 0, ring: 0, cut: 0, beam: 0, laserHit: 0, boltHit: 0, pulse: 0, sweep: 0, scorch: 0, spark: 0, beamCut: 0, boltOn: 0, shake: 0, zoom: 0, close: 0, sil: 0, shakeCut: 0, zoomCut: 0, stop: 0, trail: 0, flash: 0, bent: 0, sound: 0, stopCut: 0, trailCut: 0, bentCut: 0, num: 0, combo: 0, rumble: 0, numCut: 0, comboCut: 0, evadeCut: 0, guardCut: 0, stunCut: 0, slowCut: 0, invulnCut: 0, guardStunCut: 0, counterCut: 0, fxCut: 0, short: 0, buffered: 0, coyote: 0, airCut: 0, slamAirCut: 0, bufCut: 0 }; let h1 = 0; let h2 = 0;
       const eat = (...v) => { const s = v.join(); for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = (Math.imul(h1, 31) + c) | 0; h2 = Math.imul(h2 ^ c, 16777619); } };
@@ -158,10 +159,17 @@ try {
       const receive = () => eat(JSON.stringify(GF.stats()), GF.flashMesh.visible, GF.flashMat.opacity, GF.flashMesh.scale.x, GB.group.visible, GB.mat.opacity, GB.mat.color.getHex(), GB.bounces, GB.blockedTicks, PA.ring.visible, PA.ring.scale.x, PA.ring.material.opacity, PA.parries, PA.slowSteps, PA.counterLeft, PA.counterSwings, PA.counterHits, CC.stage, CC.stageBefore, CC.stageAfter, CC.absorbs, CC.counterSwings, CC.counterHits, CC.target?.id, CC.absorbed.size, ...E.flatMap((e) => [GB.isStunned(e.id), PA.isStunned(e.id)]));
       const JP = window.__jump; const jumpBtn = document.querySelector('[data-option="jumpButton"]'); let was = {};
       const jumping = () => eat('J', JP.airborne, JP.vy, JP.gravity, JP.releaseGravity, JP.released, JP.airTicks, JP.falling, JP.slamming, JP.slamQueued, JP.peak, JP.fromBuffer, JP.tapped, JSON.stringify(JP.buffered), JP.jumps, JP.lands, JP.falls, JP.slams, JP.shadow.visible, JP.shadow.scale.x, JP.shadow.material.opacity, ...JP.shadow.position.toArray(), jumpBtn.style.cssText);
+      n.stepOn = n.stepWall = n.hang = n.fast = n.corner = n.cliffCorner = n.stepCut = 0;
+      const step0 = JP.step; const [lift, push, cliff] = [step0.liftOnCorner.bind(step0), step0.pushOut.bind(step0), JP.cliffCorner.bind(JP)];
+      step0.liftOnCorner = (...a) => { const r = lift(...a); if (r) n.corner++; return r; };
+      step0.pushOut = (p, ...a) => { const [x, z] = [p.x, p.z]; push(p, ...a); if (p.x !== x || p.z !== z) n.stepWall++; };
+      JP.cliffCorner = (...a) => { const r = cliff(...a); if (r) n.cliffCorner++; return r; };
       const jumpCount = () => {
+        if (JP.lands > was.lands && step0.supports(...window.__player.position.toArray().filter((_, i) => i !== 1), window.__player.position.y)) n.stepOn++;
+        if (JP.airborne && !JP.falling && !JP.slamming) { const band = JP.launchSpeed * JUMP_HANG.speedRatio; if (JP.vy <= -band) n.fast++; else if (JP.vy < band) n.hang++; }
         if (JP.released && !was.released) n.short++;
         if (JP.jumps > was.jumps) { if (JP.fromBuffer) n.buffered++; else if (was.falling) n.coyote++; }
-        was = { released: JP.released, jumps: JP.jumps, falling: JP.falling };
+        was = { released: JP.released, jumps: JP.jumps, lands: JP.lands, falling: JP.falling };
       };
       if (!nums.length) throw new Error('ダメージ数字の枠が見つからない');
       if (!ribbons.length) throw new Error('帯が見つからない');
@@ -209,6 +217,7 @@ try {
           } else if (sw === 'swJump') {
             if (on && JP.airborne) n.airCut++;
             if (on && JP.slamming) n.slamAirCut++;
+            if (on && JP.onStep) n.stepCut++;
             if (on && JP.buffered) n.bufCut++;
           } else if (sw === 'swDefense') {
             if (on && D.state === 'evade') n.evadeCut++;
@@ -229,7 +238,7 @@ try {
         }
         last = G.tick;
       };
-    }, [toggle, LASER_SWEEP.width, sw]);
+    }, [toggle, LASER_SWEEP.width, sw, JUMP_HANG]);
     if (NO_SINK) await page.evaluate(() => { window.__shockwave.applyCamera = () => {}; window.__slamSink.applyCamera = () => {}; });
     const out = await page.evaluate(play, { seed: 5, ticks: 3600, scene: 10, swap, jumpy });
     const ids = await page.evaluate(() => window.__layers.ids());
@@ -250,7 +259,7 @@ try {
   const cameraText = (x) => ` 揺れ ${x.shake}t ズーム ${x.zoom}t 寄り ${x.close}t 透かし ${x.sil}t${x.shakeCut || x.zoomCut ? ` 揺れ中の OFF ${x.shakeCut} ズーム中の OFF ${x.zoomCut}` : ''}`;
   const hitText = (x) => ` 止め ${x.stop}t 帯 ${x.trail}t 光り ${x.flash}t 傾き ${x.bent}t 音 ${x.sound} 数字 ${x.num}t コンボ ${x.combo}t 振動 ${x.rumble}${x.stopCut || x.trailCut || x.bentCut ? ` 止め中の OFF ${x.stopCut} 帯の途中 ${x.trailCut} 傾き中 ${x.bentCut} 数字の途中 ${x.numCut} コンボの途中 ${x.comboCut}` : ''}`;
   const defText = (g, x) => ` 回避 ${g.evades} ガード ${g.guards} ジャスト ${g.justEvades} のけぞり ${g.hurtCount} 無敵で回避 ${g.evadeDodged} 弾き ${g.bounces} パリィ ${g.parries} 反撃 ${x.paHits} 吸収 ${x.absorb} 返し技 ${x.ccHits} 受けの火花 ${x.fxSparks}${x.evadeCut || x.guardCut || x.stunCut || x.slowCut || x.invulnCut || x.guardStunCut || x.counterCut || x.fxCut ? ` 回避中の OFF ${x.evadeCut} ガード中 ${x.guardCut} のけぞり中 ${x.stunCut} スロー中 ${x.slowCut} 無敵中 ${x.invulnCut} 敵の硬直中 ${x.guardStunCut} 反撃の構え中 ${x.counterCut} 火花・閃光中 ${x.fxCut}` : ''}`;
-  const jumpText = (x) => ` 跳んだ ${x.jumps} 着地 ${x.lands} 縁から落ちた ${x.falls} 急降下 ${x.slams} 上昇中に離した ${x.short} 先行入力 ${x.buffered} コヨーテ ${x.coyote}${x.airCut ? ` 空中の OFF ${x.airCut} 急降下中 ${x.slamAirCut} 覚えた押しあり ${x.bufCut}` : ''}`;
+  const jumpText = (x) => ` 跳んだ ${x.jumps} 着地 ${x.lands} 縁から落ちた ${x.falls} 急降下 ${x.slams} 上昇中に離した ${x.short} 先行入力 ${x.buffered} コヨーテ ${x.coyote} 段差に乗った ${x.stepOn} 段差の壁 ${x.stepWall}t 頂点の滞空 ${x.hang}t 速い落下 ${x.fast}t 角の補正 段差 ${x.corner} 崖 ${x.cliffCorner}${x.airCut ? ` 空中の OFF ${x.airCut} 急降下中 ${x.slamAirCut} 段差の上 ${x.stepCut} 覚えた押しあり ${x.bufCut}` : ''}`;
   const SWAP = 300; // 9 武器を一周以上（3600 / 300 = 12 回）
   for (const [name, q, base, swap, toggle, sw, viewport, jumpy] of [
     ...WEAPONS.map((w) => [`全部 ON ${w}`, `weapon=${w}`, '', 0]),
@@ -266,6 +275,8 @@ try {
       ...['sword', 'hammer', 'spear', 'magic'].map((w) => [`swJump を途中で切替 ${w}`, `weapon=${w}`, '', 0, TOGGLE, 'swJump']),
       ['swJump ジャンプの台本 sword', 'weapon=sword', '', 0, 0, , , true], ['swJump ジャンプの台本 武器を切替', '', '', SWAP, 0, , , true], ['swJump ジャンプの台本 敵 AI OFF', 'weapon=sword&enemyAI=0', '', 0, 0, , , true],
       ['swJump ジャンプの台本 swJump=0', 'weapon=sword&swJump=0', '', 0, 0, , , true], ['swJump ジャンプの台本 途中で切替', 'weapon=sword&enemyAI=0', '', 0, TOGGLE, 'swJump', , true],
+      ['swJump 段差の台本 sword', 'weapon=sword&enemyAI=0', '', 0, 0, , , 'step'], ['swJump 段差の台本 敵 AI ON・武器を切替', '', '', SWAP, 0, , , 'step'],
+      ['swJump 段差の台本 swJump=0', 'weapon=sword&swJump=0', '', 0, 0, , , 'step'], ['swJump 段差の台本 途中で切替', 'weapon=sword&enemyAI=0', '', 0, TOGGLE, 'swJump', , 'step'],
       ...(MODEL0 ? [] : [['swModel を途中で切替', 'weapon=sword', '', SWAP, TOGGLE, 'swModel']])]
       : [['base=off 武器を切替', 'enemyAI=1&swHit=1', 'base=off&', SWAP]]),
     ['全部 ON 武器を切替', '', '', SWAP],

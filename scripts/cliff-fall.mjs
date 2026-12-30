@@ -1,6 +1,6 @@
 // 崖の縁から出た体が、ジャンプの層 OFF でも地面まで落ちるか（PBI-75c5）: node scripts/cliff-fall.mjs [dist/index.html] [--random=200] [--seed=1] [--stage=rocky] [--weapon=spear]
 // 突撃（槍・大剣。半分は進路に敵 1 体）・回避・歩き・被弾の押し出しを、乱数の始点（半分は崖の上から縁の外へ）で出し、終わってから 60 tick を超えて浮いたままの件（浮き）と、続けて同じ場所から出す突撃の不発を数える。
-// 構成は「今の既定 + swJump=0」「base=off + ステージ + カメラ」「今の既定（ジャンプ ON。練習用の段差だけ外す = OFF 側に段差がないので）」。OFF と ON で毎 tick の位置（畳んだ値）が違う件も数える
+// 構成は「今の既定 + swJump=0」「base=off + ステージ + カメラ」「今の既定（ジャンプ ON。練習用の段差は下で外す = OFF 側に段差がないので）」。OFF と ON で毎 tick の位置（畳んだ値）が違う件も数える
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,7 +9,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const file = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'dist/index.html');
 const arg = (k, or) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? or;
 const [random, seed] = [Number(arg('random', 200)), Number(arg('seed', 1))];
-const MODES = [['ジャンプ OFF', 'swJump=0'], ['base=off', 'base=off&swStage=1&swCamera=1&swDefense=1&swWeapon=1'], ['ジャンプ ON', 'jumpStep=0']];
+const MODES = [['ジャンプ OFF', 'swJump=0'], ['base=off', 'base=off&swStage=1&swCamera=1&swDefense=1&swWeapon=1'], ['ジャンプ ON', '']];
 const errors = []; let bad = 0;
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const run = async ({ random, seed, great }) => {
@@ -18,6 +18,7 @@ const run = async ({ random, seed, great }) => {
   let path = 0; let rock = 0; let under = 0;
   const step = () => { const p = P.position; const [ax, az] = [p.x, p.z]; tick(); const [dx, dz] = [p.x - ax, p.z - az]; const l = dx * dx + dz * dz; for (const v of [p.x, p.y, p.z]) path = (path * 31 + v) % 1e6;
     for (const k of (S.solids ?? S.rocks)) { const t = l ? Math.max(0, Math.min(1, ((k.x - ax) * dx + (k.z - az) * dz) / l)) : 0; if (Math.hypot(ax + dx * t - k.x, az + dz * t - k.z) < k.radius) rock++; } if (p.y < H(p.x, p.z) - 1e-6) under++; };
+  Object.defineProperty(J.step, 'on', { value: false }); // 練習用の段差を外す
   const G = great ? window.__greatswordCharge : window.__spearCharge; if (window.__ai.enabled) window.__ai.toggle();
   let s = seed >>> 0; const rnd = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const key = (code, on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, shiftKey: on && code === 'Space', bubbles: true }));

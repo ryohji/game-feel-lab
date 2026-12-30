@@ -106,8 +106,8 @@ if (want('write')) for (const w of ['sword', 'greatsword', 'hammer', 'spear', 't
   console.log(`書く経路 ${w}: ${r.cases} 通り ${check(`書く経路 ${w}`, r.m)}`);
 }
 if (want('land')) for (const [name, slams] of [['通常', [99]], ['急降下', [0, 4, 10]]]) {
-  const r = await on('weapon=sword&jumpStep=0', ({ slams }) => {
-    const { P, S, J, H, key, run, put, park, ai, walk, halt, m } = window.__m; ai(false); park(); let cases = 0; let bad = 0; let held = 0; let slammed = 0;
+  const r = await on('weapon=sword', ({ slams }) => {
+    const { P, S, J, H, key, run, put, park, ai, walk, halt, m } = window.__m; ai(false); park(); Object.defineProperty(J.step, 'on', { value: false }); /* 練習用の段差を外す */ let cases = 0; let bad = 0; let held = 0; let slammed = 0;
     for (const c of (S.solids ?? S.rocks)) for (let k = 0; k < 8; k++) for (const far of [0.05, 0.6, 1.2]) for (const turn of [0, 0.5]) for (const hold of [2, 10, 30]) for (const slam of slams) {
       const a = (k * Math.PI) / 4; const g = c.radius + 0.4 + far; halt(); put(P.position, c.x + Math.cos(a) * g, c.z + Math.sin(a) * g); run(2); walk(-Math.cos(a + turn), -Math.sin(a + turn)); key('KeyF', true); let s = false;
       run(50, (i) => { if (i === hold) key('KeyF', false); if (i === 8 + slam) key('KeyJ', true); if (i === 10 + slam) key('KeyJ', false); s ||= J.slamming; }); key('KeyF', false); halt(); run(40); cases++; if (s) slammed++;

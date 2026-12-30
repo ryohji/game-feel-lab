@@ -60,7 +60,7 @@ export function pushFromCliff(p: Feet, prev: Feet, r: number): Cliff | null {
 }
 
 /**
- * 角の補正（層 jumpCorner）: 縁まで reach 以内の下で面に触れていれば、縁の内側へ寄せて true（高さは呼ぶ側）。
+ * 角の補正（JUMP_CORNER）: 縁まで reach 以内の下で面に触れていれば、縁の内側へ寄せて true（高さは呼ぶ側）。
  * 1 tick に reach より深く降りる時（急降下など）も、この tick に縁から reach 下までの高さを通り、reach だけ下がった所で面に触れていたなら同じに扱う（PBI-75c1f。縁の外へ離れていく時は除く）
  */
 export function liftOnCliff(p: Feet, prev: Feet, r: number, reach: number, inset: number): boolean {

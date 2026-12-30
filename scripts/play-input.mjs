@@ -1,7 +1,8 @@
 // プレイヤー操作の台本（PBI-73a）。tick-compare（毎 tick の一致）と smoke（全部 ON の起動）が page.evaluate に渡して使う。
 // 乱数の種から 連打・長押し・回避・ガード・ジャンプ・叩きつけ・突撃（K）・歩き を順に選び、近い敵へ寄りながら ticks だけ進める。同じ状態なら同じ入力になる。
 // 毎 tick の値（位置・向き・__gfl の数・カメラ・HP）を 2 本の 32 bit ハッシュに畳む。swap = この tick ごとに Q で次の武器へ（PBI-73c1）。
-// jumpy = 移動とジャンプ・叩きつけだけの台本（PBI-73e1b1a）: 決めた向きへ歩き続け（崖のあるステージでは崖の上に置いて縁から出る）、ジャンプを短い間で押し直し（先行入力）、縁から落ち始めたら 0〜8 tick 後に押す（コヨーテ）。戻り値 marks = 600 tick ごとのハッシュ、g = 最後の __gfl
+// jumpy = 移動とジャンプ・叩きつけだけの台本（PBI-73e1b1a）: 決めた向きへ歩き続け（崖のあるステージでは崖の上に置いて縁から出る）、ジャンプを短い間で押し直し（先行入力）、縁から落ち始めたら 0〜8 tick 後に押す（コヨーテ）。
+// jumpy = 'step' は練習用の段差だけの台本（PBI-73e1b1b）: 段差の 4 面の手前に置き、押す長さを変えて跳んで登り（届かない・角の補正で乗る・余裕で乗る）、時々連打し、そのまま歩いて反対の縁から落ちる（崖のあるステージでは崖の面でも跳ぶ）。戻り値 marks = 600 tick ごとのハッシュ、g = 最後の __gfl
 export const WEAPONS = ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser'];
 export const play = async ({ seed, ticks, scene = 0, swap = 0, jumpy = false }) => {
   let r = seed;
@@ -42,6 +43,25 @@ export const play = async ({ seed, ticks, scene = 0, swap = 0, jumpy = false }) 
   });
   const press = async (code, n, mode, shift) => { key(code, true, shift); await run(n, mode); key(code, false, shift); };
   const J = window.__jump; let falls = 0;
+  for (let turn = 0; jumpy === 'step' && left > 0; turn++) {
+    for (let g = 0; g < 120 && J.airborne; g++) await run(1, 'stay');
+    const walls = window.__stage?.cliffs ?? [];
+    if (walls.length && turn % 2) { // 崖のあるステージでは 1 回おきに、崖の面の下から面へ向かって跳ぶ
+      const c = walls[Math.floor(rnd() * walls.length)]; const u = (rnd() * 2 - 1) * c.half * 0.8; const n = 0.4 + rnd() * 0.5; const at = P.position;
+      at.x = c.x - u * c.nz + n * c.nx; at.z = c.z + u * c.nx + n * c.nz; at.y = window.__stage.height(at.x, at.z);
+      J.lastX = at.x; J.lastY = at.y; J.lastZ = at.z;
+      const dir = Math.atan2(-c.nz, -c.nx); await press('KeyF', 4 + Math.floor(rnd() * 14), dir); await run(45, dir);
+      continue;
+    }
+    const side = Math.floor(rnd() * 4); const [nx, nz] = [[1, 0], [-1, 0], [0, 1], [0, -1]][side]; const at = P.position;
+    const [out, u] = [(nx ? 1.6 : 1.4) + 0.4 + rnd() * 0.8, (rnd() * 2 - 1) * 1.5];
+    at.x = nx ? nx * out : u; at.z = -6 + (nz ? nz * out : u); at.y = window.__stage?.height(at.x, at.z) ?? 0;
+    J.lastX = at.x; J.lastY = at.y; J.lastZ = at.z;
+    const dir = Math.atan2(-nz, -nx); const hold = 1 + Math.floor(rnd() * 12);
+    await press('KeyF', hold, dir); await run(30, dir);
+    if (rnd() < 0.3) { await press('KeyF', 1 + Math.floor(rnd() * 8), dir); await run(8, dir); if (rnd() < 0.5) await press('Space', 3, dir); }
+    await run(40, dir);
+  }
   while (jumpy && left > 0) {
     let dir = rnd() * Math.PI * 2;
     const watch = async (n) => { for (let k = 0; k < n; k++) { await run(1, dir); if (J.falls > falls) { falls = J.falls; await run(Math.floor(rnd() * 9), dir); await press('KeyF', 1 + Math.floor(rnd() * 10), dir); } } };

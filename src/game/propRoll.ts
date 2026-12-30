@@ -3,7 +3,7 @@
 // 押す速さは武器ごとの当たりの強さ × 倍率。地面の摩擦で一定に減速して止まる（樽は転がり、木箱は滑る）。
 // 時間はシミュレーション時間（updateSim。ヒットストップ中は止まる）。見た目だけで、当たり・敵・プレイヤーには触らない。
 // PBI-08b3: 樽・木箱は円。樽どうしは押し合って跳ね、敵・プレイヤーからは樽だけが押し出されて跳ね（一方向。敵・プレイヤーは動かさない）、
-// 段差（層 jumpStep）と場の端で止まって跳ね返る。
+// 段差（層 swJump）と場の端で止まって跳ね返る。
 // PBI-08b2（層 propBreak）: 木箱は breakHits 回目の当たりで割れて破片を飛ばし、debrisLife 秒で消える。
 // PBI-08b4: propBreak だけ ON（propRoll OFF）なら木箱だけを置き（樽は出さない）、押さず・押し合わずに当たりを数えて割る。
 // PBI-08b5: その固定の木箱は静的な障害物（足跡 = crateSize 角の箱）。足元が木箱の高さより下の敵・プレイヤーを箱の外へ押し戻す。割れたら通れる。
@@ -367,7 +367,7 @@ export class PropRoll {
     if (this.noCollide) return;
     const bs = this.barrels.filter((b) => !b.broken);
     const bodies = this.bodies(dt);
-    const step = layers.isOn('jumpStep');
+    const step = layers.isOn('swJump');
     for (let it = 0; it < R.solveIters; it++) {
       {
         for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) {
@@ -502,12 +502,12 @@ export class PropRoll {
   }
 
   /** smoke 用: 今の重なり (m。負 = 一番近い隙間)。bb 樽どうし・be 樽と敵・bp 樽とプレイヤー（足元が bodyHeight 以上は除く）、
-   *  edge = 場の端までの一番近い隙間、step = 段差までの一番近い隙間（層 jumpStep OFF なら -Infinity）、out = 場の外の数、inStep = 段差に食い込んだ数 */
+   *  edge = 場の端までの一番近い隙間、step = 段差までの一番近い隙間（層 swJump OFF なら -Infinity）、out = 場の外の数、inStep = 段差に食い込んだ数 */
   overlaps(): { bb: number; be: number; bp: number; edge: number; step: number; out: number; inStep: number } {
     const bs = this.barrels.filter((b) => !b.broken); let bb = -Infinity, be = -Infinity, bp = -Infinity, edge = -Infinity, st = -Infinity, out = 0, inStep = 0;
     for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) bb = Math.max(bb, R.bodyRadius[bs[i].kind] + R.bodyRadius[bs[j].kind] - Math.hypot(bs[i].x - bs[j].x, bs[i].z - bs[j].z));
     const pen = (b: Barrel, p: THREE.Vector3, r: number): number => (p.y - stageHeight(p.x, p.z) >= R.bodyHeight ? -Infinity : r + R.bodyRadius[b.kind] - Math.hypot(b.x - p.x, b.z - p.z));
-    const step = layers.isOn('jumpStep');
+    const step = layers.isOn('swJump');
     for (const b of bs) {
       const r = R.bodyRadius[b.kind];
       bp = Math.max(bp, pen(b, this.player.position, PLAYER.radius));
