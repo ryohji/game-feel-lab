@@ -87,6 +87,44 @@ const T = (fn, heavy = false) => { tasks.push({ fn, heavy, line: /smoke[^/]*\.mj
  * 実時間で進むページの tick は回ごとに揺れるので数えない。tick は次の読み込み・閉じる直前に読む
  */
 const totals = { loads: 0, shots: 0, ticks: 0 };
+/** PBI-65e: 撮影で 1 フレーム描かれるのを待つ上限 (フレーム)。比較で隠れている側など、描かれないページで止まらないため */
+const SHOT_DRAW_FRAMES = 12;
+/**
+ * PBI-65e: tick 送り（fixedClock=1&smokeHold=1）のページは、撮影の時の 1 フレームだけ WebGL の描画命令（draw・clear）を通す（ソフトウェア描画が CPU の大半を占めていた）。
+ * three の render は毎フレーム走るので、行列・DOM・renderer.info・シェーダーのコンパイル（とそのエラー）は変わらない。描いた絵は次に描くまで画面に残る。
+ * 描画バッファも最初の撮影まで本当の大きさにしない（canvas.width / height は設定した値を返す）
+ */
+const gateDraw = (maxFrames) => {
+  const q = new URLSearchParams(location.search);
+  if (q.get('fixedClock') !== '1' || q.get('smokeHold') !== '1') return;
+  const raf = window.requestAnimationFrame.bind(window); // lightDraw が差し替える前のもの
+  let on = false;
+  let drawn = false;
+  const gl = WebGL2RenderingContext.prototype;
+  for (const k of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements', 'clear']) {
+    const f = gl[k];
+    gl[k] = function (...a) { if (!on) return; if (k !== 'clear') drawn = true; f.apply(this, a); };
+  }
+  const C = HTMLCanvasElement.prototype;
+  const late = new Map(); // WebGL の canvas → まだ反映していない大きさ
+  const { getContext } = C;
+  C.getContext = function (kind, ...a) { const c = getContext.call(this, kind, ...a); if (kind === 'webgl2' && c && !late.has(this)) late.set(this, {}); return c; };
+  const real = {};
+  for (const k of ['width', 'height']) {
+    real[k] = Object.getOwnPropertyDescriptor(C, k);
+    Object.defineProperty(C, k, { ...real[k], get() { return late.get(this)?.[k] ?? real[k].get.call(this); }, set(v) { const l = late.get(this); if (l && !l.done) l[k] = Math.floor(v); else real[k].set.call(this, v); } });
+  }
+  window.__smokeGate = () => new Promise((res) => {
+    late.forEach((l, c) => { for (const k of ['width', 'height']) if (l[k] !== undefined) { real[k].set.call(c, l[k]); delete l[k]; } l.done = true; });
+    on = true;
+    drawn = false;
+    let n = 0;
+    const f = () => { if (!drawn && ++n < maxFrames) { raf(f); return; } on = false; raf(() => res()); };
+    raf(f);
+  });
+};
+/** 撮影の前に、tick 送りのページ（比較の iframe も）で今の状態を 1 フレーム描く。それ以外のページでは何もしない */
+const drawOnce = (p) => Promise.all(p.frames().map((f) => f.evaluate(() => window.__smokeGate?.())));
 const countPage = (p) => {
   let held = false;
   const flush = async () => { if (!held) return; held = false; const n = await p.evaluate(() => window.__gfl?.tick ?? 0).catch(() => 0); totals.ticks += n; }; // 2 本の並行で足し忘れないよう await の後に足す
@@ -101,7 +139,7 @@ const countPage = (p) => {
   p.goto = load((url, ...a) => goto0(withBase(url), ...a));
   p.reload = load(p.reload.bind(p));
   const { screenshot, close } = p;
-  p.screenshot = (...a) => { totals.shots++; return screenshot.apply(p, a); };
+  p.screenshot = async (...a) => { totals.shots++; await drawOnce(p); return screenshot.apply(p, a); };
   p.close = async (...a) => { await flush(); return close.apply(p, a); };
   return { p, flush };
 };
@@ -110,6 +148,7 @@ const newContext0 = browser.newContext.bind(browser);
 browser.newContext = async (...o) => {
   const c = await newContext0(...o);
   await c.addInitScript((v) => { window.__T = v; }, TUNING);
+  await c.addInitScript(gateDraw, SHOT_DRAW_FRAMES);
   const pages = [];
   const { newPage, close } = c;
   c.newPage = async (...a) => { const e = countPage(await newPage.apply(c, a)); pages.push(e); return e.p; };
@@ -159,7 +198,7 @@ const tickUntil = (p, pred, ms) => p.evaluate(([src, n]) => new Promise((res) =>
 /**
  * PBI-65: tick 送り（fixedClock=1&smokeHold=1）のページだけ、通常の描画フレームを LIGHT_DRAW_EVERY 回に 1 回へ減らす。
  * このモードの通常フレームは描画だけで時間を進めないので、tick・判定・DOM は変わらない（ソフトウェア描画が CPU を占めて evaluate や操作の応答が遅れていた）。
- * スクショの直前は毎フレームに戻し、最新の状態を描いたフレームを待ってから撮る。smokeHold のない読み込みには何もしない
+ * スクショの直前は毎フレームに戻し、drawOnce が最新の状態を描いたフレームを待ってから撮る。smokeHold のない読み込みには何もしない
  */
 const lightDraw = async (p) => {
   await p.addInitScript((every) => {
@@ -169,8 +208,7 @@ const lightDraw = async (p) => {
     let n = every;
     let first = true; // 読み込み後の最初の描画（カメラの行列が決まる）は遅らせない
     window.requestAnimationFrame = (f) => { if (first) { first = false; return raf(f); } let i = 0; const g = (t) => (++i >= n ? f(t) : raf(g)); return raf(g); };
-    // 描画を登録し直す分と描いた後の 1 フレームで、合わせて 3 フレーム待つ
-    window.__smokeFullDraw = (on) => { n = on ? 1 : every; return on ? new Promise((res) => raf(() => raf(() => raf(res)))) : undefined; };
+    window.__smokeFullDraw = (on) => { n = on ? 1 : every; }; // 描くのを待つのは countPage の drawOnce
   }, LIGHT_DRAW_EVERY);
   const shot = p.screenshot;
   p.screenshot = async (...a) => {
@@ -8069,7 +8107,7 @@ try {
     if (labels.length !== 2 || !labels[0].includes(`${all.length}/`) || !labels[1].includes(`${edited.length}/`) || !(ab.g.swings > 0)) bad('A/B が並ばない', labels);
     await p.close();
     console.log(`smoke: PBI-73b1 大スイッチ ${info.list.map((s) => `${s.id} ${s.layers.length}`).join(' / ')} = ${info.ids.length} 層、固定 ON ${Object.values(info.of).filter((v) => v === 'fixedOn').length} / ${fits.join('、')} / 比較 ${labels.join(' | ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
-  });
+  }, true);
   // PBI-73f: 全部 ON の見え方。無敵の間も体を描き続け弱く明滅、二刀の数字は敵ごとにまとまって重ならない、陰の体の透かし、衝撃波は手前の敵を引き戻さず 2.8m は遠くへ（詳しい数え方は scripts/look-compare.mjs）
   T(async () => {
     const t0 = Date.now();
@@ -8617,7 +8655,7 @@ try {
     if (modes.join() !== '地形・高い,床,地形・高い,床・作っていない,床・作っていない,地形・高い') errors.push(`PBI-75a1 切替 ${modes}`);
     await p.close();
     console.log(`smoke: PBI-75a1 高低差 ${r.top.toFixed(2)}m 面と式の差 ${r.mesh.toFixed(3)}m プロップの足元の差 ${r.props.gap.toFixed(3)}m（地面 最大 ${r.props.top.toFixed(2)}m） ${r.ticks}t 足元の差 プレイヤー ${r.player.toFixed(4)}m（最高 ${r.pMax.toFixed(2)}m、空中 ${r.air}t）敵 ${r.enemy.toFixed(4)}m（最高 ${r.eMax.toFixed(2)}m、打ち上げ ${r.launched}）当たり ${r.hits} 回避 ${r.evades} 斜面の撮影点の傾き ${(Math.atan(r.slope[2]) * 180 / Math.PI).toFixed(0)}° 武器の深さ ${drape.buried.toFixed(2)} → ${drape.weapon.toFixed(2)}m / ${modes.join(' → ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
-  });
+  }, true);
   // PBI-73c2: 390x700 で「層 ▼」の列を開いても、録画の欄は畳まれていて右下をふさがない（右下の 1/4 を 25x25 に割った 625 点のうちキャンバスが 350 以上。PBI-74a で 5x5 から細かくした: 点が粗いとボタン 1 個分の行のずれで数が大きく変わる）。見出しで開閉できる
   T(async () => {
     const c = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
@@ -8832,7 +8870,7 @@ try {
     for (const [name, width, height] of [['sp', 390, 844], ['pc', 960, 540]]) { await p.setViewportSize({ width, height }); for (const stage of ['desert', 'snow', 'rocky']) { await open(`&stage=${stage}`); await p.evaluate(() => new Promise((res) => { let n = 90; const g = () => (n-- > 0 ? window.__smokeRaf(g) : res()); g(); })); await p.screenshot({ path: resolve(root, `screenshots/smoke-stage-${stage}-${name}.png`) }); } }
     await p.close();
     console.log(`smoke: PBI-75d1a ステージの種類 ボタン・URL ${seen.length}/${want.length}、途中の切替 ${Object.entries({ ...r, shoot }).map(([k, m]) => `${k} ${m.busy}/${m.cases}`).join(' ')}（運びの途中 ${r.charge.held}・岩への食い込み ${Math.max(...Object.values(r).map((m) => m.rock)).toFixed(6)}m・通り抜け ${Object.values(r).reduce((n, m) => n + m.cut, 0)}）、往復 5 回 物/形状/素材/地形 ${trips.first} → ${trips.last}、${grounds.join('・')}、高低差/崖/岩 ${table.map((t) => `${t.k} ${t.top.toFixed(2)}m/${t.cliffs}/${t.rocks}`).join(' ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
-  });
+  }, true);
   // PBI-75d1f: 敵のいない槍の突撃（キー）で、上り坂を画面の奥へ走っても自機が俯瞰の画面から出ない。注視点は 1 tick 0.3m・前の tick との差 0.03m 以下で、着いた後は体だけで決まる元の所に戻る（散らした全部の表は scripts/stage-view.mjs --rush --random=400）
   T(async () => {
     const p = await browser.newPage({ viewport: { width: 960, height: 540 } }); p.on('pageerror', (e) => errors.push(`pageerror(rushCamera): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(rushCamera): ${m.text()}`); });
