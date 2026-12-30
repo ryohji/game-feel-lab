@@ -99,7 +99,7 @@ if (want('reach')) {
         S.bare(false);
         // 傾きは敵なし: 届く距離の先の地面へ向く線
         const [dx, dz] = [Math.cos(aim), -Math.sin(aim)]; const T = 0.6 + G.range; const slope = (H(x + dx * T, z + dz * T) - H(x, z)) / T; const y0 = H(x, z) + 0.9 - G.r; let hit = null; let above = false; let first = false;
-        for (let t = 0; t <= T + G.nose && hit === null; t += 0.0005) for (const q of rocks) for (const w of [-1, -0.5, 0, 0.5, 1]) if (Math.hypot(x + dx * t - dz * w * G.r - q.x, z + dz * t + dx * w * G.r - q.z) < q.radius) { if (y0 + slope * t < H(q.x, q.z) + q.height) { hit ??= t; if (above) first = true; } else above = true; }
+        for (let t = 0; t <= T + G.nose && hit === null; t += 0.0005) for (const q of rocks) for (const w of [-1, -0.5, 0, 0.5, 1, /* 岩の中心に一番近い所（細い幹の上端の出口は、5 点だけでは見落とす。PBI-75e2a2） */ Math.max(-1, Math.min(1, ((q.z - z) * dx - (q.x - x) * dz) / G.r))]) if (Math.hypot(x + dx * t - dz * w * G.r - q.x, z + dz * t + dx * w * G.r - q.z) < q.radius) { if (y0 + slope * t < H(q.x, q.z) + q.height) { hit ??= t; if (above) first = true; } else above = true; }
         const expect = Math.min(free.reach, hit === null ? 99 : Math.max(0, hit - 0.6 - G.nose)); const e = Math.abs(now.reach - expect); o.n++; if (expect < free.reach) o.stop++; else if (above && hit === null) o.over++; if (first) o.land++; if (e > o.worst) { o.worst = e; o.bad = [x, z, aim, expect, now.reach]; } o.beyond = Math.max(o.beyond, at - now.reach);
       } }
     rocks.forEach((q, i) => { q.height = keep[i]; }); return out;
