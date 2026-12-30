@@ -11,6 +11,7 @@ import { layers } from '../engine/layers';
 import { stageHeight } from './stage';
 import { drapeOnStage } from './stageDrape';
 import type { SpearCharge } from './spearCharge';
+import { riverAt } from './pace';
 
 const LAYER = 'swWeapon';
 
@@ -182,6 +183,8 @@ export class SpearChargeFx {
     // 左の法線 = (dz, -dx)。左右交互
     p.mesh.position.set(pos.x - dx * F.dustBack + dz * F.dustSide * this.side, F.dustHeight, pos.z - dz * F.dustBack - dx * F.dustSide * this.side);
     this.side = -this.side;
+    // PBI-75e1a2: 浅瀬の中では土ではなく水の泡の色
+    (p.mesh.material as THREE.MeshBasicMaterial).color.setHex(riverAt(p.mesh.position.x, p.mesh.position.z)?.foamColor ?? F.dustColor);
     p.age = 0;
     p.alive = true;
     p.mesh.scale.set(F.dustRadiusStart, 1, F.dustRadiusStart);

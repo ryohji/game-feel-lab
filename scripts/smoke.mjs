@@ -3,6 +3,7 @@ import { play } from './play-input.mjs';
 import { landings } from './cliff-landing.mjs';
 import { badSwitch, roundTrips, switching } from './stage-switch.mjs';
 import { pacing } from './stage-pace.mjs';
+import { RIVER, SPLASH_WANT, splashing } from './stage-splash.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -8999,6 +9000,22 @@ try {
     }
     await p.close();
     for (const [name, slow] of kinds) console.log(`smoke: PBI-75d1b ${name}の移動倍率 ${slow.scale}（円 ${slow.spots}）${Object.entries(slow.out).map(([k, v]) => `${k} ${v.in.toFixed(2)}/${v.out.toFixed(2)}m`).join('・')}`);
+  });
+  // PBI-75e1a2: 浅瀬の水しぶき。歩く・跳ぶ（踏み切りと着地）・突撃・回避・敵の歩きで、水の中では決まった種類が出て粒と輪が見え、岸のすぐ外と草地・層 OFF では出ない。敵の 1 回の粒はプレイヤーの半分以下（一覧とスクショは scripts/stage-splash.mjs）
+  T(async () => {
+    const p = await browser.newPage({ viewport: { width: 390, height: 844 } }); p.on('pageerror', (e) => errors.push(`pageerror(splash): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(splash): ${m.text()}`); });
+    const open = async (q) => { await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&stage=river&weapon=spear&enemyBattle=0&${q}`); await p.waitForFunction(() => window.__stage && window.__smokeRaf); if (await p.evaluate(() => !window.__splash)) { errors.push('PBI-75e1a2 しぶきが無い'); return null; } return p.evaluate(splashing, [RIVER]); };
+    const on = await open('swStage=1'); const off = on && await open('swStage=0');
+    if (on) {
+      for (const [k, want] of Object.entries(SPLASH_WANT)) { const v = on['水'][k]; if (want.some((w) => !(v[w] >= 1)) || !(v.peak >= 1) || !(v.rings >= 1)) errors.push(`PBI-75e1a2 水の中の${k} ${JSON.stringify(v)}`); }
+      const per = (v) => v.drops / v.walk; if (!(per(on['水']['敵']) <= per(on['水']['歩く']) / 2)) errors.push(`PBI-75e1a2 敵の粒 ${per(on['水']['敵'])} / プレイヤー ${per(on['水']['歩く'])}`);
+      for (const [name, r] of [['ON', on], ['OFF', off]]) for (const [where, acts] of Object.entries(r)) for (const [k, v] of Object.entries(acts)) {
+        const none = name === 'OFF' || where === '草地' || (where === '岸' && k !== '敵'); // 岸の敵は的へ向かって川の曲がりを横切るので、水の外で増えないことだけを見る
+        if (v.wrong || (none && (v.drops || v.peak || v.rings))) errors.push(`PBI-75e1a2 ${name} ${where}の${k}でしぶき ${JSON.stringify(v)}`);
+      }
+      console.log(`smoke: PBI-75e1a2 しぶきの粒（水 / 岸 / 草地 / OFF） ${Object.keys(SPLASH_WANT).map((k) => `${k} ${on['水'][k].drops}/${on['岸'][k].drops}/${on['草地'][k].drops}/${off['水'][k].drops}`).join('・')}`);
+    }
+    await p.close();
   });
   await runTasks();
 } finally {

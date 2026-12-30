@@ -66,6 +66,7 @@ import { WhipTether } from './game/whipTether';
 import { WhipHoldMark } from './game/whipHoldMark';
 import { SpearCharge, GREATSWORD_MODE } from './game/spearCharge';
 import { SpearChargeFx } from './game/spearChargeFx';
+import { Splash } from './game/splash';
 import { GreatswordChargeFx } from './game/greatswordChargeFx';
 import { MagicRapid } from './game/magicRapid';
 import { BowShot } from './game/bowShot';
@@ -473,6 +474,8 @@ startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); for (cons
   const after = [jump.restage(), enemyFeet.restage(), propRoll.restage(), restageDrapes()]; // PBI-75d1a: 種類の切替（体を先に、貼った見た目を最後に）
   return () => { for (const f of after) f(); propSway.settle(); propHang.settle(); };
 }); // PBI-75a1: 層 swStage（URL を反映した後）
+const splash = new Splash(scene, player, enemies); // PBI-75e1a2: 浅瀬のしぶき（地形と体の置き直しの後）
+Object.assign(window, { __splash: splash });
 Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies, get waves() { return KIND.waves; }, get cliffs() { return KIND.cliffs; }, get rocks() { return KIND.rocks; }, get slow() { return KIND.slow; }, pace: groundPace, kind: stageId, set: setStage, feet: enemyFeet } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 // PBI-73c2: 武器切替で変わる手応えの値（読むだけ。smoke が各武器の既定になっているかを見る）
@@ -574,6 +577,7 @@ const update = (dt: number): void => {
       jump.update(dt, s, canJump() && !pendingAttack); // 移動と同じく停止中も進める
       jump.settle();
       player.body.step(dt, player.vx, player.vz, player.pace.scale);
+      splash.step(dt);
       slamTelegraph.sync();
       pendingAttack ||= s.attackPressed && !jump.slamQueued; // 同時押しの攻撃は急降下に使った（層 jumpSlam）
       if (s.attackPressed) pendingTarget = s.attackTarget;
@@ -615,6 +619,7 @@ const update = (dt: number): void => {
     ai.update(dt);
     battle.afterAi();
     if (stageOn()) enemyFeet.step(dt); // PBI-75a1: 敵の移動（押し・運び・歩き）を全部済ませた後に 1 回
+    splash.step(dt); // PBI-75e1a2: 移動を全部済ませた後（見た目だけ）
     justEvade.updateSim();
     guardBounce.updateSim(dt);
     parry.updateSim(dt);
@@ -694,6 +699,7 @@ const render = (_alpha: number, draw: boolean): void => {
     for (const l of lifts) l.apply();
     if (!debug.freezeFx) sparks.update(realDt);
     debug.sparks = sparks.active;
+    splash.update(realDt, debug.freezeFx);
     magicFx.update(realDt, debug.freezeFx);
     laserFx.update(realDt, debug.freezeFx);
     whipFx.update(realDt, debug.freezeFx); // 汎用の軌跡より先（同じフレームで active を決める）

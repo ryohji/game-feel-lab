@@ -133,6 +133,20 @@ export const STAGE = {
    *  流れの筋（列の数・列の中の間隔・長さの半分の最小と最大・太さの半分・水からの持ち上げ。m） */
   river: { shore: 0.55, cell: 0.25, rows: 10, wet: 0.14, foam: 0.1, foamWave: 0.45, foamK: 5.3, patch: 0.05, roughness: 0.35,
     streak: { lanes: 7, gap: 1.7, min: 0.2, max: 0.55, half: 0.028, lift: 0.003 } },
+  /** 浅瀬の水しぶき（PBI-75e1a2。game/splash.ts。見た目だけ）: 足がこの高さ (m) より上なら水に触れていない・この速さ (m/s) 以上は突撃（回避・踏み込みも。歩きは PLAYER.speed × 0.7）・敵の粒の数の倍率・
+   *  踏み切りと着地の速さがこの値 (m/s) の時に粒の数が 1 倍・その倍率の上限（急降下） */
+  splash: { touch: 0.05, rushSpeed: 7, enemyScale: 0.4, powerSpeed: 9, maxPower: 2,
+    /** 出す所の足元からの半径 (m)・粒の太さの最小と最大 (m)・速さ 1m/s あたり伸びる割合・寿命 (s)・重力 (m/s²)・色・濃さ・同時に出せる粒と輪の数 */
+    radius: 0.38, size: [0.09, 0.18] as readonly [number, number], stretch: 0.16, life: 0.6, gravity: 14, color: 0xeafaff, alpha: 0.9, maxDrops: 320, maxRings: 24,
+    /** 種類ごと: 進む間隔 (m。踏み切りと着地は 0 = 1 回だけ)・粒の数・横と上の初速の最小と最大 (m/s)・進む向きへ足す初速 (m/s)・左右の真横からの散らばり (度。90 = 全方向)・輪の終わりの半径 (m)・何回に 1 回輪を出すか（突撃は重なってばねに見えるので減らす） */
+    kinds: {
+      walk: { spacing: 0.55, drops: 9, out: [0.8, 1.9], up: [1.4, 2.8], along: 0.5, spreadDeg: 60, ring: 0.7, ringEvery: 1 },
+      jump: { spacing: 0, drops: 18, out: [0.8, 2], up: [2, 4], along: 0, spreadDeg: 90, ring: 1, ringEvery: 1 },
+      land: { spacing: 0, drops: 28, out: [1.4, 3], up: [2, 4.2], along: 0, spreadDeg: 90, ring: 1.35, ringEvery: 1 },
+      rush: { spacing: 0.25, drops: 12, out: [1.6, 3.4], up: [1.8, 4], along: 2.5, spreadDeg: 30, ring: 0.8, ringEvery: 5 },
+    } satisfies Record<string, { spacing: number; drops: number; out: readonly [number, number]; up: readonly [number, number]; along: number; spreadDeg: number; ring: number; ringEvery: number }>,
+    /** 輪: 寿命 (s)・太さの半分 (m)・出た時の濃さ・途切れ（濃さの揺れの割合）と、いびつさ（半径の揺れの割合）と、1 周の波の数（予兆円・着弾の輪と見分ける）・地面からの高さ (m。水面と流れの筋より上)・分割数 */
+    ring: { life: 0.55, half: 0.09, alpha: 0.6, gaps: 0.75, wobble: 0.07, lobes: 5, lift: 0.04, segments: 28 } },
 };
 
 /** 岩 1 つ（PBI-75c2a）。当たりは縦の円柱。体は高さを見ない（跳んでも越えられず、上に乗れない）が、弾・矢・レーザーは上を越える（PBI-75c2b） */
