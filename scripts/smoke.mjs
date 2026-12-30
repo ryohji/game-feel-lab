@@ -9014,6 +9014,17 @@ try {
         if (v.wrong || (none && (v.drops || v.peak || v.rings))) errors.push(`PBI-75e1a2 ${name} ${where}の${k}でしぶき ${JSON.stringify(v)}`);
       }
       console.log(`smoke: PBI-75e1a2 しぶきの粒（水 / 岸 / 草地 / OFF） ${Object.keys(SPLASH_WANT).map((k) => `${k} ${on['水'][k].drops}/${on['岸'][k].drops}/${on['草地'][k].drops}/${off['水'][k].drops}`).join('・')}`);
+      // PBI-75e1b1: 川べりから湿地へ切り替えて、ぬかるみの中を歩く・跳ぶ・突撃しても水しぶきは出ない（泥はねは PBI-75e1b2）
+      const mud = await p.evaluate(async () => {
+        window.__layers.set('swStage', true); window.__stage.set('river'); window.__stage.set('marsh'); // OFF で開いているので、川の粒の物を作ってから切り替える
+        const P = window.__player; const S = window.__stage; const J = window.__jump; const W = window.__splash; const s = S.slow.spots[0]; const n = W.emitted; let seen = 0; let slow = 0; let air = 0; let c0;
+        const key = (code, on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: code, bubbles: true }));
+        const run = (k) => { for (let i = 0; i < k; i++) { window.__battle.deps.step(); W.update(1 / 60); seen = Math.max(seen, W.activeDrops, W.activeRings); slow += S.pace(P.position.x, P.position.z) < 1; air += J.airborne; } };
+        for (const [code, hold, after] of [['KeyD', 45, 20], ['KeyF', 12, 60], ['KeyK', 60, 60]]) { P.position.x = s.x - 1; P.position.z = s.z; P.position.y = S.height(s.x - 1, s.z); J.snap(); P.facing = 0; if (code === 'KeyK') c0 = window.__spearCharge.charges; key(code, true); run(hold); key(code, false); run(after); }
+        return { drops: W.emitted - n, seen, slow, air, charges: window.__spearCharge.charges - c0 };
+      });
+      if (mud.drops || mud.seen || !(mud.slow > 60) || !mud.air || mud.charges !== 1) errors.push(`PBI-75e1b1 ぬかるみの水しぶき ${JSON.stringify(mud)}`);
+      console.log(`smoke: PBI-75e1b1 ぬかるみ（${mud.slow} tick）の水しぶき ${mud.drops}`);
     }
     await p.close();
   });
