@@ -8895,12 +8895,12 @@ try {
     for (const m of out) if (!(m.min >= 0) || !(m.run <= 30) || !(m.move > 0.2 && m.move <= 0.3) || !(m.diff <= 0.0301) || m.charges !== 1 || !(m.end >= 24)) errors.push(`PBI-75d1f 突撃中の俯瞰の余白・注視点 ${JSON.stringify(m)}`);
     console.log(`smoke: PBI-75d1f 突撃の俯瞰 ${out.map((m) => `${m.stage} 余白 最小 ${m.min.toFixed(1)}px（24px 未満 ${m.run}tick・止まった後 ${m.end.toFixed(0)}px）注視点 ${m.move.toFixed(4)}m/tick 差 ${m.diff.toFixed(4)}m`).join('、')}`);
   });
-  // PBI-75c3: 岩・崖で止まる突撃（草原・砂漠・雪原・岩山）。大剣は運んだ敵に切り上げが当たる。槍・大剣とも止まった次の tick に着地点の輪がない。槍の俯瞰の注視点が先へ行って戻る量は 0.63m 以下。岩山だけジャンプの層を ON（既定と同じ）にする: 段の間の岩へは崖の上から突撃するので、OFF だと縁を出た後に宙に残り（Q-S85a）、次の突撃が出ない（散らした全部の表は scripts/stage-rock.mjs --only=carry と scripts/stage-view.mjs --rush --wall=400）
+  // PBI-75c3: 岩・崖で止まる突撃（草原・砂漠・雪原・岩山）。大剣は運んだ敵に切り上げが当たる。槍・大剣とも止まった次の tick に着地点の輪がない。槍の俯瞰の注視点が先へ行って戻る量は 0.63m 以下。ジャンプの層は OFF のまま（段の間の岩へは崖の上から突撃するので、縁を出た後に落ちないと次の突撃が出ない。PBI-75c5）（散らした全部の表は scripts/stage-rock.mjs --only=carry と scripts/stage-view.mjs --rush --wall=400）
   T(async () => {
     const p = await browser.newPage({ viewport: { width: 960, height: 540 } }); p.on('pageerror', (e) => errors.push(`pageerror(rushWall): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(rushWall): ${m.text()}`); });
     const out = [];
     for (const [stage, weapon, view] of [['grass', 'greatsword'], ['desert', 'greatsword'], ['grass', 'spear', [[-4, -2.7, 90], [2.2, 1, 0]]], ['desert', 'spear', [[-4.4, -4.6, 90], [-2.5, 0, 180]]], ['snow', 'greatsword'], ['snow', 'spear', [[-5.2, 0, 90], [7, 0, 90]]], ['rocky', 'greatsword']]) {
-      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&swCamera=1&stage=${stage}&weapon=${weapon}&cameraView=overhead&enemyBattle=0${stage === 'rocky' ? '&swJump=1' : ''}`); await p.waitForFunction(() => window.__stage && window.__smokeRaf);
+      await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&swCamera=1&stage=${stage}&weapon=${weapon}&cameraView=overhead&enemyBattle=0`); await p.waitForFunction(() => window.__stage && window.__smokeRaf);
       out.push(await p.evaluate(async ([stage, weapon, view]) => {
         const P = window.__player; const E = window.__enemies; const S = window.__stage; const H = S.height; const V = window.__cameraView; const G = weapon === 'spear' ? window.__spearCharge : window.__greatswordCharge; const step = window.__battle.deps.step;
         if (window.__ai.enabled) window.__ai.toggle(); const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyK', bubbles: true })); const put = (q, x, z) => { q.x = x; q.z = z; q.y = H(x, z); }; const park = () => E.forEach((e, i) => put(e.root.position, 30 + i * 3, 0));
@@ -8922,6 +8922,35 @@ try {
     await p.close();
     for (const m of out) if (m.stops !== m.spots || m.hit !== m.caught || (m.weapon === 'greatsword' && m.caught !== m.spots) || m.ring || !(m.back <= 0.63)) errors.push(`PBI-75c3 岩・崖で止まる突撃 ${JSON.stringify(m)}`);
     console.log(`smoke: PBI-75c3 岩・崖で止まる突撃 ${out.map((m) => `${m.stage} ${m.weapon} 止まった ${m.stops}/${m.spots}・運んだ ${m.caught}（切り上げ ${m.hit}）・輪 ${m.ring}t・注視点の戻り ${m.back.toFixed(2)}m`).join('、')}`);
+  });
+  // PBI-75c5: ジャンプの層が OFF でも、崖の縁から出た体は地面まで落ちる。突撃（再現点 2 つと全部の崖）・歩き・回避・被弾の押し出しで、縁を出てから 60 tick 以内に着地し、次の突撃が出る。跳ぶ・急降下は受けない（散らした全部の表は scripts/cliff-fall.mjs）
+  T(async () => {
+    const p = await browser.newPage({ viewport: { width: 960, height: 540 } }); p.on('pageerror', (e) => errors.push(`pageerror(cliffFall): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(cliffFall): ${m.text()}`); });
+    const out = [];
+    for (const [stage, weapon, q, spots] of [['rocky', 'spear', '&swJump=0', [[4.63, -13.09, 324]]], ['grass', 'spear', '&base=off&swCamera=1&swDefense=1', [[7, 1, 180]]], ['desert', 'greatsword', '&swJump=0', []], ['snow', 'greatsword', '&swJump=0', []]]) {
+      await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&stage=${stage}&weapon=${weapon}&enemyBattle=0${q}`); await p.waitForFunction(() => window.__stage && window.__jump);
+      out.push(await p.evaluate(([stage, weapon, spots]) => {
+        const P = window.__player; const p = P.position; const S = window.__stage; const J = window.__jump; const H = S.height; const G = weapon === 'spear' ? window.__spearCharge : window.__greatswordCharge; const step = window.__battle.deps.step;
+        if (window.__ai.enabled) window.__ai.toggle(); window.__enemies.forEach((e, i) => { e.root.position.x = 30 + i * 3; e.root.position.z = 0; }); S.settleEnemies();
+        const key = (code, on, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, shiftKey, bubbles: true }));
+        const m = { stage, weapon, on: J.on, n: 0, falls: 0, air: 0, stuck: 0, miss: 0, slams: J.slams, jumps: J.jumps };
+        const charge = () => { const n = G.charges; key('KeyK', true); for (let i = 0; i < 40; i++) step(); key('KeyK', false); return G.charges === n + 1; };
+        const cases = spots.map((c) => ['突撃', ...c]); for (const c of S.cliffs) for (const act of ['突撃', '歩き', '回避', '被弾']) cases.push([act, c.x - (act === '被弾' ? 0.2 : 0.6) * c.nx, c.z - (act === '被弾' ? 0.2 : 0.6) * c.nz, Math.atan2(-c.nz, c.nx) * 180 / Math.PI]);
+        for (const [act, x, z, deg] of cases) {
+          const a = deg * Math.PI / 180; J.reset(); p.x = x; p.z = z; p.y = H(x, z); J.lastX = x; J.lastZ = z; J.lastY = p.y; J.snap(); for (let i = 0; i < 40; i++) step(); P.facing = a; const falls = J.falls; m.n++;
+          let air = 0; const real = J.settle; J.settle = function () { real.call(this); air = this.airborne ? air + 1 : 0; m.air = Math.max(m.air, air); if (air === 5) { key('KeyF', true); key('Space', true); } if (air === 7) { key('KeyF', false); key('Space', false); } }; // 落ちている間に跳ぶ・攻撃を押す
+          if (act === '突撃') { if (!charge()) m.miss++; } else if (act === '被弾') { window.__hurt.hit({ x: x - Math.cos(a), y: p.y, z: z + Math.sin(a) }, 0); } else {
+            const codes = [Math.cos(a) > 0.38 && 'KeyD', Math.cos(a) < -0.38 && 'KeyA', Math.sin(a) > 0.38 && 'KeyW', Math.sin(a) < -0.38 && 'KeyS'].filter(Boolean); codes.forEach((c) => key(c, true)); step(); if (act === '回避') { key('Space', true, true); step(); step(); key('Space', false); } for (let i = 0; i < 24; i++) step(); codes.forEach((c) => key(c, false));
+          }
+          for (let i = 0; i < 100; i++) step(); key('KeyF', false); key('Space', false); J.settle = real; if (J.falls > falls) m.falls++; if (J.airborne || Math.abs(p.y - H(p.x, p.z)) > 1e-6) m.stuck++;
+          if (!charge()) m.miss++; for (let i = 0; i < 100; i++) step();
+        }
+        m.slams = J.slams - m.slams; m.jumps = J.jumps - m.jumps; return m;
+      }, [stage, weapon, spots]));
+    }
+    await p.close();
+    for (const m of out) if (m.on || m.falls !== m.n || m.stuck || m.miss || !(m.air <= 60) || m.slams || m.jumps) errors.push(`PBI-75c5 ジャンプ OFF で崖から出た体 ${JSON.stringify(m)}`);
+    console.log(`smoke: PBI-75c5 ジャンプ OFF で崖から出た体 ${out.map((m) => `${m.stage} ${m.weapon} 落ちた ${m.falls}/${m.n}・空中 最大 ${m.air}t・浮き ${m.stuck}・不発 ${m.miss}`).join('、')}`);
   });
   // PBI-75c4: (a) 砂漠の右クリックの突撃で自機が俯瞰の画面から出ない（押している間に先回りしても、着く点は押した時に指した地面のまま）。(b) 練習用の段差で止まる・滑る突撃（キー・右クリック）で、注視点が先へ行って戻る量は 0.63m 以下（散らした全部の表は scripts/stage-view.mjs --rush --pointer / --touch / --step=200）
   T(async () => {

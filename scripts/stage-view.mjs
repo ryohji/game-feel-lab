@@ -4,6 +4,7 @@
 // PBI-75c3: --rush --wall=400 --seed=1 で、岩と崖の面へ向かう突撃（始点と向きは乱数。草原の (-4, -2.7) から岩への 1 件を先頭に足す）。どちらの表も、岩・崖で止まった件とそれ以外に分けて「注視点が先へ行って戻る量」を出す
 //   戻る量 = 突撃の向きに一番進んだ所から終わりの位置までと、始めから一番離れた時の終わりの位置からの距離の、大きい方 (m)。--weapon=greatsword で大剣、--pointer で右クリック（着く点が画面の外なら画面の中へ縮める）
 // PBI-75c4: --touch で地面の長押し（スマホ。右半分の攻撃域より上に着く点が映る件だけ。映らなければ縮め、それでも無ければ数えない）。--step=200 で練習用の段差へ向かう突撃（(-0.37, -5.54) 104° の再現 1 件を先頭に足す）
+// PBI-75c5: --rush に --q=swJump=0 で URL の指定を足す（ジャンプの層 OFF）
 // 余白 = 円柱（半径 PLAYER.radius・高さ = 体の全高）の画面上の外枠と、画面の 4 辺との最小の距離 (px。負 = 切れる)
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
@@ -58,7 +59,7 @@ if (process.argv.includes('--rush')) {
   for (const size of SIZES) {
     const page = await browser.newPage({ viewport: size });
     page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1${STAGE}&weapon=${arg('weapon', 'spear')}&cameraView=overhead`);
+    await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1${STAGE}&weapon=${arg('weapon', 'spear')}&cameraView=overhead&${arg('q', '')}`);
     await page.waitForFunction(() => window.__stage && window.__smokeRaf); await page.evaluate(setup, PLAYER);
     if (wall && cases.length !== wall + 1) {
       const { rocks, cliffs } = await page.evaluate(() => JSON.parse(JSON.stringify({ rocks: window.__stage.rocks, cliffs: window.__stage.cliffs })));

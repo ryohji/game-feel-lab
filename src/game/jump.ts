@@ -14,6 +14,7 @@
 // - jumpFall: 頂点を過ぎたら（vy ≤ 0。jumpHang も ON なら帯の下 vy ≤ −帯）重力を JUMP_FALL.gravityScale 倍に強める（PBI-10b2。跳ばずに縁から落ちる間と急降下中は効かない）。integrate の倍率に足してある。
 // - jumpCorner: 段差の角に足がわずかに掛かった（上昇中でなく、天面より JUMP_CORNER.reach 以内の下で側面に触れた）tick に、settle で縁の内側へ寄せて天面に乗せる（PBI-10b3。jumpStep.ts の liftOnCorner）。
 //   跳ばずに縁から落ちる間は効かない。段差の下側がないので頭の補正はない。層 OFF の時は何もしない（押し戻しの前に 1 回見るだけ）。
+// - 層 jump OFF でもステージの崖はあるので、縁から出た体は落ちて着地する（PBI-75c5）。
 // - 崖（PBI-75c1。層 swStage。cliffWalk.ts）: 段差と同じく settle で面から押し戻し、縁から出たら落ちる（コヨーテ・角の補正も段差と同じ）。縁より上から面を越えたら、奥の地面が縁より低くても乗る（PBI-75c1f）。
 // 空中では攻撃・防御の入力を捨てる（filter）。攻撃の押しは層 jumpSlam ON の時だけ、捨てる前に控えて急降下に使う。
 import * as THREE from 'three';
@@ -112,20 +113,23 @@ export class Jump {
 
   /** 空中では攻撃・防御の入力を捨てる（地上ならそのまま返す）。攻撃の押しは急降下用に控える（層 jumpSlam） */
   filter(s: InputState): InputState {
-    this.slamPressed = this.airborne && s.attackPressed && layers.isOn('jumpSlam');
+    this.slamPressed = this.on && this.airborne && s.attackPressed && layers.isOn('jumpSlam');
     if (!this.airborne) return s;
     return { ...s, attackPressed: false, attackTarget: null, attackHeld: false, defensePressed: false, defenseHeld: false };
   }
 
-  /** 1 step 進める。canStart = 攻撃中・被弾中・防御中でない */
+  /** 1 step 進める。canStart = 攻撃中・被弾中・防御中でない。層 jump OFF でも、崖の縁から落ちている間は地面まで下ろす（跳ぶ・急降下は受けない。PBI-75c5） */
   update(dt: number, s: InputState, canStart: boolean): void {
-    if (!this.on) return;
+    if (!this.on && !this.falling) return;
     const slamPressed = this.slamPressed;
     this.slamPressed = false;
     if (!this.airborne) {
       if (!s.jumpPressed || !canStart) return;
       this.takeOff();
       this.slamQueued = s.attackPressed && layers.isOn('jumpSlam');
+    } else if (!this.on) {
+      this.cancelSlam();
+      this.forget();
     } else if (this.falling && !this.slamming && s.jumpPressed && canStart && layers.isOn('coyote') && this.airTicks < toTicks(J.coyoteTime)) {
       this.takeOff();
       this.slamQueued = slamPressed;
