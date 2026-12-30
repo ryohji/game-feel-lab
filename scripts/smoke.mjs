@@ -8875,7 +8875,7 @@ try {
   T(async () => {
     const p = await browser.newPage({ viewport: { width: 960, height: 540 } }); p.on('pageerror', (e) => errors.push(`pageerror(rushCamera): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(rushCamera): ${m.text()}`); });
     const out = [];
-    for (const [stage, x, z, deg] of [['desert', -9.4, -5.8, 113], ['grass', -10.92, -8.93, 172.8], ['snow', -9.4, -5.8, 113], ['rocky', 13.88, -1.85, 91.6]]) {
+    for (const [stage, x, z, deg] of [['desert', -9.4, -5.8, 113], ['grass', -10.92, -8.93, 172.8], ['snow', -9.4, -5.8, 113], ['rocky', 13.88, -1.85, 91.6], ['river', -9.4, -5.8, 113]]) {
       await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&swCamera=1&stage=${stage}&weapon=spear&cameraView=overhead&enemyBattle=0`); await p.waitForFunction(() => window.__stage && window.__smokeRaf);
       out.push(await p.evaluate(async ([stage, x, z, deg, R, top]) => {
         const P = window.__player; const E = window.__enemies; const H = window.__stage.height; const V = window.__cameraView; const C = window.__camera; const S = window.__spearCharge; const c = document.querySelector('canvas'); const v = P.position.clone();

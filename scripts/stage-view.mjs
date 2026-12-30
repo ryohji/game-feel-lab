@@ -5,6 +5,7 @@
 //   戻る量 = 突撃の向きに一番進んだ所から終わりの位置までと、始めから一番離れた時の終わりの位置からの距離の、大きい方 (m)。--weapon=greatsword で大剣、--pointer で右クリック（着く点が画面の外なら画面の中へ縮める）
 // PBI-75c4: --touch で地面の長押し（スマホ。右半分の攻撃域より上に着く点が映る件だけ。映らなければ縮め、それでも無ければ数えない）。--step=200 で練習用の段差へ向かう突撃（(-0.37, -5.54) 104° の再現 1 件を先頭に足す）
 // PBI-75c5: --rush に --q=swJump=0 で URL の指定を足す（ジャンプの層 OFF）
+// PBI-75e1a1: --rush --random に --foe を足すと、敵 1 体（6 体を順に）を進路の 1.2〜4.4m 先に置く（敵を巻き込む突撃）
 // 余白 = 円柱（半径 PLAYER.radius・高さ = 体の全高）の画面上の外枠と、画面の 4 辺との最小の距離 (px。負 = 切れる)
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
@@ -72,11 +73,13 @@ if (process.argv.includes('--rush')) {
         cases.push(['突撃', '壁', +(-dir * 180 / Math.PI).toFixed(1), [], +x.toFixed(2), +z.toFixed(2)]);
       }
     }
-    const rows = await page.evaluate(async ([cases, random, great, pointer, zone]) => {
+    const rows = await page.evaluate(async ([cases, random, great, pointer, zone, foe]) => {
       const { P, H, V, step, margin } = window.__sv; const S = great ? window.__greatswordCharge : window.__spearCharge; const out = [];
       const key = (code, down, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, shiftKey, bubbles: true }));
       if (random) window.__enemies.forEach((e, i) => { e.root.position.x = 30 + i * 3; e.root.position.y = H(e.root.position.x, e.root.position.z); });
+      let turn = 0;
       for (const [act, name, deg, codes, x, z] of cases) {
+        if (foe) { const i = turn++ % 6; const a = deg * Math.PI / 180; const d = 1.2 + (turn % 5) * 0.8; window.__enemies.forEach((e, k) => { const q = e.root.position; if (k === i) { q.x = x + Math.cos(a) * d; q.z = z - Math.sin(a) * d; } else { q.x = 30 + k * 3; q.z = -20; } q.y = H(q.x, q.z); }); }
         P.position.set(x, H(x, z), z); P.facing = deg * Math.PI / 180; await step(600); // 遠くへ置き直した後、注視点が落ち着くまで（40m で約 450 tick）
         const r = { act, name, at: `${x},${z}`, deg, path: [], min: 1e9, run: 0, move: 0, diff: 0, over: 0 }; let streak = 0; let last = V.focusPoint; let v = [0, 0]; const n0 = S.charges; const track = [last]; const mark = S.marker;
         const each = () => {
@@ -99,7 +102,7 @@ if (process.argv.includes('--rush')) {
         if (random) r.focus = track; out.push(r);
       }
       return out;
-    }, [cases, random, arg('weapon') === 'greatsword', process.argv.includes('--pointer') || process.argv.includes('--touch'), process.argv.includes('--touch') ? SPEAR_CHARGE.touchAttackZoneFrac : null]);
+    }, [cases, random, arg('weapon') === 'greatsword', process.argv.includes('--pointer') || process.argv.includes('--touch'), process.argv.includes('--touch') ? SPEAR_CHARGE.touchAttackZoneFrac : null, process.argv.includes('--foe')]);
     if (random) traces[size.width] = rows.map((r) => ({ at: r.at, deg: r.deg, min: r.min, stop: r.stop, path: r.path, focus: r.focus }));
     console.log(`\n${size.width}x${size.height}  向き: 始点ごとの 余白の最小 px / 24px 未満が続いた tick`);
     if (random) for (const r of [...rows].sort((a, b) => a.min - b.min).slice(0, 8)) console.log(`  (${r.at}) ${r.deg}°: ${r.min.toFixed(1)}px / ${r.run}`);
