@@ -27,7 +27,8 @@ function eject(p: Spot, r: number): Rock | null {
 
 /**
  * prev から p への移動を岩で止め（沿って滑らせ）、当たった岩を返す（なければ null で p はそのまま）。位置の置き直し（STAGE.cliff.maxMove より遠い）と岩の中からの移動は、p から外へ出すだけ。
- * dragged = 突撃が運んだ移動（PBI-75c2f）: 刃の前へ寄せる 1 tick は maxMove より遠いことがあるので、距離によらず線で止める。岩に沿って回り込むのは、前の位置からの線が岩に入らない所まで（続きは次の tick） */
+ * dragged = 突撃が運んだ移動（PBI-75c2f）: 刃の前へ寄せる 1 tick は maxMove より遠いことがあるので、距離によらず線で止める。岩に沿って回り込むのは、前の位置からの線が岩に入らない所まで（続きは次の tick）。
+ * 運び以外も、線が chord より深く入る所まで回り込んだら止める（PBI-75e2a1。細い幹を最大の速さの押しで回り込む時。岩では届かない深さ） */
 export function pushFromRocks(p: Spot, prev: Spot, r: number, dragged = false): Rock | null {
   if (!stageOn()) return null;
   const dist = Math.hypot(p.x - prev.x, p.z - prev.z);
@@ -43,7 +44,7 @@ export function pushFromRocks(p: Spot, prev: Spot, r: number, dragged = false): 
     p.x += dx;
     p.z += dz;
     last = eject(p, r) ?? last;
-    if (dragged && last && rockHit(prev, p, r - S.touch)) { p.x = x; p.z = z; break; }
+    if (last && rockHit(prev, p, r - (dragged ? S.touch : S.chord))) { p.x = x; p.z = z; break; }
   }
   return last;
 }
