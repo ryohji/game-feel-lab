@@ -19,6 +19,8 @@ export interface PanelOption {
   value: () => string;
   /** ボタンを出すか（層の切替のたびに見る。省略 = いつも出す） */
   shown?: () => boolean;
+  /** ボタンでは回らない、URL だけの値（PBI-75e2a1。作りかけのステージ）なら開いて true */
+  open?: (value: string) => boolean;
 }
 
 /** PBI-09b3: 切替の編集対象（null = このページの層 = 比較の A 側。比較 OFF はいつも null）。口は createLayerPanel が中身を入れる */

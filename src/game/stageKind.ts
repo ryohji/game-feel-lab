@@ -1,4 +1,4 @@
-// 今のステージの種類（PBI-75d1a。データは STAGE_KINDS）: 草原・砂漠・雪原・岩山・川べり・湿地の切替の口。起伏・崖・岩・色はここの KIND を毎回読む。
+// 今のステージの種類（PBI-75d1a。データは STAGE_KINDS）: 草原・砂漠・雪原・岩山・川べり・湿地（と作りかけの森林）の切替の口。起伏・崖・岩・色はここの KIND を毎回読む。
 // 種類だけを持ち、層 swStage（地形そのものの ON/OFF）は見ない。
 import { STAGE, STAGE_KINDS, type StageKind } from '../tuning';
 
@@ -24,5 +24,15 @@ export function setStage(next: StageId): void {
   for (const f of after) f();
 }
 
-/** 次の種類へ（最後の次は最初） */
-export function nextStage(): void { setStage(IDS[(IDS.indexOf(id) + 1) % IDS.length]); }
+/** ボタンで回る種類。作りかけ（draft）は URL でだけ開く */
+const READY = IDS.filter((k) => !(STAGE_KINDS[k] as StageKind).draft);
+
+/** 作りかけの種類の名前なら開いて true */
+export function openDraft(name: string): boolean {
+  const found = IDS.find((k) => k === name && !READY.includes(k));
+  if (found) setStage(found);
+  return !!found;
+}
+
+/** 次の種類へ（最後の次と、作りかけの次は最初） */
+export function nextStage(): void { setStage(READY[(READY.indexOf(id) + 1) % READY.length]); }

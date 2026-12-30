@@ -31,9 +31,11 @@ import { EnemyAI, type EnemyThreat } from './game/enemyAI';
 import { EnemyBattle } from './game/enemyBattle';
 import type { AttackTarget } from './game/enemyWeapon';
 import { startBodyModels } from './game/bodyLook';
+import { solids, trees } from './game/rock';
 import { drawnHeight, meleeLevel, stageHeight, stageOn, startStage } from './game/stage';
 import { groundPace } from './game/pace';
-import { KIND, nextStage, setStage, stageId, watchStage, type StageId } from './game/stageKind';
+import { fadeLeaves } from './game/treeFade';
+import { KIND, nextStage, openDraft, setStage, stageId, watchStage, type StageId } from './game/stageKind';
 import { EnemyFeet } from './game/enemyFeet';
 import { WeaponLift } from './game/weaponLift';
 import { restageDrapes, updateDrapes } from './game/stageDrape';
@@ -416,6 +418,7 @@ const layerPanelBox = createLayerPanel(app, [{
   id: STAGE.urlKey,
   label: () => KIND.label,
   onClick: nextStage,
+  open: openDraft,
   value: stageId,
   shown: stageOn,
 }, ...hitFeedbackParts.ids().map((p) => ({
@@ -478,7 +481,7 @@ startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); for (cons
 const splash = new Splash(scene, player, enemies); // PBI-75e1a2: 浅瀬のしぶき（地形と体の置き直しの後）
 const mudSplash = new MudSplash(scene, player, enemies); // PBI-75e1b2: ぬかるみの泥はね
 Object.assign(window, { __splash: splash, __mudSplash: mudSplash });
-Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies, get waves() { return KIND.waves; }, get cliffs() { return KIND.cliffs; }, get rocks() { return KIND.rocks; }, get slow() { return KIND.slow; }, pace: groundPace, kind: stageId, set: setStage, feet: enemyFeet } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
+Object.assign(window, { __stage: { height: stageHeight, drawn: drawnHeight, settleEnemies, get waves() { return KIND.waves; }, get cliffs() { return KIND.cliffs; }, get rocks() { return KIND.rocks; }, get trees() { return trees(); }, get solids() { return solids(); }, get slow() { return KIND.slow; }, pace: groundPace, kind: stageId, set: setStage, feet: enemyFeet } }); // smoke: 足元・火花と地面の差を見る（drawn = 描いた三角形の面）
 (window as unknown as { __hitStop: typeof hitStop }).__hitStop = hitStop;
 // PBI-73c2: 武器切替で変わる手応えの値（読むだけ。smoke が各武器の既定になっているかを見る）
 Object.assign(window, { __weaponFeel: () => ({
@@ -755,6 +758,7 @@ const render = (_alpha: number, draw: boolean): void => {
     slamFx.applyCamera(camera);
     debug.slamSideCam = slamFx.sideCamAmount;
     zoom.update(realDt, debug.freezeFx);
+    fadeLeaves(scene, camera, player.position, enemies, realDt); // カメラが決まった後
     debug.zoom = zoom.amount;
     damageNumbers.update(realDt, debug.freezeFx);
     debug.damageNumbers = damageNumbers.active;

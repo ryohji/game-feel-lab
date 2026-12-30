@@ -15,7 +15,7 @@ import type { Player } from './player';
 import { bodyOf, type Enemy } from './enemies';
 import { drawnHeight, hitsFace, stageHeight, stageOn, standOnStage } from './stage';
 import { leftCliff, pushFromCliff } from './cliffWalk';
-import { rocks } from './rock';
+import { solids } from './rock';
 import { pushFromRocks } from './rockWalk';
 
 const LAYER = 'propRoll';
@@ -358,7 +358,7 @@ export class PropRoll {
     };
     add(this.player, this.player.position, PLAYER.radius);
     for (const e of this.enemies) if (e.root.visible) add(e, e.root.position, bodyOf(e).radius);
-    if (stageOn()) for (const k of rocks()) out.push([k.x, k.z, k.radius, 0, 0]);
+    if (stageOn()) for (const k of solids()) out.push([k.x, k.z, k.radius, 0, 0]);
     return out;
   }
 

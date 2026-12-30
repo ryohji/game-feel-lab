@@ -127,6 +127,12 @@ export const STAGE = {
   rock: { step: 0.05, aroundGap: 0.15, minTurn: 0.3, touch: 0.02,
     /** 見た目: 面の数・下から上への輪 [高さの割合, 半径の割合]・頂点ごとの半径と高さのむら（割合）・面ごとの明るさのむら（割合）・地面に埋める深さ (m) */
     look: { sides: 9, rings: [[0, 1.02], [0.35, 1], [0.78, 0.82], [1, 0.45]], jitter: 0.07, patch: 0.1, sink: 0.15 } },
+  /** 木の見た目（PBI-75e2a1。位置・太さ・色は STAGE_KINDS の woods。当たりは岩と同じ口で、値も rock。game/treeMesh.ts・treeFade.ts）: 幹の面の数・上端と根元の太さの倍率・地面に埋める深さ (m)・面ごとの明るさのむら（割合） */
+  tree: { sides: 7, top: 0.7, root: 1.25, sink: 0.15, patch: 0.1,
+    /** 葉のかたまり: [中心の横のずれ x・z、幹の上端からの高さ、半径]（すべて葉の半径に対する割合）・縦のつぶれ・頂点のむら（割合） */
+    blobs: [[0, 0, 0.45, 1], [0.42, 0.3, 0.95, 0.62], [-0.4, -0.2, 0.9, 0.66]] as readonly (readonly [number, number, number, number])[], flat: 0.75, jitter: 0.08,
+    /** 葉の透かし: カメラから体（足元〜頭）への線がこの余裕 (m) まで葉に近づいたら薄くする。その濃さ・変わる速さ (1/s) */
+    fade: { margin: 0.6, opacity: 0.18, rate: 24 } },
   /** 足を取られる場所の見た目（PBI-75d1b。範囲と色は STAGE_KINDS の slow。game/paceMesh.ts）: 風紋の 1 本の幅・横に区切る長さ・縁の帯の幅・地面からの持ち上げ (m。格子の線より上、影と貼る輪より下)・風紋のうねりの高さ (m) と波数 (rad/m) */
   slow: { stripe: 0.28, cell: 0.25, rim: 0.09, lift: 0.022, wave: 0.12, waveK: 1.7 },
   /** 川（PBI-75e1a1。範囲と色は STAGE_KINDS の slow.river。game/river.ts・riverMesh.ts）: 岸の平らな砂利の幅 (m)。以下は見た目だけ: 流れの方向に区切る長さ (m)・幅を分ける数・濡れた土の帯の幅・泡の帯の幅と揺れの割合と波数 (rad/m)・明るさのむら（割合）・水のつや・
@@ -172,6 +178,12 @@ export interface Rock {
   radius: number;
   /** 高さ (m。見た目と、弾が越える高さ)。上に乗れないので、跳んだ足（JUMP.height + 坂や段の分）が届かない高さにする */
   height: number;
+}
+
+/** 木 1 本（PBI-75e2a1）。幹は細い岩として当たる（radius = 幹の半径、height = 幹の高さ。葉はその上で、何にも当たらない） */
+export interface Tree extends Rock {
+  /** 葉の半径 (m) */
+  leaves: number;
 }
 
 /** 崖 1 枚（PBI-75c1）。メッシュのマスに合わせるため、位置・長さは 0.5m 刻み、向きは x か z に平行 */
@@ -249,6 +261,10 @@ export interface StageKind {
   /** 岩と、その色（PBI-75c2a） */
   rocks: Rock[];
   rockColor: number;
+  /** 木と、幹・葉の色（PBI-75e2a1）。なければ木はない */
+  woods?: { trees: Tree[]; trunkColor: number; leafColor: number };
+  /** 作りかけ: 切替ボタンでは回らず、URL の指定だけで開く */
+  draft?: boolean;
   /** 草むら（PROP_SWAY）の色 */
   tuftColor: number;
   /** 足を取られる場所（PBI-75d1b）。null = ない（どこも倍率 1） */
@@ -478,6 +494,49 @@ export const STAGE_KINDS = {
       color: 0x493322, stripeColor: 0x73563a, rimColor: 0x251a10,
       mud: { poolColor: 0x8b8873, clodColors: [0x38261a, 0x8f6b48], markColor: 0x2a1c11, dustColor: 0x73563a },
     },
+  },
+  /** 森林（PBI-75e2a1 では木の当たりを試すための最小の置き方。配置と色の仕上げは PBI-75e2b1 で、その時に draft を消す） */
+  forest: {
+    label: '森林',
+    draft: true,
+    waves: [
+      { height: 0.9, kx: 0.2, kz: 0.26, phase: 4.5 },
+      { height: 0.5, kx: -0.3, kz: 0.18, phase: 3 },
+      { height: 0.12, kx: 0.6, kz: -0.5, phase: 5.2 },
+    ],
+    flats: [{ x: 0, z: 0, radius: 0.5, fade: 7.3 }, { x: 0, z: -6, radius: 1.5, fade: 5.6 }],
+    lowColor: 0x2f5a3a, highColor: 0x8fae5a, patch: 0.1, lineColor: 0x18301f,
+    cliffs: [
+      { x: 8, z: -3.5, nx: 0, nz: 1, height: 0.9, half: 1, taper: 3.5, depth: 5 },
+      { x: -9, z: -1, nx: 0, nz: 1, height: 0.9, half: 1, taper: 3.5, depth: 5 },
+    ],
+    cliffColor: 0x5f4a35, cliffRimColor: 0xd9e09a, cliffFootColor: 0x16261a,
+    rocks: [
+      { x: 3.2, z: 9.4, radius: 0.9, height: 2.1 },
+      { x: -4, z: -9.4, radius: 0.9, height: 2.1 },
+    ],
+    rockColor: 0x73806f,
+    // 幹の面どうし・岩・崖・段差との間は 1.5m 以上（置き方の決まりは草原の岩と同じ）
+    woods: {
+      trees: [
+        { x: 1.8, z: 5.6, radius: 0.26, height: 2.5, leaves: 1.25 },
+        { x: -3, z: 5.8, radius: 0.3, height: 2.7, leaves: 1.4 },
+        { x: 5.6, z: 3.4, radius: 0.28, height: 2.6, leaves: 1.3 },
+        { x: -6.2, z: 2.8, radius: 0.24, height: 2.4, leaves: 1.2 },
+        { x: -4, z: -5.4, radius: 0.3, height: 2.8, leaves: 1.4 },
+        { x: 4.2, z: -7.2, radius: 0.26, height: 2.6, leaves: 1.3 },
+        { x: -0.6, z: 9.2, radius: 0.28, height: 2.6, leaves: 1.3 },
+        { x: 7.4, z: 7.4, radius: 0.3, height: 2.8, leaves: 1.4 },
+        { x: -7.4, z: 7.6, radius: 0.26, height: 2.5, leaves: 1.3 },
+        { x: 10.6, z: 1.6, radius: 0.28, height: 2.7, leaves: 1.35 },
+        { x: 0.6, z: -11, radius: 0.3, height: 2.8, leaves: 1.4 },
+        { x: 8.2, z: -10.6, radius: 0.26, height: 2.6, leaves: 1.3 },
+        { x: -9.6, z: -10, radius: 0.28, height: 2.7, leaves: 1.35 },
+      ],
+      trunkColor: 0x6b4a30, leafColor: 0x4f8f45,
+    },
+    tuftColor: 0x5fbf6a,
+    slow: null,
   },
 } satisfies Record<string, StageKind>;
 

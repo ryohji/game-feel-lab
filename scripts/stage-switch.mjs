@@ -20,7 +20,7 @@ export const switching = async ({ acts, waits, angles, pairs, radius, sizes, bar
   const run = (n, each) => { for (let i = 0; i < n; i++) { tick(); each?.(i); } };
   const bodies = () => [[P.position, radius, () => J.airborne], ...E.map((e) => [e.root.position, sizes[e.size].radius, () => charges.some((c) => c.isAirborne(e)) || S.feet.falling(e)])];
   const put = (q, x, z) => { q.x = x; q.z = z; q.y = S.height(x, z); };
-  const pen = (q, r) => Math.max(...S.rocks.map((c) => c.radius + r - Math.hypot(q.x - c.x, q.z - c.z)));
+  const pen = (q, r) => Math.max(...(S.solids ?? S.rocks).map((c) => c.radius + r - Math.hypot(q.x - c.x, q.z - c.z)));
   const max = (m, k, v) => { if (v > m[k]) m[k] = v; };
   const home = { p: P.position.clone(), f: P.facing, e: E.map((e) => e.root.position.clone()), b: R.barrels.map((b) => [b.x, b.z]), ai: A.enabled, kind: S.kind() };
   const onStep = (q) => Math.abs(q.x) <= 1.6 && Math.abs(q.z + 6) <= 1.6; // 練習用の段差のまわり（足元は天面のことがある）
@@ -28,7 +28,7 @@ export const switching = async ({ acts, waits, angles, pairs, radius, sizes, bar
   for (const act of acts) {
     const m = out[act] = { cases: 0, busy: 0, held: 0, rock: -9, wall: -9, feet: 0, below: 0, clear: 0, cut: 0, shot: 0, shots: 0, prop: -9, propY: 0, stuck: 0 };
     for (const [from, to] of pairs) {
-      S.set(to); const spots = [...S.rocks.map((c) => ({ x: c.x, z: c.z, r: c.radius })), ...S.cliffs.map((c) => ({ x: c.x + c.nx * 0.2, z: c.z + c.nz * 0.2, r: 0.2 }))]; S.set(from);
+      S.set(to); const spots = [...(S.solids ?? S.rocks).map((c) => ({ x: c.x, z: c.z, r: c.radius })), ...S.cliffs.map((c) => ({ x: c.x + c.nx * 0.2, z: c.z + c.nz * 0.2, r: 0.2 }))]; S.set(from);
       for (const c of spots) for (let k = 0; k < angles; k++) for (const wait of waits) {
         // 切替先の岩・崖の面へ向かって始める（今のステージの岩の中からは始めない）
         const a = (k * 2 * Math.PI) / angles + 0.3; const [dx, dz] = [Math.cos(a), Math.sin(a)]; const at = [c.x - dx * (c.r + 0.5), c.z - dz * (c.r + 0.5)];
@@ -61,11 +61,11 @@ export const switching = async ({ acts, waits, angles, pairs, radius, sizes, bar
           if (i === 20) halt();
           bodies().forEach(([q, r, air], j) => {
             max(m, 'rock', pen(q, r)); const [x, z] = last[j]; const [mx, mz] = [q.x - x, q.z - z]; const l = mx * mx + mz * mz;
-            if (l) for (const w of S.rocks) { const t = Math.min(1, Math.max(0, ((w.x - x) * mx + (w.z - z) * mz) / l)); if (w.radius + r - Math.hypot(x + mx * t - w.x, z + mz * t - w.z) > 0.05) m.cut++; }
+            if (l) for (const w of (S.solids ?? S.rocks)) { const t = Math.min(1, Math.max(0, ((w.x - x) * mx + (w.z - z) * mz) / l)); if (w.radius + r - Math.hypot(x + mx * t - w.x, z + mz * t - w.z) > 0.05) m.cut++; }
             const h = S.height(q.x, q.z); max(m, 'below', h - q.y); if (!air() && !onStep(q)) max(m, 'feet', Math.abs(q.y - h));
           });
           last = bodies().map(([q]) => [q.x, q.z]); if (act === 'barrel') props();
-          for (const b of guns.flatMap((g) => g?.arrows ?? g?.bolts ?? [])) { const q = b.mesh.position; if (!b.traveled) continue; /* 撃った所が岩の中（岩に触れて撃った弾）は進まず消える */ m.shots++; if (q.y < S.drawn(q.x, q.z) || S.rocks.some((w) => Math.hypot(q.x - w.x, q.z - w.z) < w.radius - 1e-6 && q.y < S.height(w.x, w.z) + w.height)) { m.shot++; } }
+          for (const b of guns.flatMap((g) => g?.arrows ?? g?.bolts ?? [])) { const q = b.mesh.position; if (!b.traveled) continue; /* 撃った所が岩の中（岩に触れて撃った弾）は進まず消える */ m.shots++; if (q.y < S.drawn(q.x, q.z) || (S.solids ?? S.rocks).some((w) => Math.hypot(q.x - w.x, q.z - w.z) < w.radius - 1e-6 && q.y < S.height(w.x, w.z) + w.height)) { m.shot++; } }
         });
         run(60); if (act !== 'battle') m.stuck += bodies().filter(([, , air]) => air()).length;
         R.barrels.forEach((b, i) => { [b.x, b.z] = home.b[i]; b.px = b.x; b.pz = b.z; b.vx = b.vz = 0; });

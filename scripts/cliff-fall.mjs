@@ -17,7 +17,7 @@ const run = async ({ random, seed, great }) => {
   // 毎 tick の位置を畳み、前後の tick を結ぶ線が岩を横切る件・地面の下に入る件を数える
   let path = 0; let rock = 0; let under = 0;
   const step = () => { const p = P.position; const [ax, az] = [p.x, p.z]; tick(); const [dx, dz] = [p.x - ax, p.z - az]; const l = dx * dx + dz * dz; for (const v of [p.x, p.y, p.z]) path = (path * 31 + v) % 1e6;
-    for (const k of S.rocks) { const t = l ? Math.max(0, Math.min(1, ((k.x - ax) * dx + (k.z - az) * dz) / l)) : 0; if (Math.hypot(ax + dx * t - k.x, az + dz * t - k.z) < k.radius) rock++; } if (p.y < H(p.x, p.z) - 1e-6) under++; };
+    for (const k of (S.solids ?? S.rocks)) { const t = l ? Math.max(0, Math.min(1, ((k.x - ax) * dx + (k.z - az) * dz) / l)) : 0; if (Math.hypot(ax + dx * t - k.x, az + dz * t - k.z) < k.radius) rock++; } if (p.y < H(p.x, p.z) - 1e-6) under++; };
   const G = great ? window.__greatswordCharge : window.__spearCharge; if (window.__ai.enabled) window.__ai.toggle();
   let s = seed >>> 0; const rnd = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const key = (code, on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, shiftKey: on && code === 'Space', bubbles: true }));

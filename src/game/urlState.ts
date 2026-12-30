@@ -11,6 +11,7 @@ export interface ShareableOption {
   id: string;
   value: () => string;
   onClick: () => void;
+  open?: (value: string) => boolean;
 }
 
 export interface Defaults {
@@ -68,6 +69,7 @@ export function applyState(search: string, options: ShareableOption[]): number {
   for (const o of options) {
     const want = q.get(o.id);
     if (want === null) continue;
+    if (o.open?.(want)) { applied++; continue; }
     const start = o.value();
     // 目的の値まで押す。1 周して戻ったら（未知の値）そこで止める＝元の値のまま
     for (let i = 0; i < U.maxOptionCycles && o.value() !== want; i++) {

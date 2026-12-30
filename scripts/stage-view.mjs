@@ -63,7 +63,7 @@ if (process.argv.includes('--rush')) {
     await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&swStage=1${STAGE}&weapon=${arg('weapon', 'spear')}&cameraView=overhead&${arg('q', '')}`);
     await page.waitForFunction(() => window.__stage && window.__smokeRaf); await page.evaluate(setup, PLAYER);
     if (wall && cases.length !== wall + 1) {
-      const { rocks, cliffs } = await page.evaluate(() => JSON.parse(JSON.stringify({ rocks: window.__stage.rocks, cliffs: window.__stage.cliffs })));
+      const { rocks, cliffs } = await page.evaluate(() => JSON.parse(JSON.stringify({ rocks: window.__stage.solids ?? window.__stage.rocks, cliffs: window.__stage.cliffs })));
       cases.length = 0; cases.push(['突撃', '再現', 90, [], -4, -2.7]);
       while (cases.length < wall + 1) {
         const far = rnd() * 6 + 0.1; const turn = (rnd() - 0.5) * 1.8; let x; let z; let dir;
