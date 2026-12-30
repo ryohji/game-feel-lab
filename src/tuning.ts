@@ -147,6 +147,22 @@ export const STAGE = {
     } satisfies Record<string, { spacing: number; drops: number; out: readonly [number, number]; up: readonly [number, number]; along: number; spreadDeg: number; ring: number; ringEvery: number }>,
     /** 輪: 寿命 (s)・太さの半分 (m)・出た時の濃さ・途切れ（濃さの揺れの割合）と、いびつさ（半径の揺れの割合）と、1 周の波の数（予兆円・着弾の輪と見分ける）・地面からの高さ (m。水面と流れの筋より上)・分割数 */
     ring: { life: 0.55, half: 0.09, alpha: 0.6, gaps: 0.75, wobble: 0.07, lobes: 5, lift: 0.04, segments: 28 } },
+  /** ぬかるみの見た目（PBI-75e1b2。範囲と色は STAGE_KINDS の slow と slow.mud。game/mudMesh.ts）: 区切る長さ (m)・ふちのいびつさ（半径の割合）と 1 周の波の数・ふちの濡れた土の帯の幅 (m)・
+   *  色のむらの細かさ (1/m)・水たまりの細かさ (1/m) と、むら（0〜1）がこの範囲を越えると泥 → 水たまり・表面のうねりの見かけの傾き（形は平らなまま、照りだけ）と細かさ (1/m)・つや */
+  mud: { cell: 0.15, wobble: 0.025, lobes: 3, rim: 0.2, patchK: 1.5, poolK: 1.5, pool: [0.58, 0.95] as readonly [number, number], bump: 0.55, bumpK: 3.4, roughness: 0.42 },
+  /** 泥はね（PBI-75e1b2。game/mudSplash.ts。見た目だけ）: touch〜maxPower は水しぶき splash と同じ意味 */
+  mudSplash: { touch: 0.05, rushSpeed: 7, enemyScale: 0.4, powerSpeed: 9, maxPower: 2,
+    /** 出す所の足元からの半径 (m)・かたまりの太さの最小と最大 (m)・重力 (m/s²。水より重い)・落ちずに消えるまで (s)・同時に出せるかたまりと跡の数 */
+    radius: 0.34, size: [0.15, 0.3] as readonly [number, number], gravity: 21, life: 1.2, maxDrops: 200, maxMarks: 220,
+    /** 落ちた跡・足跡: 残る時間 (s)・縮んで沈み始める割合・かたまりの太さに対する跡の半径・足跡の半径 (m)・足跡の縦横比・左右の足の開き (m)・地面からの高さ (m。泥の面より上、影と予兆の輪より下)・形の角の数・傾きを測る幅 (m) */
+    mark: { life: 2.6, sink: 0.55, splat: 0.72, print: 0.24, long: 1.5, side: 0.14, lift: 0.027, sides: 7, probe: 0.1 },
+    /** 種類ごと: 水しぶき splash の kinds と同じ意味。mark = 足元に残す跡の大きさの倍率 */
+    kinds: {
+      walk: { spacing: 0.5, drops: 8, out: [0.8, 1.9], up: [1.5, 2.6], along: 0.3, spreadDeg: 60, mark: 1 },
+      jump: { spacing: 0, drops: 11, out: [0.8, 2], up: [1.8, 3.2], along: 0, spreadDeg: 90, mark: 1.7 },
+      land: { spacing: 0, drops: 18, out: [1.6, 3.4], up: [1.6, 3], along: 0, spreadDeg: 90, mark: 2.4 },
+      rush: { spacing: 0.3, drops: 7, out: [1.4, 3], up: [1.6, 3.2], along: 2, spreadDeg: 30, mark: 1.2 },
+    } satisfies Record<string, { spacing: number; drops: number; out: readonly [number, number]; up: readonly [number, number]; along: number; spreadDeg: number; mark: number }> },
 };
 
 /** 岩 1 つ（PBI-75c2a）。当たりは縦の円柱。体は高さを見ない（跳んでも越えられず、上に乗れない）が、弾・矢・レーザーは上を越える（PBI-75c2b） */
@@ -185,7 +201,12 @@ export interface SlowGround {
   rimColor: number;
   /** 浅瀬（PBI-75e1a1。川べり）。あれば、円に加えてこの帯の中でも足を取られる。色は color = 深い側の水、stripeColor = 流れの筋、rimColor = 岸の濡れた土 */
   river?: River;
+  /** 泥（PBI-75e1b2。湿地）。あれば円を風紋ではなくぬかるみで描き、踏むと泥が散る。色は color と stripeColor = 泥の 2 色のむら、rimColor = ふちの濡れた土 */
+  mud?: Mud;
 }
+
+/** ぬかるみの色（PBI-75e1b2）: 水たまり・飛ぶかたまりの暗い方と明るい方・足跡と落ちた跡・突撃の土煙 */
+export interface Mud { poolColor: number; clodColors: readonly [number, number]; markColor: number; dustColor: number }
 
 /** 川 1 本（PBI-75e1a1。game/river.ts）。x 方向に地形の端から端まで流れる。水の中と岸は高さ 0 で、岸の外から fade かけて元の起伏へ上がる */
 export interface River {
@@ -413,7 +434,7 @@ export const STAGE_KINDS = {
       river: { z: 4.4, bend: 0.8, bendK: 0.36, phase: 0.6, half: 1.5, swell: 0.2, swellK: 0.55, fade: 5, edgeColor: 0x86d6d2, foamColor: 0xf4fdff, shoreColor: 0xc4b48c },
     },
   },
-  /** 湿地（PBI-75e1b1）: 低い島のような丘の間に、ぬかるみが点々とある。外側のぬかるみは低い平らな所にたまる（flats の 3 つ目から）。泥の専用の見た目と泥はねは PBI-75e1b2 */
+  /** 湿地（PBI-75e1b1）: 低い島のような丘の間に、ぬかるみが点々とある。外側のぬかるみは低い平らな所にたまる（flats の 3 つ目から）。泥の見た目と泥はねは slow.mud（PBI-75e1b2） */
   marsh: {
     label: '湿地',
     waves: [
@@ -454,7 +475,8 @@ export const STAGE_KINDS = {
         { x: 9.5, z: -12.5, radius: 2.5 },
         { x: -9.5, z: -11, radius: 2.6 },
       ],
-      color: 0x5e452c, stripeColor: 0x6d5236, rimColor: 0x2b1f13,
+      color: 0x493322, stripeColor: 0x73563a, rimColor: 0x251a10,
+      mud: { poolColor: 0x8b8873, clodColors: [0x38261a, 0x8f6b48], markColor: 0x21160e, dustColor: 0x73563a },
     },
   },
 } satisfies Record<string, StageKind>;

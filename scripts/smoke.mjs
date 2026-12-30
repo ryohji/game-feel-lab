@@ -3,7 +3,7 @@ import { play } from './play-input.mjs';
 import { landings } from './cliff-landing.mjs';
 import { badSwitch, roundTrips, switching } from './stage-switch.mjs';
 import { pacing } from './stage-pace.mjs';
-import { RIVER, SPLASH_WANT, splashing } from './stage-splash.mjs';
+import { MARSH, RIVER, SPLASH_WANT, splashing } from './stage-splash.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -9025,6 +9025,31 @@ try {
       });
       if (mud.drops || mud.seen || !(mud.slow > 60) || !mud.air || mud.charges !== 1) errors.push(`PBI-75e1b1 ぬかるみの水しぶき ${JSON.stringify(mud)}`);
       console.log(`smoke: PBI-75e1b1 ぬかるみ（${mud.slow} tick）の水しぶき ${mud.drops}`);
+    }
+    await p.close();
+  });
+  // PBI-75e1b2: ぬかるみの泥はね。水しぶきと同じ 5 つの動きで、泥の中では決まった種類が出てかたまりと跡が見え、すぐ外と草地・層 OFF では出ない。水しぶきは出ず、出ている途中の OFF とステージの切替で消え、戻すとまた出る（一覧とスクショは scripts/stage-splash.mjs --stage=marsh）
+  T(async () => {
+    const p = await browser.newPage({ viewport: { width: 390, height: 844 } }); p.on('pageerror', (e) => errors.push(`pageerror(mud): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(mud): ${m.text()}`); });
+    const open = async (q) => { await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&stage=marsh&weapon=spear&enemyBattle=0&${q}`); await p.waitForFunction(() => window.__stage && window.__smokeRaf); if (await p.evaluate(() => !window.__mudSplash)) { errors.push('PBI-75e1b2 泥はねが無い'); return null; } return p.evaluate(splashing, [MARSH]); };
+    const off = await open('swStage=0'); const on = off && await open('swStage=1');
+    if (on) {
+      for (const [k, want] of Object.entries(SPLASH_WANT)) { const v = on['水'][k]; if (want.some((w) => !(v[w] >= 1)) || !(v.peak >= 1) || !(v.rings >= 1)) errors.push(`PBI-75e1b2 泥の中の${k} ${JSON.stringify(v)}`); }
+      const per = (v) => v.drops / v.walk; if (!(per(on['水']['敵']) <= per(on['水']['歩く']) / 2)) errors.push(`PBI-75e1b2 敵のかたまり ${per(on['水']['敵'])} / プレイヤー ${per(on['水']['歩く'])}`);
+      for (const [name, r] of [['ON', on], ['OFF', off]]) for (const [where, acts] of Object.entries(r)) for (const [k, v] of Object.entries(acts)) {
+        const none = name === 'OFF' || k !== '敵' && where !== '水'; // 敵は的へ向かって泥を横切ることがあるので、泥の外で増えないことだけを見る。跡（rings）は前の動きの分が残る
+        if (v.wrong || (none && (v.drops || v.peak || (name === 'OFF' && v.rings)))) errors.push(`PBI-75e1b2 ${name} ${where}の${k}で泥はね ${JSON.stringify(v)}`);
+      }
+      const cut = await p.evaluate(() => {
+        const M = window.__mudSplash; const P = window.__player; const S = window.__stage; const s = S.slow.spots[0]; const water = window.__splash.emitted; const group = () => P.root.parent.getObjectByName('mudSplash');
+        const key = (on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code: 'KeyD', key: 'KeyD', bubbles: true }));
+        const walk = () => { P.position.x = s.x - 1; P.position.z = s.z; P.position.y = S.height(s.x - 1, s.z); window.__jump.snap(); const n = M.emitted; key(true); for (let i = 0; i < 20; i++) { window.__battle.deps.step(); M.update(1 / 60); } key(false); return [M.emitted - n, M.activeMarks, !!group()?.visible].join(); };
+        const seen = () => { M.update(1 / 60); return [M.activeDrops, M.activeMarks, !!group()?.visible].join(); };
+        const out = { on: walk() }; window.__layers.set('swStage', false); out.off = seen(); out.offWalk = walk(); window.__layers.set('swStage', true); out.back = walk(); S.set('river'); out.river = seen(); S.set('marsh'); out.marsh = walk(); return { ...out, water: window.__splash.emitted - water };
+      });
+      const shown = (v) => { const [n, marks, see] = v.split(','); return n > 0 && marks > 0 && see === 'true'; };
+      if (![cut.on, cut.back, cut.marsh].every(shown) || [cut.off, cut.offWalk, cut.river].some((v) => v !== '0,0,false') || cut.water) errors.push(`PBI-75e1b2 途中の切替 ${JSON.stringify(cut)}`);
+      console.log(`smoke: PBI-75e1b2 泥はねのかたまり（泥 / すぐ外 / 草地 / OFF） ${Object.keys(SPLASH_WANT).map((k) => `${k} ${on['水'][k].drops}/${on['岸'][k].drops}/${on['草地'][k].drops}/${off['水'][k].drops}`).join('・')}、途中の切替 ${JSON.stringify(cut)}`);
     }
     await p.close();
   });

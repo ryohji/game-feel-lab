@@ -2,10 +2,10 @@
 // - step は体の移動が済んだ tick ごと（出す所を決める）、update は描画ごと（粒と輪を動かす。ヒットストップ中も進む）。
 // - 物は川のあるステージを初めて開いた時に作る。ばらつきは自前の種つき乱数（以後の Math.random の列をずらさない）。
 import * as THREE from 'three';
-import { onJump, onLand } from '../engine/events';
 import { layers } from '../engine/layers';
 import { seededRandom } from '../engine/rng';
 import { INPUT_TAPE, STAGE, type River } from '../tuning';
+import { Footfall } from './footfall';
 import { riverAt } from './pace';
 import { riverEdge } from './river';
 import { stageHeight, stageOn } from './stage';
@@ -15,7 +15,6 @@ const S = STAGE.splash;
 export type SplashKind = keyof typeof S.kinds;
 interface Drop { pos: THREE.Vector3; vel: THREE.Vector3; size: number; age: number; life: number }
 interface Ring { x: number; z: number; end: number; phase: number; age: number; alive: boolean }
-interface Foot { root: THREE.Object3D; scale: number; x: number; z: number; run: number }
 
 const Z = new THREE.Vector3(0, 0, 1);
 const EDGES = 3; // 輪の頂点の列: 内側（透明）・真ん中・外側（透明）
@@ -28,7 +27,7 @@ export class Splash {
   activeDrops = 0;
   activeRings = 0;
   private readonly rand = seededRandom(INPUT_TAPE.seed);
-  private readonly feet: Foot[];
+  private readonly feet: Footfall;
   private readonly drops: Drop[] = [];
   private readonly rings: Ring[] = [];
   private nextDrop = 0;
@@ -43,14 +42,7 @@ export class Splash {
 
   /** startStage の後に作る。enemies の粒は S.enemyScale 倍 */
   constructor(private readonly scene: THREE.Scene, player: { id: string; root: THREE.Object3D }, enemies: readonly { root: THREE.Object3D }[]) {
-    const foot = (root: THREE.Object3D, scale: number): Foot => ({ root, scale, x: root.position.x, z: root.position.z, run: 0 });
-    this.feet = [foot(player.root, 1), ...enemies.map((e) => foot(e.root, S.enemyScale))];
-    const at = (kind: SplashKind) => ({ entityId, speed }: { entityId: string; speed: number }): void => {
-      const p = player.root.position;
-      if (entityId === player.id) this.emit(kind, p.x, p.z, 0, 0, Math.min(S.maxPower, speed / S.powerSpeed));
-    };
-    onJump(at('jump'));
-    onLand(at('land'));
+    this.feet = new Footfall(S, player, enemies, (...a) => this.emit(...a));
     layers.subscribe((id) => { if (id === 'swStage') this.sync(); });
     watchStage(() => () => this.sync());
     this.sync();
@@ -59,22 +51,7 @@ export class Splash {
   /** 1 tick ごと（体の移動が済んだ後）: 浅瀬を進んだ距離で出す */
   step(dt: number): void {
     if (!stageOn() || !KIND.slow?.river) return;
-    for (const f of this.feet) {
-      const { x, y, z } = f.root.position;
-      const [dx, dz] = [x - f.x, z - f.z];
-      const move = Math.hypot(dx, dz);
-      f.x = x;
-      f.z = z;
-      // 水の外・宙にいる間・位置の置き直しは数えない。水に入った最初の一歩はすぐ出す
-      if (!riverAt(x, z) || y - stageHeight(x, z) > S.touch) { f.run = Infinity; continue; }
-      if (move > STAGE.cliff.maxMove || move === 0) continue;
-      const kind = move / dt >= S.rushSpeed ? 'rush' : 'walk';
-      f.run += move;
-      if (f.run < S.kinds[kind].spacing) continue;
-      f.run = 0;
-      this.emit(kind, x, z, dx / move, dz / move, f.scale);
-      if (f.scale !== 1) this.count.enemy++;
-    }
+    this.feet.step(dt, riverAt, () => this.count.enemy++);
   }
 
   /** (x, z) が浅瀬なら出す。(dx, dz) = 進む向き（0, 0 = その場）、power = 粒の数の倍率 */
@@ -164,7 +141,7 @@ export class Splash {
   private sync(): void {
     const show = stageOn() && !!KIND.slow?.river;
     if (show && !this.group) this.build();
-    for (const f of this.feet) { f.x = f.root.position.x; f.z = f.root.position.z; f.run = Infinity; }
+    this.feet.reset();
     for (const d of this.drops) d.age = d.life;
     for (const r of this.rings) r.alive = false;
     this.activeDrops = this.activeRings = 0;
