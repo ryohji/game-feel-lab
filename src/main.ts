@@ -35,7 +35,7 @@ import { solids, trees } from './game/rock';
 import { drawnHeight, meleeLevel, stageHeight, stageOn, startStage } from './game/stage';
 import { groundPace } from './game/pace';
 import { fadeLeaves } from './game/treeFade';
-import { KIND, nextStage, openDraft, setStage, stageId, watchStage, type StageId } from './game/stageKind';
+import { KIND, nextStage, setStage, stageId, watchStage, type StageId } from './game/stageKind';
 import { EnemyFeet } from './game/enemyFeet';
 import { WeaponLift } from './game/weaponLift';
 import { restageDrapes, updateDrapes } from './game/stageDrape';
@@ -418,7 +418,6 @@ const layerPanelBox = createLayerPanel(app, [{
   id: STAGE.urlKey,
   label: () => KIND.label,
   onClick: nextStage,
-  open: openDraft,
   value: stageId,
   shown: stageOn,
 }, ...hitFeedbackParts.ids().map((p) => ({

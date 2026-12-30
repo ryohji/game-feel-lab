@@ -44,15 +44,15 @@ function leavesShape(t: Tree, seed: number): THREE.BufferGeometry {
   return geo;
 }
 
-/** ground(x, z) = 地面の高さ */
-export function makeTree(t: Tree, look: NonNullable<StageKind['woods']>, ground: (x: number, z: number) => number): THREE.Group {
+/** i = 並び順（葉の色を決める）、ground(x, z) = 地面の高さ */
+export function makeTree(t: Tree, i: number, look: NonNullable<StageKind['woods']>, ground: (x: number, z: number) => number): THREE.Group {
   const seed = t.x + t.z;
   const tree = new THREE.Group();
   tree.name = 'tree';
   tree.position.set(t.x, ground(t.x, t.z), t.z);
   const mat = { vertexColors: true, roughness: STAGE.mesh.roughness };
   tree.add(new THREE.Mesh(paint(trunkShape(t), look.trunkColor, seed), new THREE.MeshStandardMaterial(mat)));
-  const leaves = new THREE.Mesh(paint(leavesShape(t, seed), look.leafColor, seed), new THREE.MeshStandardMaterial({ ...mat, transparent: true }));
+  const leaves = new THREE.Mesh(paint(leavesShape(t, seed), look.leafColors[i % look.leafColors.length], seed), new THREE.MeshStandardMaterial({ ...mat, transparent: true }));
   leaves.name = 'leaves';
   leaves.geometry.computeBoundingSphere();
   tree.add(leaves);

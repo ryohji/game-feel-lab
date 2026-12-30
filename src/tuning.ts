@@ -261,10 +261,8 @@ export interface StageKind {
   /** 岩と、その色（PBI-75c2a） */
   rocks: Rock[];
   rockColor: number;
-  /** 木と、幹・葉の色（PBI-75e2a1）。なければ木はない */
-  woods?: { trees: Tree[]; trunkColor: number; leafColor: number };
-  /** 作りかけ: 切替ボタンでは回らず、URL の指定だけで開く */
-  draft?: boolean;
+  /** 木と、幹・葉の色（PBI-75e2a1）。葉は木の並び順に leafColors を繰り返す。なければ木はない */
+  woods?: { trees: Tree[]; trunkColor: number; leafColors: readonly number[] };
   /** 草むら（PROP_SWAY）の色 */
   tuftColor: number;
   /** 足を取られる場所（PBI-75d1b）。null = ない（どこも倍率 1） */
@@ -495,47 +493,53 @@ export const STAGE_KINDS = {
       mud: { poolColor: 0x8b8873, clodColors: [0x38261a, 0x8f6b48], markColor: 0x2a1c11, dustColor: 0x73563a },
     },
   },
-  /** 森林（PBI-75e2a1 では木の当たりを試すための最小の置き方。配置と色の仕上げは PBI-75e2b1 で、その時に draft を消す） */
+  /** 森林（木の当たりは PBI-75e2a1、配置と色は PBI-75e2b1）: 戦う広場を 5 つの木立ちが囲み、木立ちの間が通り道になる。俯瞰で体を隠しやすい手前は小さい木を左右に分け、奥は大きい木にする */
   forest: {
     label: '森林',
-    draft: true,
     waves: [
       { height: 0.9, kx: 0.2, kz: 0.26, phase: 5.5 },
       { height: 0.5, kx: -0.3, kz: 0.18, phase: 1 },
       { height: 0.12, kx: 0.6, kz: -0.5, phase: 5.2 },
     ],
     flats: [{ x: 0, z: 0, radius: 0.5, fade: 7.3 }, { x: 0, z: -6, radius: 1.5, fade: 5.6 }],
-    lowColor: 0x2f5a3a, highColor: 0x8fae5a, patch: 0.1, lineColor: 0x18301f,
+    // 草原・湿地と見分ける: 青みの深い苔の緑から、落ち葉の混じる枯れ草色へ
+    lowColor: 0x2a6048, highColor: 0xa39a5c, patch: 0.11, lineColor: 0x12291f,
     cliffs: [
       { x: 8, z: -3.5, nx: 0, nz: 1, height: 0.9, half: 1, taper: 3.5, depth: 5 },
       { x: -9, z: -1, nx: 0, nz: 1, height: 0.9, half: 1, taper: 3.5, depth: 5 },
     ],
-    cliffColor: 0x5f4a35, cliffRimColor: 0xd9e09a, cliffFootColor: 0x16261a,
+    cliffColor: 0x5f4a35, cliffRimColor: 0xd9e09a, cliffFootColor: 0x10201a,
     rocks: [
-      { x: 3.2, z: 9.4, radius: 0.9, height: 2.1 },
-      { x: -4, z: -9.4, radius: 0.9, height: 2.1 },
+      { x: 1.6, z: 8.6, radius: 0.9, height: 2.1 },
+      { x: -3.4, z: -11.2, radius: 0.9, height: 2.1 },
     ],
-    rockColor: 0x73806f,
+    rockColor: 0x7c8a80,
     // 幹の面どうし・岩・崖・段差との間は 1.5m 以上（置き方の決まりは草原の岩と同じ）
     woods: {
       trees: [
-        { x: 1.8, z: 5.6, radius: 0.26, height: 2.5, leaves: 1.25 },
-        { x: -3, z: 5.8, radius: 0.3, height: 2.7, leaves: 1.4 },
-        { x: 5.6, z: 3.4, radius: 0.28, height: 2.6, leaves: 1.3 },
-        { x: -6.2, z: 2.8, radius: 0.24, height: 2.4, leaves: 1.2 },
-        { x: -4, z: -5.4, radius: 0.3, height: 2.8, leaves: 1.4 },
-        { x: 4.2, z: -7.2, radius: 0.26, height: 2.6, leaves: 1.3 },
-        { x: -0.6, z: 9.2, radius: 0.28, height: 2.6, leaves: 1.3 },
-        { x: 7.4, z: 7.4, radius: 0.3, height: 2.8, leaves: 1.4 },
-        { x: -7.4, z: 7.6, radius: 0.26, height: 2.5, leaves: 1.3 },
-        { x: 10.6, z: 1.6, radius: 0.28, height: 2.7, leaves: 1.35 },
-        { x: 0.6, z: -11, radius: 0.3, height: 2.8, leaves: 1.4 },
-        { x: 8.2, z: -10.6, radius: 0.26, height: 2.6, leaves: 1.3 },
-        { x: -9.6, z: -10, radius: 0.28, height: 2.7, leaves: 1.35 },
+        // 手前の左右
+        { x: 4.6, z: 6.2, radius: 0.24, height: 2.3, leaves: 1.1 },
+        { x: 7.4, z: 7.6, radius: 0.28, height: 2.6, leaves: 1.3 },
+        { x: -4.4, z: 6.6, radius: 0.24, height: 2.4, leaves: 1.15 },
+        { x: -7.2, z: 7.8, radius: 0.28, height: 2.6, leaves: 1.3 },
+        { x: -1.6, z: 11, radius: 0.28, height: 2.6, leaves: 1.3 },
+        // 西と東
+        { x: -6.8, z: 2.6, radius: 0.26, height: 2.6, leaves: 1.25 },
+        { x: -10.2, z: 3.8, radius: 0.32, height: 3, leaves: 1.5 },
+        { x: 6.6, z: 2.2, radius: 0.26, height: 2.6, leaves: 1.25 },
+        { x: 10.6, z: 2.8, radius: 0.32, height: 3, leaves: 1.5 },
+        // 奥の左右（大きい木）
+        { x: -4, z: -5.6, radius: 0.3, height: 2.9, leaves: 1.45 },
+        { x: -6.6, z: -8.4, radius: 0.34, height: 3.2, leaves: 1.65 },
+        { x: -10.4, z: -9.6, radius: 0.3, height: 2.9, leaves: 1.45 },
+        { x: 3.8, z: -7.4, radius: 0.3, height: 2.8, leaves: 1.4 },
+        { x: 6.6, z: -10, radius: 0.34, height: 3.2, leaves: 1.65 },
+        { x: 10.6, z: -10.8, radius: 0.3, height: 2.9, leaves: 1.45 },
+        { x: 0.6, z: -10.6, radius: 0.32, height: 3, leaves: 1.5 },
       ],
-      trunkColor: 0x6b4a30, leafColor: 0x4f8f45,
+      trunkColor: 0x7a5638, leafColors: [0x4f9a4a, 0x7fb04a, 0x3c8560, 0xcf9a3c],
     },
-    tuftColor: 0x5fbf6a,
+    tuftColor: 0x6cc774,
     slow: null,
   },
 } satisfies Record<string, StageKind>;

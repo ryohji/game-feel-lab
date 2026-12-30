@@ -8836,7 +8836,7 @@ try {
     if (new Set(r.out.map((o) => o.size)).size !== 3 || r.out.some((o) => o.bad.length || o.table !== 22 || o.teles < 2 || o.mix > 4 || o.late || o.back || !o.wind)) errors.push(`PBI-79b 予兆の色 ${JSON.stringify(r)}`);
     console.log(`smoke: PBI-79b 予兆の色 ${r.out.map((o) => `${o.size} 材質 ${o.mats} 表 ${o.table - o.bad.length}/${o.table} 予兆 ${o.teles} 回 混ざる色 ${o.mix ? `${o.mix} tick 目まで` : 'なし'} 溜め ${o.wind}t`).join(' / ')} 色相 ${r.seen.h.map((x) => x.toFixed(1)).join('〜')}° 明度 ${r.seen.l.toFixed(2)} 以上 進行 0.2/0.9 = 山 ${r.colors['山2']}/${r.colors['山9']} 谷 ${r.colors['谷2']}/${r.colors['谷9']} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
-  // PBI-75d1a・75d2a・75d2b1: ステージの種類（草原 → 砂漠 → 雪原 → 岩山 → 川べり → 湿地 → 草原）。高低差と崖の数は岩山が一番。ボタンと URL の往復、行が増えない、OFF では作らない、動きの途中の切替で全員が新しい地面の上・岩の外、往復で溜まらない、砂漠の崖への着地（全部の組は scripts/stage-switch.mjs と各 stage-*.mjs の --stage=desert）
+  // PBI-75d1a・75d2a・75d2b1: ステージの種類（草原 → 砂漠 → 雪原 → 岩山 → 川べり → 湿地 → 森林 → 草原）。高低差と崖の数は岩山が一番。ボタンと URL の往復、行が増えない、OFF では作らない、動きの途中の切替で全員が新しい地面の上・岩の外、往復で溜まらない、砂漠の崖への着地（全部の組は scripts/stage-switch.mjs と各 stage-*.mjs の --stage=desert）
   T(async () => {
     const t0 = Date.now();
     const p = await lightDraw(await browser.newPage({ viewport: { width: 390, height: 844 } }));
@@ -8847,12 +8847,12 @@ try {
     const press = () => p.evaluate(() => document.querySelector('[data-option="stage"]').click());
     const seen = []; const see = async () => { await openPanel(p); seen.push(await look()); };
     const share = async () => { const q = await p.evaluate(() => window.__urlState.query()); await open(`&${q}`); await see(); };
-    await open(''); await see(); await press(); await see(); await share(); await press(); await see(); await share(); await press(); await see(); await share(); await press(); await see(); await share(); await press(); await see(); await share(); await press(); await see();
+    await open(''); await see(); await press(); await see(); await share(); await press(); await see(); await share(); await press(); await see(); await share(); await press(); await see(); await share(); await press(); await see(); await share(); await press(); await see(); await share(); await press(); await see();
     await open('&stage=nowhere'); await see(); await open('&stage=desert&swStage=0'); await see(); await p.evaluate(() => window.__layers.set('swStage', true)); await see();
-    const want = ['grass 草原 同じ行 stage=null 地形', 'desert 砂漠 同じ行 stage=desert 地形', 'desert 砂漠 同じ行 stage=desert 地形', 'snow 雪原 同じ行 stage=snow 地形', 'snow 雪原 同じ行 stage=snow 地形', 'rocky 岩山 同じ行 stage=rocky 地形', 'rocky 岩山 同じ行 stage=rocky 地形', 'river 川べり 同じ行 stage=river 地形', 'river 川べり 同じ行 stage=river 地形', 'marsh 湿地 同じ行 stage=marsh 地形', 'marsh 湿地 同じ行 stage=marsh 地形', 'grass 草原 同じ行 stage=null 地形', 'grass 草原 同じ行 stage=null 地形', 'desert 砂漠 隠す stage=desert 床', 'desert 砂漠 同じ行 stage=desert 地形'];
+    const want = ['grass 草原 同じ行 stage=null 地形', 'desert 砂漠 同じ行 stage=desert 地形', 'desert 砂漠 同じ行 stage=desert 地形', 'snow 雪原 同じ行 stage=snow 地形', 'snow 雪原 同じ行 stage=snow 地形', 'rocky 岩山 同じ行 stage=rocky 地形', 'rocky 岩山 同じ行 stage=rocky 地形', 'river 川べり 同じ行 stage=river 地形', 'river 川べり 同じ行 stage=river 地形', 'marsh 湿地 同じ行 stage=marsh 地形', 'marsh 湿地 同じ行 stage=marsh 地形', 'forest 森林 同じ行 stage=forest 地形', 'forest 森林 同じ行 stage=forest 地形', 'grass 草原 同じ行 stage=null 地形', 'grass 草原 同じ行 stage=null 地形', 'desert 砂漠 隠す stage=desert 床', 'desert 砂漠 同じ行 stage=desert 地形'];
     if (seen.join('|') !== want.join('|')) errors.push(`PBI-75d1a 切替 ${seen.join(' | ')}`);
     await open('&weapon=greatsword&enemyBattle=0');
-    const args = (acts, waits, angles) => ({ acts, waits, angles, pairs: [['grass', 'desert'], ['desert', 'grass'], ['desert', 'snow'], ['snow', 'rocky'], ['rocky', 'river'], ['river', 'marsh'], ['marsh', 'grass']], radius: TUNING.PLAYER.radius, sizes: TUNING.ENEMY_BODY.sizes, barrel: TUNING.PROP_ROLL.bodyRadius });
+    const args = (acts, waits, angles) => ({ acts, waits, angles, pairs: [['grass', 'desert'], ['desert', 'grass'], ['desert', 'snow'], ['snow', 'rocky'], ['rocky', 'river'], ['river', 'marsh'], ['marsh', 'forest'], ['forest', 'grass']], radius: TUNING.PLAYER.radius, sizes: TUNING.ENEMY_BODY.sizes, barrel: TUNING.PROP_ROLL.bodyRadius });
     const r = { ...await p.evaluate(switching, args(['jump', 'charge', 'barrel'], [8], 1)), ...await p.evaluate(switching, args(['battle'], [5], 1)) };
     const trips = await p.evaluate(roundTrips, { n: 5, kinds: Object.keys(TUNING.STAGE_KINDS) });
     for (const [act, m] of Object.entries(r)) if (badSwitch(m, act) || (act === 'charge' && !m.held)) errors.push(`PBI-75d1a 途中の切替 ${act} ${JSON.stringify(m)}`);
@@ -8862,15 +8862,15 @@ try {
     const rocky = table.find((t) => t.k === 'rocky'); for (const t of table) if (t !== rocky && !(rocky.top >= t.top + 0.5 && rocky.cliffs > t.cliffs && rocky.rocks !== t.rocks)) errors.push(`PBI-75d2b1・75d2b2 岩山の高低差・崖の数・岩の数 ${JSON.stringify(table)}`);
     const outlined = await p.evaluate(() => ['hud', 'hp'].map((k) => (getComputedStyle(document.querySelector(`[data-ui="${k}"]`)).textShadow.match(/rgb\(0, 0, 0\)/g) ?? []).length)); if (!outlined.every((n) => n >= 8)) errors.push(`PBI-75d2b2 hits と HP の縁取り ${outlined}`);
     const grounds = [];
-    for (const stage of ['desert', 'snow', 'rocky', 'river', 'marsh']) {
+    for (const stage of ['desert', 'snow', 'rocky', 'river', 'marsh', 'forest']) {
       if (stage !== 'desert') await open(`&weapon=magic&stage=${stage}&enemyBattle=0`);
-      const land = await p.evaluate(landings, { corner: TUNING.JUMP_CORNER.reach, r: TUNING.PLAYER.radius, holds: /rocky|river|marsh/.test(stage) ? [12] : [6, 12, 30], slams: [3], us: [0, -2.8], dirs: [[0, -1]], starts: [0, 0.3] }); // 岩山は崖が 7 枚あるので押す長さを 1 つに絞る
+      const land = await p.evaluate(landings, { corner: TUNING.JUMP_CORNER.reach, r: TUNING.PLAYER.radius, holds: /rocky|river|marsh|forest/.test(stage) ? [12] : [6, 12, 30], slams: [3], us: [0, -2.8], dirs: [[0, -1]], starts: [0, 0.3] }); // 岩山は崖が 7 枚あるので押す長さを 1 つに絞る
       if (land.dropped || land.short || land.inside || !land.edge) errors.push(`PBI-75d1a ${stage} の崖への着地 ${JSON.stringify(land)}`);
       const steep = await p.evaluate(() => { const { height: H, cliffs } = window.__stage; let s = 0; for (let x = -14; x <= 14; x += 0.25) for (let z = -14; z <= 14; z += 0.25) { if (cliffs.some((c) => Math.abs((x - c.x) * c.nx + (z - c.z) * c.nz) < 0.1)) continue; s = Math.max(s, Math.hypot(H(x + 0.05, z) - H(x - 0.05, z), H(x, z + 0.05) - H(x, z - 0.05)) * 10); } return (Math.atan(s) * 180) / Math.PI; });
       if (steep > 25) errors.push(`PBI-75d1a ${stage} の傾き ${steep}`);
       grounds.push(`${stage} 傾き ${steep.toFixed(1)}° 着地 ${land.trials} 通り`);
     }
-    for (const [name, width, height] of [['sp', 390, 844], ['pc', 960, 540]]) { await p.setViewportSize({ width, height }); for (const stage of ['desert', 'snow', 'rocky', 'river', 'marsh']) { await open(`&stage=${stage}`); await p.evaluate(() => new Promise((res) => { let n = 90; const g = () => (n-- > 0 ? window.__smokeRaf(g) : res()); g(); })); await p.screenshot({ path: resolve(root, `screenshots/smoke-stage-${stage}-${name}.png`) }); } }
+    for (const [name, width, height] of [['sp', 390, 844], ['pc', 960, 540]]) { await p.setViewportSize({ width, height }); for (const stage of ['desert', 'snow', 'rocky', 'river', 'marsh', 'forest']) { await open(`&stage=${stage}`); await p.evaluate(() => new Promise((res) => { let n = 90; const g = () => (n-- > 0 ? window.__smokeRaf(g) : res()); g(); })); await p.screenshot({ path: resolve(root, `screenshots/smoke-stage-${stage}-${name}.png`) }); } }
     await p.close();
     console.log(`smoke: PBI-75d1a ステージの種類 ボタン・URL ${seen.length}/${want.length}、途中の切替 ${Object.entries({ ...r, shoot }).map(([k, m]) => `${k} ${m.busy}/${m.cases}`).join(' ')}（運びの途中 ${r.charge.held}・岩への食い込み ${Math.max(...Object.values(r).map((m) => m.rock)).toFixed(6)}m・通り抜け ${Object.values(r).reduce((n, m) => n + m.cut, 0)}）、往復 5 回 物/形状/素材/地形 ${trips.first} → ${trips.last}、${grounds.join('・')}、高低差/崖/岩 ${table.map((t) => `${t.k} ${t.top.toFixed(2)}m/${t.cliffs}/${t.rocks}`).join(' ')} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   }, true);
@@ -8878,7 +8878,7 @@ try {
   T(async () => {
     const p = await browser.newPage({ viewport: { width: 960, height: 540 } }); p.on('pageerror', (e) => errors.push(`pageerror(rushCamera): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(rushCamera): ${m.text()}`); });
     const out = [];
-    for (const [stage, x, z, deg] of [['desert', -9.4, -5.8, 113], ['grass', -10.92, -8.93, 172.8], ['snow', -9.4, -5.8, 113], ['rocky', 13.88, -1.85, 91.6], ['river', -9.4, -5.8, 113], ['marsh', -9.4, -5.8, 113]]) {
+    for (const [stage, x, z, deg] of [['desert', -9.4, -5.8, 113], ['grass', -10.92, -8.93, 172.8], ['snow', -9.4, -5.8, 113], ['rocky', 13.88, -1.85, 91.6], ['river', -9.4, -5.8, 113], ['marsh', -9.4, -5.8, 113], ['forest', -9.4, -5.8, 113]]) {
       await p.goto(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&swCamera=1&stage=${stage}&weapon=spear&cameraView=overhead&enemyBattle=0`); await p.waitForFunction(() => window.__stage && window.__smokeRaf);
       out.push(await p.evaluate(async ([stage, x, z, deg, R, top]) => {
         const P = window.__player; const E = window.__enemies; const H = window.__stage.height; const V = window.__cameraView; const C = window.__camera; const S = window.__spearCharge; const c = document.querySelector('canvas'); const v = P.position.clone();
@@ -9055,7 +9055,7 @@ try {
     }
     await p.close();
   });
-  // PBI-75e2a1: 木の幹。移動・回避・大剣の突撃・敵を運ぶ突撃・幹を挟んだ敵の接近で、毎 tick 誰も幹の中におらず、前後の tick を結ぶ線も幹を横切らない。OFF では通れる。体が葉の陰に入った木だけ葉が薄くなる。作りかけの森林はボタンで回らない（角度・武器を増やした表は scripts/stage-rock.mjs --stage=forest）
+  // PBI-75e2a1: 木の幹。移動・回避・大剣の突撃・敵を運ぶ突撃・幹を挟んだ敵の接近で、毎 tick 誰も幹の中におらず、前後の tick を結ぶ線も幹を横切らない。OFF では通れる。体が葉の陰に入った木だけ葉が薄くなる。ボタンは 7 種を 1 周する（角度・武器を増やした表は scripts/stage-rock.mjs --stage=forest）
   T(async () => {
     const t0 = Date.now(); const p = await browser.newPage({ viewport: { width: 390, height: 844 } }); p.on('pageerror', (e) => errors.push(`pageerror(tree): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(tree): ${m.text()}`); });
     await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&stage=forest&weapon=greatsword&enemyBattle=0`); await p.waitForFunction(() => window.__stage && window.__smokeRaf);
@@ -9084,11 +9084,11 @@ try {
       L.set('swStage', false); put(P.position, c.x - c.radius - 1, c.z); key('KeyD', true); for (let i = 0; i < 50; i++) { tick(); m.off = Math.min(m.off, Math.hypot(P.position.x - c.x, P.position.z - c.z)); } stop(); L.set('swStage', true);
       for (let i = 0; i < 7; i++) { document.querySelector('[data-option="stage"]').click(); m.next.push(S.kind()); } return m;
     }, [TUNING.PLAYER.radius, TUNING.ENEMY_BODY.sizes, TUNING.GREATSWORD_CHARGE.carryFront]);
-    if (r.kind !== 'forest' || !r.trees || r.deep > 1e-6 || r.cut || Object.values(r.touch).some((n) => n < 300) || r.carried < r.trees * 9 || r.still > 30 || r.idle || r.hit !== 2 || r.clear < 0.99 || r.faded > 0.25 || r.others > 3 || r.off > 0.1 || r.next.join() !== 'grass,desert,snow,rocky,river,marsh,grass') errors.push(`PBI-75e2a1 木 ${JSON.stringify(r)}`);
+    if (r.kind !== 'forest' || !r.trees || r.deep > 1e-6 || r.cut || Object.values(r.touch).some((n) => n < 300) || r.carried < r.trees * 9 || r.still > 30 || r.idle || r.hit !== 2 || r.clear < 0.99 || r.faded > 0.25 || r.others > 3 || r.off > 0.1 || r.next.join() !== 'grass,desert,snow,rocky,river,marsh,forest') errors.push(`PBI-75e2a1 木 ${JSON.stringify(r)}`);
     console.log(`smoke: PBI-75e2a1 木 ${r.trees} 本 ${r.ticks} tick: 食い込み 最大 ${r.deep.toFixed(6)}m・横切り ${r.cut}・触れた ${JSON.stringify(r.touch)}・運び ${r.carried} 回（1 tick に最大 ${r.far.toFixed(2)}m）・敵の動かない接近 最長 ${r.still}t・攻撃しない敵 ${r.idle}・葉の濃さ ${r.clear.toFixed(2)} → ${r.faded.toFixed(2)}（ほかに薄い木 ${r.others}）・OFF で幹の中心まで ${r.off.toFixed(2)}m（${((Date.now() - t0) / 1000).toFixed(1)}s）`);
     await p.close();
   });
-  // PBI-75e2a2: 木の幹で弾・矢・レーザーが止まる（75c2b と同じ検査を、岩 2 個と幹 13 本で）。弓の照準線の長さ = 矢が消えるまでの距離 = 円柱の定義から数えた幹・岩の面まで。角度と狙いを増やした表は scripts/stage-rockshot.mjs・stage-bowline.mjs の --stage=forest
+  // PBI-75e2a2: 木の幹で弾・矢・レーザーが止まる（75c2b と同じ検査を、岩と幹の全部で）。弓の照準線の長さ = 矢が消えるまでの距離 = 円柱の定義から数えた幹・岩の面まで。角度と狙いを増やした表は scripts/stage-rockshot.mjs・stage-bowline.mjs の --stage=forest
   T(async () => {
     const t0 = Date.now(); const p = await browser.newPage({ viewport: { width: 640, height: 360 } }); p.on('pageerror', (e) => errors.push(`pageerror(treeshot): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(treeshot): ${m.text()}`); });
     await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&stage=forest&weapon=bow&enemyBattle=0`); await p.waitForFunction(() => window.__stage && window.__smokeRaf);

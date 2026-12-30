@@ -49,7 +49,7 @@ const run = async ({ random, seed, great }) => {
   }
   return { out, ends, rock, under };
 };
-for (const stage of arg('stage') ? [arg('stage')] : ['grass', 'desert', 'snow', 'rocky', 'river', 'marsh']) for (const weapon of arg('weapon') ? [arg('weapon')] : ['spear', 'greatsword']) {
+for (const stage of arg('stage') ? [arg('stage')] : ['grass', 'desert', 'snow', 'rocky', 'river', 'marsh', 'forest']) for (const weapon of arg('weapon') ? [arg('weapon')] : ['spear', 'greatsword']) {
   const ends = {};
   for (const [name, q] of MODES) {
     const page = await browser.newPage({ viewport: { width: 960, height: 540 } });

@@ -177,7 +177,7 @@ function makeTerrain(): { mesh: THREE.Mesh; drawn: Float32Array } {
     mesh.add(makeCliff(c, KIND, M.size / M.divisions, waveHeight, high));
   }
   for (const r of rocks()) mesh.add(makeRock(r, KIND.rockColor, stageHeight));
-  if (KIND.woods) for (const t of trees()) mesh.add(makeTree(t, KIND.woods, stageHeight));
+  if (KIND.woods) for (const [i, t] of trees().entries()) mesh.add(makeTree(t, i, KIND.woods, stageHeight));
   if (KIND.slow?.spots.length) mesh.add((KIND.slow.mud ? makeMud : makeSlow)(KIND.slow, stageHeight));
   if (KIND.slow?.river) mesh.add(makeRiver(KIND.slow, KIND.slow.river, M.size, stageHeight));
   return { mesh, drawn: heights };
