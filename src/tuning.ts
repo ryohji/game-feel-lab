@@ -1952,7 +1952,7 @@ export const LAYERS = [
   { id: 'enemyTiming', label: '敵 ずれを補正', defaultOn: false },
   /** 敵の調整後の値（PBI-69h。ENEMY_TUNED）: 体格ごとの予兆・溜めの長さ、連撃の次の段の入力遅れ、踏ん張りを調整後の組に切り替える。層 enemyWeapon（入力遅れは enemyChain も）が ON の時だけ。OFF = 69g までの値 */
   { id: 'enemyTuned', label: '敵 調整後の値', defaultOn: false },
-  /** 敵の守り（PBI-80a。ENEMY_DEFEND）: 自分に来る攻撃に合わせて、確率でステップバックする（敵同士・プレイヤー相手）。OFF = 守らない（乱数も引かない） */
+  /** 敵の守り（PBI-80a。ENEMY_DEFEND）: 自分に来る攻撃に合わせて、確率でステップバック・受け流しをする（敵同士・プレイヤー相手）。OFF = 守らない（乱数も引かない） */
   { id: 'enemyDefend', label: '敵 守る', defaultOn: false },
 ] as const;
 
