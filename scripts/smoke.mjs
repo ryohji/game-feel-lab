@@ -9053,6 +9053,39 @@ try {
     }
     await p.close();
   });
+  // PBI-75e2a1: 木の幹。移動・回避・大剣の突撃・敵を運ぶ突撃・幹を挟んだ敵の接近で、毎 tick 誰も幹の中におらず、前後の tick を結ぶ線も幹を横切らない。OFF では通れる。体が葉の陰に入った木だけ葉が薄くなる。作りかけの森林はボタンで回らない（角度・武器を増やした表は scripts/stage-rock.mjs --stage=forest）
+  T(async () => {
+    const t0 = Date.now(); const p = await browser.newPage({ viewport: { width: 390, height: 844 } }); p.on('pageerror', (e) => errors.push(`pageerror(tree): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(tree): ${m.text()}`); });
+    await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&stage=forest&weapon=greatsword&enemyBattle=0`); await p.waitForFunction(() => window.__stage && window.__smokeRaf);
+    const r = await p.evaluate(async ([radius, sizes, front]) => {
+      const P = window.__player; const E = window.__enemies; const S = window.__stage; const A = window.__ai; const G = window.__greatswordCharge; const L = window.__layers; const tick = window.__battle.deps.step; if (A.enabled) A.toggle();
+      const m = { kind: S.kind(), trees: S.trees.length, ticks: 0, deep: -9, cut: 0, touch: { walk: 0, evade: 0, charge: 0, carry: 0, foe: 0 }, carried: 0, far: 0, still: 0, idle: 0, hit: 0, off: 9, clear: 0, faded: 1, others: 1, next: [] }; let act = 'walk'; let last = null;
+      const key = (code, on, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: code, shiftKey, bubbles: true }));
+      const stop = () => { for (const k of ['KeyD', 'KeyA', 'KeyS', 'KeyW', 'KeyK']) key(k, false); }; const walk = (dx, dz) => { stop(); if (dx > 0.38) key('KeyD', true); if (dx < -0.38) key('KeyA', true); if (dz > 0.38) key('KeyS', true); if (dz < -0.38) key('KeyW', true); };
+      const look = () => { m.ticks++; const now = [[P.position, radius], ...E.map((e) => [e.root.position, sizes[e.size].radius])].map(([q, r]) => [q.x, q.z, r]);
+        now.forEach(([x, z, r], i) => { for (const k of S.trees) { const full = k.radius + r; const deep = full - Math.hypot(x - k.x, z - k.z); m.deep = Math.max(m.deep, deep); if (deep > -0.01) m.touch[act]++;
+          const a = last?.[i]; if (!a) continue; const [dx, dz] = [x - a[0], z - a[1]]; const l = dx * dx + dz * dz; if (!l) continue; if (i && act === 'carry') m.far = Math.max(m.far, Math.sqrt(l)); const t = Math.min(1, Math.max(0, ((k.x - a[0]) * dx + (k.z - a[1]) * dz) / l)); if (full - Math.hypot(a[0] + dx * t - k.x, a[1] + dz * t - k.z) > 0.05) m.cut++; } }); last = now; };
+      const run = (n, each) => { for (let i = 0; i < n; i++) { tick(); look(); each?.(); } }; const put = (q, x, z) => { q.x = x; q.z = z; q.y = S.height(x, z); last = null; }; const park = (n) => E.forEach((e, i) => { if (i >= n) put(e.root.position, -13 + i * 1.5, -13.4); });
+      for (const c of S.trees) for (let h = 0; h < 6; h++) for (const turn of [-0.4, 0, 0.4]) for (act of ['walk', 'evade', 'charge', 'carry']) {
+        const a = (h * Math.PI) / 3 + 0.1; const [dx, dz] = [-Math.cos(a + turn), -Math.sin(a + turn)]; const g = c.radius + radius + (act === 'carry' ? front + 0.6 : act === 'charge' ? 1 : 0.4); const [x, z] = [c.x + Math.cos(a) * g, c.z + Math.sin(a) * g];
+        stop(); park(act === 'carry' ? 1 : 0); put(P.position, x, z); if (act === 'carry') put(E[h].root.position, x + dx * 0.9 - dz * 0.5, z + dz * 0.9 + dx * 0.5); if (act === 'carry') E.forEach((e, i) => { if (i !== h) put(e.root.position, -13 + i * 1.5, -13.4); }); S.settleEnemies(); run(1); P.facing = Math.atan2(-dz, dx);
+        if (act === 'walk') { walk(dx, dz); run(24); } else if (act === 'evade') { walk(dx, dz); key('Space', true, true); run(2); key('Space', false, true); run(20); } else { let got = false; key('KeyK', true); run(36, () => { got ||= E.some((e) => G.carries(e)); }); key('KeyK', false); run(14); if (got && act === 'carry') m.carried++; }
+      }
+      act = 'foe'; stop(); run(60); for (const c of S.trees.slice(0, 2)) { const spot = [c.x + c.radius + radius, c.z]; put(P.position, ...spot); E.forEach((e, i) => put(e.root.position, c.x - c.radius - 0.7 - (i % 2) * 1.3, c.z + ((i >> 1) - 1) * 1.3)); S.settleEnemies(); A.toggle();
+        const from = E.map((e) => ({ x: e.root.position.x, z: e.root.position.z, n: 0, a: A.attacksOf(e.id) })); const h0 = A.playerHits;
+        run(600, () => { P.position.x = spot[0]; P.position.z = spot[1]; E.forEach((e, i) => { const q = e.root.position; const l = from[i]; if (A.stateOf(e.id) !== 'approach' || Math.hypot(q.x - l.x, q.z - l.z) > 0.1) Object.assign(l, { x: q.x, z: q.z, n: 0 }); else m.still = Math.max(m.still, ++l.n); }); });
+        m.idle += E.filter((e, i) => A.attacksOf(e.id) === from[i].a).length; m.hit += A.playerHits > h0 ? 1 : 0; A.toggle(); last = null; run(60); }
+      // 葉: 幹のすぐ奥に立つと、その木だけ薄くなる
+      const c = S.trees[0]; const leaves = () => { const out = []; P.root.parent.traverse((o) => { if (o.name === 'leaves') out.push([Math.hypot(o.parent.position.x - c.x, o.parent.position.z - c.z) < 1e-6, o.material.opacity]); }); return out; }; const frames = (n) => new Promise((done) => { const g = () => (n-- > 0 ? window.__smokeRaf(g) : done()); g(); });
+      park(0); put(P.position, 0, 0); S.settleEnemies(); await frames(90); m.clear = leaves().find(([mine]) => mine)[1]; put(P.position, c.x, c.z - 1); await frames(90); m.faded = leaves().find(([mine]) => mine)[1]; m.others = leaves().filter(([mine, o]) => !mine && o < 0.99).length;
+      // OFF では幹の所を歩いて抜ける
+      L.set('swStage', false); put(P.position, c.x - c.radius - 1, c.z); key('KeyD', true); for (let i = 0; i < 50; i++) { tick(); m.off = Math.min(m.off, Math.hypot(P.position.x - c.x, P.position.z - c.z)); } stop(); L.set('swStage', true);
+      for (let i = 0; i < 7; i++) { document.querySelector('[data-option="stage"]').click(); m.next.push(S.kind()); } return m;
+    }, [TUNING.PLAYER.radius, TUNING.ENEMY_BODY.sizes, TUNING.GREATSWORD_CHARGE.carryFront]);
+    if (r.kind !== 'forest' || !r.trees || r.deep > 1e-6 || r.cut || Object.values(r.touch).some((n) => n < 300) || r.carried < r.trees * 9 || r.still > 30 || r.idle || r.hit !== 2 || r.clear < 0.99 || r.faded > 0.25 || r.others > 3 || r.off > 0.1 || r.next.join() !== 'grass,desert,snow,rocky,river,marsh,grass') errors.push(`PBI-75e2a1 木 ${JSON.stringify(r)}`);
+    console.log(`smoke: PBI-75e2a1 木 ${r.trees} 本 ${r.ticks} tick: 食い込み 最大 ${r.deep.toFixed(6)}m・横切り ${r.cut}・触れた ${JSON.stringify(r.touch)}・運び ${r.carried} 回（1 tick に最大 ${r.far.toFixed(2)}m）・敵の動かない接近 最長 ${r.still}t・攻撃しない敵 ${r.idle}・葉の濃さ ${r.clear.toFixed(2)} → ${r.faded.toFixed(2)}（ほかに薄い木 ${r.others}）・OFF で幹の中心まで ${r.off.toFixed(2)}m（${((Date.now() - t0) / 1000).toFixed(1)}s）`);
+    await p.close();
+  });
   await runTasks();
 } finally {
   await browser.close();

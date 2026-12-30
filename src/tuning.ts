@@ -500,8 +500,8 @@ export const STAGE_KINDS = {
     label: '森林',
     draft: true,
     waves: [
-      { height: 0.9, kx: 0.2, kz: 0.26, phase: 4.5 },
-      { height: 0.5, kx: -0.3, kz: 0.18, phase: 3 },
+      { height: 0.9, kx: 0.2, kz: 0.26, phase: 5.5 },
+      { height: 0.5, kx: -0.3, kz: 0.18, phase: 1 },
       { height: 0.12, kx: 0.6, kz: -0.5, phase: 5.2 },
     ],
     flats: [{ x: 0, z: 0, radius: 0.5, fade: 7.3 }, { x: 0, z: -6, radius: 1.5, fade: 5.6 }],
