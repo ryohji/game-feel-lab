@@ -155,7 +155,7 @@ export const STAGE = {
     /** 出す所の足元からの半径 (m)・かたまりの太さの最小と最大 (m)・重力 (m/s²。水より重い)・落ちずに消えるまで (s)・同時に出せるかたまりと跡の数 */
     radius: 0.34, size: [0.15, 0.3] as readonly [number, number], gravity: 21, life: 1.2, maxDrops: 200, maxMarks: 220,
     /** 落ちた跡・足跡: 残る時間 (s)・縮んで沈み始める割合・かたまりの太さに対する跡の半径・足跡の半径 (m)・足跡の縦横比・左右の足の開き (m)・地面からの高さ (m。泥の面より上、影と予兆の輪より下)・形の角の数・傾きを測る幅 (m) */
-    mark: { life: 2.6, sink: 0.55, splat: 0.72, print: 0.24, long: 1.5, side: 0.14, lift: 0.027, sides: 7, probe: 0.1 },
+    mark: { life: 2.6, sink: 0.55, splat: 0.58, print: 0.24, long: 1.5, side: 0.14, lift: 0.027, sides: 7, probe: 0.1 },
     /** 種類ごと: 水しぶき splash の kinds と同じ意味。mark = 足元に残す跡の大きさの倍率 */
     kinds: {
       walk: { spacing: 0.5, drops: 8, out: [0.8, 1.9], up: [1.5, 2.6], along: 0.3, spreadDeg: 60, mark: 1 },
@@ -476,7 +476,7 @@ export const STAGE_KINDS = {
         { x: -9.5, z: -11, radius: 2.6 },
       ],
       color: 0x493322, stripeColor: 0x73563a, rimColor: 0x251a10,
-      mud: { poolColor: 0x8b8873, clodColors: [0x38261a, 0x8f6b48], markColor: 0x21160e, dustColor: 0x73563a },
+      mud: { poolColor: 0x8b8873, clodColors: [0x38261a, 0x8f6b48], markColor: 0x2a1c11, dustColor: 0x73563a },
     },
   },
 } satisfies Record<string, StageKind>;
