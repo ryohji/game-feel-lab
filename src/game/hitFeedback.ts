@@ -48,9 +48,9 @@ export class HitStop {
     if (steps > 0) this.remaining += Math.round(steps);
   }
 
-  /** とどめの止め（PBI-82b）: 残りに extra を足して少なくとも steps にし、合計を cap で頭打ちにする */
-  finish(steps: number, extra: number, cap: number): void {
-    this.remaining = Math.min(cap, Math.max(steps, this.remaining + extra));
+  /** とどめの止め（PBI-82b）: 残りに extra を足して少なくとも steps にし、合計を cap で頭打ちにする。もとの止めが長くて cap では短くなる・同じになる時は、もとの残り + over */
+  finish(steps: number, extra: number, cap: number, over: number): void {
+    this.remaining = Math.max(this.remaining + over, Math.min(cap, Math.max(steps, this.remaining + extra)));
   }
 
   /** 止める残りの step 数（読むだけ。PBI-68b1 の振動の長さ） */

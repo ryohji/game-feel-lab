@@ -1678,6 +1678,8 @@ export const ENEMY_LIFE = {
   flyDistance: 2.6,
   flyHeight: 0.7,
   flyEase: 1.8,
+  /** 倒れる先に岩・木・崖の面があれば、その手前でもたれて止まる: 食い込みを許す深さ (m)、もたれる角度を探す回数（2 分法）、体に沿って崖を見る点の数、角度が 1 秒に増える上限（度。道が急に開いた時に跳ばない） */
+  lean: { slack: 0.02, tries: 10, parts: 6, maxDegPerSec: 600 },
   /** 倒れ切ってから体が破片に分かれるまで (s。PBI-82b) */
   lieTime: 0.07,
   /** 破片になってから元の配置へ戻るまで (s) */
@@ -1695,9 +1697,10 @@ export const ENEMY_LIFE = {
 export const DEFEAT_FX = {
   /**
    * ヒットストップ（step 数）: その tick の残りに extra を足し、少なくとも steps、合計は cap まで（同じ tick に何体倒しても 1 回分）。
+   * もとの止めが長い一撃（ハンマーのジャンプ叩きつけなど）は cap を超えてよく、もとの残り + over = どの攻撃でもとどめの方が長い。
    * again 秒（ゲーム時間）以内に続けて倒した分には足さない（連撃・爆風で止まり続けないように）
    */
-  stop: { steps: 10, extra: 2, cap: 12, again: 0.2 },
+  stop: { steps: 10, extra: 2, cap: 12, over: 1, again: 0.2 },
   /** 当たった瞬間に飛び散る明るいかけら。height = 体の高さの何倍の所から出すか、speed/up = 横・上の速さ (m/s)、away = 吹き飛ぶ向きへの上乗せ (m/s)、size = 1 辺 (m) */
   chips: { count: 14, height: 0.6, speed: [2.5, 6] as const, up: [2, 6] as const, away: 3, size: [0.13, 0.26] as const, life: 0.5, color: 0xfff1b8 },
   /** 着地した体が分かれる破片（色は体の色）。size = 1 辺（体の半径の倍率） */

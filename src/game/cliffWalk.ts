@@ -46,6 +46,17 @@ function hitOf(p: Feet, prev: Feet, r: number): { c: Cliff; u: number; margin: n
   return null;
 }
 
+/** 低い側に立つ体（足元 foot）の一部 p（半径 r の球。y は底）が、崖の面に slack より深く食い込んでいるか（PBI-82b。倒れる体） */
+export function partInCliff(p: Feet, foot: Spot, r: number, slack: number): boolean {
+  return stageOn() && cliffs().some((c) => {
+    const u = alongOf(c, p.x, p.z);
+    const step = stepOf(c, u);
+    if (step <= C.climb || awayOf(c, foot.x, foot.z) <= 0) return false;
+    const below = edgeHeight(c, u) - p.y;
+    return below > JUMP.landEpsilon && awayOf(c, p.x, p.z) < gapOf(Math.min(below, step - C.climb), r) - slack;
+  });
+}
+
 /** 面に食い込んだ p を低い側へ戻し、当たった崖を返す（なければ null）。prev = 前の tick の位置と足元の高さ、r = 体の半径 */
 export function pushFromCliff(p: Feet, prev: Feet, r: number): Cliff | null {
   let last: Cliff | null = null;

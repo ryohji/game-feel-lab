@@ -6,7 +6,9 @@ import * as THREE from 'three';
 import { ENEMY_LIFE as L } from '../tuning';
 import { events, onHit } from '../engine/events';
 import { layers } from '../engine/layers';
-import { bodyOf, bodySizeOf, type Enemy } from './enemies';
+import { partInCliff } from './cliffWalk';
+import { bodyHeight, bodyOf, bodySizeOf, type Enemy } from './enemies';
+import { partInRock } from './rockWalk';
 
 const LAYER = 'swHit';
 const UP = new THREE.Vector3(0, 1, 0);
@@ -22,8 +24,8 @@ export interface EnemyLifeDeps {
   onDown: (e: Enemy) => void;
   /** 立たせた後。signal = 時間が来て戻った（reset では false） */
   onReturn: (e: Enemy, signal: boolean) => void;
-  /** 体が消えて破片に分かれる時。(dx, dz) = 体が横たわる向き */
-  onShatter: (e: Enemy, dx: number, dz: number) => void;
+  /** 体が消えて破片に分かれる時。(dx, dz) = 体が横たわる向き、angle = 倒れた角度 (rad) */
+  onShatter: (e: Enemy, dx: number, dz: number, angle: number) => void;
 }
 
 interface Life {
@@ -37,8 +39,8 @@ interface Life {
   down: Down | null;
 }
 
-/** t = 倒れ始め（着地）からの秒数、axis = 倒れる回転軸。(dx, dz) = 吹き飛ぶ向き、fly = 吹き飛ぶ距離 (m)。lifted = 横になった体を床に埋めないために上げた後の高さ（base = 上げる前） */
-interface Down { t: number; landed: boolean; shattered: boolean; dx: number; dz: number; fly: number; axis: THREE.Vector3; lifted: { base: number; y: number } | null }
+/** t = 倒れ始め（着地）からの秒数、axis = 倒れる回転軸。(dx, dz) = 吹き飛ぶ向き、fly = 吹き飛ぶ距離 (m)、angle = 今の倒れた角度 (rad)。lifted = 横になった体を床に埋めないために上げた後の高さ（base = 上げる前） */
+interface Down { t: number; landed: boolean; shattered: boolean; dx: number; dz: number; fly: number; angle: number; axis: THREE.Vector3; lifted: { base: number; y: number } | null }
 
 export class EnemyLife {
   /** 倒した数・戻った数（smoke 用） */
@@ -113,7 +115,7 @@ export class EnemyLife {
     const from = this.deps.playerPos();
     const d = Math.hypot(x - from.x, z - from.z);
     const [dx, dz] = d > 0 ? [(x - from.x) / d, (z - from.z) / d] : [1, 0];
-    l.down = { t: 0, landed: false, shattered: false, dx, dz, fly: this.deps.inAir(e) ? 0 : L.flyDistance * bodyOf(e).knockback, axis: new THREE.Vector3(dx, 0, dz).cross(UP).negate(), lifted: null };
+    l.down = { t: 0, landed: false, shattered: false, dx, dz, fly: this.deps.inAir(e) ? 0 : L.flyDistance * bodyOf(e).knockback, angle: 0, axis: new THREE.Vector3(dx, 0, dz).cross(UP).negate(), lifted: null };
     this.defeats++;
     this.arrange();
     this.deps.onDown(e);
@@ -127,17 +129,43 @@ export class EnemyLife {
     down.t += dt;
     const gone = L.fallTime + L.lieTime;
     if (down.t >= gone) {
-      if (!down.shattered) { down.shattered = true; this.deps.onShatter(l.enemy, down.dx, down.dz); }
+      if (!down.shattered) { down.shattered = true; this.deps.onShatter(l.enemy, down.dx, down.dz, down.angle); }
       root.visible = false;
       if (down.t >= gone + L.returnDelay && this.findSpot(l)) this.revive(l, true);
       return;
     }
     const k = Math.min(1, down.t / L.fallTime);
-    const angle = THREE.MathUtils.degToRad(L.fallDeg) * k ** L.fallEase;
+    const wide = Math.min(THREE.MathUtils.degToRad(L.fallDeg) * k ** L.fallEase, down.angle + THREE.MathUtils.degToRad(L.lean.maxDegPerSec) * dt);
+    const angle = this.leanAngle(l.enemy, down, wide);
+    down.angle = angle;
     root.quaternion.setFromAxisAngle(down.axis, angle);
     const base = root.position.y;
     root.position.y += bodyOf(l.enemy).radius * (1 - Math.cos(angle)) + (down.fly > 0 ? L.flyHeight * 4 * k * (1 - k) : 0);
     down.lifted = { base, y: root.position.y };
+  }
+
+  /** 岩・木・崖の面に食い込まずに倒せる角度 (rad)。wide まで倒せるなら wide（PBI-82b） */
+  private leanAngle(e: Enemy, down: Down, wide: number): number {
+    if (!this.leansInto(e, down, wide)) return wide;
+    let [free, hit] = [0, wide];
+    for (let i = 0; i < L.lean.tries; i++) {
+      const mid = (free + hit) / 2;
+      if (this.leansInto(e, down, mid)) hit = mid; else free = mid;
+    }
+    return free;
+  }
+
+  /** 足元の位置のまま angle だけ倒すと、体（カプセル）が岩・木・崖の面に食い込むか */
+  private leansInto(e: Enemy, { dx, dz }: Down, angle: number): boolean {
+    const foot = e.root.position;
+    const { radius } = bodyOf(e);
+    const { slack, parts } = L.lean;
+    const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
+    const at = (s: number): { x: number; y: number; z: number } => ({ x: foot.x + dx * s * sin, y: foot.y + (s - radius) * cos, z: foot.z + dz * s * sin }); // y = 底（倒れる分の持ち上げ込み）
+    const top = bodyHeight(e) - radius;
+    if (partInRock(foot, at(top), radius, slack)) return true;
+    for (let i = 0; i < parts; i++) if (partInCliff(at(radius + ((top - radius) * i) / (parts - 1)), foot, radius, slack)) return true;
+    return false;
   }
 
   /** 戻る所へ動かす。プレイヤーから離れた所がなければ false（体は隠れたまま） */

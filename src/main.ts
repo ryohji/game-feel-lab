@@ -445,7 +445,7 @@ const life: EnemyLife = new EnemyLife(enemies, standing, {
     syncSilhouettes();
   },
   onReturn: (e, signal) => { ai.interrupt(e.id); syncSilhouettes(); if (signal) defeatFx.back(e); },
-  onShatter: (e, dx, dz) => defeatFx.shatter(e, dx, dz),
+  onShatter: (e, dx, dz, angle) => defeatFx.shatter(e, dx, dz, angle),
 });
 Object.assign(window, { __life: life });
 

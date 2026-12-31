@@ -25,6 +25,9 @@ function eject(p: Spot, r: number): Rock | null {
   return last;
 }
 
+/** 足元 foot の体から to まで伸びた部分（半径 r）が、岩に slack より深く食い込んでいるか（PBI-82b。倒れる体） */
+export const partInRock = (foot: Spot, to: Spot, r: number, slack: number): boolean => stageOn() && rockHit(foot, to, r - slack) !== null;
+
 /**
  * prev から p への移動を岩で止め（沿って滑らせ）、当たった岩を返す（なければ null で p はそのまま）。位置の置き直し（STAGE.cliff.maxMove より遠い）と岩の中からの移動は、p から外へ出すだけ。
  * dragged = 突撃が運んだ移動（PBI-75c2f）: 刃の前へ寄せる 1 tick は maxMove より遠いことがあるので、距離によらず線で止める。岩に沿って回り込むのは、前の位置からの線が岩に入らない所まで（続きは次の tick）。

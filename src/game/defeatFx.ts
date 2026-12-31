@@ -62,27 +62,28 @@ export class DefeatFx {
   get activePieces(): number { return this.pieces.filter((p) => p.life > 0).length; }
   get activeRings(): number { return this.rings.filter((r) => r.t >= 0).length; }
 
-  /** とどめの止め: 今の残りより長く、合計は cap まで。続けて倒した時（again 秒以内）は足さない */
+  /** とどめの止め: 今の残りより長く、合計は cap まで（もとの止めが長い一撃は、もと + over）。続けて倒した時（again 秒以内）は足さない */
   private stop(): void {
     if (!hitFeedbackParts.isOn('hitStop') || this.sinceStop < D.stop.again) return;
     this.sinceStop = 0;
     this.made.stops++;
-    this.hitStop.finish(D.stop.steps, D.stop.extra, D.stop.cap);
+    this.hitStop.finish(D.stop.steps, D.stop.extra, D.stop.cap, D.stop.over);
   }
 
-  /** 倒れた体が破片に分かれる。(dx, dz) = 体が横たわる向き（足元 → 頭） */
-  shatter(e: Enemy, dx: number, dz: number): void {
+  /** 倒れた体が破片に分かれる。(dx, dz) = 体が横たわる向き（足元 → 頭）、angle = 倒れた角度（rad。岩・崖にもたれていれば 90° より小さい） */
+  shatter(e: Enemy, dx: number, dz: number, angle: number): void {
     this.made.shatters++;
     const { x, y, z } = e.root.position;
     const { radius } = bodyOf(e);
     const colors = e.body.colors();
     const S = D.shatter;
+    const [lie, stand] = [Math.sin(angle), Math.cos(angle)];
     for (let i = 0; i < S.count; i++) {
       const along = bodyHeight(e) * ((i + this.rand()) / S.count);
       const side = (this.rand() * 2 - 1) * radius;
       const a = this.rand() * Math.PI * 2;
       const s = this.between(S.speed);
-      this.spawn(x + dx * along - dz * side, y + this.rand() * radius, z + dz * along + dx * side,
+      this.spawn(x + dx * along * lie - dz * side, y + along * stand + this.rand() * radius, z + dz * along * lie + dx * side,
         Math.cos(a) * s + dx * S.away, this.between(S.up), Math.sin(a) * s + dz * S.away, radius * this.between(S.size), S.life, colors[i % colors.length]);
     }
   }
