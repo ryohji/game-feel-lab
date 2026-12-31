@@ -149,6 +149,8 @@ export class Combat {
   private surgeDistance = 0;
   private surgeDirX = 0;
   private surgeDirZ = 0;
+  /** この tick に踏み込みで進んだ距離 (m)（突進の進路の判定。PBI-83） */
+  private surgeStep = 0;
   /** 直前の振りで上乗せした踏み込み距離（m。smoke 用） */
   lastMomentumStep = 0;
   /** 拘束（PBI-17b1）: 引き寄せ中の敵・残りの距離(m)・速さ(m/s)・止める距離(m) */
@@ -641,6 +643,7 @@ export class Combat {
 
   /** 移動の勢いの踏み込みを進める（イーズアウト） */
   private updateSurge(dt: number): void {
+    this.surgeStep = 0;
     if (this.surgeElapsed >= this.surgeDuration) return;
     const ease = (t: number) => 1 - (1 - t) * (1 - t);
     const t0 = this.surgeElapsed / this.surgeDuration;
@@ -649,6 +652,16 @@ export class Combat {
     this.player.position.x += this.surgeDirX * d;
     this.player.position.z += this.surgeDirZ * d;
     this.lastSurgeMoved += d;
+    this.surgeStep = d;
+  }
+
+  /** 突進（step.dash）で進んだ tick に、(ux, uy) の敵が進路にいるか（PBI-83）。後ろは、この tick に追い越した分まで見る */
+  private inDashPath(ux: number, uy: number, body: number): boolean {
+    const dash = this.step?.dash;
+    if (!dash || this.surgeStep <= 0) return false;
+    const along = ux * this.surgeDirX - uy * this.surgeDirZ;
+    const lat = ux * this.surgeDirZ + uy * this.surgeDirX;
+    return along + body >= -this.surgeStep && along - body <= dash.front && Math.abs(lat) - body <= dash.halfWidth;
   }
 
   /** 段の溜め/振りを始める（間合い詰めがあれば詰め終わってから） */
@@ -1045,7 +1058,7 @@ export class Combat {
       const body = bodyReach(e);
       const slack = bodyAngle(e, Math.hypot(ux, uy));
       // パリィの反撃は必ず当たる（層 swDefense）。高低差が大きい敵には、どちらも届かない（PBI-75b2b）
-      if (!this.forceHit(e.id) && !shapeTouches(shape, ux, uy, body, slack, area)) continue;
+      if (!this.forceHit(e.id) && !shapeTouches(shape, ux, uy, body, slack, area) && !this.inDashPath(ux, uy, body)) continue;
       if (!meleeLevel(p, e.root.position)) continue;
       if (bind) {
         const d = Math.hypot(ux, uy);

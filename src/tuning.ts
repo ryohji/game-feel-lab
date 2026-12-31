@@ -2502,7 +2502,10 @@ export const HOLD_MOVES_WEAPONS = {
   },
   /** 小剣二刀: 短押し=剣舞（層 swWeapon の段を連打で進める。OFF なら従来の 1 段）、長押し=突進斬り（前へ dashDistance m を dashDuration 秒で進みながら扇） */
   twin: {
-    hold: { arcDeg: 120, startOffsetDeg: -60, duration: 0.3, recovery: 0.2, radiusScale: 1.1, damageScale: 2, dashDistance: 3, dashDuration: 0.25 },
+    hold: { arcDeg: 120, startOffsetDeg: -60, duration: 0.3, recovery: 0.2, radiusScale: 1.1, damageScale: 2, dashDistance: 3, dashDuration: 0.25,
+      /** 進んでいる間の体当たりの判定（PBI-83）: 前 pathFront m・横 pathHalfWidth m 以内の敵は、刃の扇がまだ届いていなくても斬る（1 回の突進で 1 体 1 回）。
+       *  突進は出だしが速く、刃が正面を向く前に敵を追い越すので、扇だけでは近い敵をすり抜ける */
+      pathFront: 0.8, pathHalfWidth: 0.9 },
   },
 };
 

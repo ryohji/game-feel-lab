@@ -66,7 +66,7 @@ function dashSlash(): AttackStep {
     motion: { duration: h.duration, arc, startOffset: h.startOffsetDeg * DEG, recovery: h.recovery },
     hitShape: { kind: 'arc', radius: M.radius * h.radiusScale },
     damage: M.damage * h.damageScale,
-    dash: { distance: h.dashDistance, duration: h.dashDuration },
+    dash: { distance: h.dashDistance, duration: h.dashDuration, front: h.pathFront, halfWidth: h.pathHalfWidth },
   };
 }
 

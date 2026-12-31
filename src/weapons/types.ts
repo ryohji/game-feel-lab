@@ -86,8 +86,9 @@ export interface AttackStep {
   backstep?: boolean;
   /** 固定の強さ（0..1。ダメージに掛け、hit に power として載せる）。省略 = 1（溜め武器は溜めで決まる）。ハンマーの短押し技 */
   power?: number;
-  /** 突進（PBI-37b。二刀の突進斬り）: 振り始めから duration 秒で向きへ distance m 進む（移動の勢いの踏み込みに足す）。省略 = なし */
-  dash?: { distance: number; duration: number };
+  /** 突進（PBI-37b。二刀の突進斬り）: 振り始めから duration 秒で向きへ distance m 進む（移動の勢いの踏み込みに足す）。省略 = なし。
+   * 進んでいる間は、進路の前 front m・横 halfWidth m 以内の敵にも、振りの判定形状に関係なく当たる（PBI-83。追い越してすり抜けない） */
+  dash?: { distance: number; duration: number; front: number; halfWidth: number };
   /**
    * 拘束・引き寄せ（PBI-17b1。鞭の長押し）: 範囲に入った敵のうち一番近い 1 体だけに当て、duration 秒でプレイヤーの方へ distance m 引き寄せる
    * （プレイヤー中心から stop m より近くへは引かない）。その hit はノックバックしない（bind）。省略 = 通常の振り
