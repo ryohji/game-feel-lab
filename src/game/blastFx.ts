@@ -40,7 +40,7 @@ export interface Landing {
 }
 
 /** 床に寝かせた輪。頂点を書き換えて内径・外径を変える（毎フレーム geometry を作り直さない） */
-class FloorRing {
+export class FloorRing {
   readonly mesh: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
 
   constructor(scene: THREE.Scene, private readonly segments: number, color: number, private readonly height: number) {

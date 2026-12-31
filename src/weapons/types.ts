@@ -171,6 +171,8 @@ export interface WeaponDef {
   bowShot?: boolean;
   /** レーザー（PBI-27a）: 振らずに押し続けで照射して薙ぐ（game/laserSweep.ts。値は LASER_SWEEP）。省略 = 振る武器 */
   laserBeam?: boolean;
+  /** 雷撃（PBI-30a1）: 振らずに、押して離すと狙った地点へ雷を落とす（game/lightningStrike.ts。値は LIGHTNING_STRIKE）。省略 = 振る武器 */
+  lightningStrike?: boolean;
 }
 
 /** 間合い詰めの武器ごとの値: distance = 1 回の最大距離(m)、speed = 速さ(m/s)、maxRange = 詰める対象になる敵との距離の上限(m) */

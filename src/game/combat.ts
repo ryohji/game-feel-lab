@@ -46,8 +46,9 @@ import type { MagicRapid } from './magicRapid';
 import type { BowShot } from './bowShot';
 import type { Blast } from './blast';
 import type { LaserSweep } from './laserSweep';
+import type { LightningStrike } from './lightningStrike';
 
-/** 振らずに撃つ武器（魔法連射 PBI-18a・弓 PBI-26a・レーザー PBI-27a）の共通の形 */
+/** 振らずに撃つ武器（魔法連射 PBI-18a・弓 PBI-26a・レーザー PBI-27a・雷撃 PBI-30a1）の共通の形 */
 interface Shooter {
   readonly busy: boolean;
   readonly isCharging: boolean;
@@ -194,6 +195,8 @@ export class Combat {
   bow: BowShot | null = null;
   /** レーザー（PBI-27a）。attachLaser で渡す。なければレーザーの押下は無視 */
   laser: LaserSweep | null = null;
+  /** 雷撃（PBI-30a1）。attachLightning で渡す。なければ雷撃の押下は無視 */
+  lightning: LightningStrike | null = null;
   /** 爆発（PBI-28a1。層 swWeapon）。attachBlast で渡す。なければ弾は直撃だけ */
   blast: Blast | null = null;
 
@@ -240,9 +243,23 @@ export class Combat {
     };
   }
 
-  /** 魔法連射（溜め・連射・硬直）・弓（引き絞り・硬直）・レーザー（照射・硬直）の最中か */
+  /** 雷撃（PBI-30a1）をつなぐ: 当たりをヒット数・hit イベントに（前寄せの向きは落ちた所の方向）、溜めを武器の見た目に */
+  attachLightning(l: LightningStrike): void {
+    this.lightning = l;
+    l.aimed = () => this.targetEnemy;
+    l.onStrikeHit = (e, damage, x, z) => {
+      const p = this.player.position;
+      const held = this.startAngle;
+      this.startAngle = Math.atan2(p.z - z, x - p.x);
+      this.registerExternalHit(e, damage * this.damageScale(e.id));
+      this.startAngle = held; // 次の振りが始まっていても、その向きを変えない
+    };
+    l.onCharge = (r) => this.setChargeRatio(r);
+  }
+
+  /** 魔法連射（溜め・連射・硬直）・弓（引き絞り・硬直）・レーザー（照射・硬直）・雷撃（溜め・硬直）の最中か */
   private get magicBusy(): boolean {
-    return !!this.magic?.busy || !!this.bow?.busy || !!this.laser?.busy;
+    return !!this.magic?.busy || !!this.bow?.busy || !!this.laser?.busy || !!this.lightning?.busy;
   }
 
   /** 今の段の倍率なしのダメージ（smoke 用。パリィ反撃の倍率の確認。PBI-43） */
@@ -408,6 +425,7 @@ export class Combat {
     this.magic?.cancel();
     this.bow?.cancel();
     this.laser?.cancel();
+    this.lightning?.cancel();
     this.pressing = false;
     this.lunging = false;
     this.charging = false;
@@ -444,7 +462,7 @@ export class Combat {
 
   /** 振らずに撃つ武器の本体（近接は null） */
   private shooterOf(w: WeaponDef): Shooter | null {
-    return w.rapidFire ? this.magic : w.bowShot ? this.bow : w.laserBeam ? this.laser : null;
+    return w.rapidFire ? this.magic : w.bowShot ? this.bow : w.laserBeam ? this.laser : w.lightningStrike ? this.lightning : null;
   }
 
   /** 層 softAim ON（武器の layerOn 込み）なら狙う敵を重み付きスコアで選ぶ。OFF なら null（39b の狙いのまま） */
@@ -852,7 +870,7 @@ export class Combat {
     this.updatePull(dt);
     this.updateHold(dt);
     this.updateBodyTurn(dt);
-    for (const s of [this.magic, this.bow, this.laser] as (Shooter | null)[]) {
+    for (const s of [this.magic, this.bow, this.laser, this.lightning] as (Shooter | null)[]) {
       if (!s || !(s.busy || s.activeBolts > 0)) continue;
       const wasBusy = s.busy;
       const wasCharging = s.isCharging;

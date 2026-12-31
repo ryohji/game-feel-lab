@@ -32,10 +32,10 @@ const open = async (weapon) => {
   return p;
 };
 const rows = [];
-for (const w of ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser']) {
+for (const w of ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser', 'lightning']) {
   const p = await open(w);
   rows.push(await p.evaluate((w) => {
-    const d = w === 'bow' || w === 'magic' || w === 'laser' ? 3 : 1.6; const r = { 武器: w };
+    const d = w === 'bow' || w === 'magic' || w === 'laser' || w === 'lightning' ? 3 : 1.6; const r = { 武器: w };
     for (const kill of [false, true]) { window.put([1], kill, d); const s = window.swing(); r[kill ? 'とどめ' : 'ふつう'] = s.hit ? s.stop : '当たらず'; if (kill) r.倒れた = !window.__life.isAlive(window.__enemies[1].id); window.tick(120); }
     for (const kill of [false, true]) { window.put([1], kill, d); const s = window.swing(90); r[kill ? '長押しとどめ' : '長押しふつう'] = s.hit ? s.stop : '当たらず'; window.tick(260); }
     window.put([0, 2, 3], true, d); const n = window.__life.defeats; const m = window.__defeatFx.made.stops; const s = window.swing(); r['3体'] = `${s.stop}（${window.__life.defeats - n} 体・足した回数 ${window.__defeatFx.made.stops - m}）`; return r;
@@ -60,7 +60,7 @@ const weapon = opt('weapon', 'sword');
 const shot = async (p, label) => { await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); cells.push([label, (await p.screenshot({ clip })).toString('base64')]); };
 for (const i of [2, 1]) for (const kill of [false, true]) {
   const p = await open(weapon);
-  await p.evaluate(([i, kill, d]) => { window.put([i], kill, d); window.swing(); }, [i, kill, ['bow', 'magic', 'laser'].includes(weapon) ? 3 : 1.6]);
+  await p.evaluate(([i, kill, d]) => { window.put([i], kill, d); window.swing(); }, [i, kill, ['bow', 'magic', 'laser', 'lightning'].includes(weapon) ? 3 : 1.6]);
   let at = 0;
   for (const t of [1, 6, 14, 24, 34, 46, 62]) { await p.evaluate((n) => window.tick(n), t - at); at = t; await shot(p, `${kill ? 'とどめ' : 'ふつう'} ${i === 2 ? '中' : '大'} +${t}`); }
   await p.close();

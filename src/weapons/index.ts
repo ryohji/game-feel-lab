@@ -10,12 +10,13 @@ import { whip } from './whip';
 import { magic } from './magic';
 import { bow } from './bow';
 import { laser } from './laser';
+import { lightning } from './lightning';
 import type { AttackStep, WeaponChain, WeaponDef } from './types';
 
 export type { WeaponDef } from './types';
 
 /** 登録順 = 切替の順 */
-export const WEAPONS: Record<string, WeaponDef> = { [sword.id]: sword, [greatsword.id]: greatsword, [spear.id]: spear, [hammer.id]: hammer, [twinblades.id]: twinblades, [whip.id]: whip, [magic.id]: magic, [bow.id]: bow, [laser.id]: laser };
+export const WEAPONS: Record<string, WeaponDef> = { [sword.id]: sword, [greatsword.id]: greatsword, [spear.id]: spear, [hammer.id]: hammer, [twinblades.id]: twinblades, [whip.id]: whip, [magic.id]: magic, [bow.id]: bow, [laser.id]: laser, [lightning.id]: lightning };
 
 /** 手応えの値を全部書く。切替時に値を書くのはここだけ */
 function writeFeel(f: Required<WeaponFeel>): void {

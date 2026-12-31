@@ -1,12 +1,12 @@
 // プレイヤー操作の台本（PBI-73a）。tick-compare（毎 tick の一致）と smoke（全部 ON の起動）が page.evaluate に渡して使う。
 // 乱数の種から 連打・長押し・回避・ガード・ジャンプ・叩きつけ・突撃（K）・歩き を順に選び、近い敵へ寄りながら ticks だけ進める。同じ状態なら同じ入力になる。
-// 毎 tick の値（位置・向き・__gfl の数・カメラ・HP）を 2 本の 32 bit ハッシュに畳む。swap = この tick ごとに Q で次の武器へ（PBI-73c1）。
+// 毎 tick の値（位置・向き・__gfl の数・カメラ・HP）を 2 本の 32 bit ハッシュに畳む。swap = この tick ごとに Q で次の武器へ（PBI-73c1）、skip = 飛ばす武器の表示名（古い版にない武器。PBI-30a1）。
 // jumpy = 移動とジャンプ・叩きつけだけの台本（PBI-73e1b1a）: 決めた向きへ歩き続け（崖のあるステージでは崖の上に置いて縁から出る）、ジャンプを短い間で押し直し（先行入力）、縁から落ち始めたら 0〜8 tick 後に押す（コヨーテ）。
 // jumpy = 'step' は練習用の段差だけの台本（PBI-73e1b1b）: 段差の 4 面の手前に置き、押す長さを変えて跳んで登り（届かない・角の補正で乗る・余裕で乗る）、時々連打し、そのまま歩いて反対の縁から落ちる（崖のあるステージでは崖の面でも跳ぶ）。
 // jumpy = 'slam' は叩きつけだけの台本（PBI-73e1b2a）: 敵の近く（0.5〜2.5m。4 回に 1 回は段差の上）に置き、跳んで 0〜30 tick 後に攻撃を押す（同時押し・猶予の内外・下降中・時々 2 回）。戻り値 marks = 600 tick ごとのハッシュ、g = 最後の __gfl
-export const WEAPONS = ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser'];
+export const WEAPONS = ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser', 'lightning'];
 // each = [] を渡すと、最初の敵が倒れる前の tick まで、毎 tick のハッシュを足して返す（PBI-82a）
-export const play = async ({ seed, ticks, scene = 0, swap = 0, jumpy = false, each = false }) => {
+export const play = async ({ seed, ticks, scene = 0, swap = 0, skip = '', jumpy = false, each = false }) => {
   let r = seed;
   const rnd = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; };
   const G = window.__gfl; const P = window.__player; const E = window.__enemies; const C = window.__camera;
@@ -34,7 +34,11 @@ export const play = async ({ seed, ticks, scene = 0, swap = 0, jumpy = false, ea
     const f = () => {
       if (n-- <= 0 || left <= 0) { res(); return; }
       left--; steer(mode);
-      if (swap && left % swap === 0) { key('KeyQ', true); key('KeyQ', false); }
+      if (swap && left % swap === 0) {
+        const keep = window.__rand?.(); // 飛ばす武器のメッシュを作る分の乱数を戻す（後の火花の並びを変えない）
+        key('KeyQ', true); key('KeyQ', false);
+        if (skip && document.body.innerText.includes(`武器: ${skip}`)) { window.__rand?.(keep); key('KeyQ', true); key('KeyQ', false); }
+      }
       window.__smokeRaf(() => {
         eat(JSON.stringify(G)); eat([P.position.x, P.position.y, P.position.z, ...C.position.toArray(), ...C.quaternion.toArray(), C.fov, ...E.flatMap((e) => [e.root.position.x, e.root.position.y, e.root.position.z, e.root.rotation.y])].join());
         if (scene && left % scene === 0) look();

@@ -83,6 +83,8 @@ import { LaserSweep } from './game/laserSweep';
 import { MagicFx } from './game/magicFx';
 import { BowFx } from './game/bowFx';
 import { LaserFx } from './game/laserFx';
+import { LightningStrike } from './game/lightningStrike';
+import { LightningFx } from './game/lightningFx';
 import { onHit } from './engine/events';
 
 const app = document.getElementById('app')!;
@@ -151,6 +153,9 @@ Object.assign(window, { __blast: blast });
 const laser = new LaserSweep(scene, player, standing);
 combat.attachLaser(laser);
 Object.assign(window, { __laser: laser });
+// 雷撃（PBI-30a1。層 swWeapon）: 押して離すと狙った地点へ雷が落ちる。当たりは combat のヒット数・hit イベントに数える
+const lightning = new LightningStrike(player, standing);
+combat.attachLightning(lightning);
 const hud = createHud(app);
 
 // --- 敵タップで攻撃（PBI-39b。層 tapAttack）: 敵をタップ/クリックするとその敵へ向き直って振る。狙った敵は combat.targetEnemy ---
@@ -391,6 +396,9 @@ blast.push = (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed * r
 // レーザーの手応え（PBI-27b。層 swWeapon）: 当たりごとの小ヒットストップ（1 照射で上限あり）と火花。見た目（PBI-27c）: 太さの脈動と地面の焦げ跡
 const laserFx = new LaserFx(scene, laser, player.position, (steps) => hitStop.add(steps));
 Object.assign(window, { __laserFx: laserFx });
+// 雷撃の見た目と手応え（PBI-30a1。層 swWeapon）: 狙いの輪・稲妻・広がる輪・止め
+const lightningFx = new LightningFx(scene, lightning, shake, (steps) => hitStop.add(steps));
+Object.assign(window, { __lightning: lightning, __lightningFx: lightningFx });
 // --- 層4: カメラアングル（前半）ヒット時の微ズーム（swCamera 層が ON のときだけ） ---
 const zoom = new CameraZoom(camera);
 // --- 層4: カメラアングル（後半）俯瞰 / 寄りの視点切替（swCamera 層が ON のときだけ。OFF で S011 の視点へ即戻す） ---
@@ -656,6 +664,8 @@ const update = (dt: number): void => {
     pendingTarget = null;
     blast.updateSim(dt); // PBI-28a2: combat より先（炸裂した tick は進めない）。ヒットストップ中は呼ばれない
     blastFx.updateSim(dt); // PBI-28b: 同じ tick の輪の半径を写す
+    lightningFx.updateSim(dt); // PBI-30a1: 前の tick までに落ちた分を進めてから、この tick の雷を落とす
+    lightning.updateSim();
     combat.update(dt, state.attackHeld);
     life.settle(); // PBI-82a: この tick のプレイヤーの当たりが出そろった後
     shockwave.updateSim(dt);
@@ -758,6 +768,7 @@ const render = (_alpha: number, draw: boolean): void => {
     mudSplash.update(realDt, debug.freezeFx);
     magicFx.update(realDt, debug.freezeFx);
     laserFx.update(realDt, debug.freezeFx);
+    lightningFx.update(realDt, debug.freezeFx);
     whipFx.update(realDt, debug.freezeFx); // 汎用の軌跡より先（同じフレームで active を決める）
     whipTether.update(realDt, (combat.bindTarget ?? combat.heldTarget)?.root ?? null, debug.freezeFx, combat.holdState, bodyOf(combat.bindTarget ?? combat.heldTarget ?? enemies[0]));
     whipFx.hideBody(whipTether.active && WHIP_VISUAL.hideBodyWhileTethered); // PBI-17b4: 線を張っている間は本体を隠す

@@ -1248,6 +1248,85 @@ export const LASER_FX = {
   },
 };
 
+/** 雷撃の杖（PBI-30a1）の見た目（仮）: 魔法の杖より短く、先端の玉が黄色く光る */
+export const LIGHTNING = {
+  color: 0x475569,
+  length: 1.15,
+  width: 0.07,
+  thickness: 0.07,
+  handleOffset: 0.25,
+  height: 0.9,
+  head: { color: 0xfde047, length: 0.2, width: 0.2, thickness: 0.2 },
+  charge: { chargeColor: 0xfacc15, fullColor: 0xffffff, emissiveMax: 1, grow: 0.6 },
+};
+
+/**
+ * 雷撃（PBI-30a1。層 swWeapon。game/lightningStrike.ts）: 押して離すと、狙った地点に fallSteps step で雷が落ち、半径内の敵全員に 1 回ずつ当たる。
+ * 溜めの割合 r = 押した秒数 / chargeTime（0..1。弓と同じ扱い）→ ダメージ（四捨五入）と半径を min〜max で補間。
+ * 落ちる所: 押した時に狙った敵 → 向きから左右 aimDeg 以内・range 以内の一番近い敵 → 向きの emptyDistance 先。層 OFF = 押した瞬間に r = offRatio で落とす。値は仮値
+ */
+export const LIGHTNING_STRIKE = {
+  /** 溜め切りまでの秒数・層 OFF で使う溜めの割合 */
+  chargeTime: 0.9,
+  offRatio: 0,
+  /** 離してから当たるまでの step 数 */
+  fallSteps: 2,
+  /** 溜め 0 / 溜め切りのダメージと、落ちた所からの当たる半径（m。体格の補正は別に足す） */
+  minDamage: 2,
+  maxDamage: 4,
+  minRadius: 0.9,
+  maxRadius: 1.5,
+  /** 狙える距離（m。体の中心から）と、敵がいない時に落ちる距離（m） */
+  range: 8,
+  emptyDistance: 4,
+  /** 敵を拾う角度（度。離した時の向きから左右それぞれ） */
+  aimDeg: 30,
+  /** 敵のいない所が岩・幹の中だった時に、縁から空ける距離（m）と、手前へ戻す刻み（m） */
+  rockGap: 0.3,
+  rockStep: 0.05,
+  /** 落とした後の硬直（秒） */
+  recovery: 0.4,
+  /** 切替時に適用する手応えの値: 揺れは LIGHTNING_FX.impact で足すので、汎用の揺れは小さめ */
+  layerDefaults: { shakeTrauma: 0.15 } satisfies WeaponFeel,
+  /** 雷撃を持っている時の層の既定: 溜め・閃光・輪・止めは層 swWeapon で既定 ON */
+  layerOn: { swWeapon: true } as Partial<Record<LayerId, boolean>>,
+};
+
+/** 雷撃の見た目と手応え（PBI-30a1。game/lightningFx.ts。層 swWeapon）。当たる敵・ダメージは変えない。値は仮値 */
+export const LIGHTNING_FX = {
+  /** 稲妻の折れ方の乱数の種・同時に出す数の上限（起動時に確保） */
+  seed: 3001,
+  maxStrikes: 3,
+  /** 稲妻: 高さ（m）・幹の線の数・折れ幅（m）・折れ方を変える間隔（step）・消えるまで（秒）・芯と外側の太さ（m）と色・外側の濃さ・溜め切りの太さの倍率 */
+  bolt: {
+    top: 9,
+    segments: 10,
+    jag: 0.32,
+    rejagSteps: 3,
+    flash: 0.2,
+    coreWidth: 0.1,
+    coreColor: 0xffffff,
+    glowWidth: 0.3,
+    glowColor: 0x8b5cf6,
+    glowOpacity: 0.55,
+    fullScale: 1.6,
+    /** 枝: 本数・1 本の線の数・1 線で外へ/下へ進む量（m）・幹に対する太さ */
+    branches: 4,
+    branchSegments: 2,
+    branchReach: 0.45,
+    branchDrop: 0.7,
+    branchWidth: 0.55,
+  },
+  /** 落ちた所の玉: 出始めと消える時の大きさ（当たる半径に対する割合）・色・濃さ・高さ（m）・分割数 */
+  ball: { start: 0.45, end: 0.75, color: 0xfef9c3, opacity: 0.8, height: 0.5, segments: 16 },
+  /** 床の輪: 出始めの大きさ（当たる半径に対する割合）・広がって消えるまで（秒）・太さ（m）・色・濃さ・床からの高さ（m）・分割数 */
+  ring: { start: 0.45, time: 0.32, width: 0.18, color: 0xa78bfa, opacity: 0.95, height: 0.04, segments: 48 },
+  /** 溜めている間の狙いの輪: 太さ（m）・色・溜め 0 / 溜め切りの濃さ */
+  aim: { width: 0.07, color: 0xfde047, opacityMin: 0.45, opacityMax: 0.95 },
+  /** 溜め 0 / 溜め切りの止め（step。当たった時だけ）・揺れのトラウマ加算・その上限と減衰（1/s）・火花の数と色 */
+  impact: { hitStopMin: 4, hitStopMax: 8, shakeMin: 0.3, shakeMax: 0.55, shakeCap: 0.6, shakeDecayPerSec: 4, sparkCount: 14, sparkColor: 0xfef08a },
+};
+
 /**
  * 弓の見た目と手応え（PBI-26b。game/bowFx.ts）。層 swWeapon で引き絞りとまとめて ON/OFF（OFF = 溜めなしの即射で見た目なし。矢の届く距離・速さ・ダメージ・hits は変えない）。
  * - stage（溜め段階）: 仮の棒を弓の形に替え、溜めの割合 r で弦を引く（弓幹もしなる）。地面の照準線 2 本が spreadDeg から 0 へ収束し、長さは今放った時の届く距離。
@@ -3132,6 +3211,7 @@ const PLAYER_ACTION: ActionSpec = {
     whip: { main: 'R', grip: 0.08, off: null, twist: 35, pose: { armL: [-10, 0, 45], foreL: [50, 0, 0], thigh: [8, 0, -8], shin: [-18, 0, 0], foot: [10, 0, 8] } },
     magic: { main: 'R', grip: 0.3, off: null, twist: 25, pose: { armL: [60, 0, 25], foreL: [35, 0, 0], thigh: [8, 0, -6], shin: [-18, 0, 0], foot: [10, 0, 6] } },
     bow: { main: 'L', grip: 0, off: 'string', twist: -50, pose: { hips: [0, -30, 0], chest: [4, 30, 0] } },
+    lightning: { main: 'R', grip: 0.25, off: null, twist: 25, pose: { armL: [60, 0, 25], foreL: [35, 0, 0], thigh: [8, 0, -6], shin: [-18, 0, 0], foot: [10, 0, 6] } },
     laser: { main: 'R', grip: 0.12, off: [0.3, 0.5], twist: 10, pose: { thigh: [10, 0, -10], shin: [-22, 0, 0], foot: [12, 0, 10] } },
   },
   inTime: 0.05, outTime: 0.18, landTime: 0.22,
@@ -4070,5 +4150,5 @@ export const URL_SHARE = {
   on: '1',
   off: '0',
   /** 切替ボタン（多値トグル）を目的の値まで押す最大回数（1 周して見つからなければ元の値で止まる） */
-  maxOptionCycles: 8,
+  maxOptionCycles: 16,
 };

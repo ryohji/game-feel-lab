@@ -49,7 +49,7 @@ if (!existsSync(html)) {
 /** src/tuning.ts の定数（PBI-73c2）。期待値に使う。ページの中では window.__T で読む（ゲームの状態ではないので、書いても挙動は変わらない） */
 const TUNING = JSON.parse(JSON.stringify(await import('../src/tuning.ts')));
 /** 武器 id を持った時の手応えの値（window.__weaponFeel() と同じ形）。武器の既定 layerDefaults、なければ全体の既定 */
-const WEAPON_FEEL = { greatsword: TUNING.GREATSWING, hammer: TUNING.HAMMER_SWING, spear: TUNING.SPEAR_MOVES, twin: TUNING.TWIN_MOVES, whip: TUNING.WHIP_SWING, magic: TUNING.MAGIC_RAPID, bow: TUNING.BOW_SHOT, laser: TUNING.LASER_SWEEP };
+const WEAPON_FEEL = { greatsword: TUNING.GREATSWING, hammer: TUNING.HAMMER_SWING, spear: TUNING.SPEAR_MOVES, twin: TUNING.TWIN_MOVES, whip: TUNING.WHIP_SWING, magic: TUNING.MAGIC_RAPID, bow: TUNING.BOW_SHOT, laser: TUNING.LASER_SWEEP, lightning: TUNING.LIGHTNING_STRIKE };
 const feelOf = (id) => ({
   hitStopFirst: TUNING.HIT_STOP.firstHitSteps, hitStopMax: TUNING.HIT_STOP.maxStepsPerSwing, shakeTrauma: TUNING.CAMERA_SHAKE.traumaPerHit,
   knockbackSpeed: TUNING.KNOCKBACK.speed, knockbackForward: TUNING.KNOCKBACK.forwardBias, ...WEAPON_FEEL[id]?.layerDefaults,
@@ -1921,7 +1921,8 @@ try {
       await wp.keyboard.press('KeyQ'); // PBI-17a1: 二刀 → 鞭
       await wp.keyboard.press('KeyQ'); // PBI-18a: 鞭 → 魔法
       await wp.keyboard.press('KeyQ'); // PBI-26a: 魔法 → 弓
-      await wp.keyboard.press('KeyQ'); // PBI-27a: 弓 → レーザー → 剣
+      await wp.keyboard.press('KeyQ'); // PBI-27a: 弓 → レーザー
+      await wp.keyboard.press('KeyQ'); // PBI-30a1: レーザー → 雷撃 → 剣
       const midLen = await wp.evaluate(() => window.__gfl.weaponLength);
       await wp.screenshot({ path: resolve(root, 'screenshots/smoke-weapon-pc.png') });
       await wp.waitForTimeout(700);
@@ -2794,7 +2795,8 @@ try {
         await wp.keyboard.press('KeyQ'); // PBI-17a1: 二刀 → 鞭
         await wp.keyboard.press('KeyQ'); // PBI-18a: 鞭 → 魔法
         await wp.keyboard.press('KeyQ'); // PBI-26a: 魔法 → 弓
-        await wp.keyboard.press('KeyQ'); // PBI-27a: 弓 → レーザー → 剣
+        await wp.keyboard.press('KeyQ'); // PBI-27a: 弓 → レーザー
+        await wp.keyboard.press('KeyQ'); // PBI-30a1: レーザー → 雷撃 → 剣
         await wp.waitForTimeout(100);
         const back = await wp.evaluate(() => ({ w: window.__gfl.weapon, on: window.__layers.isOn('swWeapon'), q: window.__urlState.query() }));
         if (back.w !== 'sword' || back.on || back.q !== '') errors.push(`二刀から剣に戻すと swWeapon/URL が S013 に戻らない ${JSON.stringify(back)}`);
@@ -8677,7 +8679,7 @@ try {
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(shakeOff): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(shakeOff): ${e.message}`));
     const out = [];
-    for (const [w, dist, hold] of [['sword', 1.2, 3], ['hammer', 1.6, 3], ['magic', 4, 40], ['bow', 4, 60]]) {
+    for (const [w, dist, hold] of [['sword', 1.2, 3], ['hammer', 1.6, 3], ['magic', 4, 40], ['bow', 4, 60], ['lightning', 4, 60]]) {
       const r = [];
       for (const cam of [1, 0]) {
         await p.gotoNow(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0&weapon=${w}&swCamera=${cam}`);
@@ -9139,6 +9141,37 @@ try {
     if (r.bad.length || r.cuts.small < 3 || r.cuts.small > 5 || r.cuts.large < 8 || r.cuts.large > 12) errors.push(`PBI-82a 敵の体力 ${JSON.stringify(r)}`);
     console.log(`smoke: PBI-82a 敵の体力: 剣で 小 ${r.cuts.small} 回・大 ${r.cuts.large} 回、戻るまで ${r.back} tick・プレイヤーから ${r.near?.toFixed(2)}m、敵同士の当たり ${r.fight} 回では減らない`);
     console.log(`smoke: PBI-82b とどめ: 止め ふつう/とどめ/3 体同時 = ${r.stop?.join('/')} tick、吹き飛び ${r.fly?.toFixed(2)}m、10 回倒した前後の描画物 ${r.drawn?.join(' → ')}`);
+    await p.close();
+  });
+  // PBI-30a1: 雷撃。離してから 3 tick 以内に、狙った敵と半径内の敵だけに当たる。閃光・輪・止めは swWeapon=0 で出ない。体格 3 種を倒せる。途中の武器の切替で残らない
+  T(async () => {
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 390, height: 844 } }));
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-30a1): ${m.text()}`); });
+    p.on('pageerror', (e) => errors.push(`pageerror(PBI-30a1): ${e.message}`));
+    const out = [];
+    for (const on of [1, 0]) {
+      await p.gotoNow(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0&weapon=lightning&swWeapon=${on}`);
+      out.push(await p.evaluate(() => {
+        const E = window.__enemies; const P = window.__player; const Z = window.__lightning; const X = window.__lightningFx; const L = window.__life; const G = window.__gfl;
+        const tick = (n = 1) => { for (let i = 0; i < n; i++) window.__smokeRaf(() => {}); };
+        const key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code, bubbles: true }));
+        const put = (spots) => { P.position.set(0, 0, 0); P.facing = 0; window.__combat.lastHitEnemy = null; E.forEach((e, i) => e.root.position.set(...(spots[i] ? [spots[i][0], 0, spots[i][1]] : [60 + i * 4, 0, 60]))); window.__stage.settleEnemies(); };
+        const swing = (hold) => { const h = Z.hits; const s0 = G.stoppedSteps; const seen = { bolts: 0, balls: 0, rings: 0, aim: 0 }; let wait = -1;
+          const look = () => { const v = X.visible; for (const k in seen) seen[k] = Math.max(seen[k], v[k]); };
+          key('Space', true); for (let i = 0; i < hold; i++) { tick(); look(); } if (Z.hits > h) wait = 0; key('Space', false);
+          for (let t = 1; t <= 70; t++) { tick(); look(); if (wait < 0 && Z.hits > h) wait = t; } return { wait, hits: Z.hits - h, seen, stop: G.stoppedSteps - s0 }; };
+        tick(5); L.mortal = false;
+        put([[4, 0], [4.9, 0], [4, 3]]); const tap = swing(2); put([[4, 0], [4.9, 0], [4, 3]]); const full = swing(60); put([]); const none = swing(2);
+        L.mortal = true; const down = E.slice(0, 6).filter((e, i, a) => a.findIndex((o) => o.size === e.size) === i).map((e) => { let n = 0; const d = L.defeats; const m = window.__defeatFx.made.stops; while (L.defeats === d && n < 20) { put([]); e.root.position.set(4, 0, 0); swing(2); n++; } return `${e.size} ${n}${window.__defeatFx.made.stops > m ? '' : '!'}`; });
+        tick(30); put([[4, 0]]); L.mortal = false; const h = Z.hits; key('Space', true); tick(3); key('Space', false); tick(); key('KeyQ', true); key('KeyQ', false); tick(70); const v = X.visible;
+        return { tap, full, none, down, swap: [G.weapon, Z.hits - h, v.bolts + v.balls + v.rings + v.aim] };
+      }));
+    }
+    const [a, b] = out; const F = TUNING.LIGHTNING_FX.impact; const shown = (r) => Object.values(r.seen).join('');
+    const bad = !(a.tap.wait > 0 && a.tap.wait <= 3 && a.tap.hits >= 1 && a.full.hits >= a.tap.hits && a.none.hits === 0) || shown(a.tap) !== '1111' || shown(a.none) !== '1111' || a.tap.stop !== F.hitStopMin || a.full.stop !== F.hitStopMax || a.none.stop
+      || shown(b.tap) !== '0000' || b.tap.stop || b.tap.hits !== a.tap.hits || b.full.hits !== b.tap.hits || a.down.length !== 3 || out.some((o) => o.down.some((t) => t.endsWith('!') || Number(t.split(' ')[1]) >= 20) || o.swap.join() !== 'sword,1,0');
+    if (bad) errors.push(`PBI-30a1 雷撃 ${JSON.stringify(out)}`);
+    console.log(`smoke: PBI-30a1 雷撃: 離して ${a.tap.wait} tick、当たり 短押し ${a.tap.hits}・溜め切り ${a.full.hits}、止め ${a.tap.stop}/${a.full.stop}、倒すまで ${a.down.join('・')}、OFF の見た目 ${shown(b.tap)}`);
     await p.close();
   });
   await runTasks();

@@ -40,7 +40,9 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { play, WEAPONS } from './play-input.mjs';
+import { play, WEAPONS as ALL } from './play-input.mjs';
+/** 古い版にもある 9 武器。雷撃（PBI-30a1）は比べず、武器の切替でも飛ばす。両方の版に雷撃がある時は TC_ALL=1 で足す */
+const WEAPONS = process.env.TC_ALL ? ALL : ALL.filter((w) => w !== 'lightning');
 import { JUMP_HANG, LASER_SWEEP } from '../src/tuning.ts';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -108,7 +110,7 @@ try {
   const playTrace = async (file, q, base = 'base=off&', swap = 0, toggle = 0, sw = 'swWeapon', viewport = undefined, jumpy = false) => {
     const page = await browser.newPage(viewport && { viewport });
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.addInitScript(() => { let r = 7; window.__reseed = () => { r = 7; }; Math.random = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; }; });
+    await page.addInitScript(() => { let r = 7; window.__reseed = () => { r = 7; }; window.__rand = (to) => { if (to !== undefined) r = to; return r; }; Math.random = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; }; });
     await page.goto(`${pathToFileURL(file).href}?fixedClock=1&smokeHold=1&${STAGE_Q}&${base}${q}${MODEL0 ? '&swModel=0' : ''}`);
     const model = await page.evaluate((model0) => {
       const P = window.__player;
@@ -254,7 +256,7 @@ try {
     }, [toggle, LASER_SWEEP.width, sw, JUMP_HANG]);
     if (LIFE === 'off') await page.evaluate(() => { if (window.__life) window.__life.mortal = false; });
     if (NO_SINK) await page.evaluate(() => { window.__shockwave.applyCamera = () => {}; window.__slamSink.applyCamera = () => {}; });
-    const out = await page.evaluate(play, { seed: 5, ticks: 3600, scene: 10, swap, jumpy, each: LIFE === 'first' ? [] : false });
+    const out = await page.evaluate(play, { seed: 5, ticks: 3600, scene: 10, swap, skip: process.env.TC_ALL ? '' : '雷撃', jumpy, each: LIFE === 'first' ? [] : false });
     const ids = await page.evaluate(() => window.__layers.ids());
     const blast = await page.evaluate(() => window.__blastSeen()); const angle = await page.evaluate(() => window.__angleCount);
     await page.close();
