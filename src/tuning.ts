@@ -2906,7 +2906,7 @@ export const CAMERA_VIEW = {
      * dashLeadSec = 二刀の突進斬りの leadSec（PBI-83 直し。長押しのしきい値 HOLD_MOVES.threshold が短いので、連打の短押しでは動かないように短くし、その間から maxSpeed で急ぐ）、
      * jumpDistance = 目標が 1 回でこれより動いたら位置の置き直しとみなし、急がない (m。突撃は描画が遅れても 5 step で 1.4m)
      */
-    rush: { startSpeed: 8.5, speedTau: 0.02, startMargin: 0.0284, endSpeed: 1, rate: 21, maxSpeed: 17.98, accel: 107.9, leadSec: 0.15, dashLeadSec: 0.07, jumpDistance: 2 },
+    rush: { startSpeed: 8.5, speedTau: 0.02, startMargin: 0.0284, endSpeed: 1, rate: 21, maxSpeed: 17.98, accel: 107.9, leadSec: 0.15, dashLeadSec: 0.085, jumpDistance: 2 },
   },
   /** 視点・注視点の追従の速さ（1/s。指数補間。大きいほど速く切り替わる） */
   blendRate: 7,
