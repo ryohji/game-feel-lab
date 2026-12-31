@@ -83,6 +83,11 @@ export class GuardBounce {
     return this.on && (this.stun.get(id) ?? 0) > 0;
   }
 
+  /** 倒れた敵（PBI-82a）ののけぞりを捨てる */
+  forget(id: string): void {
+    this.stun.delete(id);
+  }
+
   /** シミュレーション step（ヒットストップ中は呼ばれない = のけぞりも止まる） */
   updateSim(dt: number): void {
     if (!this.on) { if (this.stun.size) this.stun.clear(); return; }

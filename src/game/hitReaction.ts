@@ -144,6 +144,16 @@ export class HitReaction {
     this.reset();
   }
 
+  /** 倒れた敵（PBI-82a）の押し・つぶれ・よろめきをやめ、形と傾きを戻す（光りは消えるまで続ける） */
+  release(id: string): void {
+    const s = this.states.get(id);
+    if (!s) return;
+    s.vx = 0; s.vz = 0; s.traveled = 0;
+    s.squashT = -1; s.staggerT = -1;
+    s.enemy.root.scale.copy(s.homeScale);
+    s.enemy.root.rotation.copy(s.homeRot);
+  }
+
   toggleKnockback(): void {
     this.knockbackOn = !this.knockbackOn;
     if (!this.knockbackOn) this.reset(true, false);

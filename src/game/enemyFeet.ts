@@ -27,6 +27,17 @@ export class EnemyFeet {
     }
   }
 
+  /** 1 体を今の x, z の地面に立たせる（岩と崖の面の外へ。落下は捨てる。PBI-82a） */
+  stand(e: Enemy): void {
+    const p = e.root.position;
+    const r = bodyOf(e).radius;
+    pushFromRocks(p, p, r);
+    p.y = stageHeight(p.x, p.z);
+    pushFromCliff(p, { x: p.x, y: p.y, z: p.z }, r);
+    p.y = stageHeight(p.x, p.z);
+    this.feet.set(e, { x: p.x, y: p.y, z: p.z, vy: null });
+  }
+
   /** ステージの種類の切替（PBI-75d1a）の前に呼ぶ。返した関数を切替の後に呼ぶと、岩と崖の面の外の地面に置く。打ち上げ・落下の途中なら地面からの高さと速さを保つ */
   restage(): () => void {
     const up = this.enemies.map((e) => Math.max(0, e.root.position.y - stageHeight(e.root.position.x, e.root.position.z)));

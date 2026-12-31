@@ -123,6 +123,13 @@ export class ChargeCounter {
     this.absorbed.forEach((id) => { if (!this.isAttacking(id)) this.absorbed.delete(id); });
   }
 
+  /** 倒れた敵（PBI-82a）への返し技の狙いを捨てる */
+  forget(id: string): void {
+    if (this.target?.id === id) this.target = null;
+    if (this.lastTarget?.id === id) this.lastTarget = null;
+    this.absorbed.delete(id);
+  }
+
   /** 層 OFF / 敵 AI OFF */
   reset(): void {
     this.target = null;

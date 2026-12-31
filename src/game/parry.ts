@@ -123,6 +123,14 @@ export class Parry {
     if (this.on && this.slowLeft > 0 && !JUST_EVADE.pauseSlowOnHitStop) this.slowLeft--;
   }
 
+  /** 倒れた敵（PBI-82a）のよろめきと、その敵への反撃の構えを捨てる */
+  forget(id: string): void {
+    this.stun.delete(id);
+    if (this.target?.id !== id) return;
+    this.target = null;
+    this.counterLeft = 0;
+  }
+
   /** シミュレーション step（ヒットストップ中は呼ばれない） */
   updateSim(dt: number): void {
     if (!this.on) { if (this.stun.size || this.counterLeft > 0 || this.slowLeft > 0) this.reset(); return; }

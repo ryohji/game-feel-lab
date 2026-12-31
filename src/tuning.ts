@@ -1666,6 +1666,28 @@ export const ENEMY_BODY = {
   assign: ['small', 'large', 'medium', 'small', 'large', 'medium'] as readonly EnemySize[],
 };
 
+/** 敵の体力と、倒れて戻るまで（PBI-82a。層 swHit。OFF = 減らず、倒れない）。プレイヤーの攻撃の hit イベントの damage だけで減る */
+export const ENEMY_LIFE = {
+  /** 体格ごとの体力（層 enemyBody OFF は全員が中） */
+  hp: { small: 4, medium: 7, large: 12 } as Readonly<Record<EnemySize, number>>,
+  /** 倒れ切るまでの時間 (s)・倒れる角度（度）・進みの何乗で倒れるか（大きいほど初めがゆっくり）。宙で倒した時は着地から */
+  fallTime: 0.45,
+  fallDeg: 90,
+  fallEase: 2,
+  /** 倒れたまま残る時間と、縮んで消える時間 (s) */
+  lieTime: 0.5,
+  vanishTime: 0.2,
+  /** 消えてから元の配置へ戻るまで (s) */
+  returnDelay: 3,
+  /**
+   * 戻る時のプレイヤーとの最短距離（中心間 m）。元の配置がこれより近ければ、プレイヤーから aside m の輪を spots 等分した点のうち、
+   * 条件を満たして元の配置に一番近い所へ戻る（どこも満たさなければ満たすまで待つ）
+   */
+  minPlayerDistance: 1.5,
+  aside: 2,
+  spots: 16,
+};
+
 /**
  * 敵の武器振り（PBI-69b。層 enemyWeapon。敵 AI ON の時だけ）。モーション・判定・見た目は武器定義（src/weapons）の 1 段目をそのまま使い、
  * 予兆は ENEMY_AI.telegraphTime、振り終わりの硬直は 武器の recovery + ENEMY_AI.recoverTime

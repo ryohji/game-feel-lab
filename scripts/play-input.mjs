@@ -5,7 +5,8 @@
 // jumpy = 'step' は練習用の段差だけの台本（PBI-73e1b1b）: 段差の 4 面の手前に置き、押す長さを変えて跳んで登り（届かない・角の補正で乗る・余裕で乗る）、時々連打し、そのまま歩いて反対の縁から落ちる（崖のあるステージでは崖の面でも跳ぶ）。
 // jumpy = 'slam' は叩きつけだけの台本（PBI-73e1b2a）: 敵の近く（0.5〜2.5m。4 回に 1 回は段差の上）に置き、跳んで 0〜30 tick 後に攻撃を押す（同時押し・猶予の内外・下降中・時々 2 回）。戻り値 marks = 600 tick ごとのハッシュ、g = 最後の __gfl
 export const WEAPONS = ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser'];
-export const play = async ({ seed, ticks, scene = 0, swap = 0, jumpy = false }) => {
+// each = [] を渡すと、最初の敵が倒れる前の tick まで、毎 tick のハッシュを足して返す（PBI-82a）
+export const play = async ({ seed, ticks, scene = 0, swap = 0, jumpy = false, each = false }) => {
   let r = seed;
   const rnd = () => { r = (Math.imul(r, 1664525) + 1013904223) | 0; return (r >>> 0) / 4294967296; };
   const G = window.__gfl; const P = window.__player; const E = window.__enemies; const C = window.__camera;
@@ -21,7 +22,8 @@ export const play = async ({ seed, ticks, scene = 0, swap = 0, jumpy = false }) 
   };
   // 近い敵の方へ（away = 離れる方へ）WASD を合わせる。画面の奥 = -z
   const steer = (mode) => {
-    const e = E.reduce((a, b) => (P.position.distanceTo(b.root.position) < P.position.distanceTo(a.root.position) ? b : a));
+    const up = E.filter((o) => window.__life?.isAlive(o.id) ?? true); // PBI-82a: 倒れている敵へは寄らない
+    const e = (up.length ? up : E).reduce((a, b) => (P.position.distanceTo(b.root.position) < P.position.distanceTo(a.root.position) ? b : a));
     if (typeof mode === 'number') { const x = Math.cos(mode); const z = Math.sin(mode); key('KeyD', x > 0.4); key('KeyA', x < -0.4); key('KeyS', z > 0.4); key('KeyW', z < -0.4); return; }
     const s = mode === 'away' ? -1 : 1;
     const x = (e.root.position.x - P.position.x) * s; const z = (e.root.position.z - P.position.z) * s;
@@ -37,6 +39,7 @@ export const play = async ({ seed, ticks, scene = 0, swap = 0, jumpy = false }) 
         eat(JSON.stringify(G)); eat([P.position.x, P.position.y, P.position.z, ...C.position.toArray(), ...C.quaternion.toArray(), C.fov, ...E.flatMap((e) => [e.root.position.x, e.root.position.y, e.root.position.z, e.root.rotation.y])].join());
         if (scene && left % scene === 0) look();
         if (left % 600 === 0) marks.push(`${h1} ${h2}`);
+        if (each && !(window.__life?.defeats)) each.push(`${h1} ${h2} ${window.__blastSeen?.().mark}`);
         f();
       });
     };
@@ -108,5 +111,5 @@ export const play = async ({ seed, ticks, scene = 0, swap = 0, jumpy = false }) 
   }
   for (const c of [...held]) key(c, false);
   marks.push(`${h1} ${h2}`);
-  return { marks, g: JSON.parse(JSON.stringify(G)) };
+  return { marks, each, g: JSON.parse(JSON.stringify(G)) };
 };

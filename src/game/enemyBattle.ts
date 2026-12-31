@@ -41,6 +41,8 @@ export interface BattleDeps {
   strike: (targetId: string, dx: number, dz: number) => void;
   /** 振りの記録（読むだけ。PBI-69e） */
   swingLog: (id: string) => SwingLogView | undefined;
+  /** 立っているか（倒れている敵は狙わない。PBI-82a） */
+  alive: (enemy: Enemy) => boolean;
   /** シミュレーションを 1 step 進める（描画なし。一括実行用） */
   step: () => void;
 }
@@ -115,7 +117,11 @@ export class EnemyBattle {
     if (!on) { this.end(); return; }
     if (!this.running) this.begin();
     this.tick++;
-    this.fighters.forEach((f) => f.ring?.scale.setScalar(bodyOf(f.enemy).radius)); // 途中で体格の層が変わっても足元に合わせる
+    this.fighters.forEach((f) => {
+      if (!f.ring) return;
+      f.ring.scale.setScalar(bodyOf(f.enemy).radius); // 途中で体格の層が変わっても足元に合わせる
+      f.ring.visible = f.team !== null && this.deps.alive(f.enemy);
+    });
   }
 
   /** EnemyAI.update の後に呼ぶ: この tick の当たりの押し・ひるみをまとめて渡す */
@@ -133,6 +139,7 @@ export class EnemyBattle {
   /** その敵の的。予兆・攻撃の間は変えず、それ以外は一番近い相手陣営の敵。層 enemyTarget ON は近さの代わりに点数と保持時間で選ぶ。相手がいなければ null */
   targetOf(enemy: Enemy, state: AiStateName): AttackTarget | null {
     const f = this.fighters.get(enemy.id)!;
+    if (f.foe && !this.deps.alive(f.foe.enemy)) f.foe = null;
     if (!f.foe || (state !== 'telegraph' && state !== 'attack')) this.aim(f, layers.isOn(TARGET_LAYER) ? this.bestFoe(f) : this.nearestFoe(f));
     return f.foe?.asTarget ?? null;
   }
@@ -193,7 +200,7 @@ export class EnemyBattle {
     if (f.team === null) return null;
     const p = f.enemy.root.position;
     const facing = this.deps.facingOf(f.enemy.id);
-    const foes = [...this.fighters.values()].filter((o) => o.team !== null && o.team !== f.team);
+    const foes = [...this.fighters.values()].filter((o) => o.team !== null && o.team !== f.team && this.deps.alive(o.enemy));
     return pickTarget(f.foe, (this.tick - f.foeSince) * LOOP.fixedDt, foes, (o) => {
       const dx = o.enemy.root.position.x - p.x;
       const dz = o.enemy.root.position.z - p.z;
@@ -207,7 +214,7 @@ export class EnemyBattle {
     let best: Fighter | null = null;
     let bestD = Infinity;
     this.fighters.forEach((o) => {
-      if (o.team === null || o.team === f.team) return;
+      if (o.team === null || o.team === f.team || !this.deps.alive(o.enemy)) return;
       const d = Math.hypot(o.enemy.root.position.x - p.x, o.enemy.root.position.z - p.z);
       if (d < bestD) { best = o; bestD = d; }
     });

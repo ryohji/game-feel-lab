@@ -114,6 +114,8 @@ const shotLabel = (page, text) => page.evaluate((text) => {
     el.style.top = `${Math.ceil(Math.max(...over.map((b) => b.bottom))) + 4}px`;
   }
 }, text);
+/** PBI-82a: 何度も当て続ける節・位置だけを見る節で、敵を倒れなくする（倒れて消える・元の配置へ戻る動きを測定に混ぜない）。倒れる動きは PBI-82a の節が見る */
+const noDefeat = (page) => page.evaluate(() => { window.__life.mortal = false; });
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 // PBI-55b: 独立した節（ページを開く単位）を T() で登録し、SMOKE_RUN.lanes 本ずつ並行に流す。console.log は節ごとに溜めて登録順に出す（出力の順は従来どおり）
 const logStore = new AsyncLocalStorage();
@@ -1320,7 +1322,7 @@ try {
     console.log(`smoke: PBI-57 finisher default ${faStr(faDef)} | swWeapon OFF ${faStr(faOff)}`);
     if (faDef.timeout || faOff.timeout || faDef.stage !== 2 || faDef.arc !== 540 || !(faDef.total > faOff.total) || !(faDef.ticks > faOff.ticks)) errors.push(`PBI-57 締め技の回転角・長さが普段の振りより大きくない on=${JSON.stringify(faDef)} off=${JSON.stringify(faOff)}`);
     if (faOff.stage !== 0 || faOff.arc !== 360) errors.push(`PBI-57 swWeapon OFF で締め技の回転角になる ${JSON.stringify(faOff)}`);
-    await sp.goto(`${pathToFileURL(html).href}?swWeapon=1&${HIT_FB}&fixedClock=1`);
+    await sp.goto(`${pathToFileURL(html).href}?swWeapon=1&${HIT_FB}&fixedClock=1`); await noDefeat(sp);
     const lay = await sp.evaluate(() => ({ on: window.__layers.isOn('swWeapon') }));
     const on = await press('on', 0);
     const firstOn = (st) => on.swings.find((s) => s.stage === st);
@@ -3223,7 +3225,7 @@ try {
     // 魔法の連射を 1 発目で打ち切る（1 発の炸裂だけを見る）
     await wp.addInitScript(() => { window.__one = () => { const m = window.__magic; const fire = m.onFire; m.onFire = () => { fire(); m.cancel(); }; }; });
     const run = async (q, holdTicks, mid = '', dist = 4) => {
-      await wp.goto(`${pathToFileURL(html).href}?softAim=0&${HIT_RE}${q}`);
+      await wp.goto(`${pathToFileURL(html).href}?softAim=0&${HIT_RE}${q}`); await noDefeat(wp);
       await wp.evaluate(([sword, mid, dist]) => {
         if (window.__ai.enabled) window.__ai.toggle();
         const p = window.__player.position;
@@ -3263,7 +3265,7 @@ try {
         // 待ちの途中（炸裂の 2 tick 後）の割り込み
         const acts = {
           stop: () => window.__hitStop.add(10), weapon: () => document.querySelector('button[data-option="weaponSwitch"]').click(),
-          layerOff: () => window.__layers.set('swWeapon', false), gone: () => window.__enemies.splice(0, 1),
+          layerOff: () => window.__layers.set('swWeapon', false), gone: () => window.__combat.enemies.splice(0, 1),
         };
         let acted = !acts[mid];
         window.__smokeEach(() => {
@@ -8350,7 +8352,7 @@ try {
     const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-75a1): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(PBI-75a1): ${e.message}`));
-    const open = (q) => p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1${q}`);
+    const open = async (q) => { await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1${q}`); await noDefeat(p); };
     await open('&weapon=greatsword');
     const r = await p.evaluate(async () => {
       const P = window.__player; const E = window.__enemies; const J = window.__jump; const G = window.__gfl; const S = window.__greatswordCharge; const H = window.__stage.height;
@@ -9037,7 +9039,7 @@ try {
   // PBI-75e2a1: 木の幹。移動・回避・大剣の突撃・敵を運ぶ突撃・幹を挟んだ敵の接近で、毎 tick 誰も幹の中におらず、前後の tick を結ぶ線も幹を横切らない。OFF では通れる。体が葉の陰に入った木だけ葉が薄くなる。ボタンは 7 種を 1 周する（角度・武器を増やした表は scripts/stage-rock.mjs --stage=forest）
   T(async () => {
     const t0 = Date.now(); const p = await browser.newPage({ viewport: { width: 390, height: 844 } }); p.on('pageerror', (e) => errors.push(`pageerror(tree): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(tree): ${m.text()}`); });
-    await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&stage=forest&weapon=greatsword&enemyBattle=0`); await p.waitForFunction(() => window.__stage && window.__smokeRaf);
+    await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=1&stage=forest&weapon=greatsword&enemyBattle=0`); await p.waitForFunction(() => window.__stage && window.__smokeRaf); await noDefeat(p);
     const r = await p.evaluate(async ([radius, sizes, front]) => {
       const P = window.__player; const E = window.__enemies; const S = window.__stage; const A = window.__ai; const G = window.__greatswordCharge; const L = window.__layers; const tick = window.__battle.deps.step; if (A.enabled) A.toggle();
       const m = { kind: S.kind(), trees: S.trees.length, ticks: 0, deep: -9, cut: 0, touch: { walk: 0, evade: 0, charge: 0, carry: 0, foe: 0 }, carried: 0, far: 0, still: 0, idle: 0, hit: 0, off: 9, clear: 0, faded: 1, others: 1, next: [] }; let act = 'walk'; let last = null;
@@ -9095,6 +9097,37 @@ try {
     for (const [n, o] of Object.entries(cover.m)) if (o.hidHit || o.past || !o.was || o.off !== o.hid || !o.open || o.diff || !o.over || o.overMiss) errors.push(`PBI-75e2a2 幹の遮り ${n} ${JSON.stringify(o)}`);
     if (cover.drawn > 1e-6 || !(aim.gap <= 0.1) || !(aim.off <= 0.1) || aim.stop < 300 || !aim.side) errors.push(`PBI-75e2a2 照準と止まる所 ビーム ${cover.drawn} 弓 ${JSON.stringify(aim)}`);
     console.log(`smoke: PBI-75e2a2 幹の遮り: ${Object.entries(cover.m).map(([n, o]) => `${n} 陰 ${o.hidHit}/${o.hid}（幹なし ${o.was}・OFF ${o.off}）横 ${o.open} 違い ${o.diff} 低い幹 ${o.over} 外れ ${o.overMiss}`).join('、')}・弓の照準線 ${aim.n} 組 矢との差 最大 ${aim.gap.toFixed(3)}m・面で止まる ${aim.stop} 組（先に地面 ${aim.ground}） 面との差 最大 ${aim.off.toFixed(3)}m（${((Date.now() - t0) / 1000).toFixed(1)}s）`);
+    await p.close();
+  });
+  // PBI-82a: 敵の体力。剣で倒すまでの回数・倒れている間は的でない・元の配置へ戻る（プレイヤーが上に立っていれば 1.5m 以上離れる）・攻撃の途中で倒しても続きが残らない・敵同士では減らない・swHit=0 は倒れない
+  T(async () => {
+    const p = await browser.newPage({ viewport: { width: 640, height: 360 } }); p.on('pageerror', (e) => errors.push(`pageerror(life): ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(life): ${m.text()}`); });
+    await p.gotoStage(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&swStage=0&enemyAI=0`); await p.waitForFunction(() => window.__life && window.__smokeRaf);
+    const r = await p.evaluate(async (T) => {
+      const P = window.__player; const E = window.__enemies; const C = window.__combat; const L = window.__life; const Ls = window.__layers; const tick = () => new Promise((f) => window.__smokeRaf(f)); const run = async (n) => { for (let i = 0; i < n; i++) await tick(); };
+      const key = (code, on) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: code, bubbles: true })); const weapon = async (id) => { for (let i = 0; i < 12 && window.__gfl.weapon !== id; i++) { key('KeyQ', true); key('KeyQ', false); await tick(); } };
+      const home = E.map((e) => e.root.position.clone()); const reset = () => { L.reset(); E.forEach((e, i) => e.root.position.copy(home[i])); };
+      const only = (e, x) => { E.forEach((o, i) => o.root.position.set(60 + i * 8, 0, 60)); P.position.set(0, 0, 0); P.facing = 0; e.root.position.set(x, 0, 0); }; const kill = (e) => C.registerExternalHit(e, 99);
+      const m = { cuts: {}, still: 0, bad: [] }; const ok = (name, v) => { if (!v) m.bad.push(name); };
+      for (const i of [0, 1]) { const e = E[i]; let n = 0; while (L.isAlive(e.id) && n < 30) { only(e, 1.6); n++; key('Space', true); await run(3); key('Space', false); for (let k = 0; k < 60 && (k < 2 || C.isSwinging); k++) await tick(); } m.cuts[e.size] = n; reset(); await run(90); }
+      // 倒れている間: 的・当たり・目印から外れ、倒れ、消え、元の配置に立つプレイヤーから離れて戻る
+      const e = E[0]; only(e, 1.6); e.root.position.copy(home[0]); P.position.copy(home[0]).x += 0.3; kill(e); await tick(); window.__hitStop.remaining = 0; ok('倒れない', !L.isAlive(e.id) && L.hpOf(e.id) === 0); ok('狙い', C.lastHitEnemy !== e && !C.enemies.includes(e));
+      const hits = C.hits; C.slamHit(); ok('倒れた敵に当たる', C.hits === hits); let t = 0; let flat = 0; let hid = 0; const at = P.position.clone(); while (!L.isAlive(e.id) && t < 600) { flat = Math.max(flat, e.root.rotation.x ** 2 + e.root.rotation.z ** 2); if (!e.root.visible) hid++; await tick(); t++; }
+      m.back = t; m.near = Math.hypot(e.root.position.x - at.x, e.root.position.z - at.z); ok('倒れる・消える', flat > 2 && hid > 60); ok('戻る', t < 600 && m.near >= T.min && e.root.visible && L.hpOf(e.id) === T.hp.small);
+      kill(e); await run(90); P.position.set(9, 0, 9); await run(240); ok('元の配置', L.isAlive(e.id) && e.root.position.distanceTo(home[0]) < 1e-9);
+      // 大剣: 運んでいる途中・打ち上げの途中。鞭: 引き寄せ・固定。レーザー: 照射中。弓: 爆風が広がる途中
+      const G = window.__greatswordCharge; const big = E[1];
+      await weapon('greatsword'); for (const air of [false, true]) { reset(); only(big, 2.5); key('KeyK', true); let seen = false; for (let i = 0; i < 200 && !seen; i++) { await tick(); seen = air ? G.isAirborne(big) && big.root.position.y > 0.3 : G.carries(big); } key('KeyK', false); ok(`大剣 ${air} 場面`, seen); kill(big); await tick(); for (let i = 0; i < 40 && L.isAlive(big.id); i++) await tick(); ok(`大剣 ${air}`, !L.isAlive(big.id) && !G.carries(big)); await run(120); ok(`大剣 ${air} 着地`, !G.isAirborne(big) && Math.abs(big.root.position.y) < T.r + 1e-6 && !G.charging); }
+      await weapon('whip'); for (const held of [false, true]) { reset(); only(big, 3); key('Space', true); let seen = false; for (let i = 0; i < 200 && !seen; i++) { await tick(); seen = held ? C.heldTarget === big : C.bindTarget === big; } key('Space', false); ok(`鞭 ${held} 場面`, seen); kill(big); for (let i = 0; i < 40 && L.isAlive(big.id); i++) await tick(); await run(2); ok(`鞭 ${held}`, !L.isAlive(big.id) && !C.bindTarget && !C.heldTarget && !window.__whipTether.active); await run(60); ok(`鞭 ${held} 輪`, window.__whipTether.ringCount === 0); }
+      await weapon('laser'); reset(); only(big, 3); key('Space', true); await run(20); ok('照射 場面', window.__laser.isFiring); kill(big); await run(6); const n = C.hits; ok('照射', !L.isAlive(big.id)); await run(30); ok('照射 当たり', C.hits === n); key('Space', false); await run(60);
+      await weapon('bow'); reset(); only(E[0], 3); E[2].root.position.set(4.5, 0, 0); key('Space', true); await run(80); key('Space', false); for (let i = 0; i < 60 && !window.__blast.waves.length; i++) await tick(); ok('爆風 場面', window.__blast.waves.length > 0 || !L.isAlive(E[0].id)); kill(E[2]); await run(60); ok('爆風', !L.isAlive(E[2].id) && !window.__blast.waves.length);
+      // 倒れている途中の層 OFF: すぐ全員が立ち、以後は何度当てても倒れない
+      const d = L.defeats; Ls.set('swHit', false); ok('OFF で立つ', E.every((o) => L.isAlive(o.id) && o.root.visible && o.root.scale.x === 1 && !o.root.rotation.x)); for (let i = 0; i < 20; i++) kill(E[0]); await run(3); ok('OFF で倒れる', L.defeats === d); Ls.set('swHit', true);
+      reset(); P.position.set(12, 0, 12); if (!window.__ai.enabled) window.__ai.toggle(); Ls.set('enemyBattle', true); await run(900); m.fight = window.__battle.hits.length; ok('敵同士で減る', m.fight > 5 && L.defeats === d && E.every((o) => L.lives.get(o.id).taken === 0));
+      const foe = E.find((o) => window.__battle.teamOf(o.id) === 0); kill(foe); await run(40); ok('倒れた敵を敵が狙う', !L.isAlive(foe.id) && E.every((o) => window.__battle.foeOf(o.id) !== foe.id)); return m;
+    }, { min: TUNING.ENEMY_LIFE.minPlayerDistance, hp: TUNING.ENEMY_LIFE.hp, r: TUNING.ENEMY_BODY.sizes.large.radius });
+    if (r.bad.length || r.cuts.small < 3 || r.cuts.small > 5 || r.cuts.large < 8 || r.cuts.large > 12) errors.push(`PBI-82a 敵の体力 ${JSON.stringify(r)}`);
+    console.log(`smoke: PBI-82a 敵の体力: 剣で 小 ${r.cuts.small} 回・大 ${r.cuts.large} 回、戻るまで ${r.back} tick・プレイヤーから ${r.near?.toFixed(2)}m、敵同士の当たり ${r.fight} 回では減らない`);
     await p.close();
   });
   await runTasks();

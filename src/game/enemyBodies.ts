@@ -38,6 +38,13 @@ export class EnemyBodies {
     });
   }
 
+  /** 位置を置き直した敵（PBI-82a）: 動いた速さに数えない */
+  placed(e: Enemy): void {
+    const last = this.last[this.enemies.indexOf(e)];
+    last.x = e.root.position.x;
+    last.z = e.root.position.z;
+  }
+
   /** 描画の直前に姿勢を付ける */
   refresh(): void {
     for (const e of this.enemies) e.body.refresh();

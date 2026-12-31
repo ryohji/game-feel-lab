@@ -71,6 +71,11 @@ export class TapAttack {
     this.markersShown++;
   }
 
+  /** 倒れた敵（PBI-82a）の目印を消す */
+  forget(enemy: Enemy): void {
+    if (this.markerEnemy === enemy) this.markerEnemy = null;
+  }
+
   /** 表示中か（smoke 用） */
   get markerVisible(): boolean {
     return this.marker.visible;

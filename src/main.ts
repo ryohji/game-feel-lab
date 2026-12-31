@@ -26,6 +26,7 @@ import { HitReaction } from './game/hitReaction';
 import { CameraShake } from './game/cameraShake';
 import { CameraZoom } from './game/cameraZoom';
 import { CameraView, createViewSwitcher } from './game/cameraView';
+import { EnemyLife } from './game/enemyLife';
 import { EnemyBodies } from './game/enemyBodies';
 import { EnemyAI, type EnemyThreat } from './game/enemyAI';
 import { EnemyBattle } from './game/enemyBattle';
@@ -130,31 +131,33 @@ const input = new Input(renderer.domElement);
 const player = new Player();
 scene.add(player.root);
 const enemies = spawnEnemies(scene, player.position);
-const combat = new Combat(player, enemies);
+/** 立っている敵（PBI-82a。倒れている間は抜ける。並びは enemies と同じ。中身だけを入れ替えるので、持ったままでよい）。当たり・狙い・押し合いはこちらを見る */
+const standing = [...enemies];
+const combat = new Combat(player, standing);
 // 魔法連射（PBI-18a。層 swWeapon）: 押し続けで溜め、離すと小魔弾を撃ち続ける。着弾は combat のヒット数・hit イベントに数える
-const magic = new MagicRapid(scene, player, enemies);
+const magic = new MagicRapid(scene, player, standing);
 combat.attachMagic(magic);
 Object.assign(window, { __magic: magic });
 // 弓（PBI-26a。層 swWeapon）: 押し続けで引き絞り、離して 1 本放つ。着弾は combat のヒット数・hit イベントに数える
-const bow = new BowShot(scene, player, enemies);
+const bow = new BowShot(scene, player, standing);
 combat.attachBow(bow);
 Object.assign(window, { __bow: bow });
 // 爆発（PBI-28a1。層 swWeapon）: 魔法・弓の弾の着弾点で炸裂し、半径内の敵全員へ距離で減衰したダメージを与える
-const blast = new Blast(enemies);
+const blast = new Blast(standing);
 combat.attachBlast(blast);
 Object.assign(window, { __blast: blast });
 // レーザー（PBI-27a。層 swWeapon）: 押し続けで照射し、向きを変えると薙ぐ。当たりは combat のヒット数・hit イベントに数える
-const laser = new LaserSweep(scene, player, enemies);
+const laser = new LaserSweep(scene, player, standing);
 combat.attachLaser(laser);
 Object.assign(window, { __laser: laser });
 const hud = createHud(app);
 
 // --- 敵タップで攻撃（PBI-39b。層 tapAttack）: 敵をタップ/クリックするとその敵へ向き直って振る。狙った敵は combat.targetEnemy ---
-const tapAttack = new TapAttack(scene, camera, renderer.domElement, enemies);
+const tapAttack = new TapAttack(scene, camera, renderer.domElement, standing);
 /** PBI-09a2: 再生中だけ、録画の pointerdown が選んだ敵に差し替える（undefined = いつもどおり判定） */
 let pickOverride: string | null | undefined;
 input.setPicker((x, y) => (pickOverride !== undefined ? pickOverride : tapAttack.pick(x, y)?.id ?? null));
-const enemyById = (id: string | null) => (id === null ? null : enemies.find((e) => e.id === id) ?? null);
+const enemyById = (id: string | null) => (id === null ? null : standing.find((e) => e.id === id) ?? null);
 Object.assign(window, { __tapAttack: tapAttack, __combat: combat });
 
 // freezeFx: スモーク撮影用に火花の時間を止める（ゲームには影響しない）
@@ -213,16 +216,17 @@ const playerTarget: AttackTarget = { position: player.position, body: PLAYER.rad
 const battle: EnemyBattle = new EnemyBattle(enemies, {
   aiOn: () => ai.enabled,
   stateOf: (id) => ai.stateOf(id),
-  restart: () => { reaction.clear(); ai.restart(); },
+  restart: () => { life.reset(); reaction.clear(); ai.restart(); },
   interruptAll: () => ai.interruptAll(),
   strike: (id, dx, dz) => reaction.push(id, dx, dz, ENEMY_BATTLE.push.speed, ENEMY_BATTLE.push.maxDistance, true),
   facingOf: (id) => ai.facingOf(id),
   swingLog: (id) => ai.swingLog(id),
+  alive: (e) => life.isAlive(e.id),
   step: () => update(LOOP.fixedDt),
 });
 Object.assign(window, { __battle: battle });
-/** 敵が自分で動けない間（ノックバック・ひるみ・硬直・拘束） */
-const enemyBusy = (id: string): boolean => reaction.isKnockedBack(id) || reaction.isStaggered(id) || guardBounce.isStunned(id) || parry.isStunned(id) || combat.isPinned(id);
+/** 敵が自分で動けない間（倒れている・ノックバック・ひるみ・硬直・拘束） */
+const enemyBusy = (id: string): boolean => !life.isAlive(id) || reaction.isKnockedBack(id) || reaction.isStaggered(id) || guardBounce.isStunned(id) || parry.isStunned(id) || combat.isPinned(id);
 const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.targetOf(e, state) : playerTarget), {
   hesitate: () => battle.hesitate(),
   turnSpeed: () => battle.turnSpeed(),
@@ -328,7 +332,7 @@ onHit((h) => { if (h.attackerId === player.id) { debug.lastHitDamage = h.damage;
 Object.assign(window, { __parry: parry });
 // 層 swWeapon（PBI-46）: 地面の長押し（スマホ: 右半分の攻撃域より上 / PC: 右クリック長押し）でその点へ突進し、進路の敵を左右へ弾く。槍だけ。OFF = S013
 const chargeDeps: ConstructorParameters<typeof SpearCharge>[1] = {
-  aimCamera: () => view.aimCamera, canvas: renderer.domElement, enemies, playerPos: () => player.position,
+  aimCamera: () => view.aimCamera, canvas: renderer.domElement, enemies: standing, playerPos: () => player.position,
   getFacing: () => player.facing, setFacing: (a) => { player.facing = a; },
   canStart: () => !jump.airborne && !combat.isSwinging && !hurt.stunned && (!defense.on || defense.state === 'idle'),
   stepOut: (p, prev) => jump.stepOut(p, prev), groundUnder: (p) => jump.groundUnder(p),
@@ -359,7 +363,7 @@ Object.assign(window, { __propHang: propHang });
 const slamLandHang = jump.onSlamLand;
 jump.onSlamLand = () => { slamLandHang(); propHang.slamLand(player.position.x, player.position.y, player.position.z, jump.slamDrop); };
 // 層 propRoll（PBI-08b1）: プレイヤーの初期位置の周りの樽・木箱。刃が当たると振りの向きに押されて転がり/滑り、摩擦で止まる（見た目だけ）
-const propRoll = new PropRoll(scene, player, player.position.clone(), () => combat.sweeping, () => combat.weaponId, enemies); // PBI-08b3: 敵・プレイヤーと押し合う（樽だけが動く）
+const propRoll = new PropRoll(scene, player, player.position.clone(), () => combat.sweeping, () => combat.weaponId, standing); // PBI-08b3: 敵・プレイヤーと押し合う（樽だけが動く）
 Object.assign(window, { __propRoll: propRoll });
 
 // --- 層3a: カメラシェイク（swCamera 層が ON のときだけ反応） ---
@@ -379,7 +383,7 @@ const bowFx = new BowFx(scene, camera, bow, player, shake, (steps) => hitStop.ad
   });
 Object.assign(window, { __bowFx: bowFx });
 // 爆発の見た目（PBI-28b。層 swWeapon）
-const blastFx = new BlastFx(scene, blast, enemies, () => [...magic.flights, ...bow.flights]);
+const blastFx = new BlastFx(scene, blast, standing, () => [...magic.flights, ...bow.flights]);
 Object.assign(window, { __blastFx: blastFx });
 // 爆風の外向きの押し（PBI-28a2。層 swWeapon）
 blast.push = (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed * reaction.knockbackScale(player.id), maxDist);
@@ -393,7 +397,7 @@ const view = new CameraView(camera, () => player.position, (pos, quat) => shake.
 Object.assign(window, { __cameraView: view, __swingRadius: SWING.radius });
 
 // --- ハンマー衝撃波（swWeapon 層が ON のときだけ。振り終わりの着弾から輪が広がり、届いた敵を押す） ---
-const shockwave = new Shockwave(scene, enemies, () => player.position, (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist),
+const shockwave = new Shockwave(scene, standing, () => player.position, (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist),
   (id, dx, dz, speed, maxDist) => reaction.outruns(id, dx, dz, speed, maxDist));
 (window as unknown as { __shockwave: typeof shockwave }).__shockwave = shockwave;
 
@@ -426,12 +430,29 @@ let pendingTarget: string | null = null;
 (window as unknown as { __smokeTicks: typeof SMOKE_TICKS }).__smokeTicks = SMOKE_TICKS; // PBI-55a: smoke の tick 送り
 (window as unknown as { __smokeRun: typeof SMOKE_RUN }).__smokeRun = SMOKE_RUN; // PBI-55b: smoke の並行本数・所要時間の目安
 
+/** 層 swHit（PBI-82a）: 敵の体力。プレイヤーの攻撃だけで減り、尽きたら倒れて消え、数秒後に元の配置へ戻る。パネルより先に作る（URL の反映で敵 AI の切替が呼ぶ）。とどめの演出は defeat イベント（events.ts）を受けて付ける */
+const life: EnemyLife = new EnemyLife(enemies, standing, {
+  playerId: player.id,
+  playerPos: () => player.position,
+  inAir: (e) => enemyFeet.falling(e) || spearCharge.isAirborne(e) || greatswordCharge.isAirborne(e),
+  stand: (e) => { enemyFeet.stand(e); enemyBodies.placed(e); },
+  onDown: (e) => {
+    for (const c of [combat, spearCharge, greatswordCharge, tapAttack]) c.forget(e);
+    for (const c of [guardBounce, parry, chargeCounter]) c.forget(e.id);
+    ai.interrupt(e.id);
+    reaction.release(e.id);
+    syncSilhouettes();
+  },
+  onReturn: (e) => { ai.interrupt(e.id); syncSilhouettes(); },
+});
+Object.assign(window, { __life: life });
+
 // 切替パネル（テスト用に window.__layers も公開）。label のない部品はボタンを出さず URL だけ。value は URL 共有用
 const onOff = (on: boolean): string => (on ? URL_SHARE.on : URL_SHARE.off);
 const layerPanelBox = createLayerPanel(app, [{
   id: 'enemyAI',
   label: () => (ai.enabled ? ENEMY_AI.labels.on : ENEMY_AI.labels.off),
-  onClick: () => { ai.toggle(); if (!ai.enabled) { playerHitFlash.clear(); hurt.reset(); justEvade.reset(); guardBounce.reset(); parry.reset(); chargeCounter.reset(); guardFx.clear(); forgetJump(); } },
+  onClick: () => { ai.toggle(); if (!ai.enabled) { life.reset(); playerHitFlash.clear(); hurt.reset(); justEvade.reset(); guardBounce.reset(); parry.reset(); chargeCounter.reset(); guardFx.clear(); forgetJump(); } },
   value: () => onOff(ai.enabled),
 }, { // PBI-75d1a: ステージの種類。地形が ON の間だけボタンを出す（URL は OFF でも効く）
   id: STAGE.urlKey,
@@ -496,7 +517,7 @@ startStage(scene, [floor, grid], () => { jump.snap(); settleEnemies(); for (cons
   const after = [jump.restage(), enemyFeet.restage(), propRoll.restage(), restageDrapes()]; // PBI-75d1a: 種類の切替（体を先に、貼った見た目を最後に）
   return () => { for (const f of after) f(); propSway.settle(); propHang.settle(); };
 });
-startEnemySilhouettes(enemies); // PBI-75e2b2: 層 swCamera // PBI-75a1: 層 swStage（URL を反映した後）
+const syncSilhouettes = startEnemySilhouettes(enemies, (e) => life.isAlive(e.id)); // PBI-75e2b2: 層 swCamera // PBI-75a1: 層 swStage（URL を反映した後）
 const splash = new Splash(scene, player, enemies); // PBI-75e1a2: 浅瀬のしぶき（地形と体の置き直しの後）
 const mudSplash = new MudSplash(scene, player, enemies); // PBI-75e1b2: ぬかるみの泥はね
 Object.assign(window, { __splash: splash, __mudSplash: mudSplash });
@@ -565,7 +586,7 @@ Object.assign(window, { __padRumble: rumble });
 // PBI-75b3: 坂で埋まる武器を持ち上げる（見た目だけ）。描画の始めに足し、次の tick の始めに戻す
 const playerLift = new WeaponLift(() => ({ root: player.root, pivot: player.swordPivot, mesh: player.sword }));
 const stanceLift = new WeaponLift(() => ({ root: player.root, pivot: spearChargeFx.stance, mesh: spearChargeFx.spear, run: true }));
-const lifts = [playerLift, ...enemies.map((e) => new WeaponLift(() => ai.liftableOf(e.id)))];
+const lifts = [playerLift, ...enemies.map((e) => new WeaponLift(() => (life.isAlive(e.id) ? ai.liftableOf(e.id) : null)))];
 trail.tilt = twinTrail.tilt = () => playerLift.tilt;
 
 const update = (dt: number): void => {
@@ -600,6 +621,7 @@ const update = (dt: number): void => {
       player.update(dt, s, forcedMove(), jump.airborne);
       jump.update(dt, s, canJump() && !pendingAttack); // 移動と同じく停止中も進める
       jump.settle();
+      life.settle(); // 停止中の着地の叩きつけで倒した分
       player.body.step(dt, player.vx, player.vz, player.pace.scale);
       splash.step(dt);
       mudSplash.step(dt);
@@ -633,6 +655,7 @@ const update = (dt: number): void => {
     blast.updateSim(dt); // PBI-28a2: combat より先（炸裂した tick は進めない）。ヒットストップ中は呼ばれない
     blastFx.updateSim(dt); // PBI-28b: 同じ tick の輪の半径を写す
     combat.update(dt, state.attackHeld);
+    life.settle(); // PBI-82a: この tick のプレイヤーの当たりが出そろった後
     shockwave.updateSim(dt);
     slamSink.updateSim(dt);
     slamRing.updateSim(dt);
@@ -643,7 +666,9 @@ const update = (dt: number): void => {
     battle.beforeAi();
     ai.update(dt);
     battle.afterAi();
+    life.lower();
     if (stageOn()) enemyFeet.step(dt); // PBI-75a1: 敵の移動（押し・運び・歩き）を全部済ませた後に 1 回
+    life.step(dt);
     splash.step(dt); // PBI-75e1a2: 移動を全部済ませた後（見た目だけ）
     mudSplash.step(dt);
     justEvade.updateSim();
@@ -778,7 +803,7 @@ const render = (_alpha: number, draw: boolean): void => {
     slamFx.applyCamera(camera);
     debug.slamSideCam = slamFx.sideCamAmount;
     zoom.update(realDt, debug.freezeFx);
-    fadeLeaves(scene, camera, player.position, enemies, realDt); // カメラが決まった後
+    fadeLeaves(scene, camera, player.position, standing, realDt); // カメラが決まった後
     debug.zoom = zoom.amount;
     damageNumbers.update(realDt, debug.freezeFx);
     debug.damageNumbers = damageNumbers.active;

@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
  */
 export const switching = async ({ acts, waits, angles, pairs, radius, sizes, barrel }) => {
   const P = window.__player; const E = window.__enemies; const S = window.__stage; const J = window.__jump; const A = window.__ai; const R = window.__propRoll; const tick = window.__battle.deps.step;
+  if (window.__life) window.__life.mortal = false; // PBI-82a: 場面ごとに同じ敵へ当てる。倒れて元の配置へ戻る動きを混ぜない
   const charges = [window.__spearCharge, window.__greatswordCharge]; const guns = [window.__magic, window.__bow, window.__laser];
   const key = (code, on, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: code, shiftKey, bubbles: true }));
   const halt = () => { for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyF', 'KeyK', 'KeyJ']) key(k, false); };

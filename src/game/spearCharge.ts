@@ -396,6 +396,12 @@ export class SpearCharge {
     this.launchDue = this.carried.length > 0;
   }
 
+  /** 倒れた敵（PBI-82a）を運ぶ列から外す。打ち上げの途中なら、そのまま着地まで落とす */
+  forget(e: Enemy): void {
+    this.carried = this.carried.filter((c) => c.e !== e);
+    if (!this.carried.length) this.launchDue = false;
+  }
+
   /** 串刺しで運んでいる敵か（PBI-75c1） */
   carries(e: Enemy): boolean { return this.carried.some((c) => c.e === e); }
 

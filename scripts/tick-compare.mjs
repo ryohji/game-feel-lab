@@ -35,6 +35,8 @@
 // PBI-75d2b2: HP・防御ボタン・説明の字の縁取り（text-shadow）は比べない（文字・位置・色は比べる）
 // PBI-75d1b: 環境変数 TC_STAGE='swStage=1&stage=grass' で、平らな床の代わりにそのステージで比べる
 // 環境変数 TC_ONLY=<文字> で、名前にその文字を含む構成だけを比べる（MODE が switch の時の途中確認用）
+// PBI-82a: 敵が倒れる版と倒れない版を比べる時は環境変数 TC_LIFE を付ける。off = 敵が倒れないようにして全部の tick を比べる、
+//   first = 倒れるままにして、最初に倒れる前の tick までを毎 tick 比べる（どちらも操作の台本だけに効く。付けなければそのまま比べる）
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -59,6 +61,7 @@ const CONFIGS = [
   { layers: ['enemyAI', 'enemyBody', 'enemyWeapon', 'enemyChain'] },
 ];
 
+const LIFE = process.env.TC_LIFE;
 const STAGE_Q = process.env.TC_STAGE ?? 'swStage=0';
 const errors = [];
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -249,19 +252,25 @@ try {
         last = G.tick;
       };
     }, [toggle, LASER_SWEEP.width, sw, JUMP_HANG]);
+    if (LIFE === 'off') await page.evaluate(() => { if (window.__life) window.__life.mortal = false; });
     if (NO_SINK) await page.evaluate(() => { window.__shockwave.applyCamera = () => {}; window.__slamSink.applyCamera = () => {}; });
-    const out = await page.evaluate(play, { seed: 5, ticks: 3600, scene: 10, swap, jumpy });
+    const out = await page.evaluate(play, { seed: 5, ticks: 3600, scene: 10, swap, jumpy, each: LIFE === 'first' ? [] : false });
     const ids = await page.evaluate(() => window.__layers.ids());
     const blast = await page.evaluate(() => window.__blastSeen()); const angle = await page.evaluate(() => window.__angleCount);
     await page.close();
     return { ...out, marks: [...out.marks, blast.mark], ids, blast: blast.n, angle };
   };
+  const compare = (a, b) => {
+    if (LIFE !== 'first') return { same: a.marks.join() === b.marks.join(), upTo: '' };
+    const n = Math.min(a.each.length, b.each.length); const bad = a.each.slice(0, n).findIndex((x, i) => x !== b.each[i]);
+    return { same: n > 0 && bad < 0, upTo: `（倒れる前の ${n} tick${bad < 0 ? '' : `。最初の違い ${bad + 1}`}）` };
+  };
   const { ids } = MODE === 'battle' ? { ids: [] } : await playTrace(builds[0], '');
   if (MODE !== 'switch' && MODE !== 'battle') for (const [name, q] of [['既定', ''], ['敵 AI・防御・ジャンプ ON', '&enemyAI=1&swDefense=1&swJump=1&swHit=1'], ['全層 ON（enemyBattle 以外）', `&enemyAI=1&${ids.filter((i) => i !== 'enemyBattle').map((i) => `${i}=1`).join('&')}`]]) for (const w of WEAPONS) {
     const [a, b] = [await playTrace(builds[0], `weapon=${w}${q}`), await playTrace(builds[1], `weapon=${w}${q}`)];
-    const same = a.marks.join() === b.marks.join();
+    const { same, upTo } = compare(a, b);
     if (!same) errors.push(`操作 ${name} ${w}: 不一致`);
-    console.log(`${same ? '一致' : '不一致'}: 操作 ${name} ${w} ${a.g.tick} tick 振り ${a.g.swings} 当たり ${a.g.hits} 被弾 ${a.g.playerHits}`);
+    console.log(`${same ? '一致' : '不一致'}${upTo}: 操作 ${name} ${w} ${a.g.tick} tick 振り ${a.g.swings} 当たり ${a.g.hits} 被弾 ${a.g.playerHits}`);
   }
   const TOGGLE = 47;
   const blastText = (x) => (x.burst ? ` 爆発 ${x.burst} 当たり ${x.hit}（遅れ ${x.late}）押し ${x.push} 予兆 ${x.mark}t 輪 ${x.ring}t${x.cut ? ` 広がる途中の OFF ${x.cut}` : ''}` : '');
@@ -296,9 +305,9 @@ try {
     ['全部 ON 武器を切替', '', '', SWAP],
   ].filter(([name]) => MODE !== 'battle' && name.includes(process.env.TC_ONLY ?? ''))) {
     const [a, b] = [await playTrace(builds[0], q, base, swap, toggle, sw, viewport, jumpy), await playTrace(builds[1], q, base, swap, toggle, sw, viewport, jumpy)];
-    const same = a.marks.join() === b.marks.join();
+    const { same, upTo } = compare(a, b);
     if (!same) errors.push(`操作 ${name}: 不一致`);
-    console.log(`${same ? '一致' : '不一致'}: 操作 ${name} ${a.g.tick} tick 振り ${a.g.swings} 当たり ${a.g.hits} 被弾 ${a.g.playerHits} 最後の武器 ${a.g.weapon}${blastText(a.blast)}${laserText(b.blast)}${cameraText(b.blast)}${hitText(b.blast)}${defText(b.g, b.blast)}${jumpText(b.blast)}${b.angle ? ` 敵の武器の角度 除外 縦振り ${b.angle.skip}t 二刀の予兆 ${b.angle.pull}t 比較 ${b.angle.seen}t` : ''}`);
+    console.log(`${same ? '一致' : '不一致'}${upTo}: 操作 ${name} ${a.g.tick} tick 振り ${a.g.swings} 当たり ${a.g.hits} 被弾 ${a.g.playerHits} 最後の武器 ${a.g.weapon}${blastText(a.blast)}${laserText(b.blast)}${cameraText(b.blast)}${hitText(b.blast)}${defText(b.g, b.blast)}${jumpText(b.blast)}${b.angle ? ` 敵の武器の角度 除外 縦振り ${b.angle.skip}t 二刀の予兆 ${b.angle.pull}t 比較 ${b.angle.seen}t` : ''}`);
   }
 } finally {
   await browser.close();

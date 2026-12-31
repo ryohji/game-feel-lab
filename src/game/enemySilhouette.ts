@@ -12,7 +12,8 @@ import { watchStage } from './stageKind';
 const LAYER = 'swCamera';
 
 /** URL を反映した後に 1 回呼ぶ。以後は層と種類の切替に従う。木のある種類で初めて ON になった時に作る（作るだけで Math.random を使うため） */
-export function startEnemySilhouettes(enemies: readonly Enemy[]): void {
+/** alive = 立っている敵か（倒れた敵には出さない。PBI-82a）。戻り値 = 倒れた・戻った時に呼ぶ */
+export function startEnemySilhouettes(enemies: readonly Enemy[], alive: (e: Enemy) => boolean): () => void {
   let shows: ((on: boolean) => void)[] | null = null;
   const sync = (): void => {
     const on = layers.isOn(LAYER) && stageOn() && trees().length > 0;
@@ -22,9 +23,10 @@ export function startEnemySilhouettes(enemies: readonly Enemy[]): void {
       blending: THREE.CustomBlending, // 不透明の列の中で描く順を決めるため（PlayerSilhouette と同じ）
       ...paintOnce(S.stencilRef),
     }), 'silhouette', S.renderOrder));
-    for (const show of shows) show(on);
+    shows.forEach((show, i) => show(on && alive(enemies[i])));
   };
   layers.subscribe(sync);
   watchStage(() => sync);
   sync();
+  return sync;
 }

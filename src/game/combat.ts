@@ -655,6 +655,15 @@ export class Combat {
     return s.kind === 'arc' || s.kind === 'whip' ? s.radius : s.kind === 'circle' ? s.forward + s.radius : s.length;
   }
 
+  /** 倒れた敵（PBI-82a）を、狙い・直前に当てた敵・引き寄せ・固定から外す */
+  forget(e: Enemy): void {
+    if (this.targetEnemy === e) this.targetEnemy = null;
+    if (this.pendingTarget === e) this.pendingTarget = null;
+    if (this.lastHitEnemy === e) this.lastHitEnemy = null;
+    if (this.pullEnemy === e) this.pullEnemy = null;
+    if (this.holdEnemy === e) this.release();
+  }
+
   /** 今の段が縦の叩きつけ（motion.kind 'slam'）か */
   private get slam(): boolean {
     return this.step?.motion.kind === 'slam';
