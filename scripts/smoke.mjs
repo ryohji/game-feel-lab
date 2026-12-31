@@ -59,6 +59,8 @@ const REACT_OFF = 'knockback=0&hitFlash=0&squash=0&stagger=0';
 const HIT_BOTH = 'swHit=1';
 // 層 swJump のうち基本だけ（ジャンプ・可変・先行入力・コヨーテ・段差・頂点の滞空・落下の重力増・角の補正）を見る URL（PBI-73e1b1a・b）。所属の細かい層は OFF。同じキーは先に書いた方が効くので、ON にする細かい層はこれより前に書く
 const JUMP_ONLY = `swJump=1&${Object.keys(TUNING.LAYER_SWITCH).filter((id) => TUNING.LAYER_SWITCH[id] === 'swJump' && id !== 'swJump').map((id) => `${id}=0`).join('&')}`;
+// 落差 drop (m) の叩きつけが敵に当たった時に足す止めの step（PBI-73e1b2a）
+const slamStop = (drop) => Math.min(TUNING.JUMP_SLAM_STOP.maxSteps, Math.round(drop * TUNING.JUMP_SLAM_STOP.stepsPerMeter));
 // F を hold tick 押したジャンプの計算値（PBI-73e1b1b）: 最高点 (m)、頂点と着地の tick。初速 4H/T・重力 8H/T² に、離した後の上昇中は gr（PBI-67）、|vy| < 帯で滞空の倍率、帯の下で落下の倍率を掛け、変わり目ごとの式をつなぐ
 const jumpCalc = (hold) => {
   const { height: H, airTime: A, shortHeight: S } = TUNING.JUMP; const g = (8 * H) / (A * A); const v0 = (4 * H) / A; const vb = v0 * TUNING.JUMP_HANG.speedRatio;
@@ -4553,11 +4555,13 @@ try {
     console.log(`smoke: PBI-10a1 ジャンプの最高点/着地 tick ${rows.join(' | ')}`);
     // 上の計算との比較と同じ設定なので、そのページで続けて流した（PBI-65）
     console.log(`smoke: PBI-67 押し長さ 1〜25t の最高点/着地 ${sweeps['既定']}`);
-    // 空中: 横移動はできる（速さは地上と同じ）。攻撃・防御は出ない。着地後は攻撃できる
+    // 空中: 横移動はできる（速さは地上と同じ）。攻撃は振りでなく急降下 1 回になり、防御は出ない。着地後は攻撃できる（敵は遠くへ置く = 叩きつけの止めを足さない）
     await jp.goto(url(`swDefense=1&${JUMP_ONLY}`));
+    await jp.evaluate(() => window.__enemies.forEach((e, i) => e.root.position.set(50 + i, 0, 50)));
     const air = await jumpOnce(jp, 60, { move: 'KeyD', act: true });
     const after = await jp.evaluate(() => new Promise((res) => { const s = window.__gfl.swings; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' })); window.__smokeRaf(() => res(window.__gfl.swings - s)); }));
-    if (Math.abs(air.dx - 5 * (air.ticks / 60)) > 1e-6 || air.sw !== 0 || air.def !== 0 || air.states !== 'idle' || after !== 1) errors.push(`PBI-10a1 空中の横移動・攻撃/防御の禁止が違う ${JSON.stringify({ air, after })}`);
+    const airSlams = await jp.evaluate(() => window.__jump.slams);
+    if (airSlams !== 1 || Math.abs(air.dx - 5 * (air.ticks / 60)) > 1e-6 || air.sw !== 0 || air.def !== 0 || air.states !== 'idle' || after !== 1) errors.push(`PBI-10a1 空中の横移動・攻撃/防御の禁止が違う ${JSON.stringify({ air, airSlams, after })}`);
     // 跳べない: 攻撃中・ガード中・回避中・被弾中（同じ押し方で地上の idle なら跳べる）
     const tryJump = (q, state) => jp.goto(url(q)).then(() => jp.evaluate((state) => new Promise((res) => {
       const key = (type, code, shiftKey = false) => window.dispatchEvent(new KeyboardEvent(type, { code, shiftKey }));
@@ -4886,12 +4890,12 @@ try {
     console.log(`smoke: PBI-10a3 ${shots.join(' / ')} -> screenshots/smoke-jump-step-{land,edge}.png`);
     await p.close();
   });
-  // PBI-19a1: 層の列「ジャンプ」グループと、層 jumpSlam（空中で攻撃を押すと急降下。当たりは PBI-19a2 の節）
+  // PBI-19a1: 層の列「ジャンプ」グループと、叩きつけ（層 swJump。空中で攻撃を押すと急降下。当たりは PBI-19a2 の節）
   T(async () => {
     const errorsOn = (p, tag) => { p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(${tag}): ${m.text()}`); }); p.on('pageerror', (e) => errors.push(`pageerror(${tag}): ${e.message}`)); };
     const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
-    errorsOn(p, 'jumpSlam');
-    const url = `${pathToFileURL(html).href}?enemyAI=0&jumpSlam=1&swDefense=1&${JUMP_ONLY}`;
+    errorsOn(p, 'slam');
+    const url = `${pathToFileURL(html).href}?enemyAI=0&swDefense=1&${JUMP_ONLY}`;
     await p.goto(url);
     await p.waitTicks(1);
     // 960x540 で切替の列を開く: 列のボタンが段差・中央のプレイヤー・武器ボタン・ジャンプボタンに重ならない
@@ -4970,20 +4974,24 @@ try {
     if (edge.bad || edge.left || edge.slam.length !== 1 || edge.land[0] >= edge0.land[0]) errors.push(`PBI-19a1 縁から落ちる間の攻撃で急降下しない ${JSON.stringify({ edge0, edge })}`);
     if (both.jump.length !== 1 || both.slam.join() !== `${top + 1}` || both.land.length !== 1 || both.sw || both.left) errors.push(`PBI-19a1 同時押しが 1 回跳んで頂点から 1 回降りるにならない ${JSON.stringify(both)}`);
     if ([mash, mashEv].some((m) => m.jump.length !== 2 || m.jump[1] !== m.land[0] || m.slam.length !== 1 || m.land.length !== 2 || m.sw || m.df || m.left)) errors.push(`PBI-19a1 急降下中の連打が、着地の tick の先行入力 1 回にならない ${JSON.stringify([mash, mashEv])}`);
-    // 被弾・武器切替・層 OFF で普通の落下に戻り、その後は攻撃もジャンプもできる
+    // 被弾・武器切替で普通の落下に戻り、その後は攻撃もジャンプもできる
     const stops = [];
-    for (const [name, src] of [['被弾', 'window.__hurt.hit({ x: 2, y: 0, z: 0 }, window.__gfl.tick)'], ['武器切替', 'document.querySelector(\'[data-option="weaponSwitch"]\').click()'], ['層 OFF', 'window.__layers.set("jumpSlam", false)']]) {
+    for (const [name, src] of [['被弾', 'window.__hurt.hit({ x: 2, y: 0, z: 0 }, window.__gfl.tick)'], ['武器切替', 'document.querySelector(\'[data-option="weaponSwitch"]\').click()']]) {
       const o = { n: 90 };
       const mid = await run({ ...o, keys: [...J, ...atk(18)], js: [[20, src]] });
-      const wait = await run({ ...o, on: { jumpSlam: true }, keys: [...J, ...atk(1)], js: [[10, src]] });
-      await run({ n: 1, on: { jumpSlam: true }, keys: [] });
+      const wait = await run({ ...o, keys: [...J, ...atk(1)], js: [[10, src]] });
+      await run({ n: 1, keys: [] });
       const next = await run({ n: 260, keys: [...atk(1), [200, 1, 'KeyF'], [240, 0, 'KeyF']] });
       if (mid.left || wait.left || mid.slam.length !== 1 || wait.slam.length || mid.land[0] <= table[17] + 2 || wait.land[0] < none.land[0] || next.sw !== 1 || next.jump.length !== 1 || next.land.length !== 1 || next.slam.length) errors.push(`PBI-19a1 ${name} で急降下が残る ${JSON.stringify({ mid, wait, next })}`);
       stops.push(`${name} ${mid.land[0]}/${wait.land[0]}t`);
     }
-    const off = await run({ n: 50, on: { jumpSlam: false }, keys: [...J, ...atk(10)] });
-    if (off.slam.length || off.sw || off.land.join() !== none.land.join()) errors.push(`PBI-19a1 層 OFF で空中の攻撃が捨てられない ${JSON.stringify(off)}`);
-    const shot = await run({ n: top + 3, on: { jumpSlam: true }, keep: true, keys: [...J, ...atk(1)] });
+    // 急降下中・頂点を待つ間に層 swJump を OFF にしたら、その tick に足元へ戻り、ON に戻しても残らない
+    for (const [name, t, at, slam] of [['急降下中', 18, 20, 1], ['待つ間', 1, 10, 0]]) {
+      const off = await run({ n: at + 2, keys: [...J, ...atk(t)], js: [[at, 'window.__layers.set("swJump", false)']] });
+      const back = await run({ n: 50, on: { swJump: true }, keys: J });
+      if (off.left || off.h !== 0 || off.slam.length !== slam || off.land.length || back.slam.length || back.land.join() !== none.land.join()) errors.push(`PBI-19a1 ${name}の層 swJump の OFF で急降下が残る ${JSON.stringify({ off, back })}`);
+    }
+    const shot = await run({ n: top + 3, keep: true, keys: [...J, ...atk(1)] });
     if (!(shot.h > 0 && shot.h < jumpCalc(60).peak - 0.1)) errors.push(`PBI-19a1 急降下のスクショの高さが違う ${JSON.stringify(shot)}`);
     await p.screenshot({ path: resolve(root, 'screenshots/smoke-jump-slam.png') });
     await p.close();
@@ -4995,13 +5003,12 @@ try {
     const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamGrace): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(slamGrace): ${e.message}`));
-    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jumpSlam=1&swDefense=1&${JUMP_ONLY}`);
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&swDefense=1&${JUMP_ONLY}`);
     await p.waitTicks(1);
     // 踏み切りの tick = 1。hold = ジャンプを押す tick 数、atk = 踏み切りから何 tick 後に攻撃を押すか（2 tick で離す）、js = [tick, 式]、climb = 段差へ前進
     const run = (o) => p.evaluate((o) => new Promise((res) => {
       const P = window.__player.position; const j = window.__jump; const G = window.__gfl;
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
-      window.__layers.set('jumpSlam', true);
       P.set(0, 0, o.climb ? -4.2 : 0); j.lastX = P.x; j.lastZ = P.z;
       const c = [j.jumps, j.lands, j.slams, G.swings]; let n = 0; let land = 0;
       const fire = (m) => {
@@ -5038,7 +5045,7 @@ try {
         table.push(`${name} 猶予 ${grace}: ${row.join(' ')}`);
       }
     }
-    // 待つ間の連打・ヒットストップ中の同時押し（2 つの止め方）は 1 回だけ頂点から降りる。待つ間の被弾・武器切替・層 OFF で残らない
+    // 待つ間の連打・ヒットストップ中の同時押し（2 つの止め方）は 1 回だけ頂点から降りる。待つ間の被弾・武器切替で残らない（層 OFF は PBI-19a1 の節）
     const mash = await run({ hold: 50, atk: [1, 4] });
     if (mash.n !== '1,1,1,0' || brief(mash) !== best) errors.push(`PBI-19a3 待つ間の連打の結果が違う ${JSON.stringify(mash)}`);
     // PBI-19a4: 猶予内の押しで頂点を待つ間は、猶予の外の再押しでも降りず頂点まで待つ（1 回目 0〜4t × 2 回目 +1〜12t、長押し）
@@ -5055,7 +5062,7 @@ try {
       if (r.left || r.n !== '1,1,1,0' || r.peak !== Number(jumpCalc(60).peak.toFixed(3))) errors.push(`PBI-19a3 ヒットストップ（${mode}）中の同時押しが違う ${JSON.stringify(r)}`);
       stops.push(`${mode} ${brief(r)}`);
     }
-    for (const [name, src] of [['被弾', 'window.__hurt.hit({ x: 2, y: 0, z: 0 }, window.__gfl.tick)'], ['武器切替', 'document.querySelector(\'[data-option="weaponSwitch"]\').click()'], ['層 OFF', 'window.__layers.set("jumpSlam", false)']]) {
+    for (const [name, src] of [['被弾', 'window.__hurt.hit({ x: 2, y: 0, z: 0 }, window.__gfl.tick)'], ['武器切替', 'document.querySelector(\'[data-option="weaponSwitch"]\').click()']]) {
       const r = await run({ hold: 50, atk: [3], js: [10, src] });
       if (r.left || r.n !== '1,1,0,0' || r.land !== jumpCalc(50).ticks - 1) errors.push(`PBI-19a3 待つ間の${name}で急降下が残る ${JSON.stringify(r)}`);
     }
@@ -5074,7 +5081,7 @@ try {
     const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamRadius): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(slamRadius): ${e.message}`));
-    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jumpSlam=1&${JUMP_ONLY}`);
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&${JUMP_ONLY}`);
     await p.waitTicks(1);
     // atk = 踏み切りから何 tick 後に攻撃を押すか（2 tick で離す。null = 押さない）。around = 足元からの距離の列（敵を等角度に置く。なければ初期配置、残りの敵は遠くへ）
     // hits = [tick, 当たった数] の列、stop = ヒットストップで止まった step、move = 敵の最大の移動 (m)
@@ -5092,7 +5099,7 @@ try {
         if (!r.land && j.lands > c[0]) { r.land = n; r.y = P.y; }
         if (G.hits !== last) { r.hits.push([n, G.hits - last]); last = G.hits; }
         E.forEach((e, i) => { r.move = Math.max(r.move, e.distanceTo(e0[i])); });
-        if (n === 50) { key(0, 'KeyF'); key(0, 'Space'); res({ ...r, slams: j.slams - c[1], stop: G.stoppedSteps - c[2], sfx: (window.__sfx?.requested?.hit ?? 0) - c[3], left: j.airborne || j.slamming }); return; }
+        if (n === 50) { key(0, 'KeyF'); key(0, 'Space'); res({ ...r, slams: j.slams - c[1], stop: G.stoppedSteps - c[2], sfx: (window.__sfx?.requested?.hit ?? 0) - c[3], drop: j.slamDrop, left: j.airborne || j.slamming }); return; }
         fire(n + 1);
         window.__smokeRaf(f);
       };
@@ -5101,7 +5108,7 @@ try {
     }), o);
     /** 着地の tick にだけ want 体へ当たったか（want = 0 なら 1 度も当たらない） */
     const ok = (r, want, y = 0) => !r.left && r.y === y && r.land > 0 && JSON.stringify(r.hits) === (want ? JSON.stringify([[r.land, want]]) : '[]');
-    // 踏み切り後 1〜43t の 1 tick 刻み（初期配置で半径 2.1m 以内は 2 体）。押さない着地と層 OFF は 0
+    // 踏み切り後 1〜43t の 1 tick 刻み（初期配置で半径 2.1m 以内は 2 体）。押さない着地は 0
     const table = [];
     for (let t = 1; t <= 43; t++) {
       const r = await run({ atk: t });
@@ -5109,43 +5116,42 @@ try {
       table.push(r.hits.reduce((s, h) => s + h[1], 0));
     }
     const plain = await run({ atk: null });
-    const off = await run({ atk: 12, on: { jumpSlam: false } });
-    if (!ok(plain, 0) || !ok(off, 0)) errors.push(`PBI-19a2 普通の着地・層 OFF で当たる ${JSON.stringify([plain, off])}`);
+    if (!ok(plain, 0)) errors.push(`PBI-19a2 普通の着地で当たる ${JSON.stringify(plain)}`);
     // 初期配置と、境目の ±0.05m に 3 体ずつ（床・段差 0.9m の上）
     const radii = [];
     for (const [radius, want] of [[TUNING.JUMP_SLAM.radius, 2]]) {
       const around = [0, 1, 2, 3, 4, 5].map((i) => radius + (i % 2 ? 0.05 : -0.05));
-      const r = await run({ atk: 12, on: { jumpSlam: true } });
+      const r = await run({ atk: 12 });
       const floor = await run({ atk: 12, at: [2.5, 0, 1], around });
       const step = await run({ atk: 12, at: [0, 0.9, -6], around });
       if (!ok(r, want) || !ok(floor, 3) || !ok(step, 3, 0.9)) errors.push(`PBI-19a2 半径 ${radius}m の当たりが違う ${JSON.stringify([r, floor, step])}`);
       radii.push(`${radius}m ${[r, floor, step].map((q) => q.hits[0]?.[1] ?? 0).join('/')}`);
     }
-    // 層 swHit: 敵 1 体で、OFF なら止め・のけぞり・音が全部なし、ON なら全部動く（止めは 1 ヒット = 3 step。続けて 2 回目も同じ）
+    // 層 swHit: 敵 1 体で、OFF なら叩きつけの止め（落差の分）だけで、のけぞり・音はなし、ON なら全部動く（止めは 1 ヒット = 3 step を足す。続けて 2 回目も同じ）
     const layersOn = [];
-    const one = async (on) => { const r = await run({ atk: 12, around: [1.5], on: { swHit: false, ...on } }); if (!ok(r, 1)) errors.push(`PBI-19a2 敵 1 体への当たりが 1 回でない ${JSON.stringify(r)}`); return [r.stop, r.move > 0.1 ? 1 : 0, r.sfx].join(); };
+    const one = async (on) => { const r = await run({ atk: 12, around: [1.5], on: { swHit: false, ...on } }); if (!ok(r, 1)) errors.push(`PBI-19a2 敵 1 体への当たりが 1 回でない ${JSON.stringify(r)}`); return [r.stop - slamStop(r.drop), r.move > 0.1 ? 1 : 0, r.sfx].join(); };
     for (const [name, on, want] of [['OFF', {}, '0,0,0'], ['ON', { swHit: true }, '3,1,1'], ['ON 2 回目', { swHit: true }, '3,1,1']]) {
       const got = await one(on);
       if (got !== want) errors.push(`PBI-19a2 ヒットの層「${name}」の動きが違う ${got}（期待 ${want}）`);
       layersOn.push(`${name} ${got}`);
     }
     await p.close();
-    console.log(`smoke: PBI-19a2 叩きつけの当たり 1〜43t の攻撃 → ${table.join('')} 体 | 押さない/層 OFF ${[plain, off].map((r) => r.hits.length).join('/')} | 半径（初期配置/床の境目/段差の境目）${radii.join(' ')} | 止め,のけぞり,音 ${layersOn.join(' / ')}`);
+    console.log(`smoke: PBI-19a2 叩きつけの当たり 1〜43t の攻撃 → ${table.join('')} 体 | 押さない ${plain.hits.length} | 半径（初期配置/床の境目/段差の境目）${radii.join(' ')} | 止め（叩きつけの分を引く）,のけぞり,音 ${layersOn.join(' / ')}`);
   });
-  // PBI-19b1: 叩きつけの止め（層 jumpSlamStop）。同時押しで頂点から降り、叩き始めの高さ（jumpHeight）5 点で足した止めの step を表に出す。
-  // 高いほど減らない・当たらない着地では足さない・ON/OFF で当たり（tick・数・ダメージ）と着地点が同じ・ハンマーの振りは毎 tick 同じ。ON/OFF のスクショ 960x540・390x844
+  // PBI-19b1: 叩きつけの止め（層 swJump）。同時押しで頂点から降り、叩き始めの高さ（jumpHeight）5 点で足した止めの step を表に出す。
+  // 高いほど減らない・当たらない着地では足さない・step は落差 × JUMP_SLAM_STOP.stepsPerMeter の四捨五入・ヒットの層 ON では HIT_STOP の分に足す・ヒットの層によらず当たりと着地点が同じ。スクショ 960x540・390x844
   T(async () => {
     const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamStop): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(slamStop): ${e.message}`));
-    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jumpSlam=1&jumpSlamStop=1&${REACT_OFF}&${JUMP_ONLY}`);
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&${REACT_OFF}&${JUMP_ONLY}`);
     await p.waitTicks(1);
     // hold = ジャンプを押す tick 数（省略 = 最高点まで。頂点 = 叩き始めの高さ）。far = 敵を遠くへ。shotAt = 着地から何 tick 後に止めて返すか（スクショ用）
     const run = (o) => p.evaluate((o) => new Promise((res) => {
       const P = window.__player.position; const j = window.__jump; const G = window.__gfl; const S = window.__slamStop; const E = window.__enemies.map((e) => e.root.position);
       const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
       window.__stopHome ??= E.map((e) => e.clone());
-      for (const [k, v] of Object.entries({ swHit: false, jumpSlamStop: true, ...o.on })) window.__layers.set(k, v);
+      for (const [k, v] of Object.entries({ swHit: false, ...o.on })) window.__layers.set(k, v);
       P.set(...(o.at || [0, 0, 0])); j.lastX = P.x; j.lastZ = P.z;
       E.forEach((e, i) => { if (o.far) e.set(50 + i, 0, 50); else if (o.at) e.set(P.x + (i < 2 ? 1 - 2 * i : 50 + i), 0, P.z + (i < 2 ? 1.2 : 50)); else e.copy(window.__stopHome[i]); });
       const c = [j.lands, G.stoppedSteps, S.count]; let last = G.hits; let n = 0; const r = { land: 0, hits: [], at: '' };
@@ -5163,44 +5169,27 @@ try {
     }), o);
     const same = (a, b) => JSON.stringify(a.hits) === JSON.stringify(b.hits) && a.land === b.land && a.at === b.at && !a.left && !b.left;
     const table = []; let prev = 0;
+    const HIT_STEPS = Math.min(TUNING.HIT_STOP.maxStepsPerSwing, TUNING.HIT_STOP.firstHitSteps + TUNING.HIT_STOP.extraHitSteps); // ヒットの層だけの止め（剣。2 体に当たる）
     for (const hold of [1, 5, 9, 13, 60]) {
-      const on = await run({ hold }); const off = await run({ hold, on: { jumpSlamStop: false } }); const far = await run({ hold, far: true });
-      const fb = await run({ hold, on: { swHit: true } }); const fbOff = await run({ hold, on: { swHit: true, jumpSlamStop: false } });
-      if (!same(on, off) || on.hits.length !== 1 || on.hits[0][1] !== 2 || on.hits[0][2] !== 2 || on.stop < prev || on.stop <= 0 || on.added !== 1 || off.stop || off.added || far.stop || far.added || far.hits.length || fb.stop !== fbOff.stop + on.stop) errors.push(`PBI-19b1 ${hold}t 押し の止めが違う ${JSON.stringify({ on, off, far, fb: fb.stop, fbOff: fbOff.stop })}`);
+      const on = await run({ hold }); const far = await run({ hold, far: true }); const fb = await run({ hold, on: { swHit: true } }); const want = slamStop(on.drop);
+      if (!same(on, fb) || on.hits.length !== 1 || on.hits[0][1] !== 2 || on.hits[0][2] !== 2 || on.stop < prev || on.stop <= 0 || on.stop !== want || on.added !== 1 || far.stop || far.added || far.hits.length || fb.stop !== HIT_STEPS + on.stop) errors.push(`PBI-19b1 ${hold}t 押し の止めが違う ${JSON.stringify({ on, far, fb: fb.stop, want })}`);
       prev = on.stop;
-      table.push(`${hold}t(落差 ${on.drop.toFixed(2)}) ${on.stop}/${fb.stop}vs${fbOff.stop}`);
+      table.push(`${hold}t(落差 ${on.drop.toFixed(2)}) ${on.stop}/${fb.stop}`);
     }
     // 段差 0.9m の上で 1.2m（落差 1.2m）: 床と同じ step
-    const st = await run({ at: [0, 0.9, -6] }); const stOff = await run({ at: [0, 0.9, -6], on: { jumpSlamStop: false } });
-    if (!same(st, stOff) || st.hits[0]?.[1] !== 2 || st.stop !== prev || st.at !== '0.000,0.900,-6.000') errors.push(`PBI-19b1 段差の上の止めが違う ${JSON.stringify({ st, stOff, prev })}`);
-    // スクショ: 1.2m・ヒットの層 ON で着地から 5 tick（ON はまだ止まっている、OFF は 3 step で動き出した後）
+    const st = await run({ at: [0, 0.9, -6] });
+    if (st.left || st.hits[0]?.[1] !== 2 || st.stop !== prev || st.at !== '0.000,0.900,-6.000') errors.push(`PBI-19b1 段差の上の止めが違う ${JSON.stringify({ st, prev })}`);
+    // スクショ: 1.2m・ヒットの層 ON で着地から 5 tick（ヒットの層の 3 step を過ぎてもまだ止まっている）
     for (const [w, h] of [[960, 540], [390, 844]]) {
       await p.setViewportSize({ width: w, height: h });
-      for (const on of [true, false]) {
-        const r = await run({ shotAt: 5, on: { swHit: true, jumpSlamStop: on } });
-        await shotLabel(p, `jumpSlamStop ${on ? 'ON' : 'OFF'}  1.2m 着地+5 tick 止め ${r.stop} step`);
-        await p.screenshot({ path: resolve(root, `screenshots/smoke-jump-slam-stop-${on ? 'on' : 'off'}-${w}.png`) });
-      }
+      await p.waitTicks(10); // 前のスクショで途中のまま返した止めを終わらせる
+      const r = await run({ shotAt: 5, on: { swHit: true } });
+      await shotLabel(p, `叩きつけの止め  1.2m 着地+5 tick 止め ${r.stop} step`);
+      await p.screenshot({ path: resolve(root, `screenshots/smoke-jump-slam-stop-${w}.png`) });
     }
     await p.evaluate(() => document.getElementById('smoke-label')?.remove());
     await p.close();
-    // ハンマー: 層 ON/OFF で振りの当たり・止め・位置が毎 tick 同じ
-    const hp = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
-    hp.on('pageerror', (e) => errors.push(`pageerror(slamStop hammer): ${e.message}`));
-    const ham = [];
-    for (const on of [1, 0]) {
-      await hp.goto(`${pathToFileURL(html).href}?enemyAI=0&weapon=hammer&${HIT_FB}&jumpSlam=1&jumpSlamStop=${on}&${JUMP_ONLY}`);
-      await hp.waitTicks(1);
-      ham.push(await hp.evaluate(() => new Promise((res) => {
-        const G = window.__gfl; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
-        const tr = []; let n = 0;
-        const f = () => { n++; if (n === 1) key(1, 'Space'); if (n === 3) key(0, 'Space'); tr.push([G.hits, G.stoppedSteps, window.__player.position.x.toFixed(4), window.__enemies.map((e) => e.root.position.x.toFixed(3)).join('/')].join()); if (n === 90) res({ hits: G.hits, stop: G.stoppedSteps, tr: tr.join('|') }); else window.__smokeRaf(f); };
-        window.__smokeRaf(f);
-      })));
-    }
-    await hp.close();
-    if (ham[0].tr !== ham[1].tr || !ham[0].hits) errors.push(`PBI-19b1 ハンマーの振りが層 ON/OFF で違う ${JSON.stringify(ham.map((r) => [r.hits, r.stop]))}`);
-    console.log(`smoke: PBI-19b1 叩きつけの止め（step/m 4。押す長さ: 層だけ/ヒットの層 ON で ON vs OFF）${table.join(' | ')} | 敵なし 0 | 段差の上 1.2m ${st.stop} | ハンマー ON/OFF 毎 tick ${ham[0].tr === ham[1].tr ? '一致' : '差'}（当たり ${ham[0].hits} 止め ${ham[0].stop}）-> screenshots/smoke-jump-slam-stop-{on,off}-{960,390}.png`);
+    console.log(`smoke: PBI-19b1 叩きつけの止め（step/m 4。押す長さ: 叩きつけだけ/ヒットの層 ON）${table.join(' | ')} | 敵なし 0 | 段差の上 1.2m ${st.stop} -> screenshots/smoke-jump-slam-stop-{960,390}.png`);
   });
   // PBI-19b3: 叩きつけの沈み（層 jumpSlamSink）。同時押しで頂点から降り、叩き始めの高さ（jumpHeight）5 点で沈みの深さ（目標 dip と、カメラに掛かった最も深い値）を表に出す。
   // 高いほど減らない・当たる敵がいない着地でも沈む・ON/OFF で当たり（tick・数・ダメージ）と着地点が同じ・ハンマー（衝撃波 ON）のカメラと当たりは毎 tick 同じ。ON/OFF のスクショ 960x540・390x844
@@ -5208,7 +5197,7 @@ try {
     const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamSink): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(slamSink): ${e.message}`));
-    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&swCamera=1&jumpSlam=1&jumpSlamSink=1&${JUMP_ONLY}`);
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&swCamera=1&jumpSlamSink=1&${JUMP_ONLY}`);
     await p.waitTicks(1);
     // hold = ジャンプを押す tick 数（省略 = 最高点まで。頂点 = 叩き始めの高さ）。far = 敵を遠くへ。shotAt = 着地から何 tick 後に止めて返すか（スクショ用）
     const run = (o) => p.evaluate((o) => new Promise((res) => {
@@ -5257,7 +5246,7 @@ try {
     hp.on('pageerror', (e) => errors.push(`pageerror(slamSink hammer): ${e.message}`));
     const ham = [];
     for (const on of [1, 0]) {
-      await hp.goto(`${pathToFileURL(html).href}?enemyAI=0&swCamera=1&weapon=hammer&swWeapon=1&jumpSlam=1&jumpSlamSink=${on}&${JUMP_ONLY}`);
+      await hp.goto(`${pathToFileURL(html).href}?enemyAI=0&swCamera=1&weapon=hammer&swWeapon=1&jumpSlamSink=${on}&${JUMP_ONLY}`);
       await hp.waitTicks(1);
       ham.push(await hp.evaluate(() => new Promise((res) => {
         const G = window.__gfl; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
@@ -5277,7 +5266,7 @@ try {
     const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamRing): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(slamRing): ${e.message}`));
-    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jumpSlam=1&jumpSlamRing=1&${JUMP_ONLY}`);
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jumpSlamRing=1&${JUMP_ONLY}`);
     await p.waitTicks(1);
     const fromUrl = await p.evaluate(() => { const q = new URLSearchParams(window.__urlState.query()); return [window.__layers.isOn('jumpSlamRing'), q.get('swJump'), q.get('jumpSlamRing') ?? '省略', q.get('jumpSlamSink')].join(); }); // PBI-73e1b1a: swJump=1 でまとめて ON になる層は書かず、OFF の層だけ書く;
     // at = 足元の位置、far = 敵を遠くへ、shotAt = 着地から何 tick 後に止めて返すか（スクショ用）
@@ -5320,7 +5309,7 @@ try {
     for (const [w, h] of [[960, 540], [390, 844]]) {
       await p.setViewportSize({ width: w, height: h });
       for (const on of [true, false]) {
-        await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jumpSlam=1&jumpSlamRing=1&${JUMP_ONLY}`);
+        await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jumpSlamRing=1&${JUMP_ONLY}`);
         await p.waitTicks(1);
         const r = await run({ shotAt: 8, on: { jumpSlamRing: on } });
         const hud = await p.evaluate(() => ({ text: document.querySelector('[data-ui="hud"]')?.textContent ?? '', total: window.__gfl.hits }));
@@ -5342,7 +5331,7 @@ try {
     hp.on('pageerror', (e) => errors.push(`pageerror(slamRing hammer): ${e.message}`));
     const ham = [];
     for (const on of [1, 0]) {
-      await hp.goto(`${pathToFileURL(html).href}?enemyAI=0&weapon=hammer&swWeapon=1&jumpSlam=1&jumpSlamRing=${on}&${JUMP_ONLY}`);
+      await hp.goto(`${pathToFileURL(html).href}?enemyAI=0&weapon=hammer&swWeapon=1&jumpSlamRing=${on}&${JUMP_ONLY}`);
       await hp.waitTicks(1);
       ham.push(await hp.evaluate(() => new Promise((res) => {
         const G = window.__gfl; const W = window.__shockwave; const key = (on, code) => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
@@ -5379,7 +5368,7 @@ try {
     const p = tickify(await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } })));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(slamTele): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(slamTele): ${e.message}`));
-    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jumpSlam=1&jumpSlamTelegraph=1&${JUMP_ONLY}`);
+    await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jumpSlamTelegraph=1&${JUMP_ONLY}`);
     await p.waitTicks(1);
     const fromUrl = await p.evaluate(() => { const q = new URLSearchParams(window.__urlState.query()); return [window.__layers.isOn('jumpSlamTelegraph'), q.get('swJump'), q.get('jumpSlamTelegraph') ?? '省略', q.get('jumpSlamSink')].join(); }); // PBI-73e1b1a: swJump=1 でまとめて ON になる層は書かず、OFF の層だけ書く;
     // at = 足元の位置、cut = 円が出て 2 tick 後に実行する式（被弾・武器切替・層 OFF）、shotAt = 円が出て何 tick 後に止めて返すか（スクショ用）
@@ -5391,6 +5380,7 @@ try {
       for (const [k, v] of Object.entries({ swHit: false, jumpSlamTelegraph: true, ...o.on })) window.__layers.set(k, v);
       P.set(...(o.at || [0, 0, 0])); j.lastX = P.x; j.lastZ = P.z;
       E.forEach((e, i) => { if (o.at) e.set(P.x + (i < 2 ? 1 - 2 * i : 50 + i), 0, P.z + (i < 2 ? 1.2 : 50)); else e.copy(window.__teleHome[i]); });
+      // 着地から 10 tick 見る（叩きつけの止め 5 step を次の run に残さない）
       const c0 = j.lands; let last = G.hits; let n = 0; let first = 0; let lo = Infinity; let hi = 0; let seen = 0; let after = 0; let center = '';
       const r = { land: 0, hits: [], at: '', cut: -1 };
       const fire = (m) => { if (m === 1) { key(1, 'KeyF'); key(1, 'Space'); } if (m === 3) key(0, 'Space'); };
@@ -5401,7 +5391,7 @@ try {
         if (S.visible) { seen++; first ||= n; lo = Math.min(lo, S.radius); hi = Math.max(hi, S.radius); center = [S.last.x, S.last.y, S.last.z].map((v) => v.toFixed(3)).join(); }
         if (S.visible && (r.land || r.cut >= 0)) after++;
         if (o.cut && first && n === first + 2 && r.cut < 0) { r.cut = n; new Function(o.cut)(); }
-        const end = o.shotAt !== undefined ? (first ? first + o.shotAt : 0) : r.land ? r.land + 3 : r.cut >= 0 ? r.cut + 3 : 0;
+        const end = o.shotAt !== undefined ? (first ? first + o.shotAt : 0) : r.land ? r.land + 10 : r.cut >= 0 ? r.cut + 3 : 0;
         if (n === end || n === 90) { key(0, 'KeyF'); res({ ...r, seen, lo: seen ? lo : 0, hi, center, after, vis: S.visible, slamming: j.slamming, left: j.airborne }); return; }
         fire(n + 1);
         window.__smokeRaf(f);
@@ -5425,7 +5415,7 @@ try {
       for (const on of [true, false]) {
         const r = await run({ shotAt: on ? 1 : undefined, on: { jumpSlamTelegraph: on } });
         if (on && !r.vis) errors.push(`PBI-19b4 スクショ ${w} で予兆円が見えない ${JSON.stringify(r)}`);
-        await shotLabel(p, `jumpSlamTelegraph ${on ? 'ON  急降下中 円の半径 ' + r.hi.toFixed(2) + 'm' : 'OFF  着地 +3t'}`);
+        await shotLabel(p, `jumpSlamTelegraph ${on ? 'ON  急降下中 円の半径 ' + r.hi.toFixed(2) + 'm' : 'OFF  着地 +10t'}`);
         await p.screenshot({ path: resolve(root, `screenshots/smoke-jump-slam-telegraph-${on ? 'on' : 'off'}-${w}.png`) });
       }
     }
@@ -5616,14 +5606,14 @@ try {
     const gH = hgt[0].peaks; const jH = hgt[1].peaks.slice(0, 5); const jRest = hgt[1].peaks[5];
     if (gH[0] !== hitR[2].peak || !nonInc(gH) || !nonInc(jH) || !(gH[4] < gH[0]) || !(jH[4] < jH[0]) || !(jRest < hitR[2].peak)) errors.push(`PBI-08a3 高さ差の最大振れ角が違う（地上 dh0 = 08a2 の 1.5m ${hitR[2].peak}、高さ差に単調減、ジャンプ中の静止ランタン < 地上）${JSON.stringify(hgt)}`);
     const htab = `地上 ${DH.map((d, i) => `${d}m ${gH[i].toFixed(1)}°`).join(' ')} | ジャンプ中 ${DH.map((d, i) => `${d}m ${jH[i].toFixed(1)}°`).join(' ')} 静止ランタン(差 ${(hgt[1].by - hgt[1].restY).toFixed(2)}m) ${jRest.toFixed(1)}°`;
-    // PBI-08a4: 実際のジャンプの急降下・叩きつけ（?swJump=1&jumpSlam=1&propHang=1）。ジャンプを 1/3/5/8/40 tick 押し、
+    // PBI-08a4: 実際のジャンプの急降下・叩きつけ（?swJump=1&propHang=1）。ジャンプを 1/3/5/8/40 tick 押し、
     // 踏み切りの次の tick に攻撃（同時押しの猶予で頂点から急降下）。半径 1.5m・静止したランタンの高さの輪（120 点）で、急降下中だけ／着地の叩きつけだけの最大振れ角。
     // 地上の振り（08a3 の地上 dh0 = 08a2 の 1.5m）との差を出す。急降下は高さによらず > 0、叩きつけは落差に単調増・地上以上（PBI-08a5 叩きつけの風圧。S050 は地上より小さかった）
     const HOLD = [1, 3, 5, 8, 40]; const slamT = [];
     for (const hold of HOLD) {
       const row = { hold };
       for (const only of ['descent', 'impact']) {
-        await p.goto(`${pathToFileURL(html).href}?enemyAI=0&jumpSlam=1&propHang=1&${JUMP_ONLY}`);
+        await p.goto(`${pathToFileURL(html).href}?enemyAI=0&propHang=1&${JUMP_ONLY}`);
         await p.waitTicks(1);
         Object.assign(row, await p.evaluate(({ hold, only }) => new Promise((res) => {
           const H = window.__propHang; const P = window.__player; const j = window.__jump;
@@ -6929,7 +6919,7 @@ try {
       const kinds = [
         ['ヒット', '&swHit=1&hitStop=0', ATK, 30, false, [0.1, 0.35, 60]],
         ['止め', '&' + HIT_FB + '&weapon=greatsword', ATK, 60, false, [0.3, 0.35, (Math.min(TUNING.GREATSWING.layerDefaults.hitStopFirst, TUNING.HIT_STOP.maxStepsPerSwing) * 1000) / 60]],
-        ['着地', `&swHit=1&jumpSlam=1&${JUMP_ONLY}`, SLAM, 60, true, [0.5, 0.4, 180]],
+        ['着地', `&swHit=1&${JUMP_ONLY}`, SLAM, 60, true, [0.5, 0.4, 180]],
       ];
       const close = (a, b) => Math.abs(a - b) < 1e-6;
       if (w === 960) {
@@ -7268,7 +7258,7 @@ try {
         keys: [[5, 1, 'KeyW'], [20, 0, 'KeyW'], [30, 1, 'Space'], [33, 0, 'Space'], [50, 1, 'Space'], [53, 0, 'Space'], [70, 1, 'KeyD'], [72, 1, 'Space'], [75, 0, 'Space'], [95, 0, 'KeyD'], [100, 1, 'Space'], [103, 0, 'Space'], [125, 1, 'Space'], [128, 0, 'Space']] },
       { name: 'ハンマー', q: 'weapon=hammer&enemyAI=0&' + HIT_BOTH + '&swWeapon=1', flip: 'swWeapon',
         keys: [[5, 1, 'KeyD'], [5, 1, 'KeyW'], [8, 0, 'KeyD'], [8, 0, 'KeyW'], [20, 1, 'Space'], [24, 0, 'Space'], [110, 1, 'KeyA'], [130, 0, 'KeyA']] },
-      { name: '叩きつけ', q: `weapon=sword&enemyAI=1&swDefense=1&` + HIT_BOTH + `&jumpSlam=1&jumpSlamStop=1&jumpSlamSink=1&${JUMP_ONLY}`, flip: 'jumpSlamStop',
+      { name: '叩きつけ', q: `weapon=sword&enemyAI=1&swDefense=1&` + HIT_BOTH + `&jumpSlamSink=1&${JUMP_ONLY}`, flip: 'swJump',
         keys: [[5, 1, 'KeyW'], [20, 0, 'KeyW'], [25, 1, 'KeyF'], [35, 0, 'KeyF'], [40, 1, 'Space'], [43, 0, 'Space'], [90, 1, 'KeyF'], [100, 0, 'KeyF'], [104, 1, 'Space'], [107, 0, 'Space']] },
     ];
     const reload = (p, fn, arg) => Promise.all([p.waitForEvent('load'), p.evaluate(fn, arg)]);
@@ -7340,7 +7330,7 @@ try {
         keys: [[5, 1, 'KeyW'], [20, 0, 'KeyW'], [30, 1, 'Space'], [33, 0, 'Space'], [50, 1, 'Space'], [53, 0, 'Space'], [70, 1, 'KeyD'], [72, 1, 'Space'], [75, 0, 'Space'], [95, 0, 'KeyD'], [100, 1, 'Space'], [103, 0, 'Space'], [125, 1, 'Space'], [128, 0, 'Space']] },
       { name: 'ハンマー', q: 'weapon=hammer&enemyAI=0&' + HIT_BOTH + '&swWeapon=1', flip: 'swWeapon',
         keys: [[5, 1, 'KeyD'], [5, 1, 'KeyW'], [8, 0, 'KeyD'], [8, 0, 'KeyW'], [20, 1, 'Space'], [24, 0, 'Space'], [110, 1, 'KeyA'], [130, 0, 'KeyA']] },
-      { name: '叩きつけ', q: `weapon=sword&enemyAI=1&swDefense=1&` + HIT_BOTH + `&jumpSlam=1&jumpSlamStop=1&jumpSlamSink=1&${JUMP_ONLY}`, flip: 'jumpSlamStop',
+      { name: '叩きつけ', q: `weapon=sword&enemyAI=1&swDefense=1&` + HIT_BOTH + `&jumpSlamSink=1&${JUMP_ONLY}`, flip: 'swJump',
         keys: [[5, 1, 'KeyW'], [20, 0, 'KeyW'], [25, 1, 'KeyF'], [35, 0, 'KeyF'], [40, 1, 'Space'], [43, 0, 'Space'], [90, 1, 'KeyF'], [100, 0, 'KeyF'], [104, 1, 'Space'], [107, 0, 'Space']] },
     ];
     const reload = (p, fn, arg) => Promise.all([p.waitForEvent('load'), p.evaluate(fn, arg)]);
@@ -8008,7 +7998,7 @@ try {
     await p.close();
     console.log(`smoke: PBI-80a 敵の守り 30 秒でステップバック ${r.on.back} 回（来た攻撃 ${r.on.asked}）・同じ seed で一致・OFF で元の戦闘 / プレイヤーの振りで ${r.far.toFixed(2)}m 下がる / 受け流し ${r.on.deflected} 回・プレイヤーの剣を弾いて当たり ${r.parry.hits}（守り OFF ${r.bare.hits}）・火花 ${r.parry.sparks} / 反撃 ${r.on.counter} 回 OK (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   });
-  // PBI-73a: 今の既定（パラメータなし = 例外以外の全層と敵 AI が ON）で起動し、台本どおり操作してエラー 0。個別の指定（jumpSlam=0）は既定の上で効く。base=off は以前の既定（3 層だけ ON）
+  // PBI-73a: 今の既定（パラメータなし = 例外以外の全層と敵 AI が ON）で起動し、台本どおり操作してエラー 0。個別の指定（jumpSlamSink=0）は既定の上で効く。base=off は以前の既定（3 層だけ ON）
   T(async () => {
     const t0 = Date.now();
     const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
@@ -8017,13 +8007,13 @@ try {
     const read = () => p.evaluate(() => { const L = window.__layers; const on = L.ids().filter((i) => L.isOn(i)); return { on: on.join(), n: on.length, off: L.ids().filter((i) => !L.isOn(i)).join(), ai: window.__ai.enabled, q: window.__urlState.query(), base: window.__urlState.url().includes('base=off') }; });
     await p.gotoStage(pathToFileURL(html).href);
     const now = await read();
-    await p.gotoStage(`${pathToFileURL(html).href}?jumpSlam=0`);
+    await p.gotoStage(`${pathToFileURL(html).href}?jumpSlamSink=0`);
     const one = await read();
     await p.gotoStage(`${pathToFileURL(html).href}?base=off`);
     const old = await read();
     const except = 'enemyBattle';
     if (now.off !== except || !now.ai || now.q !== '' || now.base) errors.push(`PBI-73a 既定で例外以外が ON になっていない ${JSON.stringify(now)}`);
-    if (one.off.split(',').sort().join() !== `${except},jumpSlam`.split(',').sort().join() || one.q !== 'jumpSlam=0') errors.push(`PBI-73a 個別の指定が既定の上で効かない ${JSON.stringify(one)}`);
+    if (one.off.split(',').sort().join() !== `${except},jumpSlamSink`.split(',').sort().join() || one.q !== 'jumpSlamSink=0') errors.push(`PBI-73a 個別の指定が既定の上で効かない ${JSON.stringify(one)}`);
     if (old.on !== 'attackFacingLock,tapAttack,lunge' || old.ai || old.q !== '' || !old.base) errors.push(`PBI-73a base=off が以前の既定でない ${JSON.stringify(old)}`);
     const out = [];
     for (const w of ['sword', 'hammer', 'magic']) {
@@ -8123,14 +8113,14 @@ try {
     const members = (id) => info.list.find((s) => s.id === id).layers;
     const onB = () => p.evaluate(() => { const L = document.querySelector('iframe').contentWindow.__layers; return L.ids().filter((i) => L.isOn(i)); });
     const ready = () => p.waitForFunction(() => window.__cmp.ready, null, { timeout: 10000 });
-    await p.gotoStage(url('&cmp=swHit,jumpSlam')); await ready();
+    await p.gotoStage(url('&cmp=swHit,jumpSlamSink')); await ready();
     const only = await onB();
-    if (!same(only, [...members('swHit'), 'jumpSlam'])) bad('cmp=swHit,jumpSlam', only);
+    if (!same(only, [...members('swHit'), 'jumpSlamSink'])) bad('cmp=swHit,jumpSlamSink', only);
     await p.gotoStage(url('&cmp=-swCamera')); await ready();
     const minus = await onB();
     if (!same(minus, all.filter((i) => !members('swCamera').includes(i))) || !same(await on(p), all)) bad('cmp=-swCamera', minus);
     // PBI-73d1a: 大スイッチと所属の層が食い違う構成・消えた層 id 入りの URL・cmp= も、書き出して開き直すと同じ構成になる
-    for (const [q, want] of [['&swWeapon=0&swProp=0&propSway=1&laserSweep=1', ['propSway', '-swWeapon', '-propRoll', '-laserSweep']], ['&propSway=0&hammerSlam=0', ['swWeapon', '-propSway', 'propRoll']], ['&base=off&weapon=hammer&swWeapon=0&hammerSlam=1', ['-swWeapon']], ['&base=off&swWeapon=1&swProp=1&propSway=0', ['swWeapon', 'propRoll', '-propSway']], ['&base=off&swDefense=1&guardBounce=0&swJump=1&jumpSlamRing=0', ['swDefense', 'swJump', 'jumpSlam', '-guardBounce', '-jumpSlamRing']]]) {
+    for (const [q, want] of [['&swWeapon=0&swProp=0&propSway=1&laserSweep=1', ['propSway', '-swWeapon', '-propRoll', '-laserSweep']], ['&propSway=0&hammerSlam=0', ['swWeapon', '-propSway', 'propRoll']], ['&base=off&weapon=hammer&swWeapon=0&hammerSlam=1', ['-swWeapon']], ['&base=off&swWeapon=1&swProp=1&propSway=0', ['swWeapon', 'propRoll', '-propSway']], ['&base=off&swDefense=1&guardBounce=0&swJump=1&jumpSlamRing=0', ['swDefense', 'swJump', 'jumpSlamSink', '-guardBounce', '-jumpSlamRing']]]) {
       await p.gotoStage(url(q)); const a = await on(p);
       const back = await p.evaluate(() => window.__urlState.query());
       await p.gotoStage(url(`${/base=off/.test(q) ? '&base=off' : ''}&${back}`)); const b = await on(p);

@@ -2,7 +2,8 @@
 // 乱数の種から 連打・長押し・回避・ガード・ジャンプ・叩きつけ・突撃（K）・歩き を順に選び、近い敵へ寄りながら ticks だけ進める。同じ状態なら同じ入力になる。
 // 毎 tick の値（位置・向き・__gfl の数・カメラ・HP）を 2 本の 32 bit ハッシュに畳む。swap = この tick ごとに Q で次の武器へ（PBI-73c1）。
 // jumpy = 移動とジャンプ・叩きつけだけの台本（PBI-73e1b1a）: 決めた向きへ歩き続け（崖のあるステージでは崖の上に置いて縁から出る）、ジャンプを短い間で押し直し（先行入力）、縁から落ち始めたら 0〜8 tick 後に押す（コヨーテ）。
-// jumpy = 'step' は練習用の段差だけの台本（PBI-73e1b1b）: 段差の 4 面の手前に置き、押す長さを変えて跳んで登り（届かない・角の補正で乗る・余裕で乗る）、時々連打し、そのまま歩いて反対の縁から落ちる（崖のあるステージでは崖の面でも跳ぶ）。戻り値 marks = 600 tick ごとのハッシュ、g = 最後の __gfl
+// jumpy = 'step' は練習用の段差だけの台本（PBI-73e1b1b）: 段差の 4 面の手前に置き、押す長さを変えて跳んで登り（届かない・角の補正で乗る・余裕で乗る）、時々連打し、そのまま歩いて反対の縁から落ちる（崖のあるステージでは崖の面でも跳ぶ）。
+// jumpy = 'slam' は叩きつけだけの台本（PBI-73e1b2a）: 敵の近く（0.5〜2.5m。4 回に 1 回は段差の上）に置き、跳んで 0〜30 tick 後に攻撃を押す（同時押し・猶予の内外・下降中・時々 2 回）。戻り値 marks = 600 tick ごとのハッシュ、g = 最後の __gfl
 export const WEAPONS = ['sword', 'greatsword', 'hammer', 'spear', 'twin', 'whip', 'magic', 'bow', 'laser'];
 export const play = async ({ seed, ticks, scene = 0, swap = 0, jumpy = false }) => {
   let r = seed;
@@ -61,6 +62,19 @@ export const play = async ({ seed, ticks, scene = 0, swap = 0, jumpy = false }) 
     await press('KeyF', hold, dir); await run(30, dir);
     if (rnd() < 0.3) { await press('KeyF', 1 + Math.floor(rnd() * 8), dir); await run(8, dir); if (rnd() < 0.5) await press('Space', 3, dir); }
     await run(40, dir);
+  }
+  for (let turn = 0; jumpy === 'slam' && left > 0; turn++) {
+    for (let g = 0; g < 120 && J.airborne; g++) await run(1, 'stay');
+    const e = window.__enemies[Math.floor(rnd() * window.__enemies.length)].root.position; const at = P.position; const dir = rnd() * Math.PI * 2; const d = 0.5 + rnd() * 2;
+    if (turn % 4 === 3) { at.x = 0; at.z = -6; } else { at.x = e.x + Math.cos(dir) * d; at.z = e.z + Math.sin(dir) * d; }
+    at.y = J.step.ground(at.x, at.z, turn % 4 === 3 ? 100 : 0);
+    J.lastX = at.x; J.lastY = at.y; J.lastZ = at.z;
+    const hold = 1 + Math.floor(rnd() * 14); const wait = Math.floor(rnd() * 31);
+    key('KeyF', true);
+    if (wait < hold) { await run(wait, dir); key('Space', true); await run(hold - wait, dir); key('KeyF', false); } else { await run(hold, dir); key('KeyF', false); await run(wait - hold, dir); key('Space', true); }
+    await run(2, dir); key('Space', false);
+    if (rnd() < 0.3) { await run(2, dir); await press('Space', 2, dir); }
+    await run(25 + Math.floor(rnd() * 20), 'stay');
   }
   while (jumpy && left > 0) {
     let dir = rnd() * Math.PI * 2;

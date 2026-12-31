@@ -7,7 +7,7 @@
 //   （着地の次の tick にぴったり押した時と同じ軌道）。着地前に離していたら 1 tick の短押しと同じ高さ。
 // - 段差: 練習用の段差（PBI-10a3。jumpStep.ts）。上がり下がりは update、横の押し戻しと縁から落ち始める判定は、その tick の移動を全部済ませた後の settle で行う。
 // - コヨーテ: 跳ばずに縁を離れて落ちている間、JUMP.coyoteTime だけは押した tick に跳べる（PBI-10a3）。跳んで離れた時・1 度跳んだ後は猶予なし。
-// - jumpSlam: 空中で攻撃を押すと急降下する（PBI-19a1。全武器共通）。急降下のまま着地した tick に onSlamLand を 1 回呼ぶ（PBI-19a2。当たりは combat.slamHit。普通の着地では呼ばない）。降りる速さは JUMP_SLAM.speed（普通に落ちる方が速ければそちら = 押さない時より遅く着地しない）。
+// - 急降下: 空中で攻撃を押すと急降下する（PBI-19a1。全武器共通）。急降下のまま着地した tick に onSlamLand を 1 回呼ぶ（PBI-19a2。当たりは combat.slamHit。普通の着地では呼ばない）。降りる速さは JUMP_SLAM.speed（普通に落ちる方が速ければそちら = 押さない時より遅く着地しない）。
 //   踏み切りと同じ tick の攻撃と、踏み切りから JUMP_SLAM.grace 以内の上昇中の攻撃（PBI-19a3）は、頂点まで待ってから降りる（先行入力の踏み切りは、足がまだ地面にある次の tick を 0 と数える）。待つ間に猶予の外でもう一度押したら、その場で降りる。急降下中は攻撃・防御・コヨーテのジャンプを受けない（先行入力は着地の tick に跳ぶ）。被弾・武器切替・層 OFF で普通の落下に戻る。
 // - 頂点の滞空: |vy| が踏み切りの初速 × JUMP_HANG.speedRatio より小さい間、重力を JUMP_HANG.gravityScale 倍に弱める（PBI-10b1。跳ばずに縁から落ちる間と急降下中は効かない）。速さの帯の出入りは step の途中で区切って積分する（integrate）。
 //   帯は「vy の境目と、境目より下で掛ける倍率」の組なので、落下時の重力増（PBI-10b2）は gravityScale に vy < −帯 の倍率を足すだけ。
@@ -16,7 +16,7 @@
 //   跳ばずに縁から落ちる間は効かない。段差の下側がないので頭の補正はない。
 // - 層 swJump OFF でもステージの崖はあるので、縁から出た体は落ちて着地する（PBI-75c5）。
 // - 崖（PBI-75c1。層 swStage。cliffWalk.ts）: 段差と同じく settle で面から押し戻し、縁から出たら落ちる（コヨーテ・角の補正も段差と同じ）。縁より上から面を越えたら、奥の地面が縁より低くても乗る（PBI-75c1f）。
-// 空中では攻撃・防御の入力を捨てる（filter）。攻撃の押しは層 jumpSlam ON の時だけ、捨てる前に控えて急降下に使う。
+// 空中では攻撃・防御の入力を捨てる（filter）。攻撃の押しは、捨てる前に控えて急降下に使う。
 import * as THREE from 'three';
 import { JUMP as J, JUMP_CORNER, JUMP_FALL, JUMP_HANG, JUMP_SLAM, JUMP_STEP, LOOP, PLAYER } from '../tuning';
 import { mobileQuery } from '../engine/uiKind';
@@ -44,7 +44,7 @@ export class Jump {
   /** 急降下中か / 頂点を待っている急降下があるか（ジャンプと攻撃の同時押し） */
   slamming = false;
   slamQueued = false;
-  /** 急降下を始めた足元の高さ (m) と、直前の急降下の着地での落差 = 始めた高さ − 着地面の高さ (m。0 以上。層 jumpSlamStop が使う。PBI-19b1) */
+  /** 急降下を始めた足元の高さ (m) と、直前の急降下の着地での落差 = 始めた高さ − 着地面の高さ (m。0 以上。jumpSlamStop.ts が使う。PBI-19b1) */
   private slamFrom = 0;
   slamDrop = 0;
   /** 急降下で着地した tick に呼ぶ（足元は着地点に置いた後、先行入力の踏み切りより前） */
@@ -94,7 +94,7 @@ export class Jump {
     this.shadowFlat = this.shadow.quaternion.clone();
     this.shadow.visible = false;
     scene.add(this.shadow);
-    layers.subscribe((id, on) => { if (on) return; if (id === 'swJump') this.reset(); else if (id === 'jumpSlam') this.cancelSlam(); });
+    layers.subscribe((id, on) => { if (!on && id === 'swJump') this.reset(); });
   }
 
   /** 上昇中か（体の姿勢用。PBI-74b） */
@@ -111,9 +111,9 @@ export class Jump {
     return this.player.position.y;
   }
 
-  /** 空中では攻撃・防御の入力を捨てる（地上ならそのまま返す）。攻撃の押しは急降下用に控える（層 jumpSlam） */
+  /** 空中では攻撃・防御の入力を捨てる（地上ならそのまま返す）。攻撃の押しは急降下用に控える */
   filter(s: InputState): InputState {
-    this.slamPressed = this.on && this.airborne && s.attackPressed && layers.isOn('jumpSlam');
+    this.slamPressed = this.on && this.airborne && s.attackPressed;
     if (!this.airborne) return s;
     return { ...s, attackPressed: false, attackTarget: null, attackHeld: false, defensePressed: false, defenseHeld: false };
   }
@@ -126,7 +126,7 @@ export class Jump {
     if (!this.airborne) {
       if (!s.jumpPressed || !canStart) return;
       this.takeOff();
-      this.slamQueued = s.attackPressed && layers.isOn('jumpSlam');
+      this.slamQueued = s.attackPressed;
     } else if (!this.on) {
       this.cancelSlam();
       this.forget();

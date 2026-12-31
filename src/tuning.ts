@@ -1924,16 +1924,14 @@ export const LAYERS = [
    * コヨーテタイム（JUMP.coyoteTime。跳ばずに縁を離れた後も、猶予の間は跳べる）、
    * 練習用の段差（JUMP_STEP。敵の輪の奥の台。上からは乗れ、横は壁。敵と弾は無視する）、
    * 頂点の滞空（JUMP_HANG。頂点の前後だけ重力を弱めて少し浮く）、落下の重力増（JUMP_FALL。滞空の帯を抜けたら重力を強めて速く落ちる）、
-   * 角の補正（JUMP_CORNER。段差・崖の角に足がわずかに掛かったまま下がり始めたら、縁の内側へ寄せて乗せる）。滞空・重力増・角の補正は、跳ばずに縁から落ちる間は効かない（滞空・重力増は急降下中も）。
-   * OFF = 跳ばない・ジャンプボタンなし・段差なし（崖の縁から出た体は落ちて着地する）。属する細かい層は jumpSlam〜
+   * 角の補正（JUMP_CORNER。段差・崖の角に足がわずかに掛かったまま下がり始めたら、縁の内側へ寄せて乗せる）。滞空・重力増・角の補正は、跳ばずに縁から落ちる間は効かない（滞空・重力増は急降下中も）、
+   * 叩きつけ（JUMP_SLAM。空中で攻撃を押すと急降下し、着地で足元の半径内の敵に当たる。ジャンプと攻撃の同時押しは頂点で降りる。全武器共通）、
+   * 叩きつけの止め（JUMP_SLAM_STOP。当たった着地で、叩き始めた高さに応じてヒットストップを足す）。
+   * OFF = 跳ばない・ジャンプボタンなし・段差なし（崖の縁から出た体は落ちて着地する）。属する細かい層は jumpSlamSink・jumpSlamRing・jumpSlamTelegraph
    */
   { id: 'swJump', label: 'ジャンプ', defaultOn: false },
   /** 移動の加速・減速カーブ（PBI-20a1）: 走り出しは MOVE_ACCEL.accelTime 秒かけて最高速へ立ち上げ、離すと decelTime 秒かけて止まる（カーブの形は accelCurve / decelCurve）。OFF = 入力そのままの速度（S053） */
   { id: 'moveAccel', label: '移動 加速・減速', defaultOn: false },
-  /** ジャンプ叩きつけ（PBI-19a1。JUMP_SLAM）: 空中で攻撃を押すと急降下する（全武器共通）、着地で足元の半径 JUMP_SLAM.radius 内の敵に当たる（PBI-19a2）。ジャンプと攻撃の同時押し（猶予 JUMP_SLAM.grace 以内のずれを含む）は頂点で降りる。層 swJump も ON の時だけ効く。OFF = 空中の攻撃は捨てる */
-  { id: 'jumpSlam', label: 'ジャンプ 叩きつけ', defaultOn: false },
-  /** 叩きつけの止め（PBI-19b1。JUMP_SLAM_STOP）: 急降下の着地で敵に当たった時、叩き始めた高さ（着地面からの落差）に応じてヒットストップを足す。当たらない着地では足さない。層 jumpSlam も ON の時だけ意味がある。OFF = 19a2 の止め（ヒットの層の分）だけ */
-  { id: 'jumpSlamStop', label: '叩きつけ 止め', defaultOn: false },
   /** 叩きつけの沈み（PBI-19b3。JUMP_SLAM_SINK）: 急降下の着地でカメラを下へ沈ませ、減衰振動で戻す（ハンマーの衝撃波の沈み込みと同じ形。層 swWeapon とは別）。沈みの量は叩き始めた高さ（落差）に比例。当たる敵がいなくても沈む。見た目だけ。OFF = 沈まない */
   { id: 'jumpSlamSink', label: '叩きつけ 沈み', defaultOn: false },
   /** 叩きつけの輪（PBI-19b2。JUMP_SLAM_RING）: 急降下の着地点（着地面の高さ）に輪を出し、当たりの半径 JUMP_SLAM.radius まで広げて消す（ハンマーの衝撃波の輪と同じ色・薄れ方。敵は押さない）。当たる敵がいなくても出る。見た目だけ。OFF = 輪を出さない */
@@ -2371,8 +2369,7 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   // 防御（swDefense = 大スイッチと同じ id の層）
   swDefense: 'swDefense',
   // ジャンプ（swJump = 大スイッチと同じ id の層。消した細かい層の判定はこれ）
-  swJump: 'swJump', jumpSlam: 'swJump', jumpSlamStop: 'swJump',
-  jumpSlamSink: 'swJump', jumpSlamRing: 'swJump', jumpSlamTelegraph: 'swJump',
+  swJump: 'swJump', jumpSlamSink: 'swJump', jumpSlamRing: 'swJump', jumpSlamTelegraph: 'swJump',
   // プロップ
   propSway: 'swProp', propHang: 'swProp', propRoll: 'swProp', propBreak: 'swProp',
   // 敵の賢さ
@@ -3434,7 +3431,7 @@ export const JUMP_FALL = {
 };
 
 /**
- * ジャンプ叩きつけ（PBI-19a1。層 jumpSlam）: 空中で攻撃を押すと speed (m/s) で急降下する（全武器共通）。普通に落ちる方が速い時はその速さ。
+ * ジャンプ叩きつけ（PBI-19a1。層 swJump）: 空中で攻撃を押すと speed (m/s) で急降下する（全武器共通）。普通に落ちる方が速い時はその速さ。
  * 既定のジャンプは 8 m/s で着地するので、それより十分速くする
  */
 export const JUMP_SLAM = {
@@ -3454,7 +3451,7 @@ export const JUMP_SLAM = {
 };
 
 /**
- * 叩きつけの止め（PBI-19b1。層 jumpSlamStop）: 急降下の着地で 1 体以上に当たった時、ヒットの層の止め（HIT_STOP。振りの上限 5 step）とは別に
+ * 叩きつけの止め（PBI-19b1。層 swJump）: 急降下の着地で 1 体以上に当たった時、ヒットの層の止め（HIT_STOP。振りの上限 5 step）とは別に
  * round(落差 m × stepsPerMeter) step（上限 maxSteps）を足す。落差 = 急降下を始めた足元の高さ − 着地面の高さ。高いほど減らない
  * 既定 4: 0.2/0.4/0.6/0.9/1.2m → 1/2/2/4/5 step（+ ヒットの層の 3 step）
  */
@@ -3565,7 +3562,7 @@ export const PROP_HANG = {
   /** 刃とランタンの高さの差がこれ以内なら同じ高さとみなす (m。PBI-08a3。地上の振りの差 0.34m より大きく、ジャンプの頂点の差 0.86m より小さく) */
   heightReach: 0.4,
   /**
-   * 急降下（PBI-08a4。層 jumpSlam ON の時）: slamDescent = 急降下中（と着地した tick）も押す。刃のメッシュは振りの間しか出ないので、構えた刃の高さ
+   * 急降下（PBI-08a4。層 swJump ON の時）: slamDescent = 急降下中（と着地した tick）も押す。刃のメッシュは振りの間しか出ないので、構えた刃の高さ
    * （足元 + 回転軸の高さ）が tick 間に落ちた範囲とランタンの高さの差（heightReach を引いた分）と、x/z はプレイヤーから武器の長さ × slamDescentReachScale を超えた分の √。
    * slamImpact = 着地の叩きつけで押す: 着弾点（着地した足元の高さ）から x/z の距離が JUMP_SLAM.radius × slamImpactRadiusScale を超えた分と、
    * 高さの差から heightReach を引いた分の √ を、刃と同じ押す強さの式（hitRadius/windReach）に通して外向きに押す。
