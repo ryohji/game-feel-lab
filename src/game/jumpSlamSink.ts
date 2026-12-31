@@ -1,4 +1,4 @@
-// 叩きつけの沈み（PBI-19b3。層 jumpSlamSink。既定 OFF）: 急降下の着地で、叩き始めた高さ（着地面からの落差。19b1 と同じ jump.slamDrop）に応じてカメラを沈ませる。
+// 叩きつけの沈み（PBI-19b3。層 swJump。急降下は swJump ON の時しか起きないので、着地では swCamera だけ見る）: 急降下の着地で、叩き始めた高さ（着地面からの落差。19b1 と同じ jump.slamDrop）に応じてカメラを沈ませる。
 // 当たる敵がいない着地でも沈む。式はハンマーの衝撃波の沈み込み（shockwave.ts の cameraDipOffset）を流用し、層 swWeapon とは別に切り替える。層 swCamera が OFF なら沈まない（PBI-76）。
 // 時間はシミュレーション時間（updateSim。ヒットストップ中は沈んだまま）。removeCamera / applyCamera で前フレームの分を外してから掛け直す。見た目だけ。
 import type * as THREE from 'three';
@@ -6,7 +6,7 @@ import { JUMP_SLAM_SINK as S } from '../tuning';
 import { layers } from '../engine/layers';
 import { cameraDipOffset } from './shockwave';
 
-const LAYER = 'jumpSlamSink';
+const LAYER = 'swJump';
 const CAMERA_LAYER = 'swCamera';
 
 /** 落差 drop (m) の着地での沈みの深さ (m)（層の ON/OFF は見ない。高いほど減らない） */
@@ -37,7 +37,7 @@ export class JumpSlamSink {
 
   /** 急降下の着地 1 回（当たりの有無を問わない） */
   land(drop: number): void {
-    const dip = layers.isOn(LAYER) && layers.isOn(CAMERA_LAYER) ? slamSinkDip(drop) : 0;
+    const dip = layers.isOn(CAMERA_LAYER) ? slamSinkDip(drop) : 0;
     this.last = { drop, dip };
     if (dip <= 0) return;
     this.count++;

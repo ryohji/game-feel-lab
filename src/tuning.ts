@@ -1926,18 +1926,14 @@ export const LAYERS = [
    * 頂点の滞空（JUMP_HANG。頂点の前後だけ重力を弱めて少し浮く）、落下の重力増（JUMP_FALL。滞空の帯を抜けたら重力を強めて速く落ちる）、
    * 角の補正（JUMP_CORNER。段差・崖の角に足がわずかに掛かったまま下がり始めたら、縁の内側へ寄せて乗せる）。滞空・重力増・角の補正は、跳ばずに縁から落ちる間は効かない（滞空・重力増は急降下中も）、
    * 叩きつけ（JUMP_SLAM。空中で攻撃を押すと急降下し、着地で足元の半径内の敵に当たる。ジャンプと攻撃の同時押しは頂点で降りる。全武器共通）、
-   * 叩きつけの止め（JUMP_SLAM_STOP。当たった着地で、叩き始めた高さに応じてヒットストップを足す）。
-   * OFF = 跳ばない・ジャンプボタンなし・段差なし（崖の縁から出た体は落ちて着地する）。属する細かい層は jumpSlamSink・jumpSlamRing・jumpSlamTelegraph
+   * 叩きつけの止め（JUMP_SLAM_STOP。当たった着地で、叩き始めた高さに応じてヒットストップを足す）、
+   * 叩きつけの沈み（JUMP_SLAM_SINK。着地でカメラを落差に応じて下へ沈ませ、減衰振動で戻す。当たる敵がいなくても沈む。層 swCamera も ON の時だけ）、
+   * 叩きつけの輪（JUMP_SLAM_RING。着地点に当たりの半径まで広がる輪。当たる敵がいなくても出る）、叩きつけの予兆円（JUMP_SLAM_TELEGRAPH。急降下の間、真下の着地面に当たりの半径の円）。
+   * OFF = 跳ばない・ジャンプボタンなし・段差なし（崖の縁から出た体は落ちて着地する）
    */
   { id: 'swJump', label: 'ジャンプ', defaultOn: false },
   /** 移動の加速・減速カーブ（PBI-20a1）: 走り出しは MOVE_ACCEL.accelTime 秒かけて最高速へ立ち上げ、離すと decelTime 秒かけて止まる（カーブの形は accelCurve / decelCurve）。OFF = 入力そのままの速度（S053） */
   { id: 'moveAccel', label: '移動 加速・減速', defaultOn: false },
-  /** 叩きつけの沈み（PBI-19b3。JUMP_SLAM_SINK）: 急降下の着地でカメラを下へ沈ませ、減衰振動で戻す（ハンマーの衝撃波の沈み込みと同じ形。層 swWeapon とは別）。沈みの量は叩き始めた高さ（落差）に比例。当たる敵がいなくても沈む。見た目だけ。OFF = 沈まない */
-  { id: 'jumpSlamSink', label: '叩きつけ 沈み', defaultOn: false },
-  /** 叩きつけの輪（PBI-19b2。JUMP_SLAM_RING）: 急降下の着地点（着地面の高さ）に輪を出し、当たりの半径 JUMP_SLAM.radius まで広げて消す（ハンマーの衝撃波の輪と同じ色・薄れ方。敵は押さない）。当たる敵がいなくても出る。見た目だけ。OFF = 輪を出さない */
-  { id: 'jumpSlamRing', label: '叩きつけ 輪', defaultOn: false },
-  /** 叩きつけの予兆円（PBI-19b4。JUMP_SLAM_TELEGRAPH）: 急降下の間だけ、足元の真下の着地面（段差の上なら天面）に当たりの半径 JUMP_SLAM.radius の円を出す。着地・被弾・武器切替・層 OFF で消す。見た目だけ。OFF = 円を出さない */
-  { id: 'jumpSlamTelegraph', label: '叩きつけ 予兆', defaultOn: false },
   /** 草の揺れ（PBI-08a1。PROP_SWAY）: 敵の配置の周りにプリミティブの草むらを置き、振りの軌跡（武器の刃の線が tick 間に掃いた範囲）から届く距離以内の草が、振りの向きに倒れて戻る。当たり・空振りを問わない。見た目だけ（当たり・敵の動きは変えない）。OFF = 草を出さない */
   { id: 'propSway', label: '草の揺れ', defaultOn: false },
   /** 吊り下げ物の揺れ（PBI-08a2。PROP_HANG）: プレイヤーの初期位置の周りに柱から吊るしたランタンを置き、振りの軌跡（草の揺れと同じ刃の掃いた範囲）からの距離で振り子として揺らす。刃が当たる（hitRadius 以内）と大きく、風圧だけ（windReach 以内）なら小さく。見た目だけ（当たり・敵の動きは変えない）。OFF = 吊り下げ物を出さない */
@@ -2369,7 +2365,7 @@ export const LAYER_SWITCH: Record<LayerId, BigSwitchId | 'fixedOn'> = {
   // 防御（swDefense = 大スイッチと同じ id の層）
   swDefense: 'swDefense',
   // ジャンプ（swJump = 大スイッチと同じ id の層。消した細かい層の判定はこれ）
-  swJump: 'swJump', jumpSlamSink: 'swJump', jumpSlamRing: 'swJump', jumpSlamTelegraph: 'swJump',
+  swJump: 'swJump',
   // プロップ
   propSway: 'swProp', propHang: 'swProp', propRoll: 'swProp', propBreak: 'swProp',
   // 敵の賢さ
@@ -3461,7 +3457,7 @@ export const JUMP_SLAM_STOP = {
 };
 
 /**
- * 叩きつけの沈み（PBI-19b3。層 jumpSlamSink。層 swCamera も ON の時だけ）: 急降下の着地（当たりの有無を問わない）で、カメラを下へ dip = min(落差 m × dipPerMeter, maxDip) (m) ずらし、
+ * 叩きつけの沈み（PBI-19b3。層 swJump。層 swCamera も ON の時だけ）: 急降下の着地（当たりの有無を問わない）で、カメラを下へ dip = min(落差 m × dipPerMeter, maxDip) (m) ずらし、
  * ハンマーの衝撃波の沈み込み（SHOCKWAVE.cameraDip/Freq/Decay/Duration）と同じ式 −dip·e^(−decay·t)·cos(2π·freq·t) で戻す。t はシミュレーション時間（ヒットストップ中は沈んだまま）。
  * 落差は 19b1 と同じ（急降下を始めた足元の高さ − 着地面の高さ）。高いほど減らない
  * 既定 0.2: 0.2/0.4/0.6/0.9/1.2m → 0.04/0.08/0.12/0.18/0.24m（ハンマーの溜め最大 0.22m と同程度）
@@ -3476,7 +3472,7 @@ export const JUMP_SLAM_SINK = {
 };
 
 /**
- * 叩きつけの輪（PBI-19b2。層 jumpSlamRing）: 急降下の着地（当たりの有無を問わない）で、着地点の着地面の高さ + lift (m) に輪を出す。
+ * 叩きつけの輪（PBI-19b2。層 swJump）: 急降下の着地（当たりの有無を問わない）で、着地点の着地面の高さ + lift (m) に輪を出す。
  * 外径は startRatio × 半径から expandTime (s) で当たりの半径（JUMP_SLAM.radius。着地の時の値）まで広がり、そこで holdTime (s) かけて薄れて消える。
  * 太さ width (m)。色・不透明度・分割数はハンマーの衝撃波の輪（SHOCKWAVE.ringColor / ringOpacity / ringSegments）と同じ。
  * 時間はシミュレーション時間（ヒットストップ中は止まる。止まっている間も startRatio の大きさで見える）。半径は当たりの半径（JUMP_SLAM.radius）に従う
@@ -3490,7 +3486,7 @@ export const JUMP_SLAM_RING = {
 };
 
 /**
- * 叩きつけの予兆円（PBI-19b4。層 jumpSlamTelegraph）: 急降下の間（jump.slamming）、足元の真下の着地面の高さ + lift (m) に
+ * 叩きつけの予兆円（PBI-19b4。層 swJump）: 急降下の間（jump.slamming）、足元の真下の着地面の高さ + lift (m) に
  * 外径 = 当たりの半径（JUMP_SLAM.radius。毎 tick 参照）の円を出す。縁の太さ width (m)・縁の不透明度 edgeOpacity、内側の塗り fillOpacity。
  * 色は color。着地・被弾・武器切替・層 OFF で消す（急降下が終われば出さない）
  */

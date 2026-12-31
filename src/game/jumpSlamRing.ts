@@ -1,4 +1,4 @@
-// 叩きつけの輪（PBI-19b2。層 jumpSlamRing。既定 OFF）: 急降下の着地で、着地点（着地面の高さ）に輪を出し、当たりの半径（JUMP_SLAM.radius）まで広げて薄れさせる。
+// 叩きつけの輪（PBI-19b2。層 swJump。急降下は swJump ON の時しか起きないので、着地では層を見ない）: 急降下の着地で、着地点（着地面の高さ）に輪を出し、当たりの半径（JUMP_SLAM.radius）まで広げて薄れさせる。
 // 当たる敵がいない着地でも出る。見た目だけ（敵は押さない・当たりは combat.slamHit のまま）。
 // 流用: 輪の色・不透明度・分割数と薄れ方はハンマーの衝撃波（shockwave.ts の SHOCKWAVE・ringFadeOpacity）、床に寝かせた平面は叩きつけの演出（slamFx.ts の flatMesh）。
 // 時間はシミュレーション時間（updateSim。ヒットストップ中は止まる）。値は tuning.ts の JUMP_SLAM_RING（毎回参照）。
@@ -9,7 +9,7 @@ import { drapeOnStage } from './stageDrape';
 import { ringFadeOpacity } from './shockwave';
 import { flatMesh } from './slamFx';
 
-const LAYER = 'jumpSlamRing';
+const LAYER = 'swJump';
 
 /** 着地から t 秒の外径 (m)（最大 maxR。expandTime 0 なら最初から maxR） */
 export function slamRingRadius(t: number, maxR: number): number {
@@ -39,7 +39,6 @@ export class JumpSlamRing {
 
   /** 急降下の着地 1 回（当たりの有無を問わない）。(x, y, z) = 着地点（y は着地面の高さ） */
   land(x: number, y: number, z: number): void {
-    if (!layers.isOn(LAYER)) return;
     this.count++;
     this.last = { x, y, z, radius: JUMP_SLAM.radius };
     this.widest = 0;

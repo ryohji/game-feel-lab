@@ -1,4 +1,4 @@
-// 叩きつけの予兆円（PBI-19b4。層 jumpSlamTelegraph。既定 OFF）: 急降下の間だけ、足元の真下の着地面（段差の上なら天面）に
+// 叩きつけの予兆円（PBI-19b4。層 swJump）: 急降下の間だけ、足元の真下の着地面（段差の上なら天面）に
 // 当たりの範囲（JUMP_SLAM.radius。combat.slamHit と同じ x/z 距離）の円を出す。急降下は真下へ降りるので、円の中心 = 着地点。
 // 着地・被弾・武器切替・層 OFF（どれも jump.slamming が false になる）で消す。見た目だけ（当たり・着地点は変えない）。
 // 流用: 床に寝かせた平面は叩きつけの演出（slamFx.ts の flatMesh）。値は tuning.ts の JUMP_SLAM_TELEGRAPH（毎回参照）。
@@ -10,7 +10,7 @@ import { flatMesh } from './slamFx';
 import type { Jump } from './jump';
 import type { Player } from './player';
 
-const LAYER = 'jumpSlamTelegraph';
+const LAYER = 'swJump';
 
 export class JumpSlamTelegraph {
   /** 円を出し始めた回数（急降下 1 回 = 1。smoke 用） */
@@ -33,7 +33,7 @@ export class JumpSlamTelegraph {
 
   /** 今の急降下の状態に合わせる（sim の tick の終わりと描画の前に呼ぶ。何度呼んでも同じ） */
   sync(): void {
-    if (!layers.isOn(LAYER) || !this.jump.slamming || !this.jump.airborne) { this.hide(); return; }
+    if (!this.jump.slamming || !this.jump.airborne) { this.hide(); return; }
     const p = this.player.position;
     const y = this.jump.groundBelow();
     const r = JUMP_SLAM.radius;

@@ -324,3 +324,8 @@
 - 2026-12-31 PBI-73e1b2a 消した層 jumpSlamStop（叩きつけ 止め）→ swJump
 - 2026-12-31 PBI-73e1b2a smoke の期待値: 叩きつけの着地で止め（落差 × 4 step/m）が必ず足されるので、19a2 はその分を引いて比べ、19b1 は調整値から計算した step と比べ、19b4 は着地から 10 tick 見る。10a1 の空中の攻撃は「捨てる」でなく「急降下 1 回」。再生・比較の叩きつけは反転する層を swJump に、URL の例は jumpSlamSink にした。消した検査は「叩きつけなし = 空中の攻撃を捨てる」「止めの ON/OFF」（ハンマーの振りの ON/OFF 比較とスクショの OFF も）
 - 2026-12-31 PBI-73e1b2a 毎 tick 比較: 叩きつけの着地（落差・当たった数・足した止め）の畳みと回数、敵の近くで叩きつけを続ける台本（play-input の jumpy = slam）の 5 構成を足した
+- 2026-12-31 PBI-73e1b2b 消した層 jumpSlamSink（叩きつけ 沈み）→ swJump（swCamera の判定は残す）
+- 2026-12-31 PBI-73e1b2b 消した層 jumpSlamRing（叩きつけ 輪）→ swJump
+- 2026-12-31 PBI-73e1b2b 消した層 jumpSlamTelegraph（叩きつけ 予兆）→ swJump
+- 2026-12-31 PBI-73e1b2b smoke: 19b2〜19b4 の ON/OFF 比較（当たり・着地点・ハンマーの振り・スクショの OFF）を消し、沈み・輪の途中の swJump OFF で残らない検査に替えた。URL と `cmp=` の例は propSway・softAim にした
+- 2026-12-31 PBI-73e1b2b 毎 tick 比較: 沈み・輪・予兆円の値と回数、叩きつけの台本の swCamera=0・swCamera を途中で切替の 2 構成を足した
