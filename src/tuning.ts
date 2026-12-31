@@ -1674,11 +1674,14 @@ export const ENEMY_LIFE = {
   fallTime: 0.45,
   fallDeg: 90,
   fallEase: 2,
-  /** 倒れたまま残る時間と、縮んで消える時間 (s) */
-  lieTime: 0.5,
-  vanishTime: 0.2,
-  /** 消えてから元の配置へ戻るまで (s) */
-  returnDelay: 3,
+  /** とどめで吹き飛ぶ距離 (m。体格のノックバック倍率を掛ける)・途中の高さ (m)・飛び方（大きいほど出だしが速い）。倒れ切るまでの間に飛ぶ。宙で倒した時は飛ばない（PBI-82b） */
+  flyDistance: 2.6,
+  flyHeight: 0.7,
+  flyEase: 1.8,
+  /** 倒れ切ってから体が破片に分かれるまで (s。PBI-82b) */
+  lieTime: 0.07,
+  /** 破片になってから元の配置へ戻るまで (s) */
+  returnDelay: 3.6,
   /**
    * 戻る時のプレイヤーとの最短距離（中心間 m）。元の配置がこれより近ければ、プレイヤーから aside m の輪を spots 等分した点のうち、
    * 条件を満たして元の配置に一番近い所へ戻る（どこも満たさなければ満たすまで待つ）
@@ -1686,6 +1689,30 @@ export const ENEMY_LIFE = {
   minPlayerDistance: 1.5,
   aside: 2,
   spots: 16,
+};
+
+/** とどめの手応え（PBI-82b。層 swHit）: 倒した一撃だけに足す物と、戻る時の合図。吹き飛びは ENEMY_LIFE.fly*、音は SFX.defeat / SFX.back */
+export const DEFEAT_FX = {
+  /**
+   * ヒットストップ（step 数）: その tick の残りに extra を足し、少なくとも steps、合計は cap まで（同じ tick に何体倒しても 1 回分）。
+   * again 秒（ゲーム時間）以内に続けて倒した分には足さない（連撃・爆風で止まり続けないように）
+   */
+  stop: { steps: 10, extra: 2, cap: 12, again: 0.2 },
+  /** 当たった瞬間に飛び散る明るいかけら。height = 体の高さの何倍の所から出すか、speed/up = 横・上の速さ (m/s)、away = 吹き飛ぶ向きへの上乗せ (m/s)、size = 1 辺 (m) */
+  chips: { count: 14, height: 0.6, speed: [2.5, 6] as const, up: [2, 6] as const, away: 3, size: [0.13, 0.26] as const, life: 0.5, color: 0xfff1b8 },
+  /** 着地した体が分かれる破片（色は体の色）。size = 1 辺（体の半径の倍率） */
+  shatter: { count: 18, speed: [0.5, 2.6] as const, up: [1.5, 4.5] as const, away: 1.2, size: [0.35, 0.8] as const, life: 1.1 },
+  /** 戻る合図: 足元の輪が ringFrom → ringTo (m) に縮み、まわりから count 個のかけらが上がる。spread = 出る輪の半径（体の半径の倍率）、ringWidth = 太さ（外径の割合） */
+  back: { ringFrom: 1.6, ringTo: 0.5, ringTime: 0.4, ringWidth: 0.12, ringSegments: 40, ringOpacity: 0.9, ringLift: 0.03, count: 8, spread: 1.3, up: [2.5, 4] as const, size: 0.09, life: 0.45, color: 0xffffff },
+  /** 破片の動き: 重力 (m/s²)・床で跳ね返る割合・床で残る横の速さと回転の割合・回転の最大 (rad/s)・消える前に縮む時間 (s) */
+  gravity: 16,
+  bounce: 0.35,
+  slide: 0.55,
+  spin: 14,
+  shrinkTime: 0.3,
+  /** 同時に出せる破片の数（6 体がほぼ同時に倒れても足りる数）と、ばらつきの種 */
+  poolSize: 200,
+  seed: 82,
 };
 
 /**
@@ -2589,6 +2616,9 @@ export const SFX = {
   },
   /** 敵の受け流し（PBI-80b）: 高い金属音。敵同士は battleGain 倍の大きさ。minInterval (s) 以内は重ねない */
   enemyParry: { volume: 0.6, type: 'square' as OscillatorType, freqStart: 2600, freqEnd: 2100, duration: 0.16, noiseFreq: 6000, noiseQ: 2.5, noiseDuration: 0.05, noiseGain: 1, battleGain: 0.4, minInterval: 0.05 },
+  /** とどめの音（PBI-82b。ふつうの当たり音に重ねる低く長い一打 + 砕けるノイズ）と、敵が元の配置へ戻る音（短く上がる） */
+  defeat: { volume: 1, type: 'triangle' as OscillatorType, freqStart: 300, freqEnd: 38, duration: 0.5, noiseFreq: 900, noiseQ: 0.6, noiseDuration: 0.32, noiseGain: 0.8, minInterval: 0.05 },
+  back: { volume: 0.25, type: 'sine' as OscillatorType, freqStart: 420, freqEnd: 880, duration: 0.22, noiseFreq: 5000, noiseQ: 1.5, noiseDuration: 0.08, noiseGain: 0.3, minInterval: 0.05 },
   /** 減衰の最終ゲイン（exponentialRamp は 0 を受け付けないため） */
   floorGain: 0.0001,
 };

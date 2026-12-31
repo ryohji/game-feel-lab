@@ -62,6 +62,11 @@ export class BodyLook {
     return this.shown && !!o?.visible && o.meshes.length > (this.modelOn ? 1 : 0);
   }
 
+  /** 今見えている体の色（倒した時の破片の色。PBI-82b） */
+  colors(): THREE.Color[] {
+    return (this.modelOn && this.rig ? this.rig.materials : [this.capsule.material]).map((m) => m.color);
+  }
+
   /** モデルを差し替える（体格の切替。PBI-74c）。カプセルの形を替えた後に呼ぶ。残像のある体（プレイヤー）には使わない */
   setModel(model: BodyModelSpec): void {
     for (const o of this.overlays) o.meshes[0].geometry = this.capsule.geometry;

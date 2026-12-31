@@ -82,6 +82,7 @@ export class Sfx {
   private noiseBurst(ctx: AudioContext): AudioBufferSourceNode {
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
+    src.loop = true; // 素材より長い音（PBI-82b のとどめ）は繰り返す。素材を延ばすと Math.random を使う数が変わり、前の版と毎 tick 比べられなくなる
     return src;
   }
 
@@ -153,6 +154,21 @@ export class Sfx {
     const now = this.ctx?.currentTime ?? 0;
     if (now - this.lastEnemyParry < c.minInterval) return;
     if (this.playRing(byPlayer ? c : { ...c, volume: c.volume * c.battleGain })) this.lastEnemyParry = now;
+  }
+
+  /** テスト用: とどめの音・敵が戻る音（PBI-82b）を鳴らそうとした回数 */
+  lifeRequested = { defeat: 0, back: 0 };
+  private lastLife = { defeat: -Infinity, back: -Infinity };
+
+  playDefeat(): void { this.playLife('defeat'); }
+  playReturn(): void { this.playLife('back'); }
+
+  private playLife(kind: 'defeat' | 'back'): void {
+    if (!layers.isOn(LAYER)) return;
+    this.lifeRequested[kind]++;
+    const c = SFX[kind];
+    const now = this.ctx?.currentTime ?? 0;
+    if (now - this.lastLife[kind] >= c.minInterval && this.playRing(c)) this.lastLife[kind] = now;
   }
 
   /** 金属音（トーン + 短いノイズ）を鳴らす。鳴らせたら true */

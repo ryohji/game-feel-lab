@@ -9121,13 +9121,23 @@ try {
       await weapon('whip'); for (const held of [false, true]) { reset(); only(big, 3); key('Space', true); let seen = false; for (let i = 0; i < 200 && !seen; i++) { await tick(); seen = held ? C.heldTarget === big : C.bindTarget === big; } key('Space', false); ok(`鞭 ${held} 場面`, seen); kill(big); for (let i = 0; i < 40 && L.isAlive(big.id); i++) await tick(); await run(2); ok(`鞭 ${held}`, !L.isAlive(big.id) && !C.bindTarget && !C.heldTarget && !window.__whipTether.active); await run(60); ok(`鞭 ${held} 輪`, window.__whipTether.ringCount === 0); }
       await weapon('laser'); reset(); only(big, 3); key('Space', true); await run(20); ok('照射 場面', window.__laser.isFiring); kill(big); await run(6); const n = C.hits; ok('照射', !L.isAlive(big.id)); await run(30); ok('照射 当たり', C.hits === n); key('Space', false); await run(60);
       await weapon('bow'); reset(); only(E[0], 3); E[2].root.position.set(4.5, 0, 0); key('Space', true); await run(80); key('Space', false); for (let i = 0; i < 60 && !window.__blast.waves.length; i++) await tick(); ok('爆風 場面', window.__blast.waves.length > 0 || !L.isAlive(E[0].id)); kill(E[2]); await run(60); ok('爆風', !L.isAlive(E[2].id) && !window.__blast.waves.length);
+      // PBI-82b: 止めは ふつう < とどめ、同じ tick に 3 体でも上限まで・足すのは 1 回。吹き飛ぶ・破片・音が出て、10 回倒した後に描画物の数が戻る。戻ると合図
+      await weapon('sword'); const X = window.__defeatFx; const S = window.__hitStop; const near = async () => { reset(); [E[1], E[2], E[4]].forEach((o, i) => o.root.position.set(2, 0, i * 2 - 2)); await run(40); }; P.position.set(0, 0, 0);
+      let sc = P.root; while (sc.parent) sc = sc.parent; const drawn = () => { let c = 0; sc.traverse((o) => { if (o.isMesh) c++; }); let v = 0; sc.traverseVisible((o) => { if (o.isMesh) v++; }); return `${c}/${v}`; };
+      const stopOf = (list, dmg) => { list.forEach((o) => C.registerExternalHit(o, dmg)); L.settle(); return S.remainingSteps; };
+      const cut = async (left) => { await near(); P.facing = 0; if (left) L.lives.get(E[2].id).taken = T.hp.medium - left; const n = C.hits; key('Space', true); for (let i = 0; i < 40 && C.hits === n; i++) await tick(); key('Space', false); return S.remainingSteps; };
+      m.stop = [await cut(0)]; await run(60); const made = { ...X.made }; const snd = window.__sfx.lifeRequested.defeat; m.stop.push(await cut(0.01)); const x0 = E[2].root.position.x; await run(40); m.fly = E[2].root.position.x - x0; await run(8); ok('破片', X.made.shatters === made.shatters + 1 && X.activePieces > 5); ok('とどめの音', window.__sfx.lifeRequested.defeat === snd + 1);
+      S.beginAttack(); await near(); const st = X.made.stops; m.stop.push(stopOf([E[1], E[2], E[4]], 99)); ok('3 体', X.made.stops === st + 1 && L.standing.length === 3); const back = X.made.backs; await run(320); ok('戻る合図', X.made.backs === back + 3);
+      await near(); await run(60); const base = drawn(); for (let i = 0; i < 10; i++) { await near(); stopOf([E[1], E[2], E[4]], 99); await run(48); } await near(); await run(90); m.drawn = [base, drawn()]; ok('描画物', base === drawn() && X.activePieces === 0 && X.activeRings === 0);
+      ok('止め', m.stop[0] > 0 && m.stop[0] < m.stop[1] && m.stop[1] <= T.fx.stop.cap && m.stop[2] <= T.fx.stop.cap && m.stop[2] >= T.fx.stop.steps); ok('吹き飛ぶ', m.fly > 1.5);
       // 倒れている途中の層 OFF: すぐ全員が立ち、以後は何度当てても倒れない
       const d = L.defeats; Ls.set('swHit', false); ok('OFF で立つ', E.every((o) => L.isAlive(o.id) && o.root.visible && o.root.scale.x === 1 && !o.root.rotation.x)); for (let i = 0; i < 20; i++) kill(E[0]); await run(3); ok('OFF で倒れる', L.defeats === d); Ls.set('swHit', true);
       reset(); P.position.set(12, 0, 12); if (!window.__ai.enabled) window.__ai.toggle(); Ls.set('enemyBattle', true); await run(900); m.fight = window.__battle.hits.length; ok('敵同士で減る', m.fight > 5 && L.defeats === d && E.every((o) => L.lives.get(o.id).taken === 0));
       const foe = E.find((o) => window.__battle.teamOf(o.id) === 0); kill(foe); await run(40); ok('倒れた敵を敵が狙う', !L.isAlive(foe.id) && E.every((o) => window.__battle.foeOf(o.id) !== foe.id)); return m;
-    }, { min: TUNING.ENEMY_LIFE.minPlayerDistance, hp: TUNING.ENEMY_LIFE.hp, r: TUNING.ENEMY_BODY.sizes.large.radius });
+    }, { min: TUNING.ENEMY_LIFE.minPlayerDistance, hp: TUNING.ENEMY_LIFE.hp, r: TUNING.ENEMY_BODY.sizes.large.radius, fx: TUNING.DEFEAT_FX });
     if (r.bad.length || r.cuts.small < 3 || r.cuts.small > 5 || r.cuts.large < 8 || r.cuts.large > 12) errors.push(`PBI-82a 敵の体力 ${JSON.stringify(r)}`);
     console.log(`smoke: PBI-82a 敵の体力: 剣で 小 ${r.cuts.small} 回・大 ${r.cuts.large} 回、戻るまで ${r.back} tick・プレイヤーから ${r.near?.toFixed(2)}m、敵同士の当たり ${r.fight} 回では減らない`);
+    console.log(`smoke: PBI-82b とどめ: 止め ふつう/とどめ/3 体同時 = ${r.stop?.join('/')} tick、吹き飛び ${r.fly?.toFixed(2)}m、10 回倒した前後の描画物 ${r.drawn?.join(' → ')}`);
     await p.close();
   });
   await runTasks();

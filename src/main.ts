@@ -26,6 +26,7 @@ import { HitReaction } from './game/hitReaction';
 import { CameraShake } from './game/cameraShake';
 import { CameraZoom } from './game/cameraZoom';
 import { CameraView, createViewSwitcher } from './game/cameraView';
+import { DefeatFx } from './game/defeatFx';
 import { EnemyLife } from './game/enemyLife';
 import { EnemyBodies } from './game/enemyBodies';
 import { EnemyAI, type EnemyThreat } from './game/enemyAI';
@@ -430,7 +431,7 @@ let pendingTarget: string | null = null;
 (window as unknown as { __smokeTicks: typeof SMOKE_TICKS }).__smokeTicks = SMOKE_TICKS; // PBI-55a: smoke の tick 送り
 (window as unknown as { __smokeRun: typeof SMOKE_RUN }).__smokeRun = SMOKE_RUN; // PBI-55b: smoke の並行本数・所要時間の目安
 
-/** 層 swHit（PBI-82a）: 敵の体力。プレイヤーの攻撃だけで減り、尽きたら倒れて消え、数秒後に元の配置へ戻る。パネルより先に作る（URL の反映で敵 AI の切替が呼ぶ）。とどめの演出は defeat イベント（events.ts）を受けて付ける */
+/** 層 swHit（PBI-82a）: 敵の体力。プレイヤーの攻撃だけで減り、尽きたら倒れて消え、数秒後に元の配置へ戻る。パネルより先に作る（URL の反映で敵 AI の切替が呼ぶ）。とどめの演出は defeatFx（PBI-82b） */
 const life: EnemyLife = new EnemyLife(enemies, standing, {
   playerId: player.id,
   playerPos: () => player.position,
@@ -443,7 +444,8 @@ const life: EnemyLife = new EnemyLife(enemies, standing, {
     reaction.release(e.id);
     syncSilhouettes();
   },
-  onReturn: (e) => { ai.interrupt(e.id); syncSilhouettes(); },
+  onReturn: (e, signal) => { ai.interrupt(e.id); syncSilhouettes(); if (signal) defeatFx.back(e); },
+  onShatter: (e, dx, dz) => defeatFx.shatter(e, dx, dz),
 });
 Object.assign(window, { __life: life });
 
@@ -666,7 +668,9 @@ const update = (dt: number): void => {
     battle.beforeAi();
     ai.update(dt);
     battle.afterAi();
+    defeatFx.updateSim(dt);
     life.lower();
+    life.fly(dt);
     if (stageOn()) enemyFeet.step(dt); // PBI-75a1: 敵の移動（押し・運び・歩き）を全部済ませた後に 1 回
     life.step(dt);
     splash.step(dt); // PBI-75e1a2: 移動を全部済ませた後（見た目だけ）
@@ -784,6 +788,7 @@ const render = (_alpha: number, draw: boolean): void => {
     parry.updateFx(realDt, debug.freezeFx);
     guardFx.update(realDt, debug.freezeFx);
     enemyParryFx.update(realDt, debug.freezeFx);
+    defeatFx.update(realDt, debug.freezeFx);
     debug.timeScale = Math.min(justEvade.timeScale(hitStopping), parry.timeScale(hitStopping));
     debug.ghosts = justEvade.ghostCount;
     jump.updateFx();
@@ -816,6 +821,9 @@ const render = (_alpha: number, draw: boolean): void => {
     if (cmpOn) cmp.render(draw); // PBI-09b1: B の見た目（火花・カメラなど）も A の描画フレームごとに進める
     smokeEach.forEach((f) => f());
 };
+// PBI-82b: とどめの手応え。最後に作る（three.js は物を作るたびに Math.random を使うので、先に作ると敵 AI の初めの待ち時間が変わり、前の版と毎 tick 比べられない）
+const defeatFx = new DefeatFx(scene, enemies, hitStop, sfx);
+Object.assign(window, { __defeatFx: defeatFx });
 const loop = startLoop({
   update,
   render,

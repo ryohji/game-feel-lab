@@ -1,7 +1,7 @@
-// 敵の体力（PBI-82a。層 swHit。値は ENEMY_LIFE）: プレイヤーの攻撃の hit イベントだけで減り、尽きたら その場に倒れる → 残る → 縮んで消える → 元の配置へ戻る。
+// 敵の体力（PBI-82a。層 swHit。値は ENEMY_LIFE）: プレイヤーの攻撃の hit イベントだけで減り、尽きたら 吹き飛んで倒れる → 破片に分かれて消える（PBI-82b）→ 元の配置へ戻る。
 // 倒れている間は standing（立っている敵の並び）から抜く = 当たり・狙い・押し合い・弾の的から外れる。AI は main の enemyBusy で止める。
 // 当たりを出している途中に並びを変えないよう、倒すのは settle（その tick の当たりが出そろった後）でまとめて行う。
-// とどめの演出（PBI-82b）は defeat イベント（events.ts の onDefeat）を受けて付ける。出すのは敵の動きを止めた後なので、受けた側で押し・止めを足してよい。
+// とどめの演出（止め・かけら・破片・音・戻る合図）は defeatFx.ts。
 import * as THREE from 'three';
 import { ENEMY_LIFE as L } from '../tuning';
 import { events, onHit } from '../engine/events';
@@ -20,7 +20,10 @@ export interface EnemyLifeDeps {
   stand: (e: Enemy) => void;
   /** 倒れた瞬間（defeat イベントの前）: その敵を狙う・運ぶ・攻撃させる物を片付ける */
   onDown: (e: Enemy) => void;
-  onReturn: (e: Enemy) => void;
+  /** 立たせた後。signal = 時間が来て戻った（reset では false） */
+  onReturn: (e: Enemy, signal: boolean) => void;
+  /** 体が消えて破片に分かれる時。(dx, dz) = 体が横たわる向き */
+  onShatter: (e: Enemy, dx: number, dz: number) => void;
 }
 
 interface Life {
@@ -34,8 +37,8 @@ interface Life {
   down: Down | null;
 }
 
-/** t = 倒れ始め（着地）からの秒数、axis = 倒れる回転軸。lifted = 横になった体を床に埋めないために上げた後の高さ（base = 上げる前） */
-interface Down { t: number; landed: boolean; axis: THREE.Vector3; lifted: { base: number; y: number } | null }
+/** t = 倒れ始め（着地）からの秒数、axis = 倒れる回転軸。(dx, dz) = 吹き飛ぶ向き、fly = 吹き飛ぶ距離 (m)。lifted = 横になった体を床に埋めないために上げた後の高さ（base = 上げる前） */
+interface Down { t: number; landed: boolean; shattered: boolean; dx: number; dz: number; fly: number; axis: THREE.Vector3; lifted: { base: number; y: number } | null }
 
 export class EnemyLife {
   /** 倒した数・戻った数（smoke 用） */
@@ -80,6 +83,17 @@ export class EnemyLife {
     }
   }
 
+  /** 吹き飛ばす（lower の後、敵の足元を決める前に呼ぶ: 岩・崖は足元の側が止める）。ヒットストップ中は呼ばれない */
+  fly(dt: number): void {
+    for (const { enemy, down } of this.lives.values()) {
+      if (!down || down.fly <= 0 || down.t >= L.fallTime) continue;
+      const at = (t: number): number => 1 - (1 - Math.min(1, t / L.fallTime)) ** L.flyEase;
+      const step = down.fly * (at(down.t + dt) - at(down.t));
+      enemy.root.position.x += down.dx * step;
+      enemy.root.position.z += down.dz * step;
+    }
+  }
+
   /** 倒れている敵を 1 tick 進める（敵の足元が決まった後。ヒットストップ中は呼ばれない） */
   step(dt: number): void {
     for (const l of this.lives.values()) if (l.down) this.stepDown(l, l.down, dt);
@@ -88,7 +102,7 @@ export class EnemyLife {
   /** 全員をすぐ立たせて体力を満タンにする（層 OFF・敵 AI OFF・敵同士の戦闘の開始） */
   reset(): void {
     for (const l of this.lives.values()) {
-      if (l.down) { if (!this.findSpot(l)) this.moveTo(l, l.home.x, l.home.z); this.revive(l); }
+      if (l.down) { if (!this.findSpot(l)) this.moveTo(l, l.home.x, l.home.z); this.revive(l, false); }
       l.taken = 0;
     }
   }
@@ -99,7 +113,7 @@ export class EnemyLife {
     const from = this.deps.playerPos();
     const d = Math.hypot(x - from.x, z - from.z);
     const [dx, dz] = d > 0 ? [(x - from.x) / d, (z - from.z) / d] : [1, 0];
-    l.down = { t: 0, landed: false, axis: new THREE.Vector3(dx, 0, dz).cross(UP).negate(), lifted: null };
+    l.down = { t: 0, landed: false, shattered: false, dx, dz, fly: this.deps.inAir(e) ? 0 : L.flyDistance * bodyOf(e).knockback, axis: new THREE.Vector3(dx, 0, dz).cross(UP).negate(), lifted: null };
     this.defeats++;
     this.arrange();
     this.deps.onDown(e);
@@ -111,18 +125,18 @@ export class EnemyLife {
     down.landed ||= !this.deps.inAir(l.enemy);
     if (!down.landed) return;
     down.t += dt;
-    const gone = L.fallTime + L.lieTime + L.vanishTime;
+    const gone = L.fallTime + L.lieTime;
     if (down.t >= gone) {
+      if (!down.shattered) { down.shattered = true; this.deps.onShatter(l.enemy, down.dx, down.dz); }
       root.visible = false;
-      if (down.t >= gone + L.returnDelay && this.findSpot(l)) this.revive(l);
+      if (down.t >= gone + L.returnDelay && this.findSpot(l)) this.revive(l, true);
       return;
     }
-    const angle = THREE.MathUtils.degToRad(L.fallDeg) * Math.min(1, down.t / L.fallTime) ** L.fallEase;
-    const scale = Math.min(1, (gone - down.t) / L.vanishTime);
+    const k = Math.min(1, down.t / L.fallTime);
+    const angle = THREE.MathUtils.degToRad(L.fallDeg) * k ** L.fallEase;
     root.quaternion.setFromAxisAngle(down.axis, angle);
-    root.scale.setScalar(scale);
     const base = root.position.y;
-    root.position.y += bodyOf(l.enemy).radius * (1 - Math.cos(angle)) * scale;
+    root.position.y += bodyOf(l.enemy).radius * (1 - Math.cos(angle)) + (down.fly > 0 ? L.flyHeight * 4 * k * (1 - k) : 0);
     down.lifted = { base, y: root.position.y };
   }
 
@@ -146,7 +160,7 @@ export class EnemyLife {
     this.deps.stand(l.enemy);
   }
 
-  private revive(l: Life): void {
+  private revive(l: Life, signal: boolean): void {
     const root = l.enemy.root;
     root.rotation.set(0, 0, 0);
     root.scale.setScalar(1);
@@ -155,7 +169,7 @@ export class EnemyLife {
     l.taken = 0;
     this.returns++;
     this.arrange();
-    this.deps.onReturn(l.enemy);
+    this.deps.onReturn(l.enemy, signal);
   }
 
   /** 立っている敵の並びを作り直す（元の並び順のまま） */
