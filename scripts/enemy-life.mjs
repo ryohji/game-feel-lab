@@ -1,5 +1,5 @@
 // 敵の体力（PBI-82a）の測定と確認。npm run build の後に使う。
-//   node scripts/enemy-life.mjs         倒すまでの回数の表（武器 9 × 体格 3。既定の全層 ON・敵 AI OFF・平らな床）。セルは 押した回数/当たりの数。
+//   node scripts/enemy-life.mjs         倒すまでの回数の表（武器 10 × 体格 3。既定の全層 ON・敵 AI OFF・平らな床）。セルは 押した回数/当たりの数。
 //     1 体を 1.6m 先に置き、振り終わるたびに置き直して次を押す（空振りと押し出しの影響を除く）。短押し = 3 tick、長押し = 60 tick（二刀の長押しは突進で近い敵を通り抜けるので 4m 先）
 //   node scripts/enemy-life.mjs stress  play-input の台本を全武器 × 平ら・森林で回し（倒れやすいよう体力を 3 分の 1 に見立て、当たりを 3 倍で数える）、毎 tick の決まりを確かめる
 import { createRequire } from 'node:module';
@@ -31,11 +31,12 @@ const count = async (weapon, hold) => {
       const away = () => E.forEach((o, i) => { if (o !== e) o.root.position.set(60 + i * 8, 0, 60); }); // 戻ってきた体に当てない
       e.root.position.set(60, 0, -60); away();
       for (let i = 0; i < 200; i++) await tick(); // 前の体の連続ヒットの強化・弾を切る
-      const [hits, defeats] = [C.hits, L.defeats]; let presses = 0;
-      while (L.defeats === defeats && presses < 60) {
+      // 倒れたかは測る敵だけを見る（倒した数で見ると、先に倒した体が戻って巻き込まれた時に早く止まる）
+      const { hits } = C; let presses = 0;
+      while (L.isAlive(e.id) && presses < 60) {
         P.position.set(0, 0, 0); P.facing = 0; e.root.position.set(at, 0, 0); away(); presses++;
-        key('keydown'); for (let i = 0; i < hold && L.defeats === defeats; i++) await tick(); key('keyup');
-        for (let i = 0; i < 240 && L.defeats === defeats && (i < 2 || C.isSwinging || window.__magic.activeBolts || window.__bow.activeBolts); i++) await tick();
+        key('keydown'); for (let i = 0; i < hold && L.isAlive(e.id); i++) await tick(); key('keyup');
+        for (let i = 0; i < 240 && L.isAlive(e.id) && (i < 2 || C.isSwinging || window.__magic.activeBolts || window.__bow.activeBolts); i++) await tick();
       }
       for (let i = 0; i < 240 && C.isSwinging; i++) await tick();
       out[e.size] = `${presses}/${C.hits - hits}`;
