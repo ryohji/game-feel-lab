@@ -226,6 +226,13 @@ export class Combat {
     };
   }
 
+  /** 雷撃の連鎖（PBI-30b）の当たり: ヒット数・hit イベントに。遅れて届く爆風と同じく「直前に当てた敵」は奪わない（次の狙いは雷を落とした敵のまま） */
+  chainHit(e: Enemy, damage: number): void {
+    const [last, at] = [this.lastHitEnemy, this.lastHitAt];
+    this.registerExternalHit(e, damage * this.damageScale(e.id));
+    [this.lastHitEnemy, this.lastHitAt] = [last, at];
+  }
+
   /** 魔法・弓の弾の着弾: 層 swWeapon ON なら着弾点で炸裂（直撃した敵も爆風で数える）、OFF なら直撃の 1 体だけ */
   private projectileHit(e: Enemy, damage: number, x: number, z: number): void {
     this.startAngle = this.player.facing;

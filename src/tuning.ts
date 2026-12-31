@@ -1328,6 +1328,41 @@ export const LIGHTNING_FX = {
 };
 
 /**
+ * 雷撃の連鎖（PBI-30b。game/lightningChain.ts・lightningChainFx.ts。層 swWeapon）: 当たった敵から、まだ当たっていない近い敵へ稲妻が 1 本ずつ飛ぶ。
+ * 1 発につき同じ敵には 1 回だけ。硬直の長さは落ちた雷と同じ溜めの割合。値は仮値
+ */
+export const LIGHTNING_CHAIN = {
+  /** 連鎖数の上限（溜め 0 / 溜め切り。四捨五入） */
+  minLinks: 2,
+  maxLinks: 4,
+  /** 次の敵へ届く距離（m。中心の間。相手の体格の補正は別に足す） */
+  reach: 3,
+  /** 1 段ごとに、飛び始めてから当たるまでの step 数 */
+  stepDelay: 5,
+  /** 落ちた雷のダメージに掛ける割合（四捨五入、最小 1） */
+  damageScale: 0.5,
+  /** 1 段ごとの止め（step） */
+  hitStop: 2,
+  /** 稲妻: 乱数の種・同時に出す数・線の数・折れ幅（m）・山なりの高さ（m）・体の高さに対する付け根の高さ・折れ方を変える間隔（step）・着いてから消えるまで（秒）・芯と外側の太さ（m）と色・外側の濃さ・着いた所の玉（半径 m） */
+  fx: {
+    seed: 3003,
+    maxArcs: 8,
+    segments: 8,
+    jag: 0.2,
+    arch: 0.25,
+    height: 0.6,
+    rejagSteps: 3,
+    flash: 0.25,
+    coreWidth: 0.08,
+    coreColor: 0xffffff,
+    glowWidth: 0.26,
+    glowColor: 0x8b5cf6,
+    glowOpacity: 0.6,
+    ball: { radius: 0.35, color: 0xfef9c3, opacity: 0.8, segments: 12 },
+  },
+};
+
+/**
  * 雷撃の硬直（PBI-30a2。game/enemyStun.ts・enemyStunFx.ts。層 swWeapon）: 当たった敵がその場で固まり、動かず・攻撃しない。値は仮値。
  * 重ねて当てたら残りと新しい長さの長い方（足さない）。続けて固まるのは maxTotal 秒までで、上限で解けた後 immuneTime 秒は固まらない
  */

@@ -3,10 +3,13 @@
 //   node scripts/lightning.mjs shot 出力.png [--size=390x844] [--stage=grass]   同じ入力の並び: 溜め中 / 落ちた tick / +6 / +14（上段 = 短押し、下段 = 溜め切り）と swWeapon=0
 //   node scripts/lightning.mjs stun         硬直（PBI-30a2）: 敵の状態ごと・重ね・倒れる/戻る・切替・空中/崖ぎわ・鞭/突撃・敵同士の戦闘・操作の台本に雷を混ぜる。決まりを外れたら FAIL
 //   node scripts/lightning.mjs stunshot 出力.png   硬直中の画像（上 = 雷撃、下 = swWeapon=0）
+//   node scripts/lightning.mjs chain        連鎖（PBI-30b）: 敵の間隔の表・段の間隔・同じ敵に 2 回当たらない・倒れる/切替の割り込み・操作の台本。決まりを外れたら FAIL
+//   node scripts/lightning.mjs chainstat    連鎖の届く距離を選ぶ表: 操作の台本（seed 101〜180）で落ちた雷ごとの、届く距離と段数の平均
+//   node scripts/lightning.mjs chainshot 出力.png [--size=390x844] [--stage=grass] [--view=close]   連鎖の画像（上 = 短押し、中 = 溜め切り、下 = swWeapon=0）
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ENEMY_STUN, LIGHTNING_STRIKE as L, SPEAR_CHARGE } from '../src/tuning.ts';
+import { ENEMY_BODY, ENEMY_STUN, LIGHTNING_CHAIN, LIGHTNING_STRIKE as L, SPEAR_CHARGE } from '../src/tuning.ts';
 import { play } from './play-input.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -139,6 +142,7 @@ const stun = async () => {
   const w = await open('enemyAI=1&swStage=0&enemyBattle=1');
   const def = await w.evaluate(() => {
     const A = window.__ai; const out = { evade: [], parry: [], counter: [] }; const S = window.__enemyStun;
+    window.__lightningChain.start = () => {}; // 連鎖でほかの敵まで固まると反撃まで進まないので、ここだけ連鎖なしで見る
     const now = (e) => (A.evadeOf(e.id) ? 'evade' : A.parryingOf(e.id) ? 'parry' : A.states.get(e.id).counter ? 'counter' : null);
     for (let n = 0; n < 6000 && Object.values(out).some((o) => o.length < 4); n++) {
       window.tick();
@@ -245,6 +249,112 @@ const shot = async () => {
   await page.screenshot({ path: args[1], fullPage: true });
 };
 
-try { if (args[0] === 'shot') await shot(); else if (args[0] === 'stun') await stun(); else if (args[0] === 'stunshot') await stunShot(); else await table(); } finally { await browser.close(); }
+const chain = async () => {
+  const K = LIGHTNING_CHAIN; const reachOf = (size) => K.reach + ENEMY_BODY.sizes[size].radius - ENEMY_BODY.sizes.medium.radius;
+  // page 側: 雷 1 発の記録。hits = [敵, 止めを除いた経過 tick, 飛んだ距離, ダメージ]。at tick 目（当たった tick = 0）に act を割り込ませる
+  const setup = (page) => page.evaluate(() => {
+    const E = window.__enemies; const N = window.__lightningChain; const Z = window.__lightning; const G = window.__gfl;
+    window.bolt = (hold, act = null, at = 0) => {
+      const out = { direct: [], hits: [], drops: 0, stop: 0, lit: 0 }; let sim = 0; let landed = false; const [wasHit, wasLand, wasDrop] = [N.onHit, Z.onLand, N.onDrop];
+      Z.onLand = (s, t) => { landed = true; sim = 0; out.direct = t.map((e) => E.indexOf(e)); wasLand(s, t); };
+      N.onHit = (k) => { out.hits.push([E.indexOf(k.to.enemy), sim, +Math.hypot(k.to.x - k.from.x, k.to.z - k.from.z).toFixed(3), k.damage]); wasHit(k); };
+      N.onDrop = (k) => { out.drops++; wasDrop(k); };
+      window.key('Space', true); window.tick(hold); window.key('Space', false);
+      for (let t = 0, after = 0; after < 90 && t < 400; t++) { const s = G.stoppedSteps; sim++; window.tick(); if (G.stoppedSteps > s) { sim--; out.stop++; } if (landed) { if (after === at && act) act(); after++; } out.lit = Math.max(out.lit, window.__lightningChainFx.visible); }
+      [N.onHit, Z.onLand, N.onDrop] = [wasHit, wasLand, wasDrop]; out.left = N.active.length + window.__lightningChainFx.visible; return out;
+    };
+  });
+  const sizes = (p) => p.evaluate(() => window.__enemies.map((e) => e.size));
+  const p = await open('swStage=0'); await setup(p); const S = await sizes(p);
+  // 敵の間隔 5 点 × 体格 3 種: 0 番（狙った敵）から gap m 先の 1 体へ
+  for (const size of ['small', 'medium', 'large']) {
+    const i = S.lastIndexOf(size); const row = [];
+    for (const d of [-1, -0.05, 0.05, 0.5, 1]) {
+      const gap = reachOf(size) + d; const r = await p.evaluate(([i, gap]) => { const s = []; s[0] = [3, 0]; s[i] = [3 + gap, 0]; for (let k = 0; k < 6; k++) s[k] ??= [60 + k * 9, 60]; window.put([0, 0], 0, s); return window.bolt(3); }, [i, gap]);
+      row.push(`${gap.toFixed(2)}m ${r.hits.length ? '届く' : '届かない'}`); check(r.direct.join() === '0' && r.hits.length === (d < 0 ? 1 : 0), `間隔 ${size} ${gap} ${JSON.stringify(r)}`);
+    }
+    console.log(`間隔（相手 ${size}）: ${row.join(' / ')}`);
+  }
+  // 一列に 2m 間隔: 近い順・段の間隔・段数の上限・ダメージ・止め
+  for (const [name, hold, r] of [['短押し', 3, 0], ['溜め切り', 70, 1]]) {
+    const x = await p.evaluate((h) => { window.put([0, 0], 0, [0, 1, 2, 3, 4, 5].map((k) => [2 + k * 2, 0])); return window.bolt(h); }, hold);
+    const max = Math.round(K.minLinks + (K.maxLinks - K.minLinks) * r); const order = x.hits.map((h) => h[0]);
+    console.log(`${check(order.join() === [1, 2, 3, 4, 5].slice(0, max).join() && x.hits.every((h, i) => h[1] === K.stepDelay * (i + 1)) && x.lit > 0 && x.left === 0, `一列 ${name} ${JSON.stringify(x)}`)} 一列 2m 間隔・${name}: 直接 ${x.direct} → 連鎖 ${order.join('→')}（当たった tick ${x.hits.map((h) => h[1]).join('/')}、ダメージ ${x.hits.map((h) => h[3]).join('/')}、止めの合計 ${x.stop} step、同時に見えた稲妻 ${x.lit}）`);
+  }
+  // でたらめな並び（seed 101〜180）: 同じ敵に 2 回当たらない・段数の上限・届く距離
+  const rnd = await p.evaluate(() => { const rows = []; for (let seed = 101; seed <= 180; seed++) { let x = seed; for (let i = 0; i < 5; i++) x = (Math.imul(x, 1664525) + 1013904223) | 0; const r = () => ((x = (Math.imul(x, 1664525) + 1013904223) | 0) >>> 0) / 4294967296; window.put([0, 0], 0, [0, 1, 2, 3, 4, 5].map(() => [1 + r() * 6, (r() - 0.5) * 6])); rows.push(window.bolt(seed % 2 ? 3 : 70)); } return rows; });
+  let dup = 0; let over = 0; let far = 0; let hops = 0; const dist = {};
+  rnd.forEach((x, n) => { const all = [...x.direct, ...x.hits.map((h) => h[0])]; dup += all.length - new Set(all).size; over += x.hits.length > (n % 2 ? K.maxLinks : K.minLinks) ? 1 : 0; far += x.hits.filter((h) => h[2] > reachOf(S[h[0]]) + 1e-3).length; hops += x.hits.length; dist[x.hits.length] = (dist[x.hits.length] ?? 0) + 1; });
+  console.log(`${check(!dup && !over && !far && hops > 0, `でたらめ ${dup} ${over} ${far} ${hops}`)} でたらめな並び 80 通り: 連鎖の当たり ${hops}・同じ敵に 2 回 ${dup}・段数の超過 ${over}・距離の超過 ${far}・段数の分布 ${JSON.stringify(dist)}`);
+  // 途中で倒れる: 元・飛んでいる先・全員・次の次
+  for (const [name, ids] of [['飛んでいる先', [1]], ['元の敵', [0]], ['元と先', [0, 1]], ['次の次', [2]], ['全員', [0, 1, 2, 3, 4, 5]]]) for (const at of [0, 9, 12, 20]) {
+    const x = await p.evaluate(([ids, at]) => { const L = window.__life; const E = window.__enemies; L.reset(); L.mortal = true; for (const v of L.lives.values()) v.taken = 0; window.put([0, 0], 0, [[2, 0], [4, 0], [3, 2], [5, 2], [6, 0], [7, 2]]);
+      let r0 = 0; const r = window.bolt(70, () => { for (const i of ids) { const l = L.lives.get(E[i].id); if (!l.down) { l.taken = 999; } } L.settle(); r0 = ids.filter((i) => !L.isAlive(E[i].id)).length; }, at); L.mortal = false; L.reset(); return { ...r, dead: r0 }; }, [ids, at]).catch((e) => ({ error: e.message, hits: [], direct: [] }));
+    const all = [...x.direct, ...x.hits.map((h) => h[0])];
+    console.log(`${check(!x.error && x.dead === ids.length && x.left === 0 && new Set(all).size === all.length && (ids.length < 6 || x.hits.length < 4), `倒れる ${name} ${at} ${JSON.stringify(x)}`)} 当たって ${at} tick 後に${name}が倒れる: 連鎖 ${x.hits.map((h) => h[0]).join('→') || 'なし'}・選び直し ${x.drops}`);
+  }
+  // 連鎖のダメージで倒れる
+  const kill = await p.evaluate(() => { const L = window.__life; const E = window.__enemies; L.reset(); L.mortal = true; for (const e of E) L.lives.get(e.id).taken = window.__life.hpOf(e.id) - 1; const d = L.defeats; window.put([0, 0], 0, [0, 1, 2, 3, 4, 5].map((k) => [2 + k * 2, 0])); const r = window.bolt(70); const n = L.defeats - d; L.mortal = false; L.reset(); return { ...r, n }; });
+  console.log(`${check(kill.hits.length === K.maxLinks && kill.n === K.maxLinks + 1 && kill.left === 0, `連鎖で倒す ${JSON.stringify(kill)}`)} 残り体力 1 の 6 体に溜め切り: 連鎖 ${kill.hits.length}・倒れた ${kill.n}`);
+  // 途中の切替
+  for (const act of ['KeyQ', 'evade', 'swWeapon', 'swHit', 'swStage', 'enemyBody', 'swModel']) { const row = []; let ok = true;
+    for (const at of [0, 9, 13, 20, 30]) {
+      const x = await p.evaluate(([act, at]) => { for (let i = 0; i < 12 && window.__gfl.weapon !== 'lightning'; i++) { window.key('KeyQ', true); window.key('KeyQ', false); window.tick(); }
+        window.put([0, 0], 0, [0, 1, 2, 3, 4, 5].map((k) => [2 + k * 2, 0])); const was = act.startsWith('Key') || act === 'evade' ? null : window.__layers.isOn(act); let n = -1;
+        const r = window.bolt(70, () => { if (was !== null) window.__layers.set(act, !was); else for (const on of [true, false]) window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code: act === 'evade' ? 'KeyJ' : act, shiftKey: act === 'evade', bubbles: true })); n = window.__lightningChain.active.length; }, at);
+        if (was !== null) window.__layers.set(act, was); window.tick(5); return { ...r, n }; }, [act, at]);
+      const all = [...x.direct, ...x.hits.map((h) => h[0])]; row.push(x.hits.length); ok &&= x.left === 0 && new Set(all).size === all.length && (act !== 'swWeapon' || x.n === 0) && (!['KeyQ', 'evade'].includes(act) || x.hits.length === K.maxLinks);
+      if (!ok) errors.push(`連鎖の途中の切替 ${act} ${at} ${JSON.stringify(x)}`);
+    }
+    console.log(`${ok ? 'OK' : 'NG'} 当たって 0/9/13/20/30 tick 後に ${act}: 連鎖の当たり ${row.join('/')}`);
+  }
+  await p.close();
+  const off = await open('swStage=0&swWeapon=0'); await setup(off);
+  const o = await off.evaluate(() => { window.put([0, 0], 0, [0, 1, 2, 3, 4, 5].map((k) => [2 + k * 2, 0])); return window.bolt(3); });
+  console.log(`${check(o.direct.length === 1 && !o.hits.length && !o.lit, `OFF ${JSON.stringify(o)}`)} swWeapon=0: 直接 ${o.direct.length}・連鎖 ${o.hits.length}・稲妻 ${o.lit}`); await off.close();
+  // 操作の台本（敵 AI ON・倒れる・武器の切替あり）
+  for (const q of ['swStage=0', 'swStage=1&stage=grass', 'swStage=1&stage=rocky', 'swStage=1&stage=marsh&enemyBattle=1']) {
+    const f = await open(`enemyAI=1&${q}`);
+    await f.evaluate(() => { window.__life.mortal = true; const N = window.__lightningChain; const L = window.__life; const z = window.__z = { n: 0, dup: 0, dead: 0, drops: 0, fired: 0, cliff: 0 }; const seen = new Map(); const [h, d, l] = [N.onHit, N.onDrop, window.__lightning.onLand]; let last = null;
+      window.__lightning.onLand = (s, t) => { l(s, t); if (N.active.length) seen.set(N.active.at(-1).struck, new Set(t.map((e) => e.id))); z.fired++; };
+      N.onHit = (k) => { z.n++; const s = seen.get(k.struck); if (!s || s.has(k.to.enemy.id)) z.dup++; s?.add(k.to.enemy.id); if (!L.isAlive(k.to.enemy.id)) z.dead++; const H = window.__stage.height; z.cliff = Math.max(z.cliff, Math.abs(H(k.to.x, k.to.z) - H(k.from.x, k.from.z))); h(k); }; N.onDrop = (k) => { z.drops++; d(k); }; });
+    await f.evaluate(play, { seed: 101, ticks: 5400, scene: 0, swap: 0, skip: '', jumpy: false, each: false });
+    await f.evaluate(play, { seed: 102, ticks: 3600, scene: 0, swap: 150, skip: '', jumpy: false, each: false });
+    const z = await f.evaluate(() => { window.tick(200); return { ...window.__z, defeats: window.__life.defeats, left: window.__lightningChain.active.length }; });
+    console.log(`${check(z.n > 0 && !z.dup && !z.dead && !z.left, `台本 ${q} ${JSON.stringify(z)}`)} 台本 ${q}: 雷 ${z.fired}・連鎖の当たり ${z.n}・同じ敵に 2 回 ${z.dup}・倒れた敵に ${z.dead}・選び直し ${z.drops}・倒した ${z.defeats}・地面の差の最大 ${z.cliff.toFixed(2)}m`);
+    await f.close();
+  }
+};
+
+const chainStat = async () => {
+  const list = [];
+  for (let from = 101; from <= 180; from += 10) {
+    const p = await open(`enemyAI=1&swStage=1&stage=${['grass', 'rocky', 'forest', 'marsh'][((from - 101) / 10) % 4]}`);
+    await p.evaluate(() => { window.__life.mortal = true; window.__snap = []; const Z = window.__lightning; const was = Z.onLand; Z.onLand = (s, t) => { was(s, t); if (t.length) window.__snap.push({ r: s.ratio, t: t.map((e) => e.id), all: Z.enemies.map((e) => [e.id, e.root.position.x, e.root.position.z, e.size]) }); }; });
+    for (let seed = from; seed < from + 10; seed++) await p.evaluate(play, { seed, ticks: 900, scene: 0, swap: 0, skip: '', jumpy: false, each: false });
+    list.push(...await p.evaluate(() => window.__snap)); await p.close();
+  }
+  for (const reach of [2, 2.5, 3, 3.5, 4]) {
+    const n = list.map(({ r, t, all }) => { const max = Math.round(LIGHTNING_CHAIN.minLinks + (LIGHTNING_CHAIN.maxLinks - LIGHTNING_CHAIN.minLinks) * r); const hit = new Set(t); let from = all.filter((e) => hit.has(e[0])); let c = 0;
+      while (c < max) { let best = null; let bd = reach; for (const a of from) for (const b of all) { const d = Math.hypot(a[1] - b[1], a[2] - b[2]) - ENEMY_BODY.sizes[b[3]].radius + ENEMY_BODY.sizes.medium.radius; if (!hit.has(b[0]) && d <= bd) { best = b; bd = d; } } if (!best) break; hit.add(best[0]); from = [best]; c++; }
+      return c; });
+    console.log(`届く距離 ${reach}m: 当たった雷 ${n.length} 発・平均 ${(n.reduce((a, b) => a + b, 0) / n.length).toFixed(2)} 段・連鎖なし ${(n.filter((v) => !v).length / n.length * 100).toFixed(0)}%`);
+  }
+};
+
+const chainShot = async () => {
+  const [width, height] = opt('size', '960x540').split('x').map(Number); const W = Math.min(480, width); const H = Math.min(400, height); const clip = { x: (width - W) / 2, y: (height - H) / 2, width: W, height: H }; const cells = [];
+  for (const [label, hold, q] of [['短押し', 3, ''], ['溜め切り', 70, ''], ['swWeapon=0', 3, '&swWeapon=0']]) {
+    const p = await open(`swStage=1&stage=${opt('stage', 'grass')}${opt('view', '') ? `&cameraView=${opt('view', '')}` : ''}${q}`, { viewport: { width, height } });
+    await p.evaluate((h) => { window.put([0, 0], 0.6, [[1.8, -1.2], [2.6, 0.6], [0.8, 1.9], [-1.3, 2.2], [-2.1, 0.2]]); window.tick(40); window.key('Space', true); window.tick(h); window.key('Space', false); const G = window.__gfl; window.sim = (n) => { while (n > 0) { const s = G.stoppedSteps; window.tick(); if (G.stoppedSteps === s) n--; } }; window.sim(3); }, hold);
+    for (const n of [4, 4, 6, 8]) { await p.evaluate((n) => window.sim(n), n); await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); cells.push([`${label} +${n}`, (await p.screenshot({ clip })).toString('base64')]); }
+    await p.close();
+  }
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  await page.setContent(`<body style="margin:2px;font:12px sans-serif;display:grid;grid-template-columns:repeat(4,1fr);gap:3px">${cells.map(([l, b]) => `<div>${l}<img src="data:image/png;base64,${b}" style="width:100%;display:block"></div>`).join('')}`);
+  await page.screenshot({ path: args[1], fullPage: true });
+};
+
+try { if (args[0] === 'chain') await chain(); else if (args[0] === 'chainstat') await chainStat(); else if (args[0] === 'chainshot') await chainShot(); else if (args[0] === 'shot') await shot(); else if (args[0] === 'stun') await stun(); else if (args[0] === 'stunshot') await stunShot(); else await table(); } finally { await browser.close(); }
 if (errors.length) { console.error(`FAIL\n${errors.join('\n')}`); process.exit(1); }
 console.log('OK');

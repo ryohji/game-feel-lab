@@ -4,7 +4,7 @@
 //   狙った敵が range の外なら、その方向の range 先へ落ちる（外れる）。敵のいない所が岩・幹の中なら、体のある側の縁へずらす。
 // 上から落ちるので、間にある岩・木・崖はさえぎらない。落ちた所と足元の地面の差が近接の届く高低差（meleeLevel）を超える敵には、半径内でも当たらない（崖の上と下）。
 // 離してから fallSteps step で当たる（ヒットストップ中は止まる）。待ちの間に武器を替えても・打ち切っても落ちる（飛んでいる矢と同じ）。
-// 層 OFF = 押した瞬間に溜めなし（r = offRatio）で落とす。閃光・輪・止めは lightningFx.ts。硬直は enemyStun.ts（30a2）、連鎖（30b）は onLand の targets から始める。
+// 層 OFF = 押した瞬間に溜めなし（r = offRatio）で落とす。閃光・輪・止めは lightningFx.ts。硬直は enemyStun.ts（30a2）、連鎖は lightningChain.ts（30b）。
 // 値はすべて tuning.ts の LIGHTNING_STRIKE（毎回読む）。
 import { LIGHTNING_STRIKE as L } from '../tuning';
 import { layers } from '../engine/layers';

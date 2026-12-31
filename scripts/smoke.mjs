@@ -9151,17 +9151,17 @@ try {
     const out = [];
     for (const on of [1, 0]) {
       await p.gotoNow(`${pathToFileURL(html).href}?fixedClock=1&smokeHold=1&enemyAI=0&weapon=lightning&swWeapon=${on}`);
-      out.push(await p.evaluate(() => {
+      out.push(await p.evaluate((chainStop) => {
         const E = window.__enemies; const P = window.__player; const Z = window.__lightning; const X = window.__lightningFx; const L = window.__life; const G = window.__gfl;
         const tick = (n = 1) => { for (let i = 0; i < n; i++) window.__smokeRaf(() => {}); };
         const key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code, bubbles: true }));
         const put = (spots) => { P.position.set(0, 0, 0); P.facing = 0; window.__combat.lastHitEnemy = null; E.forEach((e, i) => e.root.position.set(...(spots[i] ? [spots[i][0], 0, spots[i][1]] : [60 + i * 4, 0, 60]))); window.__stage.settleEnemies(); };
-        const swing = (hold) => { const h = Z.hits; const s0 = G.stoppedSteps; const seen = { bolts: 0, balls: 0, rings: 0, aim: 0 }; let wait = -1;
-          const look = () => { const v = X.visible; for (const k in seen) seen[k] = Math.max(seen[k], v[k]); };
+        const N = window.__lightningChain; const swing = (hold) => { const h = Z.hits; const s0 = G.stoppedSteps; const c0 = N.hits; let arcs = 0; const seen = { bolts: 0, balls: 0, rings: 0, aim: 0 }; let wait = -1;
+          const look = () => { arcs = Math.max(arcs, window.__lightningChainFx.visible); const v = X.visible; for (const k in seen) seen[k] = Math.max(seen[k], v[k]); };
           key('Space', true); for (let i = 0; i < hold; i++) { tick(); look(); } if (Z.hits > h) wait = 0; key('Space', false);
-          for (let t = 1; t <= 70; t++) { tick(); look(); if (wait < 0 && Z.hits > h) wait = t; } return { wait, hits: Z.hits - h, seen, stop: G.stoppedSteps - s0 }; };
+          for (let t = 1; t <= 70; t++) { tick(); look(); if (wait < 0 && Z.hits > h) wait = t; } return { wait, hits: Z.hits - h, seen, chain: N.hits - c0, arcs, stop: G.stoppedSteps - s0 - (N.hits - c0) * chainStop }; };
         tick(5); L.mortal = false;
-        put([[4, 0], [4.9, 0], [4, 3]]); const tap = swing(2); put([[4, 0], [4.9, 0], [4, 3]]); const full = swing(60); put([]); const none = swing(2);
+        put([[4, 0], [4.9, 0], [4, 2.5]]); const tap = swing(2); put([[4, 0], [4.9, 0], [4, 2.5]]); const full = swing(60); put([]); const none = swing(2);
         L.mortal = true; const down = E.slice(0, 6).filter((e, i, a) => a.findIndex((o) => o.size === e.size) === i).map((e) => { let n = 0; const d = L.defeats; const m = window.__defeatFx.made.stops; while (L.defeats === d && n < 20) { put([]); e.root.position.set(4, 0, 0); swing(2); n++; } return `${e.size} ${n}${window.__defeatFx.made.stops > m ? '' : '!'}`; });
         tick(30); put([[4, 0]]); L.mortal = false; const h = Z.hits; key('Space', true); tick(3); key('Space', false); tick(); key('KeyQ', true); key('KeyQ', false); tick(70); const v = X.visible; const swap = [G.weapon, Z.hits - h, v.bolts + v.balls + v.rings + v.aim];
         // PBI-30a2: 硬直。敵 AI ON で近づく敵に短押しを当て、止め明けから 60 tick の「固まった tick・その間に動いた距離・電気が見えた tick・解けた後に動いた距離」
@@ -9171,12 +9171,16 @@ try {
         for (let t = 0; t < 60; t++) { const s0 = G.stoppedSteps; const on = U.isStunned(E[0].id); tick(); if (G.stoppedSteps > s0) continue; if (window.__enemyStunFx.visible) stun.arcs++; const d = p.distanceTo(at); if (on) { stun.ticks++; stun.moved = Math.max(stun.moved, d); } else { stun.after += d; } at = p.clone(); }
         A.toggle();
         return { tap, full, none, down, swap, stun };
-      }));
+      }, TUNING.LIGHTNING_CHAIN.hitStop));
     }
     const [a, b] = out; const F = TUNING.LIGHTNING_FX.impact; const shown = (r) => Object.values(r.seen).join('');
     const bad = !(a.tap.wait > 0 && a.tap.wait <= 3 && a.tap.hits >= 1 && a.full.hits >= a.tap.hits && a.none.hits === 0) || shown(a.tap) !== '1111' || shown(a.none) !== '1111' || a.tap.stop !== F.hitStopMin || a.full.stop !== F.hitStopMax || a.none.stop
       || shown(b.tap) !== '0000' || b.tap.stop || b.tap.hits !== a.tap.hits || b.full.hits !== b.tap.hits || a.down.length !== 3 || out.some((o) => o.down.some((t) => t.endsWith('!') || Number(t.split(' ')[1]) >= 20) || o.swap.join() !== 'sword,1,0');
     if (bad) errors.push(`PBI-30a1 雷撃 ${JSON.stringify(out)}`);
+    // PBI-30b: 連鎖。半径の外の 3 体目（一番近い敵から 2.5m）へ 1 段だけ飛び、稲妻が見える。敵なしと swWeapon=0 では出ない（stop は連鎖の止めを除いた値）
+    const links = out.map((o) => [o.tap, o.full, o.none].map((x) => `${x.chain}${x.arcs ? '見' : ''}`).join()).join('/');
+    if (links !== '1見,1見,0/0,0,0') errors.push(`PBI-30b 雷撃の連鎖 ${links} ${JSON.stringify(out)}`);
+    console.log(`smoke: PBI-30b 雷撃の連鎖（短押し,溜め切り,敵なし / OFF）: ${links}`);
     const steps = Math.round(TUNING.ENEMY_STUN.minTime * 60);
     if (Math.abs(a.stun.ticks - steps) > 1 || a.stun.moved > 1e-9 || a.stun.arcs < steps - 1 || a.stun.after < 0.1 || b.stun.ticks || b.stun.arcs || b.stun.after < 0.1) errors.push(`PBI-30a2 雷撃の硬直 ${JSON.stringify(out.map((o) => o.stun))}`);
     console.log(`smoke: PBI-30a2 雷撃の硬直: ${a.stun.ticks} tick（動いた ${a.stun.moved.toFixed(3)}m、解けた後 ${a.stun.after.toFixed(2)}m）、OFF ${b.stun.ticks} tick`);

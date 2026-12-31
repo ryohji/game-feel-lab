@@ -85,6 +85,8 @@ import { BowFx } from './game/bowFx';
 import { LaserFx } from './game/laserFx';
 import { LightningStrike } from './game/lightningStrike';
 import { LightningFx } from './game/lightningFx';
+import { LightningChain } from './game/lightningChain';
+import { LightningChainFx } from './game/lightningChainFx';
 import { EnemyStun } from './game/enemyStun';
 import { EnemyStunFx } from './game/enemyStunFx';
 import { onHit } from './engine/events';
@@ -404,7 +406,12 @@ Object.assign(window, { __laserFx: laserFx });
 const lightningFx = new LightningFx(scene, lightning, shake, (steps) => hitStop.add(steps));
 Object.assign(window, { __lightning: lightning, __lightningFx: lightningFx });
 const flashLand = lightning.onLand;
-lightning.onLand = (s, targets) => { flashLand(s, targets); for (const e of targets) enemyStun.hit(e, s.ratio); };
+// 雷撃の連鎖（PBI-30b。層 swWeapon）: 当たった敵から近い敵へ順に飛ぶ。当たりごとにヒット数・止め・硬直を付ける
+const lightningChain = new LightningChain(standing);
+const lightningChainFx = new LightningChainFx(scene, lightningChain, (steps) => hitStop.add(steps));
+lightningChain.onHit = (k) => { combat.chainHit(k.to.enemy, k.damage); lightningChainFx.hit(k); enemyStun.hit(k.to.enemy, k.ratio); };
+lightning.onLand = (s, targets) => { flashLand(s, targets); for (const e of targets) enemyStun.hit(e, s.ratio); lightningChain.start(s, targets); };
+Object.assign(window, { __lightningChain: lightningChain, __lightningChainFx: lightningChainFx });
 const enemyStunFx = new EnemyStunFx(scene, enemies, enemyStun);
 Object.assign(window, { __enemyStun: enemyStun, __enemyStunFx: enemyStunFx });
 // --- 層4: カメラアングル（前半）ヒット時の微ズーム（swCamera 層が ON のときだけ） ---
@@ -673,6 +680,8 @@ const update = (dt: number): void => {
     blast.updateSim(dt); // PBI-28a2: combat より先（炸裂した tick は進めない）。ヒットストップ中は呼ばれない
     blastFx.updateSim(dt); // PBI-28b: 同じ tick の輪の半径を写す
     lightningFx.updateSim(dt); // PBI-30a1: 前の tick までに落ちた分を進めてから、この tick の雷を落とす
+    lightningChainFx.updateSim(dt); // PBI-30b: 連鎖も、この tick に落ちる雷より先に進める
+    lightningChain.updateSim();
     lightning.updateSim();
     combat.update(dt, state.attackHeld);
     life.settle(); // PBI-82a: この tick のプレイヤーの当たりが出そろった後
@@ -779,6 +788,7 @@ const render = (_alpha: number, draw: boolean): void => {
     magicFx.update(realDt, debug.freezeFx);
     laserFx.update(realDt, debug.freezeFx);
     lightningFx.update(realDt, debug.freezeFx);
+    lightningChainFx.update();
     enemyStunFx.update();
     whipFx.update(realDt, debug.freezeFx); // 汎用の軌跡より先（同じフレームで active を決める）
     whipTether.update(realDt, (combat.bindTarget ?? combat.heldTarget)?.root ?? null, debug.freezeFx, combat.holdState, bodyOf(combat.bindTarget ?? combat.heldTarget ?? enemies[0]));

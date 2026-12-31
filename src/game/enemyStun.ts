@@ -1,7 +1,7 @@
 // 雷撃の硬直（PBI-30a2。層 swWeapon）: 雷に当たった敵をその場で固める。固まっている間、敵は自分で動かず・攻撃せず・守らない（enemyBusy が見る）。
 // 雷の当たりのノックバックは止める（その場で固める）。ほかの攻撃の押し・運び・落下は、固まっている間もふつうに効く。
 // 重ねて当てた時: 残りと新しい長さの長い方にする（足し算しない）。続けて固まるのは合計 maxTotal 秒まで。上限で解けた後 immuneTime 秒は固まらない。
-// hit は「当たった敵 1 体」ごとの口なので、落ちた所の外の敵（連鎖。PBI-30b）にもそのまま使える。見た目は enemyStunFx.ts。値は ENEMY_STUN（毎回読む）。
+// hit は「当たった敵 1 体」ごとの口なので、落ちた所の外の敵（連鎖。lightningChain.ts）にも使う。見た目は enemyStunFx.ts。値は ENEMY_STUN（毎回読む）。
 import { ENEMY_STUN as S } from '../tuning';
 import { layers } from '../engine/layers';
 import type { Enemy } from './enemies';
