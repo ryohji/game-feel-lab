@@ -3,6 +3,8 @@
 //   溜めを boostStages 段ぶん足し（Combat.addCharge）、短いヒットストップと発光。受けた敵を覚えて「返し技」を構える。
 // - 返し技: 構えたまま離した振り（溜めの振り）は、振り始めに受けた敵へ向き直り（Combat.swingAim）、範囲 rangeMul 倍（Combat.rangeScale）・
 //   ダメージ damageMul 倍（Combat.damageScale）、受けた敵が magnetRange 以内なら必ず当たる（Combat.forceHit）。作りは parry.ts と同じ。
+// - 返し技の受け（PBI-81）: 返し技の振り始め〜着弾の間に来た攻撃も当てさせない（連撃の 2 発目で振りが止まらないように）。
+//   溜めの追加・吸収の数・ヒットストップはなし、火花だけ。着弾後の硬直は無防備。
 // 層 OFF では何もしない = 37 の溜めのみ（溜め中に当たっても発光だけで溜めは続く）。
 import { CHARGE_COUNTER as C } from '../tuning';
 import { layers } from '../engine/layers';
@@ -18,6 +20,8 @@ export function chargeStage(ratio: number): number {
 export interface ChargeHost {
   readonly isCharging: boolean;
   readonly chargeRatio: number;
+  /** 振り始め〜着弾の間か（溜め・硬直は含まない） */
+  readonly isStriking: boolean;
   readonly swings: number;
   /** 溜めを足す（割合で。溜め中だけ） */
   addChargeRatio(r: number): void;
@@ -59,10 +63,14 @@ export class ChargeCounter {
     return chargeStage(this.combat.chargeRatio);
   }
 
-  /** EnemyAI.canHit から呼ぶ。溜め中なら吸収して true（当てさせない） */
+  /** EnemyAI.canHit から呼ぶ。溜め中なら吸収して true（当てさせない）。返し技の振りの間は受けるだけで true（PBI-81） */
   tryAbsorb(enemy: Enemy): boolean {
     if (!this.on) return false;
     if (this.absorbed.has(enemy.id)) return true;
+    if (this.combat.isStriking && this.isCounter()) {
+      this.absorbed.add(enemy.id);
+      return true;
+    }
     if (!this.combat.isCharging) return false;
     this.stageBefore = this.stage;
     this.combat.addChargeRatio(Math.max(0, C.boostStages) / Math.max(1, Math.round(C.stages)));

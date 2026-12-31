@@ -253,7 +253,7 @@ const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.t
     // PBI-43: 当たる瞬間の窓内に防御入力していればパリィ（層 swDefense。弾きより優先 = B-44）
     if (parry.tryParry(enemy)) { guardFx.trigger('parry', enemy.root.position); return false; }
     if (guardBounce.tryBlock(enemy)) { guardFx.trigger('guardBounce', enemy.root.position); return false; }
-    // PBI-45: 押し続け溜めの最中なら吸収（のけぞらない）して溜め段階を進め、返し技を構える（層 swDefense）
+    // PBI-45: 押し続け溜めの最中なら吸収（のけぞらない）して溜め段階を進め、返し技を構える（層 swDefense）。PBI-81: 返し技の振り始め〜着弾も受ける
     if (chargeCounter.tryAbsorb(enemy)) { guardFx.trigger('chargeCounter', enemy.root.position); return false; }
     // PBI-42: 回避の無敵中は当たらない（層 swDefense）
     if (justEvade.invulnerable) { justEvade.blocked(); return false; }

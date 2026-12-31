@@ -1205,6 +1205,28 @@ try {
     const rMul = (r) => (r && r.baseReach ? +(r.reach / r.baseReach).toFixed(2) : -1);
     if (dStage(ctr) !== 2 || rMul(ctr) !== 1.5) errors.push(`PBI-52 段階の進み・返し技の範囲倍率が既定と違う ${JSON.stringify({ def: { d: dStage(ctr), m: rMul(ctr) } })}`);
     console.log(`smoke: PBI-52 chargeCounter default boost=2 -> stage +${dStage(ctr)} rangeMul x${rMul(ctr)}`);
+    // PBI-81: 連撃する双剣の敵と 1 対 1（1.4m）。1 発目を吸収してすぐ離す → 振りの間の連撃は受けるだけ（火花だけ。被弾・吸収の数・溜めは増えない）で返し技が当たる。着弾後の硬直は無防備
+    await cp.gotoNow(`${pathToFileURL(html).href}?weapon=hammer&fixedClock=1&smokeHold=1`);
+    const link = await cp.evaluate(() => new Promise((res) => {
+      const g = window.__gfl; const p = window.__player.position; const cc = window.__chargeCounter; const cb = window.__combat; const E = window.__enemies; const fx = window.__guardFx.events;
+      const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'Space' }));
+      const away = () => E.forEach((x, i) => { if (i) x.root.position.set(p.x + 60 + i * 5, x.root.position.y, p.z + 60); });
+      E[0].root.position.set(p.x, E[0].root.position.y, p.z - 1.4);
+      let st = 0; let n = 0; let fx0 = 0; let abs = 0; let hit = 0; let exposed = null;
+      const out = () => { key('keyup'); res({ st, absorbs: cc.absorbs, swings: cc.counterSwings, hits: cc.counterHits, hurt: g.playerHits, sparks: fx.chargeCounter - fx0, at: hit - abs, exposed }); };
+      const f = () => {
+        away();
+        if (st === 0 && window.__ai.threats().some((t) => t.phase === 'telegraph' && t.startsIn <= 0.15)) { key('keydown'); st = 1; }
+        else if (st === 1 && cc.absorbs > 0) { key('keyup'); abs = g.tick; st = 2; }
+        else if (st === 2 && !fx0 && g.tick > abs) fx0 = fx.chargeCounter;
+        if (st === 2 && cc.counterHits > 0) { hit = g.tick; exposed = cb.isSwinging && !cb.isStriking && !cc.tryAbsorb(E[1]); return out(); }
+        if (n++ > 600) return out();
+        window.__smokeRaf(f);
+      };
+      f();
+    }));
+    if (link.absorbs !== 1 || link.swings !== 1 || link.hits !== 1 || link.hurt !== 0 || !(link.sparks >= 1) || link.exposed !== true) errors.push(`PBI-81 連撃の途中で返し技が止まる/硬直が無防備でない ${JSON.stringify(link)}`);
+    console.log(`smoke: PBI-81 counter through chain absorb=${link.absorbs} hits=${link.hits} hurt=${link.hurt} braced sparks=${link.sparks} hit @+${link.at} exposed after=${link.exposed}`);
     await cp.close();
   });
   // PBI-40b: 層 swWeapon（fixedClock の tick 固定）。攻撃を連打して猶予内のヒットを重ねる → 振り始めの段階が 0 → 1（boostHits）→ 2（締め技, finisherHits）と上がり、

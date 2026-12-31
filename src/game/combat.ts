@@ -255,6 +255,11 @@ export class Combat {
     return this.charging && !!this.step;
   }
 
+  /** 振り始め〜着弾（振り終わり）の間か。溜め・硬直は含まない（PBI-81） */
+  get isStriking(): boolean {
+    return this.swinging;
+  }
+
   /** 溜め（後ろへ引く動作）の系統と進み。溜めていなければ null（体の見た目用。PBI-74d1） */
   get windupPose(): BodyWind | null {
     const m = this.step?.motion;
