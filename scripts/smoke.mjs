@@ -116,7 +116,12 @@ const shotLabel = (page, text) => page.evaluate((text) => {
 }, text);
 /** PBI-82a: 何度も当て続ける節・位置だけを見る節で、敵を倒れなくする（倒れて消える・元の配置へ戻る動きを測定に混ぜない）。倒れる動きは PBI-82a の節が見る */
 const noDefeat = (page) => page.evaluate(() => { window.__life.mortal = false; });
-const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+/**
+ * PBI-84: V8 の最適化コンパイルを始めるまでの呼び出し回数を増やす。読み込み（約 600 回）のたびに最適化をやり直し、その裏の処理が CPU の 2 割ほどを使っていた。計算の結果は変わらない。
+ * 計測（重い 8 節、2 回ずつ）: 既定 48.8・49.0s → 46.2・46.0s
+ */
+const JS_FLAGS = '--invocation-count-for-maglev=1500 --invocation-count-for-turbofan=60000';
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', `--js-flags=${JS_FLAGS}`] });
 // PBI-55b: 独立した節（ページを開く単位）を T() で登録し、SMOKE_RUN.lanes 本ずつ並行に流す。console.log は節ごとに溜めて登録順に出す（出力の順は従来どおり）
 const logStore = new AsyncLocalStorage();
 const rawLog = console.log;
@@ -132,13 +137,12 @@ const totals = { loads: 0, shots: 0, ticks: 0 };
 /** PBI-65e: 撮影で 1 フレーム描かれるのを待つ上限 (フレーム)。比較で隠れている側など、描かれないページで止まらないため */
 const SHOT_DRAW_FRAMES = 12;
 /**
- * PBI-65e: tick 送り（fixedClock=1&smokeHold=1）のページは、撮影の時の 1 フレームだけ WebGL の描画命令（draw・clear）を通す（ソフトウェア描画が CPU の大半を占めていた）。
+ * PBI-65e: ページは、撮影の時の 1 フレームだけ WebGL の描画命令（draw・clear）を通す（ソフトウェア描画が CPU の大半を占めていた）。
  * three の render は毎フレーム走るので、行列・DOM・renderer.info・シェーダーのコンパイル（とそのエラー）は変わらない。描いた絵は次に描くまで画面に残る。
+ * PBI-84: 実時間で進むページ・fixedClock だけのページも同じにする（以前は tick 送りのページだけ）。newPage / newContext に drawAll: true を渡したページは毎フレーム描く
  * 描画バッファも最初の撮影まで本当の大きさにしない（canvas.width / height は設定した値を返す）
  */
 const gateDraw = (maxFrames) => {
-  const q = new URLSearchParams(location.search);
-  if (q.get('fixedClock') !== '1' || q.get('smokeHold') !== '1') return;
   const raf = window.requestAnimationFrame.bind(window); // lightDraw が差し替える前のもの
   let on = false;
   let drawn = false;
@@ -165,7 +169,7 @@ const gateDraw = (maxFrames) => {
     raf(f);
   });
 };
-/** 撮影の前に、tick 送りのページ（比較の iframe も）で今の状態を 1 フレーム描く。それ以外のページでは何もしない */
+/** 撮影の前に、今の状態を 1 フレーム描く（比較の iframe も）。drawAll のページでは何もしない */
 const drawOnce = (p) => Promise.all(p.frames().map((f) => f.evaluate(() => window.__smokeGate?.())));
 const countPage = (p) => {
   let held = false;
@@ -187,10 +191,10 @@ const countPage = (p) => {
 };
 // browser.newPage も内部で newContext → newPage を通るので、ここだけで全ページを数える
 const newContext0 = browser.newContext.bind(browser);
-browser.newContext = async (...o) => {
-  const c = await newContext0(...o);
+browser.newContext = async ({ drawAll = false, ...o } = {}) => {
+  const c = await newContext0(o);
   await c.addInitScript((v) => { window.__T = v; }, TUNING);
-  await c.addInitScript(gateDraw, SHOT_DRAW_FRAMES);
+  if (!drawAll) await c.addInitScript(gateDraw, SHOT_DRAW_FRAMES);
   const pages = [];
   const { newPage, close } = c;
   c.newPage = async (...a) => { const e = countPage(await newPage.apply(c, a)); pages.push(e); return e.p; };
@@ -7964,7 +7968,7 @@ try {
   // PBI-73a: 今の既定（パラメータなし = 例外以外の全層と敵 AI が ON）で起動し、台本どおり操作してエラー 0。個別の指定（propSway=0）は既定の上で効く。base=off は以前の既定（3 層だけ ON）
   T(async () => {
     const t0 = Date.now();
-    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 } }));
+    const p = await lightDraw(await browser.newPage({ viewport: { width: 960, height: 540 }, drawAll: true })); // PBI-84: 今の既定（全部 ON）の 6 回の読み込みは、撮影の時だけでなく毎フレーム本当に描く
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`console(PBI-73a): ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`pageerror(PBI-73a): ${e.message}`));
     const read = () => p.evaluate(() => { const L = window.__layers; const on = L.ids().filter((i) => L.isOn(i)); return { on: on.join(), n: on.length, off: L.ids().filter((i) => !L.isOn(i)).join(), ai: window.__ai.enabled, q: window.__urlState.query(), base: window.__urlState.url().includes('base=off') }; });
@@ -9091,7 +9095,7 @@ try {
         const len = fx.aims.filter((o) => o.visible).map((o) => o.scale.x); const range = B.minRange + (B.maxRange - B.minRange) * g.chargeRatio; g.update(1 / 60, false); let end = 0; for (let i = 0; i < 240 && g.arrows.length; i++) { const b = g.arrows.at(-1); g.update(1 / 60, false); end = b.traveled; }
         m.n++; const gap = Math.max(...len.map((l) => Math.abs(l - end)), len.length ? 0 : 99); if (gap > m.gap) { m.gap = gap; m.bad = [x, z, f, r]; } if (len.length === 2 && end < range - 0.1) m.side++;
         // 矢じりの先が最初に面に入る所。高さは、届く距離の先の地面へ向く線（敵なし）と、面の上端で見る
-        const T = B.forward + range; const slope = (H(x + dx * T, z + dz * T) - H(x, z)) / T; let hit = null; for (let t = 0; t <= T + B.arrowLength / 2 && hit === null; t += 0.002) if (all.some((q) => Math.hypot(x + dx * t - q.x, z + dz * t - q.z) < q.radius && H(x, z) + B.height + slope * t < H(q.x, q.z) + q.height)) hit = t;
+        const T = B.forward + range; const slope = (H(x + dx * T, z + dz * T) - H(x, z)) / T; let hit = null; const near = all.filter((q) => Math.abs((q.x - x) * dz - (q.z - z) * dx) < q.radius + 1e-6); /* PBI-84: 線が通らない幹は 0.002m ごとに見ない（結果は同じ） */ for (let t = 0; near.length && t <= T + B.arrowLength / 2 && hit === null; t += 0.002) if (near.some((q) => Math.hypot(x + dx * t - q.x, z + dz * t - q.z) < q.radius && H(x, z) + B.height + slope * t < H(q.x, q.z) + q.height)) hit = t;
         if (hit !== null) { const want = Math.max(0, hit - B.forward - B.arrowLength / 2); const tip = B.forward + end + B.arrowLength / 2; if (end < want - 0.1 && H(x, z) + B.height + slope * tip - S.drawn(x + dx * tip, z + dz * tip) < 0.05) { m.ground++; continue; } /* 先に地面で止まる */ m.stop++; m.off = Math.max(m.off, Math.abs(end - want)); } g.cancel();
       }
       return m;
