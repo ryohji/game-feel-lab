@@ -329,3 +329,4 @@
 - 2026-12-31 PBI-73e1b2b 消した層 jumpSlamTelegraph（叩きつけ 予兆）→ swJump
 - 2026-12-31 PBI-73e1b2b smoke: 19b2〜19b4 の ON/OFF 比較（当たり・着地点・ハンマーの振り・スクショの OFF）を消し、沈み・輪の途中の swJump OFF で残らない検査に替えた。URL と `cmp=` の例は propSway・softAim にした
 - 2026-12-31 PBI-73e1b2b 毎 tick 比較: 沈み・輪・予兆円の値と回数、叩きつけの台本の swCamera=0・swCamera を途中で切替の 2 構成を足した
+- 2026-12-31 [Q-30b] QA が直しなしで合格した時に次の PBI を足すか → PO: 足してよいが、開始前の実消費 550k 以下、QA 合格前は完了にしない、不合格なら revert。S092 は相談の消費込みで 570.9k になり見送り。
