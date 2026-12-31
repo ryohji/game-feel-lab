@@ -5289,7 +5289,7 @@ try {
     if (st.left || st.hits[0]?.[1] !== 2 || st.at !== '0.000,0.900,-6.000' || st.ring !== st.at || Math.abs(st.wide - 2.1) > 0.05) errors.push(`PBI-19b2 段差の上の輪が違う ${JSON.stringify({ st })}`);
     const cut = await run({ cutAt: 6 });
     if (!cut.land || !(cut.before > 0) || cut.vis || cut.left) errors.push(`PBI-19b2 輪の途中の層 swJump の OFF で輪が残る ${JSON.stringify(cut)}`);
-    // スクショ: 半径 2.1m で着地から 8 tick（広がりきった輪）。PBI-69: HUD の hits はページの累計なので、撮る前に読み込み直して 0 から数え、
+    // スクショ: 半径 2.1m で着地から 8 tick（叩きつけの止め 5 step の後の、広がる途中の輪）。PBI-69: HUD の hits はページの累計なので、撮る前に読み込み直して 0 から数え、
     // HUD の hits = G.hits = この 1 回の当たり数 を確かめる（S045 の 20/22 は前の run の累計の差だった）
     const shots = [];
     for (const [w, h] of [[960, 540], [390, 844]]) {
