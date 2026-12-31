@@ -655,6 +655,24 @@ export class Combat {
     this.surgeStep = d;
   }
 
+  /**
+   * 突進斬り（長押しの段の dash）が進む向きと残りの距離（PBI-83 直し。俯瞰のカメラが着く点へ先に向かう）。
+   * 長押しのしきい値の leadSec 秒前から、突進し終わるまで。突進と関係ない時は null
+   */
+  dashAhead(leadSec: number): { dx: number; dz: number; distance: number } | null {
+    const go = (a: number, distance: number) => ({ dx: Math.cos(a), dz: -Math.sin(a), distance });
+    if (this.pressing) {
+      const h = this.holdOf(this.weapon);
+      if (!h?.hold.dash || this.pressT < h.threshold - leadSec) return null;
+      return go(layers.isOn('attackFacingLock') ? this.lockedFacing : this.player.facing, h.hold.dash.distance);
+    }
+    const dash = this.step?.dash;
+    if (!dash) return null;
+    if (this.lunging) return go(this.lockedFacing, this.lungeLeft + dash.distance); // 間合い詰めの後に続けて突進する
+    if (this.surgeElapsed >= this.surgeDuration) return null;
+    return go(this.attackFacing, this.surgeDistance - this.lastSurgeMoved);
+  }
+
   /** 突進（step.dash）で進んだ tick に、(ux, uy) の敵が進路にいるか（PBI-83）。後ろは、この tick に追い越した分まで見る */
   private inDashPath(ux: number, uy: number, body: number): boolean {
     const dash = this.step?.dash;

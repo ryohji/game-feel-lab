@@ -140,8 +140,8 @@ export class SpearCharge {
     return { ...this.endOf(pos, Math.cos(a), -Math.sin(a), dist), running: false, aimed: p.kind !== 'key' };
   }
 
-  /** pos から (dx, dz) へ dist 進む突撃の終わりの点（PBI-75c3）。岩・崖・練習用の段差で止まる・滑るなら、実際と同じ刻みと当たりで進めた所。どちらにも触れなければまっすぐ先の点 */
-  private endOf(pos: THREE.Vector3, dx: number, dz: number, dist: number): { x: number; z: number } {
+  /** pos から (dx, dz) へ dist 進む突撃の終わりの点（PBI-75c3）。岩・崖・練習用の段差で止まる・滑るなら、実際と同じ刻みと当たりで進めた所。どちらにも触れなければまっすぐ先の点。二刀の突進斬りの先回りも使う（PBI-83 直し） */
+  endOf(pos: THREE.Vector3, dx: number, dz: number, dist: number): { x: number; z: number } {
     const p = { x: pos.x, y: pos.y, z: pos.z };
     let touched = false;
     for (let left = dist; left > 0;) {
