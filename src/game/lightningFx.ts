@@ -14,10 +14,10 @@ import type { CameraShake } from './cameraShake';
 import type { Enemy } from './enemies';
 import { HitSparks } from './hitFeedback';
 import { LightningStrike, type Strike } from './lightningStrike';
+import { Spans } from './spans';
 import { stageHeight } from './stage';
 
 const LAYER = 'swWeapon';
-const UP = new THREE.Vector3(0, 1, 0);
 const lerp = (a: number, b: number, r: number): number => a + (b - a) * r;
 
 /** 稲妻 1 本分の描画物（芯と外側の光。どちらも線分ごとの箱の InstancedMesh） */
@@ -40,11 +40,7 @@ export class LightningFx {
   private readonly aim: FloorRing;
   private readonly sparks: HitSparks;
   private readonly rand = seededRandom(F.seed);
-  private readonly m = new THREE.Matrix4();
-  private readonly q = new THREE.Quaternion();
-  private readonly dir = new THREE.Vector3();
-  private readonly mid = new THREE.Vector3();
-  private readonly size = new THREE.Vector3();
+  private readonly spans = new Spans();
 
   constructor(scene: THREE.Scene, private readonly strike: LightningStrike, private readonly shake: CameraShake, private readonly hitStop: (steps: number) => void) {
     const box = new THREE.BoxGeometry(1, 1, 1);
@@ -187,11 +183,7 @@ export class LightningFx {
   }
 
   private span(b: Bolt, i: number, from: THREE.Vector3, to: THREE.Vector3, w: number): void {
-    this.dir.subVectors(to, from);
-    const len = this.dir.length();
-    this.q.setFromUnitVectors(UP, this.dir.normalize());
-    this.mid.addVectors(from, to).multiplyScalar(0.5);
-    b.core.setMatrixAt(i, this.m.compose(this.mid, this.q, this.size.set(F.bolt.coreWidth * w, len, F.bolt.coreWidth * w)));
-    b.glow.setMatrixAt(i, this.m.compose(this.mid, this.q, this.size.set(F.bolt.glowWidth * w, len, F.bolt.glowWidth * w)));
+    this.spans.set(b.core, i, from, to, F.bolt.coreWidth * w);
+    this.spans.set(b.glow, i, from, to, F.bolt.glowWidth * w);
   }
 }

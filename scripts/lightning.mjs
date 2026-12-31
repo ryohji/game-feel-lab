@@ -1,10 +1,13 @@
 // 雷撃（PBI-30a1）の測定と確認。npm run build の後に使う。
 //   node scripts/lightning.mjs              表: 離してから当たるまでの tick・狙い方ごとの落ちる所・岩/木/崖・途中の切替。決まりを外れたら FAIL
 //   node scripts/lightning.mjs shot 出力.png [--size=390x844] [--stage=grass]   同じ入力の並び: 溜め中 / 落ちた tick / +6 / +14（上段 = 短押し、下段 = 溜め切り）と swWeapon=0
+//   node scripts/lightning.mjs stun         硬直（PBI-30a2）: 敵の状態ごと・重ね・倒れる/戻る・切替・空中/崖ぎわ・鞭/突撃・敵同士の戦闘・操作の台本に雷を混ぜる。決まりを外れたら FAIL
+//   node scripts/lightning.mjs stunshot 出力.png   硬直中の画像（上 = 雷撃、下 = swWeapon=0）
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { LIGHTNING_STRIKE as L } from '../src/tuning.ts';
+import { ENEMY_STUN, LIGHTNING_STRIKE as L, SPEAR_CHARGE } from '../src/tuning.ts';
+import { play } from './play-input.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const html = pathToFileURL(resolve(import.meta.dirname, '../dist/index.html')).href;
@@ -16,7 +19,7 @@ const open = async (q, more = {}) => {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 }, ...more });
   page.on('pageerror', (e) => errors.push(`${q}: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`${q}: ${m.text()}`); });
-  await page.goto(`${html}?fixedClock=1&smokeHold=1&enemyAI=0&weapon=lightning&${q}`);
+  await page.goto(`${html}?fixedClock=1&smokeHold=1&${q.includes('enemyAI=') ? '' : 'enemyAI=0&'}weapon=lightning&${q}`);
   await page.evaluate(() => {
     const E = window.__enemies; const P = window.__player; const C = window.__combat; const S = window.__stage; const Z = window.__lightning;
     window.__life.mortal = false;
@@ -33,6 +36,16 @@ const open = async (q, more = {}) => {
       window.key('Space', true); if (hold > 0) window.tick(hold); window.key('Space', false);
       let t = 0; while (!land && t < 60) { window.tick(); t++; } Z.onLand = was;
       const d = land && Math.hypot(land.x - P.position.x, land.z - P.position.z); window.tick(60); return { t, d, ...land };
+    };
+    // 敵 e の所へ次の tick に雷を落とす（ratio = 溜めの割合。落ちる処理は本物と同じ）。解けるまでの tick（止めの間は数えない）・動いた距離・idle 以外だった tick
+    window.zap = (e, ratio = 0) => { const p = e.root.position; Z.falling.push({ x: p.x, z: p.z, ratio, radius: 0.9, damage: 1, left: 1 }); };
+    window.watch = (e, max = 400) => {
+      const A = window.__ai; const G = window.__gfl; const S = window.__enemyStun; window.tick(); const r = { stun: S.isStunned(e.id), ticks: 0, moved: 0, busy: 0, swung: 0 };
+      const at = e.root.position.clone(); const n = A.attacksOf(e.id);
+      while (S.isStunned(e.id) && r.ticks < max) { const s = G.stoppedSteps; window.tick(); if (G.stoppedSteps === s) r.ticks++; if (S.isStunned(e.id)) { r.moved = Math.max(r.moved, Math.hypot(e.root.position.x - at.x, e.root.position.z - at.z)); if (A.stateOf(e.id) !== 'idle') r.busy++; } }
+      r.swung = A.attacksOf(e.id) - n; r.after = -1; const free = e.root.position.clone();
+      for (let t = 0; t < 400 && r.after < 0; t++) { window.tick(); if (A.stateOf(e.id) !== 'idle' || e.root.position.distanceTo(free) > 0.05) r.after = t; }
+      return r;
     };
     window.tick(5);
   });
@@ -108,6 +121,112 @@ const table = async () => {
   await t.close();
 };
 
+const stun = async () => {
+  const cap = Math.round(ENEMY_STUN.maxTotal * 60); const long = (r) => Math.round((ENEMY_STUN.minTime + (ENEMY_STUN.maxTime - ENEMY_STUN.minTime) * r) * 60);
+  const good = (r, n) => r.stun && Math.abs(r.ticks - n) <= 1 && r.moved < 1e-9 && r.busy === 0 && r.swung === 0 && r.after >= 0;
+  const p = await open('enemyAI=1&swStage=0');
+  // 敵の状態ごと: その状態の at tick 目に当てる（プレイヤーは動かない。守りは剣の振りで誘う）
+  for (const [state, at, ratio] of [['approach', 5, 0], ['approach', 5, 1], ['telegraph', 3, 0], ['telegraph', 20, 0], ['attack', 1, 0], ['attack', 12, 0], ['attack', 15, 1], ['idle', 5, 0]]) {
+    const r = await p.evaluate(([state, at, ratio]) => {
+      const A = window.__ai; const out = [];
+      for (const i of [0, 1, 2]) { const e = window.__enemies[i]; window.put([0, 0], 0, [0, 1, 2].map((k) => (k === i ? [state === 'approach' ? 5 : 1.6, 0] : [40 + k * 4, 40]))); window.__enemyStun.reset();
+        let t = 0; let run = 0; while (run < at && t++ < 1200) { window.tick(); run = A.stateOf(e.id) === state ? run + 1 : 0; } window.zap(e, ratio); out.push({ met: t < 1200, ...window.watch(e) }); }
+      return out;
+    }, [state, at, ratio]);
+    console.log(`${check(r.every((x) => x.met && good(x, long(ratio))), `状態 ${state} ${at} ${JSON.stringify(r)}`)} 敵が ${state} の ${at} tick 目（溜め ${ratio}）: 硬直 ${r.map((x) => x.ticks).join('/')} tick・動いた ${Math.max(...r.map((x) => x.moved)).toFixed(3)}m・解けてから動くまで ${r.map((x) => x.after).join('/')} tick`);
+  }
+  // 守りの途中（下がる・受け流す・反撃の予兆）: 敵同士を戦わせて、守りに入って 3 tick 後に当てる
+  const w = await open('enemyAI=1&swStage=0&enemyBattle=1');
+  const def = await w.evaluate(() => {
+    const A = window.__ai; const out = { evade: [], parry: [], counter: [] }; const S = window.__enemyStun;
+    const now = (e) => (A.evadeOf(e.id) ? 'evade' : A.parryingOf(e.id) ? 'parry' : A.states.get(e.id).counter ? 'counter' : null);
+    for (let n = 0; n < 6000 && Object.values(out).some((o) => o.length < 4); n++) {
+      window.tick();
+      for (const e of window.__enemies) { const k = now(e); if (!k || out[k].length >= 4) continue; window.tick(3); if (now(e) !== k) break; S.reset(); window.zap(e); out[k].push(window.watch(e)); break; }
+    }
+    return out;
+  });
+  for (const k of ['evade', 'parry', 'counter']) console.log(`${check(def[k].length > 0 && def[k].every((x) => x.stun && x.busy === 0 && x.swung === 0 && x.after >= 0 && Math.abs(x.ticks - long(0)) <= 1), `守り ${k} ${JSON.stringify(def[k])}`)} 守りの途中（${k}）${def[k].length} 回: 硬直 ${def[k].map((x) => x.ticks).join('/')} tick・動いた（ほかの敵の押しを含む）${Math.max(...def[k].map((x) => x.moved)).toFixed(3)}m`);
+  await w.close();
+  // 重ねて当てる: every tick ごとに当て続け、続けて固まる最長と、解けた後にもう一度固まるまで
+  for (const [every, ratio] of [[1, 0], [10, 0], [28, 0], [28, 1], [50, 1]]) {
+    const r = await p.evaluate(([every, ratio]) => {
+      const e = window.__enemies[0]; const S = window.__enemyStun; const G = window.__gfl; S.reset(); window.put([0, 0], 0, [[3, 0]]); const runs = []; const gaps = []; let run = 0; let gap = 0; let sim = 0; let last = -1;
+      while (sim < 900) { const s = G.stoppedSteps; if (sim % every === 0 && sim !== last) window.zap(e, ratio); last = sim; window.tick(); if (G.stoppedSteps !== s) continue; sim++; if (S.isStunned(e.id)) { if (gap) gaps.push(gap); gap = 0; run++; } else { if (run) runs.push(run); run = 0; gap++; } }
+      window.__lightning.falling.length = 0; window.tick(120); return { max: Math.max(...runs), n: runs.length, gap: Math.min(...gaps.slice(1)), left: S.isStunned(e.id) };
+    }, [every, ratio]);
+    console.log(`${check(r.max <= cap + 1 && r.n > 1 && !r.left, `重ね ${JSON.stringify(r)}`)} ${every} tick ごとに重ねる（溜め ${ratio}）: 続けて固まる最長 ${r.max} tick（上限 ${cap}）・間 ${r.gap} tick 以上`);
+  }
+  // 延長の決まり: 長い硬直の途中に短い雷 → 縮まない・足さない
+  const ext = await p.evaluate(() => { const e = window.__enemies[0]; const S = window.__enemyStun; const go = (a, b, t) => { S.reset(); S.hit(e, a); window.tick(t); S.hit(e, b); return Math.round(S.leftOf(e.id) * 60); }; return [go(1, 0, 10), go(0, 0, 30), go(0, 1, 30)]; });
+  console.log(`${check(ext[0] === long(1) - 10 && ext[1] === long(0) && ext[2] === long(1), `延長 ${ext}`)} 残り: 長い硬直 10 tick 後に短い雷 ${ext[0]}・短い 30 tick 後に短い雷 ${ext[1]}・短い 30 tick 後に長い雷 ${ext[2]} tick`);
+  // 硬直中に倒れる → 戻る
+  const life = await p.evaluate(() => { const L = window.__life; const S = window.__enemyStun; const e = window.__enemies[0]; S.reset(); window.put([0, 0], 0, [[3, 0]]); L.mortal = true; let n = 0; while (L.isAlive(e.id) && n++ < 20) { window.zap(e); window.tick(12); }
+    const down = !S.isStunned(e.id) && !L.isAlive(e.id); let t = 0; while (!L.isAlive(e.id) && t++ < 1500) window.tick(); const back = S.isStunned(e.id); window.tick(5); window.zap(e); const again = window.watch(e); L.mortal = false; return { n, down, t, back, again }; });
+  console.log(`${check(life.down && life.t < 1500 && !life.back && life.again.stun && life.again.after >= 0, `倒れる ${JSON.stringify(life)}`)} 硬直中に ${life.n} 回目で倒れて ${life.t} tick で戻り、また固まって（${life.again.ticks} tick）動き出す`);
+  // 硬直中の切替
+  for (const act of ['KeyQ', 'swWeapon', 'swHit', 'enemyWeapon', 'enemyDefend', 'enemyBody', 'swModel', 'swStage', 'enemyAI']) {
+    const r = await p.evaluate((act) => { const S = window.__enemyStun; const e = window.__enemies[0]; const A = window.__ai; S.reset(); window.put([0, 0], 0, [[3, 0]]); window.tick(3); window.zap(e, 1); window.tick(25); const on = S.isStunned(e.id); const swap = (v) => { if (act === 'KeyQ') { window.key('KeyQ', true); window.key('KeyQ', false); } else if (act === 'enemyAI') window.__ai.enabled !== v && [...document.querySelectorAll('button')].find((b) => b.textContent.includes('敵AI') || b.textContent.includes('敵 AI'))?.click(); else window.__layers.set(act, v); };
+      swap(false); window.tick(); const mid = S.isStunned(e.id); window.tick(130); const end = S.isStunned(e.id); const vis = window.__enemyStunFx.visible; swap(true); window.put([0, 0], 0, [[4, 0]]); let t = 0; const n = A.attacksOf(e.id); while (A.attacksOf(e.id) === n && t++ < 900) window.tick(); return { on, mid, end, vis, t, ai: A.enabled }; }, act);
+    console.log(`${check(r.on && !r.end && r.vis === 0 && r.t < 900 && r.mid === !['swWeapon', 'enemyAI'].includes(act), `切替 ${act} ${JSON.stringify(r)}`)} 硬直中に ${act}: 直後 ${r.mid ? '固まったまま' : '解ける'}・その後 ${r.t} tick で攻撃`);
+  }
+  await p.close();
+  // 空中・崖ぎわ
+  for (const stage of ['grass', 'rocky', 'snow']) {
+    const s = await open(`enemyAI=1&swStage=1&stage=${stage}`);
+    const r = await s.evaluate(() => {
+      const S = window.__stage; const c = [...S.cliffs].sort((a, b) => b.height - a.height)[0]; if (!c) return null; const e = window.__enemies[0]; const R = window.__enemyStun; const out = [];
+      for (const [name, wait, gap] of [['縁の 0.1m 内側', 0, -0.1], ['縁から押して落ちる途中', 1, -0.05], ['崖の下の面のきわ', 0, 0.8]]) {
+        const at = [c.x + c.nx * gap, c.z + c.nz * gap]; R.reset(); window.put([c.x + c.nx * 6, c.z + c.nz * 6], 0, [at]); S.settleEnemies(); window.tick(2);
+        let air = 0; if (wait) { window.__reaction?.push(e.id, c.nx, c.nz, 9, 1.5); while (e.root.position.y >= S.height(at[0], at[1]) - 0.02 && air++ < 60) window.tick(); }
+        const y0 = e.root.position.y; const g0 = S.height(e.root.position.x, e.root.position.z); window.zap(e, 1); const w = window.watch(e); out.push({ name, air: +(y0 - g0).toFixed(2), ...w, sink: +(e.root.position.y - S.height(e.root.position.x, e.root.position.z)).toFixed(3) });
+      }
+      return out;
+    });
+    for (const x of r ?? []) console.log(`${check(x.stun && x.busy === 0 && x.after >= 0 && Math.abs(x.sink) < 0.02, `${stage} ${JSON.stringify(x)}`)} ${stage} ${x.name}（当てた時の高さ ${x.air}m）: 硬直 ${x.ticks} tick・動いた ${x.moved.toFixed(2)}m・解けた後の足元 ${x.sink}m`);
+    await s.close();
+  }
+  // 大剣の突撃: 串刺しで運ばれている途中と、打ち上げられた途中
+  for (const when of ['運ばれている', '打ち上げの']) {
+    const g = await open('enemyAI=1&swStage=0');
+    const r = await g.evaluate(([up, key]) => {
+      for (let i = 0; i < 12 && window.__gfl.weapon !== 'greatsword'; i++) { window.key('KeyQ', true); window.key('KeyQ', false); window.tick(); }
+      window.put([0, 0], 0, [[3, 0]]); const e = window.__enemies[0]; const p = e.root.position; window.key(key, true); window.tick(3); let t = 0; let going = false;
+      while ((up ? p.y < 0.3 : p.x < 3.2) && t++ < 300) { going ||= p.x > 3.05; if (!going) p.set(3, 0, 0); window.tick(); } window.key(key, false);
+      const y = p.y; window.zap(e, 1); const w = window.watch(e); let land = 0; while (p.y > 0 && land++ < 200) window.tick(); return { t, y, ...w, end: p.y };
+    }, [when === '打ち上げの', SPEAR_CHARGE.key]);
+    console.log(`${check(r.t < 300 && r.stun && r.busy === 0 && r.after >= 0 && Math.abs(r.end) < 0.02, `突撃 ${when} ${JSON.stringify(r)}`)} 大剣の突撃で${when}途中（高さ ${r.y.toFixed(2)}m）: 硬直 ${r.ticks} tick・運ばれた ${r.moved.toFixed(2)}m・着地した高さ ${r.end.toFixed(2)}m`);
+    await g.close();
+  }
+  // 操作の台本（9 武器 + 雷撃を切り替え続ける。突撃の運び・鞭の拘束・ガード・パリィを含む）に、でたらめな時に雷を混ぜる
+  for (const q of ['swStage=0', 'swStage=1&stage=grass', 'swStage=1&stage=rocky', 'swStage=1&stage=marsh&enemyBattle=1']) {
+    const f = await open(`enemyAI=1&${q}`);
+    await f.evaluate(() => {
+      window.__life.mortal = true; const S = window.__enemyStun; const A = window.__ai; const L = window.__life; const E = window.__enemies; let x = 7; const rnd = () => ((x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff); const run = E.map(() => 0); const was = S.updateSim.bind(S);
+      const z = window.__z = { on: 0, air: 0, pinned: 0, down: 0, run: 0, bad: 0, swung: 0, attacks: 0 }; const n = E.map((e) => A.attacksOf(e.id));
+      S.updateSim = (dt) => { was(dt); E.forEach((e, i) => { const on = S.isStunned(e.id); const a = A.attacksOf(e.id); if (on) { z.on++; if (run[i] && a !== n[i]) z.swung++; if (A.stateOf(e.id) !== 'idle') z.bad++; if (e.root.position.y > window.__stage.height(e.root.position.x, e.root.position.z) + 0.05) z.air++; if (window.__combat.isPinned(e.id)) z.pinned++; if (!L.isAlive(e.id)) z.down++; } z.attacks += a - n[i]; n[i] = a; run[i] = on ? run[i] + 1 : 0; z.run = Math.max(z.run, run[i]); if (!Number.isFinite(e.root.position.x + e.root.position.y + e.root.position.z)) z.bad++; });
+        if (rnd() < 0.06) { const e = E[Math.floor(rnd() * E.length)]; if (L.isAlive(e.id)) window.zap(e, rnd()); } };
+    });
+    await f.evaluate(play, { seed: 9, ticks: 5400, scene: 10, swap: 300, skip: '', jumpy: false, each: false });
+    const z = await f.evaluate(() => { const S = window.__enemyStun; window.tick(300); return { ...window.__z, defeats: window.__life.defeats, count: S.count }; });
+    console.log(`${check(z.on > 0 && z.bad === 0 && z.swung === 0 && z.down === 0 && z.run <= cap + 1 && z.attacks > 0, `台本 ${q} ${JSON.stringify(z)}`)} 台本 ${q}: 固めた ${z.count} 回・倒れた ${z.defeats}・空中 ${z.air}・拘束中 ${z.pinned} tick・最長 ${z.run} tick・硬直中の攻撃 ${z.swung}・敵の攻撃 ${z.attacks}`);
+    await f.close();
+  }
+};
+
+const stunShot = async () => {
+  const cells = [];
+  for (const q of ['', '&swWeapon=0']) {
+    const p = await open(`enemyAI=1&swStage=1&stage=grass${q}`);
+    const snap = async (name) => { await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); cells.push([`${q || '雷撃'} ${name}`, (await p.screenshot({ clip: { x: 280, y: 90, width: 400, height: 320 } })).toString('base64')]); };
+    await p.evaluate(() => { window.put([0, 0], 0, [[2, -0.6], [2.4, 0.6], [3.2, 0]]); window.tick(12); for (const e of window.__enemies.slice(0, 3)) window.zap(e); window.tick(1); let n = 0; while (window.__hitStop.active && n++ < 30) window.tick(); window.tick(6); });
+    await snap('+6'); await p.evaluate(() => window.tick(20)); await snap('+26'); await p.evaluate(() => window.tick(30)); await snap('+56'); await p.close();
+  }
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  await page.setContent(`<body style="margin:2px;font:12px sans-serif;display:grid;grid-template-columns:repeat(3,1fr);gap:3px">${cells.map(([l, b]) => `<div>${l}<img src="data:image/png;base64,${b}" style="width:100%;display:block"></div>`).join('')}`);
+  await page.screenshot({ path: args[1], fullPage: true });
+};
+
 const shot = async () => {
   const [width, height] = opt('size', '960x540').split('x').map(Number);
   const W = Math.min(390, width); const H = Math.min(440, height); const clip = { x: (width - W) / 2, y: (height - H) / 2, width: W, height: H };
@@ -126,6 +245,6 @@ const shot = async () => {
   await page.screenshot({ path: args[1], fullPage: true });
 };
 
-try { if (args[0] === 'shot') await shot(); else await table(); } finally { await browser.close(); }
+try { if (args[0] === 'shot') await shot(); else if (args[0] === 'stun') await stun(); else if (args[0] === 'stunshot') await stunShot(); else await table(); } finally { await browser.close(); }
 if (errors.length) { console.error(`FAIL\n${errors.join('\n')}`); process.exit(1); }
 console.log('OK');

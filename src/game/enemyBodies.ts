@@ -8,8 +8,9 @@ export class EnemyBodies {
   /** 前の tick の位置（歩く速さを出す） */
   private readonly last: { x: number; z: number }[];
 
-  /** carried = 自分の足で動いていない敵か（ノックバック・ひるみ・拘束。足を運ばせない） */
-  constructor(private readonly enemies: Enemy[], private readonly ai: EnemyAI, private readonly carried: (id: string) => boolean) {
+  /** carried = 自分の足で動いていない敵か（ノックバック・ひるみ・拘束。足を運ばせない）、frozen = 姿勢も止める敵か（PBI-30a2: 雷の硬直） */
+  constructor(private readonly enemies: Enemy[], private readonly ai: EnemyAI, private readonly carried: (id: string) => boolean,
+    private readonly frozen: (id: string) => boolean = () => false) {
     this.last = enemies.map((e) => ({ x: e.root.position.x, z: e.root.position.z }));
     for (const e of enemies) {
       const act: BodyAct = { weapon: null, air: false, rising: false, diving: false, guard: false, evade: null, dash: null, wind: null, ready: true };
@@ -33,7 +34,7 @@ export class EnemyBodies {
       const still = this.carried(e.id);
       const look = this.ai.lookOf(e.id);
       if (look !== null) e.body.face(look);
-      e.body.step(dt, still ? 0 : (p.x - last.x) / dt, still ? 0 : (p.z - last.z) / dt, groundPace(last.x, last.z), false);
+      e.body.step(this.frozen(e.id) ? 0 : dt, still ? 0 : (p.x - last.x) / dt, still ? 0 : (p.z - last.z) / dt, groundPace(last.x, last.z), false);
       last.x = p.x; last.z = p.z;
     });
   }

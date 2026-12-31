@@ -1328,6 +1328,36 @@ export const LIGHTNING_FX = {
 };
 
 /**
+ * 雷撃の硬直（PBI-30a2。game/enemyStun.ts・enemyStunFx.ts。層 swWeapon）: 当たった敵がその場で固まり、動かず・攻撃しない。値は仮値。
+ * 重ねて当てたら残りと新しい長さの長い方（足さない）。続けて固まるのは maxTotal 秒までで、上限で解けた後 immuneTime 秒は固まらない
+ */
+export const ENEMY_STUN = {
+  /** 溜め 0 / 溜め切りの長さ（秒） */
+  minTime: 0.6,
+  maxTime: 1.2,
+  maxTotal: 1.8,
+  immuneTime: 0.8,
+  /** 当たってから構えの姿勢に戻すまで（秒）。その後は姿勢も止める */
+  poseTime: 0.2,
+  /** 体のまわりの電気: 乱数の種・1 体の本数・1 本の線の数・1 本が回り込む角度（rad）・体の半径に対する距離・折れ幅（m）・折れ方を変える間隔（step）・解ける前に細くなる時間（秒）・芯と外側の太さ（m）と色・外側の濃さ */
+  arc: {
+    seed: 3002,
+    arcs: 5,
+    segments: 5,
+    sweep: 1.8,
+    radius: 1.25,
+    jag: 0.22,
+    rejagSteps: 4,
+    fadeTime: 0.15,
+    coreWidth: 0.035,
+    coreColor: 0xffffff,
+    glowWidth: 0.1,
+    glowColor: 0x8b5cf6,
+    glowOpacity: 0.6,
+  },
+};
+
+/**
  * 弓の見た目と手応え（PBI-26b。game/bowFx.ts）。層 swWeapon で引き絞りとまとめて ON/OFF（OFF = 溜めなしの即射で見た目なし。矢の届く距離・速さ・ダメージ・hits は変えない）。
  * - stage（溜め段階）: 仮の棒を弓の形に替え、溜めの割合 r で弦を引く（弓幹もしなる）。地面の照準線 2 本が spreadDeg から 0 へ収束し、長さは今放った時の届く距離。
  *   r を stages 段に分けて色を変える（colors[段]。最後 = 溜め切り。照準は 1 本に重なって太くなる）。

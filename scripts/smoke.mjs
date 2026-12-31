@@ -9163,14 +9163,23 @@ try {
         tick(5); L.mortal = false;
         put([[4, 0], [4.9, 0], [4, 3]]); const tap = swing(2); put([[4, 0], [4.9, 0], [4, 3]]); const full = swing(60); put([]); const none = swing(2);
         L.mortal = true; const down = E.slice(0, 6).filter((e, i, a) => a.findIndex((o) => o.size === e.size) === i).map((e) => { let n = 0; const d = L.defeats; const m = window.__defeatFx.made.stops; while (L.defeats === d && n < 20) { put([]); e.root.position.set(4, 0, 0); swing(2); n++; } return `${e.size} ${n}${window.__defeatFx.made.stops > m ? '' : '!'}`; });
-        tick(30); put([[4, 0]]); L.mortal = false; const h = Z.hits; key('Space', true); tick(3); key('Space', false); tick(); key('KeyQ', true); key('KeyQ', false); tick(70); const v = X.visible;
-        return { tap, full, none, down, swap: [G.weapon, Z.hits - h, v.bolts + v.balls + v.rings + v.aim] };
+        tick(30); put([[4, 0]]); L.mortal = false; const h = Z.hits; key('Space', true); tick(3); key('Space', false); tick(); key('KeyQ', true); key('KeyQ', false); tick(70); const v = X.visible; const swap = [G.weapon, Z.hits - h, v.bolts + v.balls + v.rings + v.aim];
+        // PBI-30a2: 硬直。敵 AI ON で近づく敵に短押しを当て、止め明けから 60 tick の「固まった tick・その間に動いた距離・電気が見えた tick・解けた後に動いた距離」
+        for (let i = 0; i < 12 && G.weapon !== 'lightning'; i++) { key('KeyQ', true); key('KeyQ', false); tick(); }
+        const A = window.__ai; const U = window.__enemyStun; put([[5, 0]]); A.enabled = true; tick(5); const n = Z.hits; key('Space', true); tick(2); key('Space', false); for (let i = 0; i < 10 && Z.hits === n; i++) tick();
+        const stun = { ticks: 0, moved: 0, arcs: 0, after: 0 }; const p = E[0].root.position; let at = p.clone();
+        for (let t = 0; t < 60; t++) { const s0 = G.stoppedSteps; const on = U.isStunned(E[0].id); tick(); if (G.stoppedSteps > s0) continue; if (window.__enemyStunFx.visible) stun.arcs++; const d = p.distanceTo(at); if (on) { stun.ticks++; stun.moved = Math.max(stun.moved, d); } else { stun.after += d; } at = p.clone(); }
+        A.toggle();
+        return { tap, full, none, down, swap, stun };
       }));
     }
     const [a, b] = out; const F = TUNING.LIGHTNING_FX.impact; const shown = (r) => Object.values(r.seen).join('');
     const bad = !(a.tap.wait > 0 && a.tap.wait <= 3 && a.tap.hits >= 1 && a.full.hits >= a.tap.hits && a.none.hits === 0) || shown(a.tap) !== '1111' || shown(a.none) !== '1111' || a.tap.stop !== F.hitStopMin || a.full.stop !== F.hitStopMax || a.none.stop
       || shown(b.tap) !== '0000' || b.tap.stop || b.tap.hits !== a.tap.hits || b.full.hits !== b.tap.hits || a.down.length !== 3 || out.some((o) => o.down.some((t) => t.endsWith('!') || Number(t.split(' ')[1]) >= 20) || o.swap.join() !== 'sword,1,0');
     if (bad) errors.push(`PBI-30a1 雷撃 ${JSON.stringify(out)}`);
+    const steps = Math.round(TUNING.ENEMY_STUN.minTime * 60);
+    if (Math.abs(a.stun.ticks - steps) > 1 || a.stun.moved > 1e-9 || a.stun.arcs < steps - 1 || a.stun.after < 0.1 || b.stun.ticks || b.stun.arcs || b.stun.after < 0.1) errors.push(`PBI-30a2 雷撃の硬直 ${JSON.stringify(out.map((o) => o.stun))}`);
+    console.log(`smoke: PBI-30a2 雷撃の硬直: ${a.stun.ticks} tick（動いた ${a.stun.moved.toFixed(3)}m、解けた後 ${a.stun.after.toFixed(2)}m）、OFF ${b.stun.ticks} tick`);
     console.log(`smoke: PBI-30a1 雷撃: 離して ${a.tap.wait} tick、当たり 短押し ${a.tap.hits}・溜め切り ${a.full.hits}、止め ${a.tap.stop}/${a.full.stop}、倒すまで ${a.down.join('・')}、OFF の見た目 ${shown(b.tap)}`);
     await p.close();
   });

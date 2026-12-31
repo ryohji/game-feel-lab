@@ -85,6 +85,8 @@ import { BowFx } from './game/bowFx';
 import { LaserFx } from './game/laserFx';
 import { LightningStrike } from './game/lightningStrike';
 import { LightningFx } from './game/lightningFx';
+import { EnemyStun } from './game/enemyStun';
+import { EnemyStunFx } from './game/enemyStunFx';
 import { onHit } from './engine/events';
 
 const app = document.getElementById('app')!;
@@ -222,7 +224,7 @@ const playerTarget: AttackTarget = { position: player.position, body: PLAYER.rad
 const battle: EnemyBattle = new EnemyBattle(enemies, {
   aiOn: () => ai.enabled,
   stateOf: (id) => ai.stateOf(id),
-  restart: () => { life.reset(); reaction.clear(); ai.restart(); },
+  restart: () => { life.reset(); reaction.clear(); enemyStun.reset(); ai.restart(); },
   interruptAll: () => ai.interruptAll(),
   strike: (id, dx, dz) => reaction.push(id, dx, dz, ENEMY_BATTLE.push.speed, ENEMY_BATTLE.push.maxDistance, true),
   facingOf: (id) => ai.facingOf(id),
@@ -232,7 +234,7 @@ const battle: EnemyBattle = new EnemyBattle(enemies, {
 });
 Object.assign(window, { __battle: battle });
 /** 敵が自分で動けない間（倒れている・ノックバック・ひるみ・硬直・拘束） */
-const enemyBusy = (id: string): boolean => !life.isAlive(id) || reaction.isKnockedBack(id) || reaction.isStaggered(id) || guardBounce.isStunned(id) || parry.isStunned(id) || combat.isPinned(id);
+const enemyBusy = (id: string): boolean => !life.isAlive(id) || reaction.isKnockedBack(id) || reaction.isStaggered(id) || guardBounce.isStunned(id) || parry.isStunned(id) || combat.isPinned(id) || enemyStun.isStunned(id);
 const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.targetOf(e, state) : playerTarget), {
   hesitate: () => battle.hesitate(),
   turnSpeed: () => battle.turnSpeed(),
@@ -271,7 +273,7 @@ const ai: EnemyAI = new EnemyAI(enemies, (e, state) => (battle.active ? battle.t
   },
 });
 (window as unknown as { __ai: typeof ai }).__ai = ai;
-const enemyBodies = new EnemyBodies(enemies, ai, enemyBusy); // PBI-74c: 層 swModel
+const enemyBodies = new EnemyBodies(enemies, ai, enemyBusy, (id) => enemyStun.isFrozen(id)); // PBI-74c: 層 swModel
 Object.assign(window, { __hurt: hurt });
 // 層 swDefense（PBI-41b）: プレイヤー状態 idle/attack/evade/guard/hurt と防御入力（PC: Shift+攻撃、スマホ: 右下の防御ボタン）。OFF = 防御入力なし
 const defense = new Defense(player, combat, () => hurt.stunned, () => tick);
@@ -306,6 +308,8 @@ let lastEvades = 0;
 const levelThreats = (): EnemyThreat[] => ai.threats().filter((t) => enemies.some((e) => e.id === t.enemyId && meleeLevel(e.root.position, player.position)));
 Object.assign(window, { __justEvade: justEvade });
 // 層 swDefense（PBI-44）: ガードで受けると被弾せず（削りなし）、敵が大きくのけぞる + 弾きのヒットストップ
+/** 雷撃の硬直（PBI-30a2。層 swWeapon） */
+const enemyStun = new EnemyStun((id) => reaction.halt(id));
 const guardBounce = new GuardBounce(scene, () => player.position, () => player.facing, () => defense.state === 'guard',
   (id, dx, dz, speed, maxDist) => reaction.push(id, dx, dz, speed, maxDist), (steps) => hitStop.add(steps), () => tick);
 Object.assign(window, { __guardBounce: guardBounce });
@@ -399,6 +403,10 @@ Object.assign(window, { __laserFx: laserFx });
 // 雷撃の見た目と手応え（PBI-30a1。層 swWeapon）: 狙いの輪・稲妻・広がる輪・止め
 const lightningFx = new LightningFx(scene, lightning, shake, (steps) => hitStop.add(steps));
 Object.assign(window, { __lightning: lightning, __lightningFx: lightningFx });
+const flashLand = lightning.onLand;
+lightning.onLand = (s, targets) => { flashLand(s, targets); for (const e of targets) enemyStun.hit(e, s.ratio); };
+const enemyStunFx = new EnemyStunFx(scene, enemies, enemyStun);
+Object.assign(window, { __enemyStun: enemyStun, __enemyStunFx: enemyStunFx });
 // --- 層4: カメラアングル（前半）ヒット時の微ズーム（swCamera 層が ON のときだけ） ---
 const zoom = new CameraZoom(camera);
 // --- 層4: カメラアングル（後半）俯瞰 / 寄りの視点切替（swCamera 層が ON のときだけ。OFF で S011 の視点へ即戻す） ---
@@ -447,7 +455,7 @@ const life: EnemyLife = new EnemyLife(enemies, standing, {
   stand: (e) => { enemyFeet.stand(e); enemyBodies.placed(e); },
   onDown: (e) => {
     for (const c of [combat, spearCharge, greatswordCharge, tapAttack]) c.forget(e);
-    for (const c of [guardBounce, parry, chargeCounter]) c.forget(e.id);
+    for (const c of [guardBounce, parry, chargeCounter, enemyStun]) c.forget(e.id);
     ai.interrupt(e.id);
     reaction.release(e.id);
     syncSilhouettes();
@@ -462,7 +470,7 @@ const onOff = (on: boolean): string => (on ? URL_SHARE.on : URL_SHARE.off);
 const layerPanelBox = createLayerPanel(app, [{
   id: 'enemyAI',
   label: () => (ai.enabled ? ENEMY_AI.labels.on : ENEMY_AI.labels.off),
-  onClick: () => { ai.toggle(); if (!ai.enabled) { life.reset(); playerHitFlash.clear(); hurt.reset(); justEvade.reset(); guardBounce.reset(); parry.reset(); chargeCounter.reset(); guardFx.clear(); forgetJump(); } },
+  onClick: () => { ai.toggle(); if (!ai.enabled) { life.reset(); playerHitFlash.clear(); hurt.reset(); justEvade.reset(); guardBounce.reset(); parry.reset(); enemyStun.reset(); chargeCounter.reset(); guardFx.clear(); forgetJump(); } },
   value: () => onOff(ai.enabled),
 }, { // PBI-75d1a: ステージの種類。地形が ON の間だけボタンを出す（URL は OFF でも効く）
   id: STAGE.urlKey,
@@ -687,6 +695,8 @@ const update = (dt: number): void => {
     mudSplash.step(dt);
     justEvade.updateSim();
     guardBounce.updateSim(dt);
+    enemyStun.updateSim(dt);
+    enemyStunFx.updateSim();
     parry.updateSim(dt);
     chargeCounter.updateSim();
     player.body.step(dt, player.vx, player.vz, player.pace.scale); // PBI-74a: 待機・歩きの姿勢（見た目だけ）
@@ -769,6 +779,7 @@ const render = (_alpha: number, draw: boolean): void => {
     magicFx.update(realDt, debug.freezeFx);
     laserFx.update(realDt, debug.freezeFx);
     lightningFx.update(realDt, debug.freezeFx);
+    enemyStunFx.update();
     whipFx.update(realDt, debug.freezeFx); // 汎用の軌跡より先（同じフレームで active を決める）
     whipTether.update(realDt, (combat.bindTarget ?? combat.heldTarget)?.root ?? null, debug.freezeFx, combat.holdState, bodyOf(combat.bindTarget ?? combat.heldTarget ?? enemies[0]));
     whipFx.hideBody(whipTether.active && WHIP_VISUAL.hideBodyWhileTethered); // PBI-17b4: 線を張っている間は本体を隠す

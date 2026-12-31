@@ -154,6 +154,12 @@ export class HitReaction {
     s.enemy.root.rotation.copy(s.homeRot);
   }
 
+  /** ノックバックだけを止める（PBI-30a2: 雷の硬直。つぶれ・よろめき・光りは続ける） */
+  halt(id: string): void {
+    const s = this.states.get(id);
+    if (s) { s.vx = 0; s.vz = 0; }
+  }
+
   toggleKnockback(): void {
     this.knockbackOn = !this.knockbackOn;
     if (!this.knockbackOn) this.reset(true, false);
