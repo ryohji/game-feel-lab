@@ -18,11 +18,15 @@ export class CameraZoom {
   /** 寄り始めの値（連続ヒットで今の寄りから続けて寄る） */
   private from = 0;
 
-  constructor(private readonly camera: THREE.PerspectiveCamera) {
+  /** 今の寄りの最大（当たった技で変わる） */
+  private peak: number = Z.amount;
+
+  constructor(private readonly camera: THREE.PerspectiveCamera, /** 当たった時の寄りの倍率 */ private readonly scale: () => number = () => 1) {
     onHit(() => {
       if (!layers.isOn(LAYER)) return;
       this.from = this.amount;
       this.t = 0;
+      this.peak = Z.amount * this.scale();
     });
     layers.subscribe((id, on) => {
       if (id === LAYER && !on) this.reset();
@@ -41,7 +45,7 @@ export class CameraZoom {
       return;
     }
     if (!frozen) this.t += realDt;
-    const peak = Z.amount;
+    const { peak } = this;
     const t = this.t;
     let v: number;
     if (t < Z.inTime) v = this.from + (peak - this.from) * easeOut(t / Z.inTime);

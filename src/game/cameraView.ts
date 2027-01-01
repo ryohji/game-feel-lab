@@ -24,8 +24,8 @@ function s011Pose(): Pose {
   return { pitch: Math.atan2(dy, dz), distance: Math.hypot(dy, dz), fx: CAMERA.lookAt.x, fy: 0, fz: CAMERA.lookAt.z, fov: CAMERA.fov };
 }
 
-/** 突撃の着く予定の点（PBI-75d1f）。running = 走っている間（false = 長押しの終わり際）、aimed = 画面の点を指して狙っている（PBI-75c4） */
-export interface RushTarget { x: number; z: number; running: boolean; aimed: boolean }
+/** 突撃の着く予定の点（PBI-75d1f）。running = 走っている間（false = 長押しの終わり際）、aimed = 画面の点を指して狙っている（PBI-75c4）、pad = 着く点のまわりに空ける幅。渡すと、注視点を今の所から、着く点が収まる分しか動かさない（PBI-83b）、started = 長押しが決まって動き出した（体のまわりも pad にする） */
+export interface RushTarget { x: number; z: number; running: boolean; aimed: boolean; pad?: number; started?: boolean }
 
 /** 目標を追う注視点 */
 interface Chase {
@@ -169,10 +169,12 @@ export class CameraView {
     // PBI-75d1f: 上り坂の突撃では、体を収める注視点が速さの上限より速く動いて追いつけない。着く点が収まる所へ先に向かう（今の体が収まる範囲で）
     // PBI-75c4: 着いた後に落ち着く所そのものを目標にする（今の体で寄せた所から測ると、横の行き先が着いた後とずれて、行って戻る）
     if (!this.rush) return;
-    this.aimAt(this.rush, v.follow);
-    this.keepInside(this.rush, tanV, tanH);
+    // PBI-83b: 二刀の突進は岩・敵に沿って曲がり、着く点の読みも途中で変わる。途中の体や読みを全部追うと行って戻るので、はみ出す分だけ動かす
+    if (this.rush.pad === undefined) this.aimAt(this.rush, v.follow);
+    else if (this.rush.started) { this.target.fx = this.pose.fx; this.target.fz = this.pose.fz; }
+    this.keepInside(this.rush, tanV, tanH, this.rush.pad);
     const end = this.target.fx;
-    this.keepInside(f, tanV, tanH);
+    this.keepInside(f, tanV, tanH, this.rush.started ? this.rush.pad : undefined);
     // 縦に動く途中の奥行きで横の幅が狭まっても、今の体だけの所と着いた後の所の間から出さない（横へ行って戻らない）
     this.target.fx = THREE.MathUtils.clamp(this.target.fx, Math.min(this.own.x, end), Math.max(this.own.x, end));
   }
@@ -243,13 +245,13 @@ export class CameraView {
   }
 
   /**
-   * PBI-75b5: 足元の地面に立つ体（半径 + V.edge.pad、足元〜頭）が画面に収まる一番近い所へ、目標の注視点を寄せる。収まっていれば動かさない。
+   * PBI-75b5: 足元の地面に立つ体（半径 + pad、足元〜頭）が画面に収まる一番近い所へ、目標の注視点を寄せる。収まっていれば動かさない。
    * 注視点から見た体の位置を (x, y, z) とすると、奥行き = 距離 − y·sin − z·cos、画面の縦 = (y·cos − z·sin) / 奥行き、横 = x / 奥行き
    */
-  private keepInside(f: { x: number; z: number }, tanV: number, tanH: number): void {
+  private keepInside(f: { x: number; z: number }, tanV: number, tanH: number, pad: number = V.edge.pad): void {
     const t = this.target;
     const [s, c] = [Math.sin(t.pitch), Math.cos(t.pitch)];
-    const r = PLAYER.radius + V.edge.pad;
+    const r = PLAYER.radius + pad;
     const foot = stageHeight(f.x, f.z);
     const head = foot + PLAYER.length + 2 * PLAYER.radius;
     const near = (y: number): number => t.distance - y * s;

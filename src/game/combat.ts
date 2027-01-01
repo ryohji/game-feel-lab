@@ -625,12 +625,17 @@ export class Combat {
     this.player.bodyHeld = false;
   }
 
+  /** 移動の勢いで踏み込む距離 */
+  private get momentumDistance(): number {
+    return layers.isOn('momentumLink') && this.momentumSpeed > 0 ? this.momentumSpeed * MOMENTUM.stepCoef : 0;
+  }
+
   /** 移動の勢いの踏み込みを始める（振り始め。層 momentumLink ON で前へ動いていた時だけ）。段に dash（PBI-37b 突進斬り）があればその距離を足す */
   private startSurge(): void {
     this.lastMomentumStep = 0;
     this.lastSurgeMoved = 0;
     const dash = this.step?.dash;
-    const momentum = layers.isOn('momentumLink') && this.momentumSpeed > 0 ? this.momentumSpeed * MOMENTUM.stepCoef : 0;
+    const momentum = this.momentumDistance;
     if (!dash && momentum <= 0) return;
     const a = this.attackFacing;
     this.surgeDirX = Math.cos(a);
@@ -657,10 +662,10 @@ export class Combat {
 
   /**
    * 突進斬り（長押しの段の dash）が進む向きと残りの距離（PBI-83 直し。俯瞰のカメラが着く点へ先に向かう）。
-   * 長押しのしきい値の leadSec 秒前から、突進し終わるまで。突進と関係ない時は null
+   * 長押しのしきい値の leadSec 秒前から、突進し終わるまで。突進と関係ない時は null。started = 長押しが決まり、もう止まらない（PBI-83b）
    */
-  dashAhead(leadSec: number): { dx: number; dz: number; distance: number } | null {
-    const go = (a: number, distance: number) => ({ dx: Math.cos(a), dz: -Math.sin(a), distance });
+  dashAhead(leadSec: number): { dx: number; dz: number; distance: number; started: boolean } | null {
+    const go = (a: number, distance: number) => ({ dx: Math.cos(a), dz: -Math.sin(a), distance, started: !this.pressing });
     if (this.pressing) {
       const h = this.holdOf(this.weapon);
       if (!h?.hold.dash || this.pressT < h.threshold - leadSec) return null;
@@ -668,9 +673,14 @@ export class Combat {
     }
     const dash = this.step?.dash;
     if (!dash) return null;
-    if (this.lunging) return go(this.lockedFacing, this.lungeLeft + dash.distance); // 間合い詰めの後に続けて突進する
+    if (this.lunging) return go(this.lockedFacing, this.lungeLeft + this.momentumDistance + dash.distance); // 間合い詰めの後に続けて、勢いの踏み込みと突進
     if (this.surgeElapsed >= this.surgeDuration) return null;
     return go(this.attackFacing, this.surgeDistance - this.lastSurgeMoved);
+  }
+
+  /** 今の段が突進斬り（step.dash）か。カメラが遅れている間は当たりの寄りを弱める（PBI-83b） */
+  get dashStep(): boolean {
+    return this.step?.dash !== undefined;
   }
 
   /** 突進（step.dash）で進んだ tick に、(ux, uy) の敵が進路にいるか（PBI-83）。後ろは、この tick に追い越した分まで見る */

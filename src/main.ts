@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA, CAMERA_VIEW, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, ENEMY_DEFEND, INPUT_TAPE, WEAPON, FLOOR, LAYER_DEFAULT, LAYER_SWITCH, LIGHT, LOOP, PLAYER, STAGE, PLAYER_HURT, RENDER, HIT_STOP, KNOCKBACK, CAMERA_SHAKE, SMOKE_RUN, SMOKE_TICKS, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
+import { CAMERA, CAMERA_VIEW, CAMERA_ZOOM, GAMEPAD, DAMAGE_NUMBERS, ENEMIES, ENEMY_AI, ENEMY_BATTLE, ENEMY_DEFEND, INPUT_TAPE, WEAPON, FLOOR, LAYER_DEFAULT, LAYER_SWITCH, LIGHT, LOOP, PLAYER, STAGE, PLAYER_HURT, RENDER, HIT_STOP, KNOCKBACK, CAMERA_SHAKE, SMOKE_RUN, SMOKE_TICKS, SWING, TWIN, URL_SHARE, WHIP_VISUAL } from './tuning';
 import { CompareSim, configName, isCompareB, type CompareB } from './engine/compareSim'; // PBI-09b1: 先に評価（main が DOM を足す前の HTML を控える）
 import { startLoop } from './engine/loop';
 import { Input, type InputState } from './engine/input';
@@ -415,11 +415,11 @@ Object.assign(window, { __lightningChain: lightningChain, __lightningChainFx: li
 const enemyStunFx = new EnemyStunFx(scene, enemies, enemyStun);
 Object.assign(window, { __enemyStun: enemyStun, __enemyStunFx: enemyStunFx });
 // --- 層4: カメラアングル（前半）ヒット時の微ズーム（swCamera 層が ON のときだけ） ---
-const zoom = new CameraZoom(camera);
+const zoom = new CameraZoom(camera, () => (combat.dashStep && view.mode === 'overhead' ? Math.max(0, 1 - view.settle / CAMERA_ZOOM.dashLag) : 1));
 // --- 層4: カメラアングル（後半）俯瞰 / 寄りの視点切替（swCamera 層が ON のときだけ。OFF で S011 の視点へ即戻す） ---
 const view = new CameraView(camera, () => player.position, (pos, quat) => shake.setBase(pos, quat), () => {
   const dash = combat.dashAhead(CAMERA_VIEW.edge.rush.dashLeadSec); // PBI-83 直し: 二刀の突進斬りも、着く点へ先に向かう
-  return dash ? { ...spearCharge.endOf(player.position, dash.dx, dash.dz, dash.distance), running: true, aimed: false } : spearCharge.rushTo(CAMERA_VIEW.edge.rush.leadSec);
+  return dash ? { ...spearCharge.endOf(player.position, dash.dx, dash.dz, dash.distance, dash.started), running: true, aimed: false, pad: CAMERA_VIEW.edge.rush.dashPad, started: dash.started } : spearCharge.rushTo(CAMERA_VIEW.edge.rush.leadSec);
 });
 Object.assign(window, { __cameraView: view, __swingRadius: SWING.radius });
 

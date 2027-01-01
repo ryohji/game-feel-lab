@@ -1,6 +1,6 @@
 // 二刀の突進斬り（長押し）の俯瞰カメラの余白を、敵の距離ごとに測る（PBI-83 直し）。npm run build の後に使う。
 //   node scripts/twin-cam.mjs [dist/index.html] [--stage=grass,marsh,desert,snow] [--random=40] [--seed=1] [--dist=0,0.9,1.4,2,2.6,3.2,4,5] [--q=swHit=0]   距離 0 = 敵なし
-//   --run で走りながら（向きは上下左右に丸め、振り出すまで方向キーを押す）、--hold=11 で押す長さ (tick。12 未満は短押し = 剣舞)
+//   --run で走りながら（向きは上下左右に丸め、振り出すまで方向キーを押す）、--hold=11 で押す長さ (tick。12 未満は短押し = 剣舞。「始めからのずれ」で見る)
 //   --at=x,z,度,距離,敵の番号 で 1 件だけ、毎 tick を出す（--size=960 / 390 で画面を 1 つに）
 // 始点（±14m）と向きは seed 固定の乱数（先頭に QA の再現点を足す）。余白の測り方は stage-view.mjs と同じ（体の円柱の外枠と画面の 4 辺の最小の距離 px。負 = 切れる）。
 // 「揺れなし」「寄りなし」= 同じ tick を、カメラの揺れ（CAMERA_SHAKE）・当たりの寄り（CAMERA_ZOOM）を除いて測った参考の値。合否は「余白」だけで決める
@@ -31,7 +31,7 @@ for (const stage of arg('stage', 'grass,marsh,desert,snow').split(',')) for (con
   await page.waitForFunction(() => window.__stage && window.__smokeRaf && window.__life);
   const rows = await page.evaluate(([cases, { radius: R, length: L }, trace, run, hold]) => {
     const P = window.__player; const E = window.__enemies; const C = window.__camera; const H = window.__stage.height; const V = window.__cameraView; const K = window.__combat;
-    window.__life.mortal = false;
+    window.__life.mortal = false; { let o = E[0].root; while (o.parent) o = o.parent; o.visible = false; } // 描かない（測る値は行列だけで決まる）
     const tick = (n = 1) => { for (let i = 0; i < n; i++) window.__smokeRaf(() => {}); };
     const key = (on, code = 'Space') => window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, key: code, bubbles: true }));
     const v = P.position.clone(); const { clientWidth: w, clientHeight: h } = document.querySelector('canvas');
@@ -67,7 +67,7 @@ for (const stage of arg('stage', 'grass,marsh,desert,snow').split(',')) for (con
       }
       const end = track.at(-1); const [dx, dz] = [Math.cos(a), -Math.sin(a)]; const off = (q, o) => Math.hypot(q[0] - o[0], q[2] - o[2]); const top = track.reduce((b, q) => (off(q, track[0]) > off(b, track[0]) ? q : b));
       r.back = Math.max(...track.map((q) => (q[0] - end[0]) * dx + (q[2] - end[2]) * dz), off(top, end));
-      r.end = margin(C); r.swings = K.swings - s0; r.hits = K.hits - h0; r.dist = Math.hypot(P.position.x - p0[0], P.position.z - p0[1]); out.push(r);
+      r.top = off(top, track[0]); r.end = margin(C); r.swings = K.swings - s0; r.hits = K.hits - h0; r.dist = Math.hypot(P.position.x - p0[0], P.position.z - p0[1]); out.push(r);
     }
     return out;
   }, [cases, PLAYER, !!at, run, Number(arg('hold', 60))]);
@@ -75,7 +75,7 @@ for (const stage of arg('stage', 'grass,marsh,desert,snow').split(',')) for (con
   for (const d of dists) {
     const a = rows.filter((r) => r.d === d); const low = a.reduce((p, q) => (q.min < p.min ? q : p)); const min = (k) => Math.min(...a.map((r) => r[k])).toFixed(1); const max = (k, n = 3) => Math.max(...a.map((r) => r[k])).toFixed(n);
     const limit = d ? LIMIT.foe : LIMIT.none; const over = a.filter((r) => r.min < limit || r.move > LIMIT.move + 1e-4 || r.diff > LIMIT.diff || r.back > LIMIT.back || (!d && r.run > 30)); bad.push(...over.map((r) => `${stage} ${width} ${r.at}: ${r.min.toFixed(1)}px ${r.move.toFixed(3)} ${r.diff.toFixed(4)} 戻り ${r.back.toFixed(2)} 連続 ${r.run}`));
-    console.log(`${stage} ${width}x${height} ${d ? `敵 ${d}m` : '敵なし'}: 余白 ${low.min.toFixed(1)}（${low.at}）寄りなし ${min('zoom')} 揺れなし ${min('shake')} 両方なし ${min('both')} | 24px 未満 ${max('run', 0)}tick 注視点 ${max('move')} 差 ${max('diff', 4)} 戻り ${max('back', 2)} 停止時 ${min('end')} | 当たった件 ${a.filter((r) => r.hits).length}/${a.length} 振りが出た件 ${a.filter((r) => r.swings).length} 外れ ${over.length}`);
+    console.log(`${stage} ${width}x${height} ${d ? `敵 ${d}m` : '敵なし'}: 余白 ${low.min.toFixed(1)}（${low.at}）寄りなし ${min('zoom')} 揺れなし ${min('shake')} 両方なし ${min('both')} | 24px 未満 ${max('run', 0)}tick 注視点 ${max('move')} 差 ${max('diff', 4)} 戻り ${max('back', 2)} 始めからのずれ ${max('top', 2)} 停止時 ${min('end')} | 当たった件 ${a.filter((r) => r.hits).length}/${a.length} 振りが出た件 ${a.filter((r) => r.swings).length} 外れ ${over.length}`);
   }
   await page.close();
 }

@@ -2844,6 +2844,11 @@ export const CAMERA_SHAKE = {
 export const CAMERA_ZOOM = {
   /** 最大の寄り量（zoom の加算。0.06 → 画角が約 6% 狭まる） */
   amount: 0.06,
+  /**
+   * 二刀の突進斬りが当たった時（俯瞰）、注視点が目標からこれだけ遅れていたら寄らない (m。遅れ 0 で amount のまま、間は比例。PBI-83b)。
+   * 画面の端へ突進している途中で寄ると、追いつく前の体が端からさらに約 25px はみ出すため。画面の中ほどの突進は今までどおり寄る
+   */
+  dashLag: 1.5,
   /** 寄りきるまでの時間 (s, 実時間。ease-out) */
   inTime: 0.06,
   /** 寄ったまま保つ時間 (s) */
@@ -2904,9 +2909,10 @@ export const CAMERA_VIEW = {
      * accel = 注視点の加速の上限 (m/s²。60fps で前の tick との差が 0.03m 以下)、
      * leadSec = 長押しで突撃が始まるこの秒数前から、着く点が収まる所へ注視点を（maxSpeed まで上げずに）先に動かし始める（PBI-75d1f。ポインタの長押しは PBI-75c4 から。狙う地面は先に動かさない注視点で読むのでずれない）、
      * dashLeadSec = 二刀の突進斬りの leadSec（PBI-83 直し。長押しのしきい値 HOLD_MOVES.threshold が短いので、連打の短押しでは動かないように短くし、その間から maxSpeed で急ぐ）、
+     * dashPad = 二刀の突進斬りの間、着く点と体のまわりに空ける幅 (m。edge.pad より狭い。PBI-83b。岩や敵に沿って曲がる途中の体を全部は追わず、行って戻る量を減らす)、
      * jumpDistance = 目標が 1 回でこれより動いたら位置の置き直しとみなし、急がない (m。突撃は描画が遅れても 5 step で 1.4m)
      */
-    rush: { startSpeed: 8.5, speedTau: 0.02, startMargin: 0.0284, endSpeed: 1, rate: 21, maxSpeed: 17.98, accel: 107.9, leadSec: 0.15, dashLeadSec: 0.085, jumpDistance: 2 },
+    rush: { startSpeed: 8.5, speedTau: 0.02, startMargin: 0.0284, endSpeed: 1, rate: 21, maxSpeed: 17.98, accel: 107.9, leadSec: 0.15, dashLeadSec: 0.085, dashPad: 1.2, jumpDistance: 2 },
   },
   /** 視点・注視点の追従の速さ（1/s。指数補間。大きいほど速く切り替わる） */
   blendRate: 7,
